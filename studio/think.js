@@ -137,6 +137,8 @@ function thinkFitTitle() {
   bar.dataset.fit = key;
   const scale = bar.getBoundingClientRect().width / Math.max(1, bar.offsetWidth);
   const box = title.parentNode.classList.contains('title-wrap') ? title.parentNode : title;
+  const before = box.style.width;
+  box.style.transition = 'none';
   box.style.width = '60px';
   const right = bar.querySelector('.right');
   const shown = right ? [...right.children].filter((el) => el.getClientRects().length) : [];
@@ -146,6 +148,9 @@ function thinkFitTitle() {
   const pen = thinkFitTitle.pen || (thinkFitTitle.pen = document.createElement('canvas').getContext('2d'));
   pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const want = Math.ceil(pen.measureText(title.value || title.placeholder || '').width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 4);
+  box.style.width = before;
+  void box.offsetWidth;
+  box.style.transition = '';
   const wide = bar.classList.contains('tk-tight') ? modes.offsetWidth + 50 : modes.offsetWidth;
   const tight = free - 60 - 48 < 208 || want + wide + 40 > free;
   if (tight !== bar.classList.contains('tk-tight')) {
@@ -154,7 +159,7 @@ function thinkFitTitle() {
     void modes.offsetWidth;
     requestAnimationFrame(() => requestAnimationFrame(() => modes.classList.remove('mode-snap')));
   }
-  const room = Math.max(60, Math.floor(free - modes.offsetWidth - 12));
+  const room = Math.max(60, Math.floor(free - modes.offsetWidth - Math.max(12, 2 * (parseFloat(getComputedStyle(bar).columnGap) || 0))));
   const wrap = title.parentNode.classList.contains('title-wrap') ? title.parentNode : title;
   const view = wrap.querySelector('.title-view');
   if (view && view.textContent !== title.value) view.textContent = title.value;
@@ -186,6 +191,7 @@ function thinkBuildModes() {
   title.addEventListener('input', () => requestAnimationFrame(thinkFitTitle));
   const status = $('#status');
   if (status) new MutationObserver(() => requestAnimationFrame(thinkFitTitle)).observe(status, { childList: true, characterData: true, subtree: true });
+  new MutationObserver(() => requestAnimationFrame(thinkFitTitle)).observe(bar.querySelector('.right'), { childList: true, attributes: true, attributeFilter: ['hidden'], subtree: true });
   thinkPaintModes();
 }
 
