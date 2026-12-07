@@ -1,0 +1,333 @@
+.fv-back {
+  z-index: 2400;
+}
+
+html.fv-open .menu,
+html.fv-open #toast,
+html.fv-open #tip {
+  z-index: 2700;
+}
+
+html.fv-open .menu.ctx-menu {
+  z-index: 2700 !important;
+}
+
+html.home #bar .right > #filesBtn {
+  display: inline-grid;
+}
+
+#filesBtn {
+  place-items: center;
+}
+
+html:is(.bar-out, .bar-hold).home #bar .right > #filesBtn {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+
+.fv-sheet .fp-title {
+  padding: 4px 12px 16px;
+}
+
+.fv-sheet .fp-bar {
+  padding-right: 12px;
+}
+
+.fv-close {
+  margin-left: 2px;
+  color: var(--muted);
+}
+
+.fv-close:hover {
+  color: var(--text);
+}
+
+.fv-make {
+  transition: opacity 200ms var(--ease), background-color 140ms var(--ease), transform 200ms var(--ease-spring);
+}
+
+.fv-make.fv-off {
+  opacity: 0.32;
+}
+
+.fv-sheet .fp-filter.segments button {
+  padding: 0 11px;
+}
+
+.fv-sheet .fp-card {
+  touch-action: none;
+}
+
+.fv-sheet .fp-card.fv-in {
+  animation: fv-card-in 420ms cubic-bezier(0.34, 1.3, 0.64, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 18ms + 60ms);
+}
+
+@keyframes fv-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+.fv-sheet .fp-card.fv-cut {
+  opacity: 0.45;
+}
+
+.fv-sheet .fp-card.fv-lifted {
+  opacity: 0.3;
+  transform: scale(0.95);
+  transition: opacity 180ms ease, transform 260ms var(--ease-spring);
+}
+
+.fv-sheet .fp-card.fv-current .fp-name::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  vertical-align: 2px;
+}
+
+.fv-sheet .fp-card.renaming {
+  z-index: 3;
+}
+
+.fv-rename {
+  width: 100%;
+  height: 24px;
+  margin: -3px 0 -2px -5px;
+  padding: 0 5px;
+  border: 1px solid rgb(var(--accent-rgb) / 0.55);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  outline: none;
+  box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.12);
+  animation: fv-rename-in 220ms var(--ease-out, ease-out) backwards;
+}
+
+.fp-grid.list .fv-rename {
+  max-width: 360px;
+}
+
+@keyframes fv-rename-in {
+  from {
+    box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / 0);
+    border-color: transparent;
+  }
+}
+
+.fv-sheet .fp-card.fv-target,
+.fv-sheet .fp-crumb.fv-target,
+.fv-sheet .fp-place.fv-target {
+  background: rgb(var(--accent-rgb) / 0.14);
+  box-shadow: inset 0 0 0 1.5px rgb(var(--accent-rgb) / 0.6);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.fv-sheet .fp-card.fv-target .fp-folder-art {
+  transform: translateY(-3px) scale(1.06);
+}
+
+.fv-sheet .fp-card.fv-target .fp-folder-sheet {
+  transform: translateY(-6px);
+}
+
+.fv-sheet .fp-pane.fv-target {
+  box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / 0.35);
+  border-radius: 0 0 0 0;
+}
+
+.fv-sheet .fv-refuse {
+  cursor: not-allowed;
+}
+
+.fv-sheet .fv-spring {
+  animation: fv-spring 180ms ease-in-out 2;
+}
+
+@keyframes fv-spring {
+  50% {
+    background: rgb(var(--accent-rgb) / 0.28);
+  }
+}
+
+html.fv-dragging,
+html.fv-dragging * {
+  cursor: grabbing !important;
+}
+
+.fv-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2800;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), 0 18px 40px -12px rgb(var(--shadow) / 0.45), 0 6px 14px -6px rgb(var(--shadow) / 0.25);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.fv-ghost .fp-thumb {
+  aspect-ratio: 4 / 3;
+}
+
+.fv-ghost .fp-thumb img {
+  opacity: 1;
+  transform: none;
+}
+
+.fv-ghost-name {
+  overflow: hidden;
+  padding: 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fv-ghost-count {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--green);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgb(var(--shadow) / 0.3);
+}
+
+.fv-note {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 6;
+  max-width: calc(100% - 40px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transform: translate(-50%, 10px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 320ms var(--ease-spring);
+}
+
+.fv-note.shown {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.fv-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.fp-big-in.fv-many {
+  opacity: 0.8;
+}
+
+.fv-look {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 12px;
+  padding: 36px 36px 22px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(6px);
+  cursor: zoom-out;
+}
+
+.fv-look-in {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.fv-look-in img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgb(var(--shadow) / 0.15), 0 20px 50px -20px rgb(var(--shadow) / 0.45);
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.fv-look-in img.in {
+  opacity: 1;
+}
+
+.fv-look-in .fp-page {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 1 / 1.414;
+}
+
+.fv-look-in .fp-page-title {
+  font-size: 14px;
+}
+
+.fv-look-in .fp-page-line {
+  font-size: 9px;
+}
+
+.fv-look-in .fp-tablewrap {
+  overflow: auto;
+}
+
+.fv-look-in .fp-mini {
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.fv-look-name {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-sheet .fp-card.fv-in,
+  .fv-sheet .fv-spring,
+  .fv-rename {
+    animation: none;
+  }
+
+  .fv-note,
+  .fv-sheet .fp-card.fv-lifted {
+    transition-property: opacity;
+  }
+}

@@ -7249,6 +7249,10 @@ def picker_names(app):
     return app.js("[...document.querySelectorAll('.fp-back .fp-pane .fp-card .fp-name')].map((el) => el.textContent)")
 
 
+def picker_usable(app):
+    return app.js("[...document.querySelectorAll('.fp-back .fp-pane .fp-card:not(.dim) .fp-name')].map((el) => el.textContent)")
+
+
 def picker_card(app, name, kind="mousedown"):
     app.js(f"(() => {{ const card = [...document.querySelectorAll('.fp-back .fp-pane .fp-card')].find((el) => el.querySelector('.fp-name').textContent === {json.dumps(name)}); card.dispatchEvent(new MouseEvent({json.dumps(kind)}, {{ bubbles: true, button: 0 }})); }})(); 0")
 
@@ -7341,14 +7345,16 @@ def test_picker_filter_hides_non_images(app):
     app.fresh()
     picker_open(app)
     names = picker_names(app)
-    check("results.csv" not in names and "notes.txt" not in names, f"only images and folders should show: {names}")
+    usable = picker_usable(app)
+    check({"results.csv", "notes.txt"} <= set(names), f"files that do not fit should still show: {names}")
+    check("results.csv" not in usable and "notes.txt" not in usable, f"only images and folders should be choosable: {usable}")
     app.js("document.querySelector('.fp-all').click(); 0")
     time.sleep(0.5)
-    names = picker_names(app)
-    check({"results.csv", "notes.txt"} <= set(names), f"Show all files should show everything: {names}")
+    usable = picker_usable(app)
+    check({"results.csv", "notes.txt"} <= set(usable), f"Show all files should make everything choosable: {usable}")
     app.js("document.querySelector('.fp-all').click(); 0")
     time.sleep(0.5)
-    check("results.csv" not in picker_names(app), "turning Show all files off should hide them again")
+    check("results.csv" not in picker_usable(app), "turning Show all files off should dim them again")
     picker_close(app)
 
 
@@ -7373,7 +7379,8 @@ def test_picker_choosing_inserts_the_image(app):
 def test_picker_csv_shows_a_table_preview(app):
     app.fresh()
     picker_open(app, ".csv,.tsv,.xlsx,.json", "data")
-    check(picker_names(app) == ["Sub folder", "results.csv"], f"only data should show: {picker_names(app)}")
+    check(picker_usable(app) == ["Sub folder", "results.csv"], f"only data should be choosable: {picker_usable(app)}")
+    check({"blue sky.png", "notes.txt"} <= set(picker_names(app)), f"other files should still show, dimmed: {picker_names(app)}")
     app.wait("!!document.querySelector('.fp-back .fp-pane .fp-card .fp-mini')", 10, "the CSV card to show a mini table")
     picker_card(app, "results.csv")
     app.wait("!!document.querySelector('.fp-preview .fp-mini')", 10, "the preview to show the table")
@@ -7391,8 +7398,8 @@ def test_picker_opens_an_essay(app):
     app.js("document.getElementById('openEssay').click(); 0")
     app.wait(picker_in(folder), 15, "the picker to open its test folder for an essay")
     time.sleep(0.6)
-    names = picker_names(app)
-    check("notes.txt" in names and "blue sky.png" not in names, f"only essays should show: {names}")
+    names = picker_usable(app)
+    check("notes.txt" in names and "blue sky.png" not in names, f"only essays should be choosable: {names}")
     app.wait("!!document.querySelector('.fp-back .fp-pane .fp-card .fp-page')", 10, "the essay card to show a page")
     picker_card(app, "notes.txt", "dblclick")
     app.wait("!document.querySelector('.fp-back') && (S.path || '').endsWith('notes.txt')", 20, "the essay to open")
@@ -7614,6 +7621,349 @@ APP_TESTS = [
     test_block_panels_have_no_raw_fields_or_content_text,
 ]
 ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_callout_titles_print_and_old_boxes_stay]
+
+
+def files_open(app, how="key"):
+    if how == "key":
+        app.browser.key("o", 2)
+    else:
+        x, y = app.js("(() => { const r = document.getElementById('filesBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+        app.browser.click(x, y)
+    app.wait("!!document.querySelector('.fv-back:not(.leaving)') && FV.listing && FV.cards.length > 0", 15, f"Files to open by {how}")
+    time.sleep(0.6)
+
+
+def files_close(app):
+    if app.js("!!FV.node"):
+        app.browser.key("Escape")
+    app.wait("!FV.node && !document.querySelector('.fv-back')", 10, "Files to close")
+
+
+def files_go(app, path):
+    app.js(f"fvGo({json.dumps(str(path))}); 0")
+    app.wait(f"FV.listing && fpSame(FV.loc, {json.dumps(str(path))}) && FV.cards.every((card) => card.isConnected)", 10, f"Files to show {Path(path).name}")
+    time.sleep(0.5)
+
+
+def files_card(app, name):
+    return f"FV.cards.find((card) => card.querySelector('.fp-name').textContent === {json.dumps(name)})"
+
+
+def files_point(app, name):
+    return app.js(f"(() => {{ const card = {files_card(app, name)}; card.scrollIntoView({{ block: 'nearest' }}); const r = card.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 50)]; }})()")
+
+
+def files_mouse(app, kind, x, y, buttons=0, count=1):
+    app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left" if kind != "mouseMoved" or buttons else "none", "buttons": buttons, "clickCount": count})
+
+
+def files_drag(app, start, end, hold=0.0):
+    files_mouse(app, "mouseMoved", *start)
+    files_mouse(app, "mousePressed", *start, 1)
+    steps = 14
+    for i in range(1, steps + 1):
+        files_mouse(app, "mouseMoved", start[0] + (end[0] - start[0]) * i / steps, start[1] + (end[1] - start[1]) * i / steps, 1)
+        time.sleep(0.016)
+    time.sleep(hold)
+    files_mouse(app, "mouseReleased", *end)
+
+
+def files_type_rename(app, text):
+    app.wait("!!document.querySelector('.fv-rename')", 5, "the name to become editable")
+    app.js("document.querySelector('.fv-rename').select(); 0")
+    app.browser.type(text)
+    app.browser.key("Enter")
+
+
+def files_disk(test, what, timeout=10):
+    end = time.time() + timeout
+    while time.time() < end:
+        if test():
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def files_cleanup(app, *paths):
+    for path in paths:
+        shutil.rmtree(path, ignore_errors=True) if Path(path).is_dir() else Path(path).unlink(missing_ok=True)
+
+
+def test_files_opens_from_home_and_write_by_key_and_button(app):
+    app.fresh()
+    check(app.js("!!document.getElementById('filesBtn') && document.getElementById('filesBtn').getClientRects().length > 0"), "Write should show the Files button")
+    files_open(app, "key")
+    check(app.js("fpSame(FV.loc, FV.places.open.replace(/[\\\\/][^\\\\/]+$/, ''))"), f"Files should start in the open essay's folder: {app.js('FV.loc')}")
+    check(app.js("FV.insert === true"), "Files opened from Write should know it can insert")
+    files_close(app)
+    files_open(app, "button")
+    app.browser.key("o", 2)
+    app.wait("!FV.node", 5, "Ctrl+O to close Files again")
+    home_open(app)
+    check(app.js("document.getElementById('filesBtn').getClientRects().length > 0"), "Home should show the Files button")
+    files_open(app, "key")
+    check(app.js("FV.insert === false"), "Files opened from Home has nothing to insert into")
+    files_close(app)
+    files_open(app, "button")
+    files_close(app)
+    app.js("cmdOpen(); CMD.input.value = 'files'; CMD.input.dispatchEvent(new Event('input')); 0")
+    time.sleep(0.3)
+    check(app.js("CMD.shown.length && CMD.shown[0].label === 'Files'"), f"Search actions should offer Files: {app.js('CMD.shown.map((i) => i.label).slice(0, 4)')}")
+    app.browser.key("Enter")
+    app.wait("!!FV.node && FV.cards.length > 0", 10, "Files to open from Search actions")
+    files_close(app)
+    check(app.errors() == "[]", f"no script errors: {app.errors()}")
+
+
+def test_files_changes_structure_and_keeps_recents_and_prefs(app):
+    app.fresh()
+    old = str(app.essay)
+    home_open(app)
+    app.js(f"localStorage.setItem('studio.files-guard', JSON.stringify({{ [{json.dumps(old)}]: {{ mark: 7 }} }})); 0")
+    drafts = app.essays / "Drafts"
+    final = app.essays / "Final drafts"
+    try:
+        files_open(app)
+        files_go(app, app.essays)
+        app.js("fvNewFolder(); 0")
+        files_type_rename(app, "Drafts")
+        app.wait(f"!!{files_card(app, 'Drafts')}", 10, "the new folder to be named")
+        files_disk(lambda: drafts.is_dir(), "the new folder to be named on disk")
+        app.wait("FV.cards.some((card) => card.dataset.path.endsWith('Drafts'))", 10, "the named folder card")
+        app.js(f"(() => {{ const card = {files_card(app, 'Drafts')}; fvFocus(Number(card.dataset.i), {{ select: true }}); }})(); 0")
+        app.browser.key("F2")
+        files_type_rename(app, "Final drafts")
+        app.wait(f"!!{files_card(app, 'Final drafts')}", 10, "the folder to be renamed")
+        files_disk(lambda: final.is_dir() and not drafts.exists(), "the folder to be renamed on disk")
+        app.wait("FV.cards.some((card) => card.dataset.path.endsWith('Final drafts'))", 10, "the renamed folder card")
+        time.sleep(0.6)
+        start = files_point(app, "Demo Essay")
+        end = files_point(app, "Final drafts")
+        files_drag(app, start, end)
+        moved_folder = final / "Demo Essay"
+        app.wait(f"!{files_card(app, 'Demo Essay')}", 10, "the dragged folder to leave this view")
+        check(moved_folder.is_dir() and (moved_folder / ESSAY_NAME).is_file(), "dragging onto a folder should move it there")
+        files_go(app, moved_folder)
+        app.js(f"(() => {{ const card = {files_card(app, ESSAY_NAME[:-4])}; fvFocus(Number(card.dataset.i), {{ select: true }}); }})(); 0")
+        app.browser.key("F2")
+        files_type_rename(app, "Steam")
+        files_disk(lambda: (moved_folder / "Steam.txt").is_file(), "the essay to be renamed on disk")
+        app.wait("FV.cards.some((card) => card.dataset.path.endsWith('Steam.txt'))", 10, "the renamed card")
+        app.browser.key("x", 2)
+        app.browser.key("Backspace")
+        app.wait(f"fpSame(FV.loc, {json.dumps(str(final))})", 10, "Backspace to go up")
+        time.sleep(0.4)
+        app.browser.key("v", 2)
+        new = final / "Steam.txt"
+        files_disk(lambda: (final / "Steam.txt").is_file(), "the essay to be pasted on disk")
+        app.wait("FV.cards.some((card) => card.dataset.path.endsWith('Steam.txt'))", 10, "the pasted card")
+        check(new.is_file() and not (moved_folder / "Steam.txt").exists(), "cut and paste should move the essay")
+        state = app.js("fetch('/api/state').then((r) => r.json())")
+        recent = state.get("recent") or []
+        check(str(new) in recent and old not in recent, f"Recent should point at the moved essay: {recent}")
+        guard = app.js("JSON.parse(localStorage.getItem('studio.files-guard') || '{}')")
+        check(guard.get(str(new), {}).get("mark") == 7 and old not in guard, f"per-essay prefs should follow the essay: {list(guard)}")
+        where = app.js("JSON.parse(localStorage.getItem('studio.where') || '{}')")
+        check(old not in where, f"the saved place should not point at the old path: {list(where)}")
+        time.sleep(0.8)
+        saved = json.loads(json.loads((app.data / "prefs.json").read_text(encoding="utf-8")).get("studio.files-guard", "{}"))
+        check(list(saved) == [str(new)], f"saved prefs should follow the essay: {list(saved)}")
+        files_close(app)
+        app.wait(f"[...document.querySelectorAll('#start [data-path]')].some((el) => el.dataset.path === {json.dumps(str(new))})", 10, "Home to show the moved essay")
+        check(app.errors() == "[]", f"no script errors: {app.errors()}")
+    finally:
+        files_cleanup(app, drafts, final)
+
+
+def test_files_delete_is_undoable(app):
+    app.fresh()
+    home_open(app)
+    extra = app.essays / "Throwaway.txt"
+    extra.write_text("title: Throwaway\n---\n\n# One\n\nWords.\n", encoding="utf-8")
+    try:
+        files_open(app)
+        files_go(app, app.essays)
+        x, y = files_point(app, "Throwaway")
+        files_mouse(app, "mouseMoved", x, y)
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y, "button": "right", "buttons": 2, "clickCount": 1})
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x, "y": y, "button": "right", "buttons": 0, "clickCount": 1})
+        app.wait("!!document.querySelector('.menu.ctx-menu:not(.leaving)')", 5, "the context menu")
+        time.sleep(0.4)
+        top = app.js("(() => { const menu = document.querySelector('.menu.ctx-menu'); const r = menu.getBoundingClientRect(); return menu.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()")
+        labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => b.textContent)")
+        check(top and {"Open", "Rename", "Duplicate", "Delete"} <= set(labels), f"the context menu should sit on top with the file actions: {top} {labels}")
+        app.browser.key("Escape")
+        app.wait("!openMenu", 5, "the menu to close")
+        check(app.js("!!FV.node"), "closing the menu should keep Files open")
+        app.browser.key("Delete")
+        app.wait(f"!{files_card(app, 'Throwaway')}", 10, "the essay card to go")
+        check(not extra.exists(), "Delete should move the essay away")
+        held = [item for item in (app.data / "deleted").rglob("Throwaway.txt")]
+        check(held, "the essay should be held, never deleted for good")
+        app.wait("!!document.querySelector('#toast:not([hidden]) .toast-act')", 5, "the Undo button")
+        app.js("document.querySelector('#toast .toast-act').click(); 0")
+        app.wait(f"!!{files_card(app, 'Throwaway')}", 10, "Undo to bring the card back")
+        check(extra.is_file(), "Undo should bring the essay back")
+        files_close(app)
+    finally:
+        files_cleanup(app, extra)
+
+
+def test_files_refuses_changes_outside_the_essays_root(app):
+    app.fresh()
+    outside = app.temp / "outside"
+    outside.mkdir(exist_ok=True)
+    keep = outside / "keep.txt"
+    keep.write_text("title: Keep\n---\n\nStay.\n", encoding="utf-8")
+    try:
+        calls = {
+            "rename": ("/api/files_rename", {"path": str(keep), "name": "Gone"}),
+            "trash": ("/api/files_trash", {"paths": [str(keep)]}),
+            "move out": ("/api/files_move", {"paths": [str(app.essay)], "to": str(outside)}),
+            "move in": ("/api/files_move", {"paths": [str(keep)], "to": str(app.essays)}),
+            "folder": ("/api/files_folder", {"parent": str(outside)}),
+            "root": ("/api/files_trash", {"paths": [str(app.essays)]}),
+            "data": ("/api/files_folder", {"parent": str(app.data)}),
+        }
+        for name, (route, body) in calls.items():
+            reply = app.js(f"fetch({json.dumps(route)}, {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: {json.dumps(json.dumps(body))} }}).then(async (r) => [r.status, await r.json()])")
+            check(reply[0] == 403 and reply[1].get("refused"), f"{name} outside the essays folder should be refused: {reply}")
+        check(keep.is_file() and app.essay.is_file() and not (outside / "New folder").exists(), "nothing outside should change")
+        home_open(app)
+        files_open(app)
+        files_go(app, outside)
+        check(app.js("FV.listing.mine === false && FV.ui.make.classList.contains('fv-off')"), "outside folders should be read only")
+        app.js(f"(() => {{ const card = {files_card(app, 'keep')}; fvFocus(Number(card.dataset.i), {{ select: true }}); }})(); 0")
+        app.browser.key("Delete")
+        app.wait("document.querySelector('.fv-note').classList.contains('shown')", 5, "a gentle note")
+        app.browser.key("F2")
+        time.sleep(0.3)
+        check(not app.js("!!document.querySelector('.fv-rename')"), "renaming outside should not start")
+        check(keep.is_file(), "the outside file must stay")
+        files_close(app)
+    finally:
+        files_cleanup(app, outside)
+
+
+def test_files_opening_an_essay_lands_in_write(app):
+    app.fresh()
+    other = app.essays / "Second essay.txt"
+    other.write_text("title: Second essay\n---\n\n# One\n\nA different essay about canals.\n", encoding="utf-8")
+    try:
+        home_open(app)
+        files_open(app)
+        files_go(app, app.folder)
+        x, y = files_point(app, ESSAY_NAME[:-4])
+        files_mouse(app, "mouseMoved", x, y)
+        for count in (1, 2):
+            files_mouse(app, "mousePressed", x, y, 1, count)
+            files_mouse(app, "mouseReleased", x, y, 0, count)
+        app.wait(f"!FV.node && !document.documentElement.classList.contains('home') && (S.path || '').endsWith({json.dumps(ESSAY_NAME)})", 20, "double-click to open the essay")
+        app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 20, "the essay to show in Write")
+        app.settled()
+        files_open(app)
+        files_go(app, app.essays)
+        app.js(f"(() => {{ const card = {files_card(app, 'Second essay')}; fvFocus(Number(card.dataset.i), {{ select: true }}); }})(); 0")
+        app.browser.key("Enter")
+        app.wait("!FV.node && (S.path || '').endsWith('Second essay.txt') && FLOW.editor && FLOW.editor.state.doc.textContent.includes('canals')", 20, "Enter to switch essays from Write")
+        check(app.errors() == "[]", f"no script errors: {app.errors()}")
+    finally:
+        app.js("goHome()")
+        time.sleep(1)
+        files_cleanup(app, other)
+
+
+def test_files_drag_rests_on_a_folder_to_open_it(app):
+    app.fresh()
+    home_open(app)
+    box = app.essays / "Box"
+    loose = app.essays / "Loose page.txt"
+    box.mkdir(exist_ok=True)
+    loose.write_text("title: Loose page\n---\n\n# One\n\nWords.\n", encoding="utf-8")
+    try:
+        files_open(app)
+        files_go(app, app.essays)
+        start = files_point(app, "Loose page")
+        end = files_point(app, "Box")
+        files_mouse(app, "mouseMoved", *start)
+        files_mouse(app, "mousePressed", *start, 1)
+        for i in range(1, 13):
+            files_mouse(app, "mouseMoved", start[0] + (end[0] - start[0]) * i / 12, start[1] + (end[1] - start[1]) * i / 12, 1)
+            time.sleep(0.016)
+        check(app.js("!!document.querySelector('.fv-ghost') && document.querySelectorAll('.fp-card.fv-lifted').length === 1"), "dragging should lift a ghost and leave the card behind")
+        app.wait(f"fpSame(FV.loc, {json.dumps(str(box))})", 5, "resting on a folder to spring it open")
+        time.sleep(0.6)
+        files_mouse(app, "mouseMoved", end[0] + 4, end[1] + 4, 1)
+        files_mouse(app, "mouseReleased", end[0] + 4, end[1] + 4)
+        files_disk(lambda: (box / "Loose page.txt").is_file() and not loose.exists(), "the essay to land in the folder that opened")
+        app.wait("!document.querySelector('.fv-ghost') && FV.cards.some((card) => card.dataset.path.endsWith('Loose page.txt'))", 10, "the essay to show in its new folder")
+        files_close(app)
+    finally:
+        files_cleanup(app, box, loose)
+
+
+def picker_only_files(app):
+    from PIL import Image
+
+    folder = app.temp / "only files"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    for index in range(4):
+        Image.new("RGB", (200, 140), (40 * index, 120, 200)).save(folder / f"photo {index}.png")
+    (folder / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    return folder
+
+
+def test_picker_never_hides_files_and_says_empty(app):
+    app.fresh()
+    folder = picker_only_files(app)
+    for setup in ("{ folder: true, title: 'Where your essays live', purpose: 'storage' }", "{ accept: '.txt', purpose: 'essay' }"):
+        purpose = "storage" if "folder" in setup else "essay"
+        app.js(f"localStorage.setItem('studio.pick.{purpose}', {json.dumps(str(folder))}); chooseFiles({setup}); 0")
+        app.wait("document.querySelectorAll('.fp-back .fp-pane .fp-card').length > 0", 15, f"the picker to list the files ({purpose})")
+        time.sleep(0.6)
+        seen = app.js("[document.querySelectorAll('.fp-back .fp-pane .fp-card').length, document.querySelectorAll('.fp-back .fp-pane .fp-card.dim').length, document.querySelector('.fp-back .fp-empty').hidden, document.querySelector('.fp-back .fp-status').textContent]")
+        check(seen[0] == 5 and seen[1] == 5 and seen[2], f"every file should show, dimmed, and the folder should never claim to be empty: {seen}")
+        check(seen[3] == "5 files", f"the counts should match what is shown: {seen[3]}")
+        picker_card(app, "photo 1.png")
+        time.sleep(0.3)
+        check(app.js("FP.picked.size === 0 && !document.querySelector('.fp-back .fp-card.focus.dim')"), "dimmed files should not be selectable")
+        meta = app.js("document.querySelector('.fp-back .fp-pmeta').textContent")
+        check("5 files" in meta, f"the side panel should count what is shown: {meta}")
+        picker_close(app)
+
+
+FILES_SURFACES = [
+    ("Files from Write", "essay", None, "openFiles({ from: document.getElementById('filesBtn') })", ".fv-back", ESC),
+    ("Files from Home", "home", None, "openFiles({ from: document.getElementById('filesBtn') })", ".fv-back", tap(".fv-close")),
+]
+
+
+def test_files_opens_and_closes_with_motion(app):
+    global SURFACES
+    saved = SURFACES
+    SURFACES = FILES_SURFACES
+    try:
+        results = surface_motion(app)
+    finally:
+        SURFACES = saved
+    bad = [f"{name} {mode} ({row[mode].get('why')})" for name, row in results.items() for mode in ("open", "close") if mode in row and not row[mode].get("ok")]
+    bad += [f"{name} close button: {row['close button']}" for name, row in results.items() if row.get("close button")]
+    check(not bad, f"Files without motion: {bad}")
+
+
+FILES_TESTS = [
+    test_files_opens_from_home_and_write_by_key_and_button,
+    test_files_changes_structure_and_keeps_recents_and_prefs,
+    test_files_delete_is_undoable,
+    test_files_drag_rests_on_a_folder_to_open_it,
+    test_files_refuses_changes_outside_the_essays_root,
+    test_files_opening_an_essay_lands_in_write,
+    test_picker_never_hides_files_and_says_empty,
+    test_files_opens_and_closes_with_motion,
+]
+APP_TESTS += FILES_TESTS
 
 
 def main():

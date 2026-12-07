@@ -53,6 +53,7 @@ const FEEL_ITEMS = [
   '#proof .pf-chip',
   '#proof .pf-stat',
   '#gallery .g-close',
+  '.fp-sheet :is(.fp-card:not(.renaming), .fp-place, .fp-crumb, .fp-nav, .pill)',
   '.stat-tile',
   '.stat-chip',
   '.news-item',
