@@ -444,6 +444,75 @@ html.kbd .srcs-cut:focus-visible {
   transition-duration: 70ms;
 }
 
+.srcs-gap {
+  padding: 0 12px 10px 54px;
+  margin-top: -3px;
+}
+
+.srcs-gap-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 3px 9px 3px 7px;
+  margin-left: -7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn-text, #8a5a00);
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    scale 260ms var(--ease-spring);
+}
+
+.srcs-gap-mark span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.srcs-gap-mark i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold, #f1a001);
+  transition: scale 320ms var(--ease-spring);
+}
+
+.srcs-gap-mark:hover {
+  background: var(--warn-bg, #fff4de);
+}
+
+.srcs-gap-mark:hover i,
+.srcs-gap.open .srcs-gap-mark i {
+  scale: 1.35;
+}
+
+.srcs-gap-mark:active {
+  scale: 0.96;
+  transition-duration: 70ms;
+}
+
+.srcs-fill {
+  margin-left: -42px;
+  padding-top: 10px;
+  gap: 10px;
+}
+
+.srcs-fill-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.srcs-fill-foot button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .srcs-wait {
   opacity: 0;
 }

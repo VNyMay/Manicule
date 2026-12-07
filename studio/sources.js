@@ -1,6 +1,6 @@
 const SRC = { root: null, view: null, onInsert: null, here: null, timer: 0, seq: 0, draft: null, pressed: 0, saving: false };
 
-const SRC_LIST = { open: null, fresh: '', grow: false, text: false, rid: null };
+const SRC_LIST = { open: null, fresh: '', grow: false, text: false, rid: null, filled: null };
 
 const SRC_MARK = '';
 
@@ -884,6 +884,11 @@ function srcPanelFor(model) {
       srcFlash(card, grow ? 120 : 0);
     });
   }
+  if (SRC_LIST.filled) {
+    const { key, height } = SRC_LIST.filled;
+    SRC_LIST.filled = null;
+    requestAnimationFrame(() => srcGapLanded(list.querySelector(`.srcs-card[data-key="${CSS.escape(key)}"]`), height));
+  }
   return holder;
 }
 
@@ -967,7 +972,8 @@ function srcCard(model, item, list) {
   const card = h('div', { class: 'srcs-card', 'data-key': item.key });
   const face = h('div', { class: 'srcs-face', role: 'button', tabindex: '0', 'aria-label': 'Open' }, ...srcCardFace(fields));
   const cut = h('button', { type: 'button', class: 'srcs-cut', title: 'Delete', html: icon('trash', 15) });
-  card.append(face, cut);
+  card.srcItem = item;
+  card.append(face, srcGapView(item, card) || '', cut);
   const open = () => openSourcePeek(item.key, card);
   face.addEventListener('click', open);
   face.addEventListener('keydown', (event) => {
@@ -978,6 +984,140 @@ function srcCard(model, item, list) {
   });
   cut.addEventListener('click', () => srcDelete(model, item.key, card, list));
   return card;
+}
+
+function srcGapsOf(key) {
+  return (S.sourceGaps && S.sourceGaps[key]) || [];
+}
+
+function srcGapText(gaps) {
+  const words = gaps.map((gap) => gap.label);
+  const listed = words.length === 1 || / or /.test(words[words.length - 1]) ? words.join(', ') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`;
+  return `No ${listed}`;
+}
+
+function srcGapView(item, card) {
+  const gaps = srcGapsOf(item.key);
+  if (!gaps.length) return null;
+  const box = h('div', { class: 'srcs-gap', 'data-gap': gaps.map((gap) => gap.label).join('|') });
+  const mark = h('button', { type: 'button', class: 'srcs-gap-mark', 'aria-expanded': 'false', html: '<i></i><span></span>' });
+  mark.querySelector('span').textContent = srcGapText(gaps);
+  mark.addEventListener('click', () => srcGapToggle(item, card, box, mark));
+  box.append(mark);
+  return box;
+}
+
+function srcGapToggle(item, card, box, mark) {
+  const open = box.querySelector('.srcs-fill');
+  if (open) {
+    srcGapClose(card, box, mark);
+    return;
+  }
+  const fill = srcGapFill(item, srcGapsOf(item.key), () => srcGapClose(card, box, mark));
+  card.classList.add('editing');
+  box.classList.add('open');
+  mark.setAttribute('aria-expanded', 'true');
+  srcResize(card, () => box.append(fill), 340);
+  srcRise([...fill.querySelectorAll('.srcf-f, .srcs-fill-foot')], 26);
+  const first = fill.querySelector('input');
+  if (first) first.focus({ preventScroll: true });
+}
+
+function srcGapClose(card, box, mark) {
+  const fill = box.querySelector('.srcs-fill');
+  if (!fill) return;
+  card.classList.remove('editing');
+  box.classList.remove('open');
+  mark.setAttribute('aria-expanded', 'false');
+  srcResize(card, () => fill.remove(), 280);
+  mark.focus({ preventScroll: true });
+}
+
+function srcGapFill(item, gaps, onClose) {
+  const fields = srcFieldsOf(item);
+  const labels = Object.fromEntries(srcFormFor(fields.type));
+  const slots = [...new Set(gaps.flatMap((gap) => gap.slots))];
+  const values = {};
+  const save = h('button', { type: 'button', class: 'pill solid small', 'data-save': '1', text: 'Save', disabled: 'disabled' });
+  const ready = () => {
+    save.disabled = !slots.some((slot) => srcClean(values[slot]));
+  };
+  const field = (slot) => {
+    let label = labels[slot] || slot.charAt(0).toUpperCase() + slot.slice(1);
+    const set = (value) => {
+      values[slot] = value;
+      ready();
+    };
+    let input;
+    if (slot === 'date') {
+      const year = !srcDated(fields.type);
+      if (year) label = 'Year';
+      input = srcDateInput('', set, { year, label });
+    } else if (slot === 'accessed') input = srcDateInput('', set, { label });
+    else {
+      input = h('input', { type: slot === 'url' ? 'url' : 'text', spellcheck: slot === 'title' ? 'true' : 'false', autocomplete: 'off', placeholder: slot === 'author' ? 'Full name' : SRC_HOLDERS[slot] || '', 'aria-label': label });
+      input.addEventListener('input', () => set(input.value));
+    }
+    input.dataset.name = slot;
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        save.click();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    });
+    return h('div', { class: `srcf-f${SRC_HALF.has(slot) ? '' : ' wide'}`, 'data-name': slot }, h('label', { text: label }), input);
+  };
+  save.addEventListener('click', () => {
+    const filled = slots.filter((slot) => srcClean(values[slot]));
+    if (!filled.length) return;
+    const next = { ...fields };
+    filled.forEach((slot) => {
+      next[slot] = slot === 'author' ? srcNamesOut([{ text: values[slot], org: null }]) : srcClean(values[slot]);
+    });
+    const left = gaps.filter((gap) => !gap.slots.some((slot) => filled.includes(slot)));
+    const card = document.querySelector(`#panel .srcs-card[data-key="${CSS.escape(item.key)}"]`);
+    SRC_LIST.filled = { key: item.key, height: card ? card.getBoundingClientRect().height : 0 };
+    S.sourceGaps = { ...(S.sourceGaps || {}), [item.key]: left };
+    if (!srcUpdateEntry(item.key, next)) SRC_LIST.filled = null;
+  });
+  const cancel = h('button', { type: 'button', class: 'pill ghost small', text: 'Cancel', onclick: onClose });
+  return h('div', { class: 'srcf srcs-fill' }, h('div', { class: 'srcf-fields' }, ...slots.map(field)), h('div', { class: 'srcs-fill-foot' }, cancel, save));
+}
+
+function srcGapLanded(card, height) {
+  if (!card) return;
+  const zoom = card.offsetHeight ? card.getBoundingClientRect().height / card.offsetHeight : 1;
+  if (height && Math.abs(height - card.getBoundingClientRect().height) > 1) {
+    card.style.overflow = 'hidden';
+    srcAnimate(card, [{ height: `${height / zoom}px` }, { height: `${card.offsetHeight}px` }], { duration: 360 }).finished.then(() => (card.style.overflow = ''), () => (card.style.overflow = ''));
+  }
+  card.classList.remove('srcs-saved');
+  void card.offsetWidth;
+  card.classList.add('srcs-saved');
+}
+
+function srcGapsSync() {
+  document.querySelectorAll('#panel .srcs-card').forEach((card) => {
+    if (!card.srcItem || card.classList.contains('leaving') || card.querySelector('.srcs-gap.open')) return;
+    const want = srcGapsOf(card.dataset.key).map((gap) => gap.label).join('|');
+    const old = card.querySelector('.srcs-gap');
+    if ((old ? old.dataset.gap : '') === want) return;
+    const swap = () =>
+      srcResize(card, () => {
+        if (old) old.remove();
+        const next = srcGapView(card.srcItem, card);
+        if (next) {
+          card.insertBefore(next, card.querySelector('.srcs-cut'));
+          srcAnimate(next, [{ opacity: 0, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'none' }], { duration: 280 });
+        }
+      }, 320);
+    if (old) srcAnimate(old, [{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).finished.then(swap, swap);
+    else swap();
+  });
 }
 
 function srcDelete(model, key, card, list) {

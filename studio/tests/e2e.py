@@ -6648,6 +6648,294 @@ def test_picker_keyboard_navigation(app):
     app.wait("!document.querySelector('.fp-back') && window.__picked === null", 10, "Escape to cancel")
 
 
+GAP_STYLES = ("apa", "mla", "harvard", "chicago", "chicago-notes", "ieee")
+GAP_SOURCES = {
+    "book": {
+        "type": "book",
+        "author": "Allen, Robert C.",
+        "year": "2009",
+        "title": "The British Industrial Revolution",
+        "publisher": "Cambridge University Press",
+    },
+    "article": {
+        "type": "article",
+        "author": "Crafts, Nicholas",
+        "year": "2004",
+        "title": "Steam as a General Purpose Technology",
+        "journal": "The Economic Journal",
+        "volume": "114",
+        "pages": "338-351",
+    },
+    "website": {
+        "type": "website",
+        "author": "{BBC}",
+        "date": "2020-05-01",
+        "title": "Steam Power",
+        "site": "BBC History",
+        "url": "https://www.bbc.co.uk/history/steam",
+        "accessed": "2024-01-02",
+    },
+    "video": {
+        "type": "video",
+        "author": "{Royal Institution}",
+        "date": "2019-03-04",
+        "title": "How Steam Engines Work",
+        "site": "YouTube",
+        "url": "https://youtu.be/steam",
+        "accessed": "2024-01-02",
+    },
+    "chapter": {
+        "type": "chapter",
+        "author": "Berg, Maxine",
+        "year": "1994",
+        "title": "Factories and Workshops",
+        "book": "The Age of Manufactures",
+        "publisher": "Routledge",
+        "pages": "3-30",
+    },
+    "newspaper": {"type": "newspaper", "author": "Smith, John", "date": "1850-03-04", "title": "The Mills at Night", "newspaper": "The Times"},
+}
+GAP_CASES = [
+    ("book", ("publisher",), "has no publisher", GAP_STYLES),
+    ("book", ("year",), "has no year", GAP_STYLES),
+    ("book", ("author",), "has no author", GAP_STYLES),
+    ("book", ("title",), "has no title", GAP_STYLES),
+    ("article", ("journal",), "has no journal", GAP_STYLES),
+    ("article", ("volume", "pages"), "has no volume or pages", GAP_STYLES),
+    ("website", ("url",), "has no link", GAP_STYLES),
+    ("website", ("accessed",), "has no access date", ("mla", "harvard", "ieee")),
+    ("website", ("date",), "has no date", ("apa", "mla", "harvard", "chicago", "chicago-notes")),
+    ("video", ("url",), "has no link", GAP_STYLES),
+    ("video", ("accessed",), "has no access date", ("mla", "harvard", "ieee")),
+    ("chapter", ("publisher",), "has no publisher", GAP_STYLES),
+    ("chapter", ("book",), "has no book title", GAP_STYLES),
+    ("newspaper", ("newspaper",), "has no newspaper", GAP_STYLES),
+]
+
+
+def gap_findings(style, fields, cited=True):
+    import contextlib
+    import io
+
+    from lib import checks
+
+    entry = "\n".join(f"{name}: {value}" for name, value in fields.items())
+    text = "Steam changed the towns" + (" [@s1]." if cited else ".")
+    src = f"title: T\ncitations: {style}\n---\n\n# Introduction\n\n{text}\n\n# References\n\n:::bibliography\nall: yes\n:::\n\n:::sources\n@s1\n{entry}\n:::\n"
+    with contextlib.redirect_stdout(io.StringIO()):
+        found = checks.run(Path("gaps.txt"), src)["findings"]
+    line = src.splitlines().index("@s1") + 1
+    return [item for item in found if " has no " in item["text"]], line
+
+
+def test_cited_sources_missing_details_get_one_warning():
+    for style in GAP_STYLES:
+        for kind, fields in GAP_SOURCES.items():
+            found, _ = gap_findings(style, fields)
+            check(not found, f"a complete {kind} should pass in {style}: {found}")
+    for kind, gone, words, styles in GAP_CASES:
+        fields = {name: value for name, value in GAP_SOURCES[kind].items() if name not in gone}
+        for style in GAP_STYLES:
+            found, line = gap_findings(style, fields)
+            if style in styles:
+                check(len(found) == 1, f"a {kind} without {'/'.join(gone)} should get exactly one warning in {style}: {found}")
+                check(found[0]["level"] == "warn" and words in found[0]["text"], f"the {kind} warning should say '{words}' in {style}: {found[0]}")
+                check(found[0]["line"] == line, f"the {kind} warning should point at the source line {line} in {style}: {found[0]}")
+                check("—" not in found[0]["text"], f"no em dash in warnings: {found[0]}")
+            else:
+                check(not found, f"{style} does not print {'/'.join(gone)} for a {kind}, so no warning: {found}")
+
+
+def test_source_gaps_join_and_skip_uncited():
+    bare = {"type": "book", "title": "Industry and Empire"}
+    found, _ = gap_findings("apa", bare)
+    check(len(found) == 1, f"several missing fields still make one warning: {found}")
+    check(found[0]["text"] == "“Industry and Empire” has no author, year or publisher", f"the warning should name every missing field: {found[0]['text']}")
+    found, _ = gap_findings("mla", {"type": "article", "author": "Crafts, Nicholas", "year": "2004", "title": "Steam"})
+    check([item["text"] for item in found] == ["Crafts 2004 has no journal, volume or pages"], f"article fields should read naturally: {found}")
+    found, _ = gap_findings("apa", bare, cited=False)
+    check(not found, f"a source that is never cited should not be checked for details: {found}")
+    import build
+    from lib.parse import compile_text
+
+    src = "title: T\n---\n\n# A\n\nText [@a1] and [@b2].\n\n# References\n\n:::bibliography\n:::\n\n:::sources\n@a1\ntype: book\nauthor: Allen, R\nyear: 2009\ntitle: X\n\n@b2\ntype: book\nauthor: Ball, S\nyear: 2010\ntitle: Y\npublisher: P\n:::\n"
+    compiler, _, _, _, _ = compile_text(Path("t.txt"), src, True)
+    gaps = build.source_gaps(compiler)
+    check(gaps == {"a1": [{"label": "publisher", "slots": ["publisher"]}]}, f"the app should get the same gaps with the fields to fill: {gaps}")
+
+
+def test_incomplete_source_is_marked_and_filled_in_place(app):
+    app.fresh()
+    text = app.essay.read_text(encoding="utf-8")
+    entry = "@allen2009\ntype: book\nauthor: Allen, Robert C.\ntitle: The British Industrial Revolution in Global Perspective\nyear: 2009\npublisher: Cambridge University Press\n"
+    check(entry in text.replace("\r\n", "\n"), "the demo should have the Allen source")
+    app.essay.write_text(text.replace("\r\n", "\n").replace(entry, entry.replace("publisher: Cambridge University Press\n", "")), encoding="utf-8")
+    app.js("openPath(" + json.dumps(str(app.essay)) + ")")
+    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && !S.source.includes('Global Perspective\\nyear: 2009\\npublisher')", 20, "the edited essay")
+    app.settled(60)
+    check(
+        app.js("JSON.stringify(S.sourceGaps)") == '{"allen2009":[{"label":"publisher","slots":["publisher"]}]}',
+        f"only the incomplete source should have gaps: {app.js('JSON.stringify(S.sourceGaps)')}",
+    )
+    app.js("checkOpen()")
+    app.wait("!!document.querySelector('#checkSheet .check-row')", 30, "the Check results")
+    rows = app.js("[...document.querySelectorAll('#checkSheet .check-row')].map((row) => row.textContent)")
+    check(any("Allen 2009 has no publisher" in row for row in rows), f"Check should warn about the missing publisher: {rows}")
+    app.js("document.querySelector('#checkSheet .check-head-tools .round:last-child').click()")
+    time.sleep(0.6)
+    open_sources(app)
+    marks = app.js("[...document.querySelectorAll('#panel .srcs-gap-mark')].map((mark) => [mark.closest('.srcs-card').dataset.key, mark.textContent])")
+    check(marks == [["allen2009", "No publisher"]], f"only the incomplete card should be marked: {marks}")
+    press(app, "#panel .srcs-card[data-key=allen2009] .srcs-gap-mark")
+    app.wait("!!document.querySelector('#panel .srcs-card[data-key=allen2009].editing .srcs-fill input[data-name=publisher]')", 5, "the fill field")
+    time.sleep(0.5)
+    check(app.js("document.activeElement && document.activeElement.dataset.name") == "publisher", "the missing field should take the focus")
+    app.browser.type("Cambridge University Press")
+    app.browser.key("Enter")
+    app.wait("S.source.includes('year: 2009\\npublisher: Cambridge University Press')", 10, "the publisher to be written")
+    check(
+        app.js("S.source").replace("\r\n", "\n").count("Cambridge University Press") == text.replace("\r\n", "\n").count("Cambridge University Press"),
+        "only the publisher line should come back",
+    )
+    app.wait("!document.querySelector('#panel .srcs-gap')", 10, "the marker to go")
+    app.settled(60)
+    check(app.js("JSON.stringify(S.sourceGaps)") == "{}", f"no gaps should be left: {app.js('JSON.stringify(S.sourceGaps)')}")
+    words = app.js("document.querySelector('#panel').innerText")
+    check("—" not in words, "no em dash in the panel")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+BREAK_WORDS = "steam engines moved water from deep mines while canals carried coal to growing towns and mills hired families who left farms for wages that rose slowly across the decades".split()
+
+
+def page_break_essay(start=440, step=12, count=14):
+    parts = ["title: Page break notes", "citations: chicago-notes", "cover: no", "contents: yes", "section-breaks: yes", "---", ""]
+    sources = []
+    for k in range(count):
+        filler = " ".join(BREAK_WORDS[(k + n) % len(BREAK_WORDS)] for n in range(start + k * step))
+        parts += [f"# Breakpoint {chr(65 + k)}", "", f"{filler.capitalize()} and this closes with Anchor{k:02d}.[@long{k:02d}]", ""]
+        sources += [
+            f"@long{k:02d}",
+            "type: book",
+            "author: Whitcombe, Harriet; Okonkwo, Daniel; Lindqvist, Maya",
+            "year: 2019",
+            f"title: Opening{k:02d} Coal, Credit and the Long Nineteenth Century: Labour, Migration and the Making of the Industrial City in Britain and Its Empire Closing{k:02d}",
+            "publisher: Cambridge University Press",
+            "city: Cambridge",
+            "",
+        ]
+    parts += ["# Bibliography", "", ":::bibliography", ":::", "", ":::sources", *sources, ":::", ""]
+    return "\n".join(parts)
+
+
+def page_break_facts(pdf):
+    import pymupdf
+
+    facts = {"anchor": {}, "open": {}, "close": {}, "heads": {}, "contents": {}, "footer": {}, "pages": 0}
+    with pymupdf.open(pdf) as doc:
+        facts["pages"] = len(doc)
+        for index, page in enumerate(doc):
+            words = page.get_text("words")
+            rows = {}
+            for word in words:
+                for name, pattern in (("anchor", r"Anchor(\d\d)"), ("open", r"Opening(\d\d)"), ("close", r"Closing(\d\d)")):
+                    found = re.match(pattern, word[4])
+                    if found:
+                        facts[name].setdefault(int(found.group(1)), (index, word[1], word[3]))
+                rows.setdefault(round(word[3] / 2), []).append(word)
+            for row in rows.values():
+                text = " ".join(word[4] for word in sorted(row, key=lambda word: word[0]))
+                listed = re.search(r"Breakpoint ([A-Z])[ .]*\.\s*(\d+)$", text)
+                if listed:
+                    facts["contents"][listed.group(1)] = int(listed.group(2))
+                elif re.fullmatch(r"(\d+\.?\s+)?Breakpoint [A-Z]", text):
+                    facts["heads"].setdefault(text[-1], index)
+            bottom = [word for word in words if word[1] > page.rect.height - 60 and re.fullmatch(r"\d+", word[4])]
+            if bottom:
+                facts["footer"][index] = int(bottom[-1][4])
+    return facts
+
+
+def check_page_break_facts(facts, count=14):
+    letters = [chr(65 + k) for k in range(count)]
+    check(
+        sorted(facts["anchor"]) == list(range(count)) and sorted(facts["heads"]) == letters,
+        f"every section and note mark should print: {facts['anchor']} {facts['heads']}",
+    )
+    for k in range(count):
+        mark, opens, closes = facts["anchor"][k], facts["open"].get(k), facts["close"].get(k)
+        check(opens and closes, f"footnote {k + 1} is missing")
+        check(
+            opens[0] == closes[0] == mark[0],
+            f"footnote {k + 1} should sit whole on page {mark[0] + 1} with its mark, found it on pages {opens[0] + 1} to {closes[0] + 1}",
+        )
+        check(opens[1] > mark[2], f"footnote {k + 1} should sit below its mark")
+    split = [k for k in range(count) if facts["anchor"][k][0] > facts["heads"][letters[k]]]
+    edge = [k for k in range(count - 1) if k not in split and k + 1 in split]
+    check(split and edge, f"the test should hit a note mark right before a page break and one just after it: split {split}")
+    check(sorted(facts["contents"]) == letters, f"the contents should list every section: {facts['contents']}")
+    for letter in letters:
+        page = facts["heads"][letter]
+        check(
+            facts["contents"][letter] == facts["footer"].get(page),
+            f"the contents says Breakpoint {letter} is on page {facts['contents'][letter]}, but it prints on page {facts['footer'].get(page)}",
+        )
+
+
+def test_long_footnote_at_a_page_break_stays_with_its_mark():
+    folder = Path(tempfile.mkdtemp(prefix="eb-pagebreak-"))
+    try:
+        (folder / "notes.txt").write_text(page_break_essay(), encoding="utf-8")
+        done = subprocess.run(
+            [sys.executable, str(ROOT / "engine" / "build.py"), str(folder / "notes.txt")], capture_output=True, text=True, encoding="utf-8", timeout=600
+        )
+        check(done.returncode == 0, f"the essay should build: {done.stdout[-300:]}{done.stderr[-300:]}")
+        check("footnote may sit" not in done.stdout, f"no footnote should be left on the wrong page: {done.stdout[-300:]}")
+        check_page_break_facts(page_break_facts(next(folder.glob("*.pdf"))))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_long_footnote_at_a_page_break_lines_up_with_the_export(app):
+    app.fresh()
+    app.essay.write_text(page_break_essay(), encoding="utf-8")
+    app.js("openPath(" + json.dumps(str(app.essay)) + ")")
+    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Anchor13')", 30, "the page break essay")
+    app.settled(240)
+    wrong = [item for item in app.js(PAGE_STARTS) if abs(item[1]) > 2]
+    check(not wrong, f"Write view pages should start where the PDF starts them: {wrong}")
+    shown = app.js("""(() => {
+  const out = { heads: {}, anchors: {}, pages: S.pages.length };
+  let k = 0;
+  FLOW.editor.state.doc.forEach((node) => {
+    if (!flowNodeLines(node).length) return;
+    const rects = FLOW.lastRects[k] || [];
+    k += 1;
+    if (!rects.length) return;
+    const text = node.textContent;
+    const head = node.type.name === 'heading' && text.match(/^Breakpoint ([A-Z])$/);
+    if (head) out.heads[head[1]] = rects[0].page;
+    const mark = text.match(/Anchor(\\d\\d)\\.\\s*$/) || text.match(/Anchor(\\d\\d)/);
+    if (node.type.name === 'paragraph' && mark) out.anchors[Number(mark[1])] = rects[rects.length - 1].page;
+  });
+  return out;
+})()""")
+    target = app.temp / "page-break.pdf"
+    answer = app.js("api('/api/export')")
+    check(answer and answer.get("name"), f"export should work: {answer}")
+    app.js(f"api('/api/copy_export', {{ name: {json.dumps(answer['name'])}, path: {json.dumps(str(target))} }})")
+    facts = page_break_facts(target)
+    check_page_break_facts(facts)
+    check(shown["pages"] == facts["pages"], f"Write view shows {shown['pages']} pages but the PDF has {facts['pages']}")
+    check(shown["heads"] == facts["heads"], f"each section should start on the same page in Write view and the PDF: {shown['heads']} vs {facts['heads']}")
+    exported = {k: value[0] for k, value in facts["anchor"].items()}
+    check(
+        {int(k): v for k, v in shown["anchors"].items()} == exported,
+        f"each note mark should end on the same page in Write view and the PDF: {shown['anchors']} vs {exported}",
+    )
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
 APP_TESTS = [
     test_opens_in_write_view,
     test_tabs_keep_notes_out_and_pages_right,
@@ -6823,6 +7111,14 @@ APP_TESTS = [
     test_block_panels_have_no_raw_fields_or_content_text,
 ]
 ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_callout_titles_print_and_old_boxes_stay]
+
+
+ENGINE_TESTS += [
+    test_cited_sources_missing_details_get_one_warning,
+    test_source_gaps_join_and_skip_uncited,
+    test_long_footnote_at_a_page_break_stays_with_its_mark,
+]
+APP_TESTS += [test_incomplete_source_is_marked_and_filled_in_place, test_long_footnote_at_a_page_break_lines_up_with_the_export]
 
 
 def main():

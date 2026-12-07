@@ -2,7 +2,8 @@ import json
 import re
 from pathlib import Path
 
-from .kits.bib import group_items
+from . import citations
+from .kits.bib import group_items, source_gaps
 from .parse import COMMENT, DIRECTIVE, END_WORDS, HEADING, NO_BODY, Compiler
 from .util import Report
 
@@ -1159,6 +1160,12 @@ def run(path, source, pages=None, task=None, extra=None):
                 bad += 1
     if cites and not bad:
         add("ok", "Every citation has a source")
+    thin = 0
+    for key, missing in source_gaps(compiler).items():
+        add("warn", citations.gap_text(entries[key], missing), find_line(lines, rf"^\s*@{re.escape(key)}\s*:?\s*$"))
+        thin += 1
+    if used and not thin:
+        add("ok", "Every source has its details")
     if entries and not getattr(compiler, "bib_all", False):
         spare = [key for key in entries if key not in used]
         for key in spare:
