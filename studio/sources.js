@@ -1658,15 +1658,17 @@ function closeSourcePeek(instant = false) {
   PEEK.uses = null;
   PEEK.seq += 1;
   document.documentElement.classList.remove('sview-on');
-  const done = () => {
+  if (instant) {
     root.remove();
     back.remove();
-  };
-  if (instant) return done();
+    return;
+  }
   const rect = srcViewOrigin(PEEK.key, PEEK.from);
   [...root.children].forEach((child) => srcAnimate(child, [{ opacity: 1 }, { opacity: 0 }], { duration: 130, fill: 'forwards' }));
-  srcAnimate(back, [{ opacity: 1 }, { opacity: 0 }], { duration: 360, easing: 'ease', fill: 'forwards' });
+  const gone = () => back.remove();
+  srcAnimate(back, [{ opacity: 1 }, { opacity: 0 }], { duration: 360, easing: 'ease', fill: 'forwards' }).finished.then(gone, gone);
   root.classList.add('leaving');
+  const done = () => root.remove();
   srcViewFlip(root, rect, true).finished.then(done, done);
   const card = document.querySelector(`#panel .srcs-card[data-key="${CSS.escape(PEEK.key)}"]`);
   if (card && rect)

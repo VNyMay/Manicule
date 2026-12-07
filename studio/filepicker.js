@@ -382,10 +382,11 @@ function fpGrow(origin) {
 function fpShrink(root, sheet, origin, done) {
   const calm = fpCalm() || !sheet.animate;
   const fade = root.animate ? root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: calm ? 140 : 300, easing: 'ease-in', fill: 'forwards' }) : null;
+  const after = (ms) => (fade ? fade.finished.then(done, done) : setTimeout(done, ms));
   const target = origin && origin.el && origin.el.isConnected && origin.el.getClientRects().length ? origin.el.getBoundingClientRect() : null;
   if (calm || !target) {
     if (!calm) sheet.animate([{ transform: 'none' }, { transform: 'scale(0.97)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
-    setTimeout(done, calm ? 150 : 210);
+    after(calm ? 150 : 210);
     return;
   }
   const to = sheet.getBoundingClientRect();
@@ -393,7 +394,7 @@ function fpShrink(root, sheet, origin, done) {
   const inset = `inset(${(target.top - to.top) / k}px ${(to.right - target.right) / k}px ${(to.bottom - target.bottom) / k}px ${(target.left - to.left) / k}px round ${Math.min(target.height / k / 2, 14)}px)`;
   if (fade) fade.effect.updateTiming({ duration: 340, delay: 40 });
   sheet.animate([{ clipPath: 'inset(0px 0px 0px 0px round 20px)', opacity: 1 }, { clipPath: inset, opacity: 0.2 }], { duration: 340, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' });
-  setTimeout(done, 350);
+  after(350);
 }
 
 function fpDone(result, quick = false) {

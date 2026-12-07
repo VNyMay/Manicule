@@ -6319,6 +6319,168 @@ def test_nested_lists_have_one_hover_and_one_selected_box(app):
     check(not bad, f"lists with stacked or offset highlights: {bad}")
 
 
+DIM_PROBE = """(() => {
+  const W = innerWidth;
+  const H = innerHeight;
+  const spots = [[W / 2, H / 2], [2, 2], [W / 2, 2], [W - 3, 2], [2, 30], [W / 2, 30], [W - 3, 30], [2, 58], [W - 3, 58], [2, H / 2], [W - 3, H / 2], [2, H - 3], [W / 2, H - 3], [W - 3, H - 3]];
+  const chain = (el) => {
+    let value = 1;
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) value *= parseFloat(getComputedStyle(node).opacity);
+    return value;
+  };
+  const alphaOf = (color) => {
+    const parts = color.match(/[\\d.]+/g) || [];
+    return parts.length >= 4 ? parseFloat(parts[3]) : parts.length === 3 ? 1 : 0;
+  };
+  const dimOf = (el) => {
+    const style = getComputedStyle(el);
+    if (style.position !== 'fixed' || style.display === 'none' || ![style.top, style.left, style.right, style.bottom].every((v) => v === '0px')) return null;
+    const a = alphaOf(style.backgroundColor);
+    if (!a || a >= 0.9) return null;
+    return { el, strength: a * chain(el), box: el.getBoundingClientRect() };
+  };
+  const dims = () => [...document.body.children].map(dimOf).filter(Boolean);
+  if (!window.__dimRemove) {
+    window.__dimRemove = Element.prototype.remove;
+    Element.prototype.remove = function () {
+      const run = window.__dim && window.__dim.run;
+      if (run && this.parentElement === document.body) {
+        const dim = dimOf(this);
+        if (dim) run.removed.push(Math.round(dim.strength * 1000) / 1000);
+      }
+      return window.__dimRemove.call(this);
+    };
+    const calm = document.createElement('style');
+    calm.textContent = '* { backdrop-filter: none !important; }';
+    document.head.append(calm);
+  }
+  const sample = () => {
+    const list = dims();
+    const cover = spots.map(([x, y]) => {
+      let clear = 1;
+      list.forEach((d) => {
+        if (x >= d.box.left && x <= d.box.right && y >= d.box.top && y <= d.box.bottom) clear *= 1 - d.strength;
+      });
+      return Math.round((1 - clear) * 1000) / 1000;
+    });
+    const above = list.length ? spots.slice(1, 7).map(([x, y]) => document.elementFromPoint(x, y)).filter((top) => top && !list.some((d) => d.el.contains(top))).map((top) => (top.id ? '#' + top.id : top.tagName.toLowerCase() + '.' + String(top.className).split(' ')[0])) : [];
+    return { cover, above, count: list.length };
+  };
+  window.__dim = {
+    start(count) {
+      const run = { frames: [], removed: [], done: false };
+      window.__dim.run = run;
+      const tick = () => {
+        run.frames.push(sample());
+        if (run.frames.length >= count) run.done = true;
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return 1;
+    },
+  };
+  return 1;
+})()"""
+
+DIM_SPOTS = ["centre", "top left", "top", "top right", "title bar left", "title bar", "title bar right", "under the bar left", "under the bar right", "left", "right", "bottom left", "bottom", "bottom right"]
+
+CANCEL = "[...document.querySelectorAll('.fp-back button')].find((b) => b.textContent.trim() === 'Cancel').click()"
+
+DIM_SHEETS = [
+    ("File picker from Home, Escape", "home", "home picker", ESC),
+    ("File picker from Home, Cancel", "home", "home picker", CANCEL),
+    ("File picker from Home, backdrop", "home", "home picker", {"click": (6, 400)}),
+    ("File picker, choose a file", "essay", "image picker", "document.querySelector('.fp-back .fp-go').click()"),
+    ("File picker, Escape", "essay", "image picker", ESC),
+    ("Search actions", "essay", "cmdOpen()", ESC),
+    ("Help sheet", "essay", "helpOpen()", tap("#helpSheet .keys-head .round")),
+    ("Keyboard shortcuts", "essay", "flowShortcuts()", ESC),
+    ("Word count sheet", "essay", "flowStats()", {"click": (6, 400)}),
+    ("Report a problem", "essay", "reportOpen()", tap("#reportSheet .keys-head .round")),
+    ("What's new", "essay", "UPDATE.info = { current: 'x', news: { version: 'x', items: [['A', 'B']] } }; whatsNew(true)", ESC),
+    ("Save as template", "essay", "saveAsTemplate()", tap("#templateSheet .keys-head .round")),
+    ("Welcome", "essay", "welcomeSheet()", "welcomeClose()"),
+    ("Sources lookup", "essay", "openSourceLookup()", ESC),
+    ("Help view", "essay", "openHelpView(TEMPLATES.find((t) => t.id === 'table'), 'What', 'How')", ESC),
+    ("Source reader", "essay", "openSourcePeek('hobsbawm1968')", ESC),
+    ("Source reader, backdrop", "essay", "openSourcePeek('hobsbawm1968')", {"click": (6, 400)}),
+]
+
+
+def dim_act(app, action):
+    if action == "home picker":
+        app.js("(() => { const tile = document.querySelector('#startTiles .home-tile'); tile.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); document.querySelector('#openEssay').click(); })(); 0")
+    elif action == "image picker":
+        app.js("chooseFiles({ accept: 'image/*', purpose: 'image' }).then(() => {}); 0")
+    elif isinstance(action, str):
+        app.js(f"(() => {{ {action}; }})(); 0")
+    elif "key" in action:
+        app.browser.key(action["key"])
+    else:
+        app.browser.click(*action["click"])
+
+
+def dim_verdict(run, mode):
+    frames = run["frames"]
+    centre = [frame["cover"][0] for frame in frames]
+    for i, frame in enumerate(frames):
+        gaps = [(centre[i] - value, DIM_SPOTS[k]) for k, value in enumerate(frame["cover"]) if centre[i] - value > 0.02]
+        if gaps:
+            return f"frame {i} leaves the {max(gaps)[1]} {max(gaps)[0]:.2f} less dimmed than the centre"
+    late = [value for value in run["removed"] if value > 0.01]
+    if late:
+        return f"the dim was removed at {late[0]} instead of fading to nothing"
+    if max(centre) < 0.05:
+        return "no dim seen"
+    for i in range(1, len(centre)):
+        if mode == "open" and centre[i] < centre[i - 1] - 0.01:
+            return f"the dim lightened while opening at frame {i}: {centre[i - 1]} to {centre[i]}"
+        if mode == "close" and centre[i] > centre[i - 1] + 0.01:
+            return f"the dim came back while closing at frame {i}: {centre[i - 1]} to {centre[i]}"
+    if mode == "open" and frames[-1]["above"]:
+        return f"drawn above the dim: {frames[-1]['above']}"
+    if mode == "close" and frames[-1]["count"]:
+        return f"still dimmed after {len(frames)} frames: {centre[-1]}"
+    return ""
+
+
+def test_every_dim_covers_the_window_and_fades_once(app):
+    bad = []
+    context = None
+    for name, where, opener, closer in DIM_SHEETS:
+        if where != context:
+            app.fresh()
+            if where == "home":
+                home_open(app)
+                folder = picker_fixture(app)
+                app.js(f"localStorage.setItem('studio.pick.essay', {json.dumps(str(folder))}); 0")
+            else:
+                folder = picker_fixture(app)
+                app.js(f"localStorage.setItem('studio.pick.image', {json.dumps(str(folder))}); 0")
+            context = where
+        app.js(DIM_PROBE)
+        app.js("__dim.start(50)")
+        dim_act(app, opener)
+        app.wait("__dim.run.done", 10, f"{name} open frames")
+        opened = app.js("__dim.run")
+        if "picker" in opener:
+            app.wait("document.querySelectorAll('.fp-back .fp-card').length > 0", 15, "the picker to list the folder")
+            if opener == "image picker":
+                picker_card(app, "blue sky.png")
+        time.sleep(0.6)
+        app.js("__dim.start(60)")
+        dim_act(app, closer)
+        app.wait("__dim.run.done", 10, f"{name} close frames")
+        closed = app.js("__dim.run")
+        for mode, run in (("open", opened), ("close", closed)):
+            why = dim_verdict(run, mode)
+            if why:
+                bad.append(f"{name} {mode}: {why}")
+        app.js("document.querySelectorAll('.fp-back, .keys-back, .cmd-back, .src-back, .help-view, .sview, .sview-back').forEach((n) => n.remove()); document.documentElement.classList.remove('fp-open', 'sview-on'); FP.node = null; PEEK.root = null; 0")
+        time.sleep(0.3)
+    check(not bad, f"dims that uncover or flicker: {bad}")
+
+
 SNAP_PROPS = ["transform", "translate", "scale", "rotate", "box-shadow", "opacity", "background-color", "color", "border-top-color", "filter"]
 
 SNAP_MARK = """(() => {
@@ -7042,6 +7204,7 @@ APP_TESTS = [
     test_every_dropdown_grows_from_its_anchor,
     test_icon_buttons_are_centred,
     test_nested_lists_have_one_hover_and_one_selected_box,
+    test_every_dim_covers_the_window_and_fades_once,
     test_hover_and_press_never_snap,
     test_nothing_stays_frozen_after_transitions,
     test_light_never_outlives_its_target,

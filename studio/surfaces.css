@@ -138,6 +138,10 @@
   animation: fade-out 170ms var(--ease-in) forwards !important;
 }
 
+.fp-back.leaving {
+  animation: none !important;
+}
+
 .keys-back.leaving .keys-card,
 .cmd-back.leaving .cmd-box,
 .src-back.leaving .src-box,
