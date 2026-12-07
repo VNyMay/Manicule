@@ -1227,12 +1227,14 @@ function thinkSave() {
   THINK.timer = setTimeout(thinkFlush, 400);
 }
 
-function thinkFlush() {
+function thinkFlush(leaving = null) {
   clearTimeout(THINK.timer);
   const pending = THINK.pending;
   THINK.pending = null;
   if (!pending) return Promise.resolve();
-  return fetch('/api/board_save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pending), keepalive: true }).catch(() => null);
+  const body = JSON.stringify(pending);
+  const keepalive = Boolean(leaving && leaving.type === 'pagehide') && new TextEncoder().encode(body).length < 16000;
+  return fetch('/api/board_save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive }).catch(() => null);
 }
 
 async function thinkLoad() {

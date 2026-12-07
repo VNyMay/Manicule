@@ -243,7 +243,8 @@ async function saveNow() {
 
 function saveOnLeave() {
   if (!S.name || S.source === savedSource) return;
-  navigator.sendBeacon('/api/save', new Blob([JSON.stringify({ source: S.source, leaving: true, stamp: saveStamp(), path: S.path })], { type: 'application/json' }));
+  const body = JSON.stringify({ source: S.source, leaving: true, stamp: saveStamp(), path: S.path });
+  if (!navigator.sendBeacon('/api/save', new Blob([body], { type: 'application/json' }))) fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
 }
 
 function schedule(delay = 700) {

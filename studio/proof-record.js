@@ -28,7 +28,7 @@ function proofSend(kind, delta = 0, detail = null) {
 function proofBeacon(kind, delta = 0) {
   if (!PR.path || !PR.started) return;
   const body = JSON.stringify({ kind, words: proofWords(), delta, detail: null, path: PR.path });
-  navigator.sendBeacon('/api/record_event', new Blob([body], { type: 'application/json' }));
+  if (!navigator.sendBeacon('/api/record_event', new Blob([body], { type: 'application/json' }))) fetch('/api/record_event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
 }
 
 function proofTake() {

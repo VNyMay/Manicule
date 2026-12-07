@@ -6,14 +6,16 @@
   const set = Storage.prototype.setItem;
   const remove = Storage.prototype.removeItem;
   let timer = 0;
-  const send = () => {
+  const send = (leaving = false) => {
     timer = 0;
     const out = {};
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
       if (key.startsWith('studio.')) out[key] = localStorage.getItem(key);
     }
-    fetch('/api/prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out), keepalive: true }).catch(() => null);
+    const body = JSON.stringify(out);
+    const keepalive = leaving === true && new TextEncoder().encode(body).length < 16000;
+    fetch('/api/prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive }).catch(() => null);
   };
   const push = () => {
     clearTimeout(timer);
@@ -22,7 +24,7 @@
   const flush = () => {
     if (!timer) return;
     clearTimeout(timer);
-    send();
+    send(true);
   };
   window.addEventListener('pagehide', flush);
   window.addEventListener('beforeunload', flush);
