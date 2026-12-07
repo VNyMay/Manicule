@@ -5675,6 +5675,8 @@ def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
     app.js("goHome()")
     app.wait("document.documentElement.classList.contains('home') && !!document.querySelector('#newEssay')", 10, "Home")
     time.sleep(1.2)
+    app.js("document.querySelector('#newEssay').scrollIntoView({ block: 'center', behavior: 'instant' }); 0")
+    time.sleep(0.4)
     press_edge("#newEssay")
     app.wait("galleryOpen()", 10, "the template gallery")
     app.js("closeGallery(); 0")
@@ -8889,13 +8891,14 @@ def test_files_opening_an_essay_lands_in_write(app):
 def test_files_drag_rests_on_a_folder_to_open_it(app):
     app.fresh()
     home_open(app)
-    box = app.essays / "Box"
-    loose = app.essays / "Loose page.txt"
-    box.mkdir(exist_ok=True)
+    bench = app.essays / "Drag bench"
+    box = bench / "Box"
+    loose = bench / "Loose page.txt"
+    box.mkdir(parents=True, exist_ok=True)
     loose.write_text("title: Loose page\n---\n\n# One\n\nWords.\n", encoding="utf-8")
     try:
         files_open(app)
-        files_go(app, app.essays)
+        files_go(app, bench)
         start = files_point(app, "Loose page")
         end = files_point(app, "Box")
         files_mouse(app, "mouseMoved", *start)
@@ -8912,7 +8915,7 @@ def test_files_drag_rests_on_a_folder_to_open_it(app):
         app.wait("!document.querySelector('.fv-ghost') && FV.cards.some((card) => card.dataset.path.endsWith('Loose page.txt'))", 10, "the essay to show in its new folder")
         files_close(app)
     finally:
-        files_cleanup(app, box, loose)
+        files_cleanup(app, bench)
 
 
 def picker_only_files(app):
@@ -8965,6 +8968,26 @@ def test_files_opens_and_closes_with_motion(app):
     check(not bad, f"Files without motion: {bad}")
 
 
+def test_prefs_still_save_when_they_grow_large(app):
+    app.fresh()
+    prefs = app.data / "prefs.json"
+
+    def saved(key):
+        try:
+            return json.loads(prefs.read_text(encoding="utf-8")).get(key)
+        except (OSError, ValueError):
+            return None
+
+    try:
+        for size in (1000, 90000):
+            app.js(f"localStorage.setItem('studio.test-bulk', 'x'.repeat({size})); localStorage.setItem('studio.test-mark', '{size}'); 0")
+            files_disk(lambda: saved("studio.test-mark") == str(size), f"prefs of about {size // 1000} kB to reach the server")
+            check(len(saved("studio.test-bulk") or "") == size, f"the whole {size}-character pref should be saved")
+    finally:
+        app.js("localStorage.removeItem('studio.test-bulk'); localStorage.removeItem('studio.test-mark'); 0")
+        time.sleep(0.6)
+
+
 FILES_TESTS = [
     test_files_opens_from_home_and_write_by_key_and_button,
     test_files_changes_structure_and_keeps_recents_and_prefs,
@@ -8976,6 +8999,7 @@ FILES_TESTS = [
     test_files_opens_and_closes_with_motion,
 ]
 APP_TESTS += FILES_TESTS
+APP_TESTS += [test_prefs_still_save_when_they_grow_large]
 
 
 ENGINE_TESTS += [
