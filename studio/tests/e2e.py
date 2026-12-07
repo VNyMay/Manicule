@@ -168,13 +168,36 @@ class App:
                 time.sleep(0.25)
         self.browser = Browser()
         try:
-            self.browser.start(APP_WINDOW_FLAGS)
-            self.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
-            motion = os.environ.get("E2E_MOTION", "no-preference")
-            self.browser.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": motion}]})
+            self.launch()
         except Exception:
             self.close()
             raise
+
+    def launch(self):
+        self.browser.stop()
+        self.browser.events.clear()
+        self.browser.start(APP_WINDOW_FLAGS)
+        self.browser.send("Inspector.enable")
+        self.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+        motion = os.environ.get("E2E_MOTION", "no-preference")
+        self.browser.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": motion}]})
+
+    def healthy(self):
+        if not self.browser.alive():
+            return False
+        try:
+            targets = self.browser.send("Target.getTargets", session=False)["targetInfos"]
+        except Exception:
+            return False
+        if "Inspector.targetCrashed" in self.browser.events or "Inspector.detached" in self.browser.events:
+            return False
+        return any(target.get("attached") and target.get("type") == "page" for target in targets)
+
+    def recover(self):
+        if self.healthy():
+            return False
+        self.launch()
+        return True
 
     def reset_essay(self):
         for attempt in range(40):
@@ -207,7 +230,12 @@ class App:
         time.sleep(0.6)
 
     def fresh(self, view="write", keep_where=False):
-        self.browser.go("about:blank")
+        self.recover()
+        try:
+            self.browser.go("about:blank")
+        except Exception:
+            self.launch()
+            self.browser.go("about:blank")
         time.sleep(0.5)
         self.reset_essay()
         self.browser.go(self.url)
@@ -8443,6 +8471,7 @@ def main():
                 if test in APP_TESTS:
                     app = app or App()
                     test(app)
+                    check(app.healthy(), "the test browser died during this test")
                 else:
                     test()
                 print(f"  pass  {test.__name__[5:]}  ({time.time() - began:.1f}s)")
@@ -8450,7 +8479,13 @@ def main():
                 failed.append(test.__name__)
                 detail = str(error) if isinstance(error, AssertionError) else traceback.format_exc(limit=3)
                 print(f"  FAIL  {test.__name__[5:]}  {detail}")
-                if app is not None and test in APP_TESTS:
+                if app is not None and test in APP_TESTS and not app.healthy():
+                    print("        the test browser died during this test; starting a new one")
+                    try:
+                        app.launch()
+                    except Exception:
+                        print(f"        the new browser did not start: {traceback.format_exc(limit=2)}")
+                elif app is not None and test in APP_TESTS:
                     try:
                         noted = app.js("typeof REPORT !== 'undefined' ? REPORT.errors : []")
                         for item in noted or []:
