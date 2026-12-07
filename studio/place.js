@@ -285,10 +285,12 @@ function startMarquee(event) {
     paintMultiHits();
     paintMultiBar();
   };
-  const edge = () => {
-    const step = edgeStep(scroll, last.clientY, 48);
+  let edgeAt = 0;
+  const edge = (now = performance.now()) => {
+    const step = edgeStep(scroll, last.clientY, 48, edgeAt ? Math.max(1, Math.min(32, now - edgeAt)) : 1);
+    edgeAt = step ? now : 0;
     if (step) {
-      scroll.scrollTop += step;
+      scrollNudge(scroll, step);
       paint();
     }
     timer = step ? requestAnimationFrame(edge) : null;

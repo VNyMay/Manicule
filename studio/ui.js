@@ -143,6 +143,40 @@ function motionCalm() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+const FRAME_MS = 1000 / 60;
+const FRAME_SUB_MS = 1000 / 720;
+
+function frameBlend(k, ms) {
+  return 1 - Math.pow(1 - k, ms / FRAME_MS);
+}
+
+function frameFade(k, ms) {
+  return Math.pow(k, ms / FRAME_MS);
+}
+
+function frameSteps(ms) {
+  return Math.max(1, Math.ceil(ms / FRAME_SUB_MS - 1e-6));
+}
+
+function scrollNudge(scroller, step) {
+  const exact = scroller.scrollExact;
+  const from = exact !== undefined && Math.abs(scroller.scrollTop - exact) < 1.5 ? exact : scroller.scrollTop;
+  scroller.scrollExact = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, from + step));
+  scroller.scrollTop = scroller.scrollExact;
+}
+
+function springStep(at, goal, k, z, dt) {
+  const c = 2 * Math.sqrt(k) * z;
+  const n = frameSteps(dt * 1000);
+  const h = dt / n;
+  for (let i = 0; i < n; i += 1) {
+    at.vx += (-k * (at.x - goal.x) - c * at.vx) * h;
+    at.vy += (-k * (at.y - goal.y) - c * at.vy) * h;
+    at.x += at.vx * h;
+    at.y += at.vy * h;
+  }
+}
+
 function countText(node, from, to, format = (value) => Math.round(value).toLocaleString()) {
   if (!node) return;
   cancelAnimationFrame(node.countFrame);
@@ -340,13 +374,13 @@ function edgeScroll(scroller, read, onStep = null) {
   let frame = 0;
   const tick = (now) => {
     const point = read();
-    const step = point ? edgeStep(scroller, point.y, point.zone || 70, Math.min(32, now - last)) : 0;
+    const step = point ? edgeStep(scroller, point.y, point.zone || 70, Math.max(1, Math.min(32, now - last))) : 0;
     last = now;
     if (!step) {
       frame = 0;
       return;
     }
-    scroller.scrollTop += step;
+    scrollNudge(scroller, step);
     if (onStep) onStep();
     frame = requestAnimationFrame(tick);
   };

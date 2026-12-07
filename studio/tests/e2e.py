@@ -7435,6 +7435,211 @@ def test_picker_keyboard_navigation(app):
     app.wait("!document.querySelector('.fp-back') && window.__picked === null", 10, "Escape to cancel")
 
 
+MOTION_RATES = r"""((total, rates) => {
+  const real = [window.requestAnimationFrame, window.cancelAnimationFrame];
+  const made = [];
+  const box = (css) => {
+    const node = document.createElement('div');
+    node.style.cssText = `position:fixed;left:0;top:0;z-index:99999;background:#fff;${css}`;
+    document.body.append(node);
+    made.push(node);
+    return node;
+  };
+  const list = (css) => {
+    const node = box(`overflow:auto;${css}`);
+    for (let i = 0; i < 200; i += 1) {
+      const row = document.createElement('div');
+      row.style.height = '30px';
+      node.append(row);
+    }
+    return node;
+  };
+  const ghost = () => box('width:10px;height:10px');
+  const scenes = {
+    lift: {
+      start: () => {
+        const drag = { settling: false, at: { x: 0, y: 0, vx: 0, vy: 0 }, goal: { x: 320, y: -140 }, ghost: ghost(), done() {} };
+        drag.was = LIFT.drag;
+        LIFT.drag = drag;
+        liftSpin(drag);
+        return drag;
+      },
+      read: (drag) => drag.at.x,
+      end: (drag) => (LIFT.drag = drag.was),
+    },
+    liftSettle: {
+      start: () => {
+        const drag = { settling: true, at: { x: 0, y: 0, vx: 900, vy: 0 }, goal: { x: -260, y: 90 }, ghost: ghost() };
+        drag.done = () => (drag.finished = true);
+        liftSpin(drag);
+        return drag;
+      },
+      read: (drag) => drag.at.y,
+      done: (drag) => drag.finished,
+    },
+    blockSettle: {
+      start: () => {
+        const drag = { settling: true, home: 0, at: { x: 0, y: 0, vx: 0, vy: -600 }, goal: { x: 40, y: 380 }, ghost: ghost() };
+        drag.done = () => (drag.finished = true);
+        flowGripSpin(drag);
+        return drag;
+      },
+      read: (drag) => drag.at.y,
+      done: (drag) => drag.finished,
+    },
+    listGlide: {
+      start: () => {
+        const node = list('width:200px;height:300px');
+        feelGlide(node, 2400);
+        return node;
+      },
+      read: (node) => node.feelGlide.at,
+      done: (node) => !node.feelGlide.raf,
+    },
+    edgeHover: {
+      start: () => {
+        const node = list('width:300px;height:400px');
+        const box = node.getBoundingClientRect();
+        Object.assign(FEEL, { x: box.left + box.width / 2, y: box.bottom - 6 });
+        Object.assign(FEEL_EDGE, { list: node, vy: 0.3, movedAt: performance.now(), zoneAt: 0, dwellRow: null, speed: 0, last: performance.now() });
+        FEEL_EDGE.raf = requestAnimationFrame(feelEdgeTick);
+        return node;
+      },
+      slack: 1000 / 60,
+      input: (node, t) => t < 600 && (FEEL_EDGE.movedAt = performance.now()),
+      read: (node) => node.scrollTop,
+      end: () => Object.assign(FEEL_EDGE, { list: null, raf: 0, speed: 0 }),
+    },
+    edgeDrag: {
+      start: () => {
+        const node = list('width:300px;height:400px');
+        const box = node.getBoundingClientRect();
+        const scroller = edgeScroll(node, () => ({ y: box.bottom - 12, zone: 70 }));
+        scroller.poke();
+        return { node, scroller };
+      },
+      read: (s) => s.node.scrollTop,
+      end: (s) => s.scroller.stop(),
+    },
+    jump: {
+      start: () => {
+        const node = list('width:200px;height:300px');
+        glideScroll(node, 2000);
+        return node;
+      },
+      read: (node) => node.scrollTop,
+      done: (node) => node.scrollTop === 2000,
+    },
+    count: {
+      start: () => {
+        const node = box('');
+        node.textContent = '600 words';
+        countText(node, 0, 600, (value) => String(Math.round(value)));
+        return node;
+      },
+      read: (node) => parseInt(node.textContent, 10),
+      done: (node) => node.textContent === '600 words',
+    },
+  };
+  const play = (hz, scene) => {
+    let clock = 100000;
+    let id = 0;
+    const queue = new Map();
+    window.requestAnimationFrame = (fn) => {
+      id += 1;
+      queue.set(id, fn);
+      return id;
+    };
+    window.cancelAnimationFrame = (key) => queue.delete(key);
+    performance.now = () => clock;
+    const zero = clock;
+    const samples = [];
+    const trace = [];
+    let settled = null;
+    let state = null;
+    let input = 0;
+    try {
+      state = scene.start();
+      for (let i = 1; i <= (total * hz) / 1000; i += 1) {
+        const at = (i * 1000) / hz;
+        while (scene.input && input <= at) {
+          clock = zero + input;
+          scene.input(state, input);
+          input += 8;
+        }
+        clock = zero + at;
+        const due = [...queue.values()];
+        queue.clear();
+        due.forEach((fn) => fn(clock));
+        if (scene.slack) trace.push([at, scene.read(state)]);
+        if (i % (hz / 12) === 0) samples.push(Math.round(scene.read(state) * 100) / 100);
+        if (settled === null && scene.done && scene.done(state)) settled = Math.round(at);
+      }
+    } finally {
+      if (scene.end && state) scene.end(state);
+      [window.requestAnimationFrame, window.cancelAnimationFrame] = real;
+      delete performance.now;
+      made.splice(0).forEach((node) => node.remove());
+    }
+    const fastest = trace.slice(1).reduce((most, [at, seen], k) => Math.max(most, Math.abs(seen - trace[k][1]) / (at - trace[k][0])), 0);
+    return { samples, settled, reach: scene.slack ? fastest * scene.slack : 0 };
+  };
+  const out = {};
+  Object.entries(scenes).forEach(([name, scene]) => {
+    out[name] = {};
+    rates.forEach((hz) => (out[name][hz] = play(hz, scene)));
+  });
+  return out;
+})(1500, [60, 120, 144, 240])"""
+
+
+def test_motion_is_the_same_at_every_refresh_rate(app):
+    app.fresh()
+    time.sleep(0.6)
+    runs = app.js(MOTION_RATES)
+    bad = []
+    for name, rates in runs.items():
+        base = rates["60"]
+        travel = max(base["samples"]) - min(base["samples"])
+        if travel < 20:
+            bad.append(f"{name} barely moved at 60 Hz: {base['samples']}")
+            continue
+        for hz, run in rates.items():
+            gaps = [round(abs(a - b), 2) for a, b in zip(base["samples"], run["samples"])]
+            if len(run["samples"]) != len(base["samples"]) or max(gaps) > max(1, travel * 0.01) + max(base["reach"], run["reach"]):
+                bad.append(f"{name} at {hz} Hz drifts from 60 Hz by up to {max(gaps)}px of {round(travel)}: {run['samples'][:8]} vs {base['samples'][:8]}")
+            if (base["settled"] is None) != (run["settled"] is None) or (base["settled"] is not None and abs(base["settled"] - run["settled"]) > 17):
+                bad.append(f"{name} settles at {run['settled']}ms at {hz} Hz but {base['settled']}ms at 60 Hz")
+    check(not bad, "every animation should move the same at 60, 120, 144 and 240 Hz:\n" + "\n".join(bad))
+
+
+def test_motion_never_counts_frames():
+    timers = {"check.js": 1, "shell.js": 1, "sources.js": 1, "storage.js": 1, "studio.js": 2, "update.js": 1}
+    known = ["FEEL_EDGE.vy = FEEL_EDGE.vy * 0.5 + ((event.clientY - FEEL.y) / Math.max(4, now - FEEL_EDGE.movedAt)) * 0.5", "wait = Math.max(45, wait * 0.78)"]
+    rules = {
+        "a fixed share per frame": re.compile(r"\b([\w.]+) \+= \(.+? - \1\) \* \d*\.\d+\b"),
+        "a fixed decay per frame": re.compile(r"\b([\w.]+) \*= \d*\.\d+\b|\b([\w.]+) = [^;]*\b\2 \* \d*\.\d+\b"),
+        "a whole-frame Euler step": re.compile(r"\bv[xy]? \+= .* \* dt;"),
+        "a scroll step that snaps to whole pixels each frame": re.compile(r"\.scrollTop \+= .*\b(?:dt|step|speed|edge)\b"),
+        "an edge scroll without the frame time": re.compile(r"\bedgeStep\((?:[^(),]|\([^()]*\))*(?:,(?:[^(),]|\([^()]*\))*){0,2}\)"),
+    }
+    bad = []
+    for path in sorted((ROOT / "studio").glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        intervals = len(re.findall(r"\bsetInterval\(", text))
+        if intervals > timers.get(path.name, 0):
+            bad.append(f"{path.name}: {intervals} setInterval timers, {timers.get(path.name, 0)} known; animate with requestAnimationFrame and the frame time")
+        for number, line in enumerate(text.splitlines(), 1):
+            if "function edgeStep" in line or any(item in line for item in known):
+                continue
+            bad += [f"{path.name}:{number} {what}: {line.strip()[:120]}" for what, rule in rules.items() if rule.search(line)]
+    launch = "\n".join((ROOT / name).read_text(encoding="utf-8") for name in ("studio/serve.py", "studio/native.py", "Manicule.pyw"))
+    flags = ("--disable-frame-rate-limit", "--disable-gpu-vsync", "--disable-gpu-compositing")
+    bad += [f"a launch flag unhooks frames from the display: {flag}" for flag in flags if flag in launch]
+    bad += ["the launch film ticks on a fixed timer" for _ in re.findall(r"\.after\((?:1[0-9]|[2-9][0-9]), tick\)", launch)]
+    check(not bad, "motion must follow the frame time, not the frame count:\n" + "\n".join(bad))
+
+
 APP_TESTS = [
     test_opens_in_write_view,
     test_tabs_keep_notes_out_and_pages_right,
@@ -7619,8 +7824,9 @@ APP_TESTS = [
     test_callout_kind_changes_from_its_bar,
     test_captions_edit_on_the_page,
     test_block_panels_have_no_raw_fields_or_content_text,
+    test_motion_is_the_same_at_every_refresh_rate,
 ]
-ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_callout_titles_print_and_old_boxes_stay]
+ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_callout_titles_print_and_old_boxes_stay, test_motion_never_counts_frames]
 
 
 def files_open(app, how="key"):

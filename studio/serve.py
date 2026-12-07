@@ -59,7 +59,6 @@ PINNED = {"/api/render", "/api/save", "/api/record_event", "/api/capture_clipboa
 EVIDENCE = {"/api/capture_clipboard", "/api/capture_url", "/api/capture_pdf", "/api/capture_snapshot", "/api/source_view", "/api/source_quote", "/api/evidence", "/api/evidence_match"}
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 SMOOTH = [
-    "--disable-frame-rate-limit",
     "--enable-gpu-rasterization",
     "--enable-zero-copy",
     "--ignore-gpu-blocklist",
@@ -1769,7 +1768,7 @@ def forget_zoom(profile):
 
 def window_command(found, url, profile):
     flags = [f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-pinch"]
-    smooth = [flag for flag in SMOOTH if flag != "--disable-frame-rate-limit"]
+    smooth = list(SMOOTH)
     if sys.platform.startswith("linux"):
         smooth += ["--ozone-platform-hint=auto", "--class=manicule"]
     return [found, f"--app={url}", "--start-maximized", *flags, *smooth]

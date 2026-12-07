@@ -69,17 +69,11 @@ function liftSpin(drag) {
     const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
     last = now;
     const [k, z] = drag.settling ? [520, 0.82] : [1100, 0.9];
-    const c = 2 * Math.sqrt(k) * z;
     const at = drag.at;
     if (liftCalm()) {
       at.x = drag.goal.x;
       at.y = drag.goal.y;
-    } else {
-      at.vx += (-k * (at.x - drag.goal.x) - c * at.vx) * dt;
-      at.vy += (-k * (at.y - drag.goal.y) - c * at.vy) * dt;
-      at.x += at.vx * dt;
-      at.y += at.vy * dt;
-    }
+    } else springStep(at, drag.goal, k, z, dt);
     const zoom = parseFloat(drag.ghost.style.zoom) || 1;
     drag.ghost.style.transform = `translate(${(at.x / zoom).toFixed(2)}px, ${(at.y / zoom).toFixed(2)}px)`;
     const still = Math.abs(at.x - drag.goal.x) < 0.3 && Math.abs(at.y - drag.goal.y) < 0.3 && Math.abs(at.vx) + Math.abs(at.vy) < 6;
