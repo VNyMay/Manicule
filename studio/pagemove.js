@@ -169,10 +169,12 @@ function startPageDrag(event, index) {
     chosen = best && best.slot;
     if (best) line.style.cssText = `left:${best.left}px;top:${best.y - 2}px;width:${best.width}px`;
   };
-  const edge = () => {
-    const step = edgeStep(scroll, last.clientY, 60);
+  let edgeAt = 0;
+  const edge = (now = performance.now()) => {
+    const step = edgeStep(scroll, last.clientY, 60, edgeAt ? Math.max(1, Math.min(32, now - edgeAt)) : 1);
+    edgeAt = step ? now : 0;
     if (step) {
-      scroll.scrollTop += step;
+      scrollNudge(scroll, step);
       place();
     }
     timer = step ? requestAnimationFrame(edge) : null;

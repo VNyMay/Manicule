@@ -325,7 +325,7 @@ function feelGlide(list, top) {
   glide.last = performance.now();
   glide.at = list.scrollTop;
   const step = (now) => {
-    const dt = Math.min(32, now - glide.last);
+    const dt = Math.max(0, Math.min(32, now - glide.last));
     glide.last = now;
     const gap = glide.to - glide.at;
     if (!list.isConnected || (Math.abs(gap) < 0.4 && Math.abs(glide.v) < 0.02)) {
@@ -335,8 +335,11 @@ function feelGlide(list, top) {
       return;
     }
     const omega = 0.02;
-    glide.v += (omega * omega * gap - 2 * omega * glide.v) * dt;
-    glide.at += glide.v * dt;
+    const n = frameSteps(dt);
+    for (let i = 0; i < n; i += 1) {
+      glide.v += (omega * omega * (glide.to - glide.at) - 2 * omega * glide.v) * (dt / n);
+      glide.at += glide.v * (dt / n);
+    }
     list.scrollTop = glide.at;
     glide.raf = requestAnimationFrame(step);
   };
@@ -383,7 +386,7 @@ function feelEdgeWatch(target) {
 function feelEdgeTick(now) {
   const edge = FEEL_EDGE;
   const list = edge.list;
-  const dt = Math.min(32, now - edge.last);
+  const dt = Math.max(0, Math.min(32, now - edge.last));
   edge.last = now;
   if (!list || !list.isConnected || feelCalm() || list.closest('.leaving')) {
     edge.raf = 0;
@@ -412,12 +415,12 @@ function feelEdgeTick(now) {
   const drive = depth && open && !away && edge.zoneAt && now - edge.zoneAt > 120 && (toward || edge.speed > 0.02);
   if (drive && (toward || now - edge.movedAt < 260)) {
     const want = 0.06 + 0.42 * Math.pow(Math.min(1, Math.abs(depth)), 1.6);
-    edge.speed += (want - edge.speed) * 0.18;
+    edge.speed += (want - edge.speed) * frameBlend(0.18, dt);
     feelStop(list);
-    list.scrollTop += Math.sign(depth) * edge.speed * dt;
+    scrollNudge(list, Math.sign(depth) * edge.speed * dt);
   } else {
-    edge.speed = away || !depth ? 0 : edge.speed * 0.6;
-    if (edge.speed > 0.02) list.scrollTop += Math.sign(depth) * edge.speed * dt;
+    edge.speed = away || !depth ? 0 : edge.speed * frameFade(0.6, dt);
+    if (edge.speed > 0.02) scrollNudge(list, Math.sign(depth) * edge.speed * dt);
   }
   if (now - edge.movedAt > 170 && edge.speed < 0.02) {
     const over = document.elementFromPoint(FEEL.x, FEEL.y);
@@ -500,22 +503,22 @@ function feelGrow(from) {
 function feelSettled(done) {
   const began = performance.now();
   let last = null;
-  let calm = 0;
+  let calmFrom = 0;
   let placed = false;
   const mark = () => {
     placed = true;
   };
   window.addEventListener('flow-placed', mark);
-  const tick = () => {
+  const tick = (now = performance.now()) => {
     let y = null;
     try {
       y = Math.round(FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from).top);
     } catch (error) {
       y = null;
     }
-    calm = y !== null && y === last ? calm + 1 : 0;
+    if (y === null || y !== last) calmFrom = now;
     last = y;
-    const ready = placed && calm >= 4 && FLOW.sheet && FLOW.sheet.classList.contains('paged');
+    const ready = placed && y !== null && now - calmFrom >= 4 * FRAME_MS - 1 && FLOW.sheet && FLOW.sheet.classList.contains('paged');
     if (ready || performance.now() - began > 1100) {
       window.removeEventListener('flow-placed', mark);
       done();

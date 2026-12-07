@@ -799,22 +799,16 @@ function flowGripSpin(drag) {
     last = now;
     const scroll = document.getElementById('scroll');
     if (scroll && drag.edge && !drag.settling) {
-      scroll.scrollTop += drag.edge;
+      scrollNudge(scroll, drag.edge * dt * 60);
       flowGripAim(drag);
     }
     const calm = flowGripCalm();
     const [k, z] = drag.settling ? [520, 0.8] : [1100, 0.9];
-    const c = 2 * Math.sqrt(k) * z;
     const at = drag.at;
     if (calm) {
       at.x = drag.goal.x;
       at.y = drag.goal.y;
-    } else {
-      at.vx += (-k * (at.x - drag.goal.x) - c * at.vx) * dt;
-      at.vy += (-k * (at.y - drag.goal.y) - c * at.vy) * dt;
-      at.x += at.vx * dt;
-      at.y += at.vy * dt;
-    }
+    } else springStep(at, drag.goal, k, z, dt);
     drag.ghost.style.transform = `translate(${at.x.toFixed(2)}px, ${(at.y - drag.home).toFixed(2)}px)`;
     const still = Math.abs(at.x - drag.goal.x) < 0.3 && Math.abs(at.y - drag.goal.y) < 0.3 && Math.abs(at.vx) + Math.abs(at.vy) < 6;
     if (drag.settling && still) return drag.done();

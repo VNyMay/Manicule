@@ -106,6 +106,20 @@ def offer_shortcut(root):
         make_shortcut()
 
 
+def refresh_rate():
+    if sys.platform != "win32":
+        return 60
+    try:
+        import ctypes
+
+        screen = ctypes.windll.user32.GetDC(0)
+        rate = ctypes.windll.gdi32.GetDeviceCaps(screen, 116)
+        ctypes.windll.user32.ReleaseDC(0, screen)
+    except (AttributeError, OSError):
+        return 60
+    return rate if rate > 1 else 60
+
+
 class Note:
     def __init__(self, canvas, item):
         self.canvas = canvas
@@ -184,12 +198,19 @@ def splash():
     root.film_done = lambda: time.time() - started >= film.get("count", 0) / 60 + 0.1
     reach = right - left
     block = reach * 0.34
+    period = 1 / refresh_rate()
+    shown = {"beat": -1}
 
     def tick():
+        beat = int((time.time() - started) / period)
+        if beat == shown["beat"]:
+            root.after(1, tick)
+            return
+        shown["beat"] = beat
         if "show" in film:
             film["show"](min(film["count"] - 1, int((time.time() - started) * 60)))
         if not root.film_done():
-            root.after(16, tick)
+            root.after(1, tick)
             return
         canvas.itemconfig(track, state="normal")
         canvas.itemconfig(note, text=Note.text)
@@ -199,7 +220,7 @@ def splash():
         tail = head - block
         canvas.coords(moving, max(left, tail), line, min(right, head), line)
         canvas.itemconfig(moving, state="normal" if head > left and tail < right else "hidden")
-        root.after(16, tick)
+        root.after(1, tick)
 
     tick()
     return root, Note(canvas, note)

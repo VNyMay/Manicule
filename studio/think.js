@@ -805,11 +805,7 @@ function thinkSpin() {
         return;
       }
       const [k, z] = feel[spring.kind] || feel.glide;
-      const c = 2 * Math.sqrt(k) * z;
-      spring.vx += (-k * (spring.x - spring.tx) - c * spring.vx) * dt;
-      spring.vy += (-k * (spring.y - spring.ty) - c * spring.vy) * dt;
-      spring.x += spring.vx * dt;
-      spring.y += spring.vy * dt;
+      springStep(spring, { x: spring.tx, y: spring.ty }, k, z, dt);
       const still = Math.abs(spring.x - spring.tx) < 0.25 && Math.abs(spring.y - spring.ty) < 0.25 && Math.abs(spring.vx) + Math.abs(spring.vy) < 4;
       if (still) {
         spring.x = spring.tx;
