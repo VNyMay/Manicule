@@ -1783,6 +1783,144 @@ def test_click_below_last_line_stays_on_that_page(app):
     check(caret <= spot[2], f"clicking the blank bottom of a page should leave the caret on that page ({caret} > {spot[2]})")
 
 
+def test_nothing_sits_between_pages(app):
+    inside = """(() => {
+  const info = FLOW.pageInfo;
+  if (!info) return ['no page layout'];
+  const margin = marginPt();
+  const boxes = [...document.querySelectorAll('.pg-sheet')].map((sheet) => {
+    const p = Number(sheet.dataset.page);
+    const page = S.pages[p] || S.pages[S.pages.length - 1];
+    const rect = sheet.getBoundingClientRect();
+    const k = rect.height / page.h;
+    const real = p <= info.last;
+    const head = real && p in info.tops ? Math.min(margin, info.tops[p]) : margin;
+    const foot = real && p in info.ends ? Math.max(page.h - margin, info.ends[p]) : page.h - margin;
+    return { top: rect.top + (head - 3) * k, bottom: rect.top + (foot + 3) * k };
+  });
+  const bad = [];
+  const test = (what, rect) => {
+    if (!rect || rect.bottom - rect.top <= 0) return;
+    if (!boxes.some((box) => rect.top >= box.top && rect.bottom <= box.bottom)) bad.push(`${what} at ${Math.round(rect.top)}..${Math.round(rect.bottom)}`);
+  };
+  const dom = FLOW.editor.view.dom;
+  const walker = document.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.textContent.trim() || node.parentElement.closest('[contenteditable=false]')) continue;
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) if (rect.width) test(`text "${node.textContent.trim().slice(0, 24)}"`, rect);
+  }
+  dom.querySelectorAll('p,h1,h2,h3,h4,h5,h6').forEach((el) => {
+    if (!el.textContent && !el.closest('[contenteditable=false]')) test('empty line', el.getBoundingClientRect());
+  });
+  dom.querySelectorAll('.fb-crop').forEach((el) => test('block', el.getBoundingClientRect()));
+  const sel = FLOW.editor.state.selection;
+  if (sel.empty) test('caret', FLOW.editor.view.coordsAtPos(sel.head));
+  return bad.slice(0, 6);
+})()"""
+    caret_page = """(() => {
+  const c = FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.head);
+  const hit = [...document.querySelectorAll('.pg-sheet')].find((sheet) => { const r = sheet.getBoundingClientRect(); return c.top >= r.top && c.bottom <= r.bottom; });
+  return hit ? Number(hit.dataset.page) : null;
+})()"""
+    caret_seen = "(() => { const c = FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.head); const b = document.querySelector('#scroll').getBoundingClientRect(); return c.top >= b.top + 20 && c.bottom <= b.bottom - 20; })()"
+    mid_page = """(() => {
+  const view = FLOW.editor.view;
+  const sheets = [...document.querySelectorAll('.pg-sheet')].slice(0, -1);
+  let pick = null;
+  view.state.doc.forEach((node, offset) => {
+    if (pick || node.type.name !== 'paragraph' || node.textContent.length < 80) return;
+    const c = view.coordsAtPos(offset + node.nodeSize - 1);
+    const next = view.nodeDOM(offset + node.nodeSize);
+    const below = next && next.getBoundingClientRect ? next.getBoundingClientRect().top : Infinity;
+    sheets.forEach((sheet) => { const r = sheet.getBoundingClientRect(); const f = (c.top - r.top) / r.height; if (!pick && f > 0.4 && f < 0.6 && below < r.bottom) pick = node.textContent.slice(0, 30); });
+  });
+  return pick;
+})()"""
+    sheets = "document.querySelectorAll('.pg-sheet').length"
+    ghosts = "(() => { let n = 0; FLOW.editor.state.doc.forEach((node) => { if (node.type.name === 'paragraph' && !node.textContent) n += 1; }); return n; })()"
+
+    def press(key, times):
+        for _ in range(times):
+            app.browser.key(key)
+            time.sleep(0.05)
+        time.sleep(1.4)
+
+    def verify(label, scales=(0.75, 1, 1.5)):
+        for scale in scales:
+            app.js(f"setZoom({scale} * 96 / 72); 0")
+            time.sleep(0.8)
+            bad = app.js(inside)
+            check(not bad, f"{label} at {int(scale * 100)}%: {bad}")
+        app.js("setZoom(96 / 72); 0")
+        time.sleep(0.6)
+
+    def across(label, enters=30):
+        start = app.js(mid_page)
+        check(start, f"{label}: a paragraph ending mid-page should exist")
+        app.caret_to_paragraph(start)
+        time.sleep(0.4)
+        page = app.js(caret_page)
+        count = app.js(sheets)
+        press("Enter", enters)
+        check(app.js(caret_page) == page + 1, f"{label}: {enters} Enters from mid-page {page} should land the caret on page {page + 1}, got {app.js(caret_page)}")
+        check(app.js(caret_seen), f"{label}: the caret should stay in view after crossing the page")
+        verify(f"{label}: {enters} empty lines across a page end", (1,))
+        press("Backspace", enters)
+        check(app.js(caret_page) == page, f"{label}: Backspace should bring the caret back to page {page}, got {app.js(caret_page)}")
+        check(app.js(sheets) == count, f"{label}: the pages should go back to {count}, got {app.js(sheets)}")
+        check(app.js(ghosts) == 0, f"{label}: all the empty lines should be gone")
+        verify(f"{label}: after Backspace", (1,))
+
+    app.fresh()
+    verify("the untouched essay")
+    pushed = app.js("FLOW_PAGES_KEY.getState(FLOW.editor.state).find(undefined, undefined, (spec) => spec.spill && parseFloat(spec.el.style.height) > 0.5).length")
+    check(pushed == 0, f"an untouched essay should follow the PDF pages exactly, but {pushed} blocks were pushed")
+    check(app.caret_to_paragraph("The evidence supports"), "the last paragraph before References should exist")
+    press("Enter", 4)
+    verify("empty lines before References")
+    press("Enter", 24)
+    verify("many empty lines before References", (1,))
+    press("Backspace", 28)
+    across("the demo essay")
+    for kind in ("figure", "table"):
+        after = app.js(f"(() => {{ let at = null; FLOW.editor.state.doc.forEach((n, p) => {{ if (at === null && n.type.name === 'figureBlock' && n.attrs.kind === '{kind}') at = p + n.nodeSize; }}); return at; }})()")
+        check(after is not None, f"the demo essay should have a {kind}")
+        app.js(f"flowAddLine({after}); 0")
+        press("Enter", 3)
+        verify(f"empty lines after a {kind}")
+        press("Backspace", 4)
+    count = app.js(sheets)
+    app.js("flowAddLine(FLOW.editor.state.doc.content.size); 0")
+    press("Enter", 45)
+    check(app.js(sheets) > count, "empty lines past the last page should start a new page")
+    check(app.js(caret_seen), "the caret should stay in view on the new page")
+    verify("empty lines past the last page")
+    press("Backspace", 46)
+    check(app.js(sheets) == count, f"the extra page should disappear after Backspace, got {app.js(sheets)} pages")
+    app.js("setHeader('paper', 'A5'); 0")
+    app.wait("S.pages.length && S.pages[0].w < 500", 60, "A5 pages")
+    app.settled(60)
+    check(app.caret_to_paragraph("The evidence supports"), "the last paragraph should still exist on A5")
+    press("Enter", 6)
+    verify("empty lines before References on A5")
+    press("Backspace", 6)
+    across("A5 pages", 12)
+    app.js("setHeader('paper', 'A4'); 0")
+    app.wait("S.pages.length && S.pages[S.pages.length - 1].w > 500", 60, "A4 pages again")
+    app.settled(60)
+    body = "".join(f"<p>Extra paragraph {i} about mills, canals, coal and the towns that grew around them, written to make the essay much longer than the demo.</p>" for i in range(40))
+    app.caret_to_paragraph("The evidence supports")
+    app.js(f"FLOW.editor.commands.insertContent({json.dumps(body)}); 0")
+    app.wait("S.source.includes('Extra paragraph 39')", 20, "the long essay")
+    app.settled(90)
+    verify("the long essay", (1,))
+    across("the long essay")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+    app.js("openPath(" + json.dumps(str(app.essay)) + ")")
+
+
 def test_first_real_source_replaces_the_example(app):
     app.fresh()
     app.js("api('/api/new', { template: 'extended-essay' }).then(load)")
@@ -7693,6 +7831,7 @@ APP_TESTS = [
     test_pages_stay_right_after_long_typing,
     test_first_page_overflow_flows_to_next_page,
     test_click_below_last_line_stays_on_that_page,
+    test_nothing_sits_between_pages,
     test_first_real_source_replaces_the_example,
     test_typing_while_opening_or_on_home_is_safe,
     test_sources_panel_survives_adding_a_source,
