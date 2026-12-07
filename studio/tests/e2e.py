@@ -5315,6 +5315,114 @@ def test_outline_reorders_by_pointer_drag(app):
     app.js("localStorage.setItem('studio.outline', '0'); renderOutline(); 0")
 
 
+def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
+    probe = """((selector, index) => {
+      const el = [...document.querySelectorAll(selector)].filter((node) => { const r = node.getBoundingClientRect(); return r.width > 8 && r.top >= 0 && r.bottom <= innerHeight && !node.closest('[hidden], [inert], .leaving'); })[index];
+      if (!el) return null;
+      if (!window.__edgeLeaks) {
+        window.__edgeLeaks = true;
+        window.addEventListener('click', (event) => { const p = window.__edge; if (p && event.target !== p.el && event.target.contains && event.target.contains(p.el)) p.leaks += 1; }, true);
+      }
+      const r = el.getBoundingClientRect();
+      const x = r.left + 1;
+      const y = r.top + r.height / 2;
+      window.__edge = { el, x, y, clicks: 0, leaks: 0 };
+      el.addEventListener('click', () => (window.__edge.el === el ? (window.__edge.clicks += 1) : 0));
+      const at = document.elementFromPoint(x, y);
+      return { x, y, on: !!at && el.contains(at) };
+    })"""
+
+    def mouse(kind, x, y, held):
+        app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 1 if held else 0, "clickCount": 1})
+
+    def press_edge(selector, index=0):
+        spot = app.js(f"{probe}({json.dumps(selector)}, {index})")
+        check(spot and spot["on"], f"{selector} should be under the pointer 1px inside its edge: {spot}")
+        mouse("mouseMoved", spot["x"], spot["y"], False)
+        time.sleep(0.15)
+        mouse("mousePressed", spot["x"], spot["y"], True)
+        time.sleep(0.4)
+        shrunk = app.js("(() => { const at = document.elementFromPoint(__edge.x, __edge.y); return !at || !__edge.el.contains(at); })()")
+        mouse("mouseReleased", spot["x"], spot["y"], False)
+        time.sleep(0.3)
+        got = app.js("[__edge.clicks, __edge.leaks]")
+        check(calm or shrunk, f"{selector} should shrink out from under a press 1px inside its edge")
+        check(got == [1, 0], f"{selector} pressed 1px inside its edge should click exactly once and never its parent: clicks, parent clicks = {got}")
+
+    app.fresh()
+    calm = app.js("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    press_edge("#designBtn")
+    check(app.js("!!FLOW.pop && FLOW.pop.querySelectorAll('.frow').length === 3"), "the Design button pressed at its edge should leave its menu open")
+    app.browser.key("Escape")
+    app.wait("!FLOW.pop", 5, "the Design menu to close")
+
+    app.js("cmdOpen(); 0")
+    app.wait("document.querySelectorAll('.cmd-row').length > 2", 5, "the search actions list")
+    time.sleep(0.5)
+    app.js("window.__ran = 0; CMD.shown[1].run = () => { window.__ran += 1; }; 0")
+    press_edge(".cmd-row", 1)
+    time.sleep(0.2)
+    check(app.js("[__ran, CMD.open]") == [1, False], f"a menu row pressed at its edge should run once and close the menu: {app.js('[__ran, CMD.open]')}")
+
+    app.js(FIELD_LAB)
+    app.wait("!!document.querySelector('#fieldLab .nf-date')", 5, "the lab date field")
+    app.browser.click(*centre_of(app, "#fieldLab .nf-date"))
+    app.wait(CALENDAR_STILL, 5, "the calendar")
+    press_edge(".nf-cal-nav.next")
+    app.wait(CALENDAR_STILL, 5, "the calendar to finish turning")
+    want = app.js("(() => { const d = new Date(); const t = new Date(d.getFullYear(), d.getMonth() + 1, 1); return [FIELDS_MONTHS[t.getMonth()] + ' ' + t.getFullYear(), t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-15']; })()")
+    shown = app.js("[...document.querySelectorAll('.nf-cal-title .nf-cal-caption')].map((c) => c.textContent)")
+    check(shown == [want[0]], f"next month pressed at its edge should turn exactly one month to {want[0]}: {shown}")
+    press_edge(f".nf-day[data-v='{want[1]}']")
+    app.wait("!document.querySelector('.nf-cal')", 5, "the calendar to close")
+    check(app.js("labDate.value") == want[1], f"a day pressed at its edge should be picked: {app.js('labDate.value')}")
+    lab_log(app)
+    box = app.js("(() => { const r = document.querySelector('#fieldLab .nf-range').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    drag_mouse(app, (box[0] + box[2] * 0.2, box[1] + box[3] / 2), (box[0] + box[2] * 0.7, box[1] + box[3] / 2))
+    time.sleep(0.3)
+    check(abs(int(app.js("labRange.value")) - 70) <= 2, f"dragging the slider thumb should still move it: {app.js('labRange.value')}")
+    check(any(item.startswith("range:input") for item in lab_log(app)), "dragging the slider should fire input")
+    app.js("document.getElementById('fieldLab').remove(); 0")
+
+    app.js("localStorage.setItem('studio.outline', '1'); renderOutline(); 0")
+    time.sleep(1)
+    names = "[...document.querySelectorAll('.flow-outline .ol.l1 .ol-text')].map((el) => el.textContent)"
+    order = app.js(names)
+    rows = app.js("[...document.querySelectorAll('.flow-outline .ol.l1')].map((el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })")
+    drag_mouse(app, rows[1], (rows[2][0], rows[3][1] + 4))
+    app.wait("!document.querySelector('.lift-ghost')", 5, "the outline row to settle")
+    time.sleep(0.8)
+    after = app.js(names)
+    check(after == [order[0], order[2], order[3], order[1], *order[4:]], f"an outline drag should still reorder: {order} -> {after}")
+    app.js("localStorage.setItem('studio.outline', '0'); renderOutline(); 0")
+
+    open_think(app)
+    card = app.js("document.querySelector('#think .tk-card').dataset.id")
+    before = app.js(f"[thinkNode('{card}').x, thinkNode('{card}').y]")
+    grip = app.js(f"(() => {{ const r = document.querySelector('#think .tk-card[data-id=\"{card}\"] .tk-tag').getBoundingClientRect(); return [r.left + 20, r.top + 5]; }})()")
+    drag_mouse(app, grip, (grip[0] + 90, grip[1] + 60))
+    time.sleep(0.4)
+    moved = app.js(f"[thinkNode('{card}').x, thinkNode('{card}').y]")
+    check(moved[0] > before[0] + 30 and moved[1] > before[1] + 20, f"a Think card drag should still move the card: {before} -> {moved}")
+    press_edge("#think .tk-go")
+    app.wait("!document.documentElement.classList.contains('think-mode')", 5, "Write from this to return to writing")
+
+    open_shape(app, "slides")
+    press_edge("#shape .sh-seg button.on")
+    press_edge("#shape .sh-seg button[data-density=more]")
+    check(app.js("SHAPE.density") == "more", f"a slide option pressed at its edge should be chosen: {app.js('SHAPE.density')}")
+    app.browser.key("Escape")
+    app.wait("!document.querySelector('#shape')", 5, "the Shape view to close")
+
+    app.js("goHome()")
+    app.wait("document.documentElement.classList.contains('home') && !!document.querySelector('#newEssay')", 10, "Home")
+    time.sleep(1.2)
+    press_edge("#newEssay")
+    app.wait("galleryOpen()", 10, "the template gallery")
+    app.js("closeGallery(); 0")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
 def test_history_shows_page_images(app):
     app.fresh()
     app.caret_to_paragraph("Newcomen")
@@ -7963,6 +8071,7 @@ APP_TESTS = [
     test_titles_wrap_instead_of_clipping,
     test_zoom_comes_back_after_check_and_cover,
     test_outline_reorders_by_pointer_drag,
+    test_press_near_the_edge_clicks_once_and_drags_still_win,
     test_history_shows_page_images,
     test_all_cards_share_one_structure,
     test_context_menu_opens_and_acts,
