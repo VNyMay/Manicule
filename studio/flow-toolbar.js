@@ -279,7 +279,6 @@ function flowPlacePop(node, anchor) {
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left));
   node.style.left = `${left / zoom}px`;
   node.style.top = `${(up ? rect.top - 6 - height : rect.bottom + 6) / zoom}px`;
-  node.style.transformOrigin = `${Math.max(14, Math.min(width - 14, rect.left + rect.width / 2 - left)) / zoom}px ${up ? '100%' : '0'}`;
   node.style.animation = '';
   node.classList.toggle('up', up);
   FLOW.pop = node;
@@ -287,6 +286,7 @@ function flowPlacePop(node, anchor) {
   anchor.classList && anchor.classList.add('popped');
   reveal(node);
   if (typeof menuMotion === 'function') menuMotion(node);
+  menuGrow(node, anchor, MENU_ROWS, !node.classList.contains('fpalette'));
   setTimeout(() => document.addEventListener('mousedown', flowPopOutside, true), 0);
 }
 

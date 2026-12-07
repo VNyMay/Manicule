@@ -36,11 +36,6 @@
   }
 }
 
-.fmenu.stagger > .frow {
-  animation: row-in 280ms var(--ease-out) backwards;
-  animation-delay: calc(var(--i, 0) * 14ms + 40ms);
-}
-
 @keyframes row-in {
   from {
     opacity: 0;

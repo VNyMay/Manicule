@@ -96,9 +96,8 @@ html:has(.fb > .sheet) .flow-between {
   display: none !important;
 }
 
-.ol-words.out {
-  opacity: 0.5;
-  text-decoration: line-through;
+.ol-words.out::before {
+  content: 'not counted \B7  ';
 }
 
 html.flow-mode:not(.home) #outline {

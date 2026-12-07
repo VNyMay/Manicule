@@ -128,6 +128,7 @@ function swatchMenu(anchor, colors, onPick, reset) {
   node.style.left = `${Math.max(8, rect.left) / k}px`;
   node.style.top = `${(rect.bottom + 8) / k}px`;
   openMenu = { node, button: anchor };
+  menuGrow(node, anchor);
 }
 
 function mathPalette(anchor, ta) {
@@ -143,6 +144,7 @@ function mathPalette(anchor, ta) {
   node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 360)) / k}px`;
   node.style.top = `${(rect.bottom + 8) / k}px`;
   openMenu = { node, button: anchor };
+  menuGrow(node, anchor);
 }
 
 function mountFormatBar() {

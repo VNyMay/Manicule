@@ -77,6 +77,66 @@ function conceal(node, remove = false) {
   }, leaveTime(node));
 }
 
+const MENU_ROWS = '.frow, .menu-list > button, .fpop-item, .hv-menu > button, .fx-toggle, .swatch, .tab-emo, .cpop-swatches > *, .palette-grid button, .swatch-dot, .swatch-reset, .mathpal > button';
+
+function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
+  if (!node || !node.isConnected) return;
+  node.style.animationName = 'none';
+  node.querySelectorAll('.mrow').forEach((row) => row.classList.remove('mrow'));
+  const box = node.getBoundingClientRect();
+  const scale = node.offsetWidth ? box.width / node.offsetWidth : 1;
+  const spot = anchor && anchor.getBoundingClientRect ? (anchor.getClientRects().length ? anchor.getBoundingClientRect() : null) : anchor;
+  const edge = 14 * scale;
+  const clamp = (value, size) => Math.max(Math.min(edge, size / 2), Math.min(size - Math.min(edge, size / 2), value));
+  let side = 'down';
+  let x = box.width / 2;
+  let y = 0;
+  if (spot && Number.isFinite(spot.left)) {
+    const cx = spot.left + spot.width / 2 - box.left;
+    const cy = spot.top + spot.height / 2 - box.top;
+    if (spot.bottom <= box.top + 4) {
+      x = clamp(cx, box.width);
+    } else if (spot.top >= box.bottom - 4) {
+      side = 'up';
+      x = clamp(cx, box.width);
+      y = box.height;
+    } else if (spot.right <= box.left + 4) {
+      side = 'right';
+      x = 0;
+      y = clamp(cy, box.height);
+    } else if (spot.left >= box.right - 4) {
+      side = 'left';
+      x = box.width;
+      y = clamp(cy, box.height);
+    } else {
+      side = cy > box.height / 2 ? 'up' : 'down';
+      x = clamp(cx, box.width);
+      y = clamp(cy, box.height);
+    }
+  }
+  const spell = (value, size) => (value >= size - 0.5 ? '100%' : value <= 0.5 ? '0' : `${Math.round(value / scale)}px`);
+  node.style.transformOrigin = `${spell(x, box.width)} ${spell(y, box.height)}`;
+  node.dataset.from = side;
+  node.classList.add('mg');
+  const seen = [...node.querySelectorAll(pick)].filter((row) => {
+    if (row.hidden || !row.getClientRects().length) return false;
+    const rect = row.getBoundingClientRect();
+    return rect.bottom > box.top && rect.top < box.bottom;
+  });
+  const tops = seen.map((row) => Math.round(row.getBoundingClientRect().top));
+  const lines = [...new Set(tops)].sort((a, b) => (side === 'up' ? b - a : a - b));
+  const count = Math.min(10, lines.length);
+  node.style.setProperty('--mstep', `${Math.round(Math.min(16, 120 / Math.max(1, count - 1)) * 10) / 10}ms`);
+  const rows = seen.map((row, index) => {
+    row.style.setProperty('--mi', String(Math.min(count - 1, lines.indexOf(tops[index]))));
+    row.classList.add('mrow');
+    return row;
+  });
+  void node.offsetWidth;
+  node.style.animationName = '';
+  if (!rows.length && retry) requestAnimationFrame(() => node.isConnected && !node.classList.contains('leaving') && menuGrow(node, anchor, pick, false));
+}
+
 const MOTION_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
 function motionCalm() {
@@ -328,6 +388,7 @@ function glideMark(box, target, kind, before = null) {
     mark.style.opacity = '';
     mark.style.width = `${target.offsetWidth}px`;
     mark.style.height = `${target.offsetHeight}px`;
+    mark.style.borderRadius = getComputedStyle(target).borderRadius;
     mark.style.transform = `translate(${target.offsetLeft}px, ${target.offsetTop}px)`;
   };
   const fresh = !mark;
@@ -469,6 +530,7 @@ function showMenu(button, choices, current, onPick, up) {
     if (event.target.tagName !== 'INPUT') event.preventDefault();
   });
   node.style.zIndex = String(popLayer(button));
+  node.style.animationName = 'none';
   document.body.append(node);
   const k = UI.size;
   const rect = button.getBoundingClientRect();
@@ -483,6 +545,7 @@ function showMenu(button, choices, current, onPick, up) {
   button.classList.add('open');
   openMenu = { node, button };
   buttons[active].classList.add('active');
+  menuGrow(node, button);
   const move = (event) => {
     const visible = buttons.map((entry, i) => (entry.hidden ? -1 : i)).filter((i) => i >= 0);
     if (!visible.length) return;

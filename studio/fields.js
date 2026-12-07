@@ -918,7 +918,6 @@ function fieldsSelect(select) {
     if (!openMenu) return;
     button.setAttribute('aria-expanded', 'true');
     openMenu.node.classList.add('nf-menu');
-    openMenu.node.querySelectorAll('.menu-list > button').forEach((row, index) => row.style.setProperty('--i', String(index)));
   });
   button.addEventListener('keydown', (event) => {
     if (!openMenu && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
