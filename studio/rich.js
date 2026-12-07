@@ -830,6 +830,7 @@ function richMathPalette(anchor) {
   node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 360)) / k}px`;
   node.style.top = `${(rect.bottom + 8) / k}px`;
   openMenu = { node, button: anchor };
+  menuGrow(node, anchor);
 }
 
 function richKeys(event) {

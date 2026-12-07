@@ -405,6 +405,7 @@ function histMenu(item, anchor) {
   if (over > 0) {
     menu.classList.add('up');
   }
+  menuGrow(menu, anchor);
 }
 
 function histCloseMenu() {

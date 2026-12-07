@@ -2120,6 +2120,8 @@ function renderOutline() {
 function toggleOutline() {
   localStorage.setItem('studio.outline', localStorage.getItem('studio.outline') === '1' ? '0' : '1');
   renderOutline();
+  const box = $('#outline');
+  if (!box.hidden && !box.classList.contains('leaving')) menuGrow(box, $('#outlineBtn'), '.tab-row, .ol, .outline-head, .ol-total');
 }
 
 function bindTips() {
@@ -2386,6 +2388,7 @@ function openIssues() {
     ),
   );
   reveal(list);
+  menuGrow(list, $('#issues'), '#issueList > button');
 }
 
 function buildPalette() {
@@ -3148,6 +3151,7 @@ function bind() {
   const appearance = buildAppearance();
   $('#themeBtn').onclick = () => {
     toggleShown(appearance);
+    if (!appearance.hidden && !appearance.classList.contains('leaving')) menuGrow(appearance, $('#themeBtn'), '.theme, .panel-body > :not(.themes)');
     conceal($('#issueList'));
   };
   $('#zoomOut').onclick = () => zoomStep(-1);

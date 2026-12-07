@@ -1026,11 +1026,6 @@ html:not(.kbd) input.nf-search:focus {
   outline: none;
 }
 
-.nf-menu .menu-list > button {
-  animation: nf-row-in 280ms var(--ease-out, var(--ease)) backwards;
-  animation-delay: calc(var(--i, 0) * 14ms + 40ms);
-}
-
 .nf-cell.on::after {
   left: 22%;
   right: 20%;
@@ -1163,7 +1158,6 @@ textarea.nf-rich::selection {
 
   .nf-cal.opening .nf-cal-row,
   .nf-day.on.fresh::after,
-  .nf-menu .menu-list > button,
   .check-box.nf-box.pop,
   input.nf-search::-webkit-search-cancel-button {
     animation: none;

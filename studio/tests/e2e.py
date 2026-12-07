@@ -6012,6 +6012,252 @@ def test_every_surface_opens_and_closes_with_motion(app):
     check(not bad, f"surfaces without motion: {bad}")
 
 
+GROW_PROBE = """((surface, anchor) => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const node = [...document.querySelectorAll(surface)].find((n) => n.getClientRects().length && !n.classList.contains('leaving'));
+  if (!node) return done({ why: 'did not open' });
+  const scaled = (frame) => (frame.scale && frame.scale !== 'none' && frame.scale !== '1') || /scale/.test(frame.transform || '');
+  const grow = node.getAnimations().find((anim) => anim.effect && anim.effect.getKeyframes().some(scaled));
+  const r = node.getBoundingClientRect();
+  const [ox, oy] = getComputedStyle(node).transformOrigin.split(' ').map(parseFloat);
+  const px = r.left + (ox * r.width) / node.offsetWidth;
+  const py = r.top + (oy * r.height) / node.offsetHeight;
+  const point = anchor.startsWith('pointer:');
+  const a = document.querySelector(anchor.replace('pointer:', '')).getBoundingClientRect();
+  const side = node.dataset.from || (node.classList.contains('up') ? 'up' : 'down');
+  const edge = Math.min(14 * (r.width / node.offsetWidth), r.width / 2, r.height / 2);
+  const fit = (value, low, high) => Math.max(low + edge, Math.min(high - edge, value));
+  const inside = a.right > r.left && a.left < r.right && a.bottom > r.top && a.top < r.bottom;
+  const want = inside
+    ? [fit(a.left + a.width / 2, r.left, r.right), fit(a.top + a.height / 2, r.top, r.bottom)]
+    : { down: [fit(a.left + a.width / 2, r.left, r.right), r.top], up: [fit(a.left + a.width / 2, r.left, r.right), r.bottom], right: [r.left, fit(a.top + a.height / 2, r.top, r.bottom)], left: [r.right, fit(a.top + a.height / 2, r.top, r.bottom)] }[side];
+  const facing = inside || { down: a.bottom <= r.top + 4, up: a.top >= r.bottom - 4, right: a.right <= r.left + 4, left: a.left >= r.right - 4 }[side];
+  if (point) want.splice(0, 2, a.left + a.width / 2, a.top + a.height / 2);
+  const gap = facing && a.width ? Math.round(Math.hypot(px - want[0], py - want[1])) : 999;
+  const rows = [...node.querySelectorAll('.mrow, .fdot')].map((row) => {
+    const anim = row.getAnimations().find((one) => ['menu-row', 'fdot-in'].includes(one.animationName));
+    const box = row.getBoundingClientRect();
+    return anim ? { delay: anim.effect.getTiming().delay, fill: anim.effect.getTiming().fill, at: side === 'left' || side === 'right' ? box.left : box.top } : null;
+  });
+  const timed = rows.filter(Boolean).sort((p, q) => (side === 'up' ? q.at - p.at : p.at - q.at));
+  const ordered = timed.every((row, i) => !i || row.delay >= timed[i - 1].delay - 0.5 || Math.abs(row.at - timed[i - 1].at) < 8);
+  done({
+    why: '',
+    grow: Boolean(grow),
+    fill: grow ? grow.effect.getTiming().fill : '',
+    gap,
+    at: [Math.round(px), Math.round(py), Math.round(want ? want[0] : 0), Math.round(want ? want[1] : 0), Math.round(r.top), Math.round(r.bottom), node.offsetHeight, getComputedStyle(node).transformOrigin, node.className],
+    side,
+    rows: rows.length,
+    bare: rows.filter((row) => !row).length,
+    fills: [...new Set(timed.map((row) => row.fill))],
+    delays: [...new Set(timed.map((row) => Math.round(row.delay)))].sort((p, q) => p - q),
+    ordered,
+  });
+}))))"""
+
+
+def context_on(selector):
+    return f"(() => {{ const el = document.querySelector({json.dumps(selector)}); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }})); }})()"
+
+
+DROPDOWNS = [
+    ("Style", "write", press_on("#fbar .fpick.style"), ".fmenu", "#fbar .fpick.style", "down"),
+    ("Size", "write", tap("#fbar .fpick.size .numbox-arrow"), ".menu", "#fbar .fpick.size", "down"),
+    ("Align", "write", "floatbarAlignMenu(document.querySelector('#fbar .fbtn.more'))", ".fmenu", "#fbar .fbtn.more", "down"),
+    ("More", "write", press_on("#fbar .fbtn.more"), ".fmenu", "#fbar .fbtn.more", "down"),
+    ("Fonts", "write", press_on("#fbar .fpick.font"), ".fmenu", "#fbar .fpick.font", "down"),
+    ("Insert", "write", press_on("#fbar .fpick.addmenu"), "#palette", "#fbar .fpick.addmenu", "down"),
+    ("Colour palette", "write", press_on("#fbar .fmark .fcaret"), ".fmenu.fpalette", "#fbar .fmark", "down"),
+    ("Outline", "write", tap("#outlineBtn"), "#outline", "#outlineBtn", "down"),
+    ("Tab menu", "write", "tabsMenu(0, document.querySelector('#outline .tab-more'))", ".fmenu", "#outline .tab-more", "down"),
+    ("Design", "write", press_on("#designBtn"), ".fmenu", "#designBtn", "down"),
+    ("Export", "write", tap("#exportMore"), ".menu", "#exportMore", "down"),
+    ("Zoom", "write", tap("#zoomHolder .drop"), ".menu", "#zoomHolder .drop", "up"),
+    ("Menu above its button", "write", "flowMenu(document.querySelector('#zoomOut'), [{ label: 'One', run() {} }, { label: 'Two', run() {} }, { label: 'Three', run() {} }])", ".fmenu", "#zoomOut", "up"),
+    ("Recent sort", "home", tap("#recentSort"), ".menu", "#recentSort", "down"),
+    ("Think card menu", "think", context_on("#think .tk-card"), ".menu", "pointer:#think .tk-card", None),
+    ("Shape slide menu", "shape", context_on("#shape .sh-thumb"), ".menu", "pointer:#shape .sh-thumb", None),
+]
+
+
+def open_place(app, where):
+    app.js("flowPopClose(); closeMenu(); conceal(document.getElementById('palette')); 0")
+    if where == "home":
+        home_open(app)
+        app.js("document.getElementById('homeAll').click()")
+        app.wait("document.getElementById('start').classList.contains('home-all') && document.getElementById('recentSort').checkVisibility()", 10, "the full list")
+        time.sleep(1)
+        return
+    if app.js("document.documentElement.classList.contains('home')"):
+        app.js("openPath(" + json.dumps(str(app.essay)) + ")")
+        app.wait("!document.documentElement.classList.contains('home') && S.pages.length", 20, "the essay")
+        time.sleep(1)
+    app.js(f"modeSet('{where}'); 0")
+    time.sleep(1.2)
+    ready = {"think": "#think .tk-card", "shape": "#shape .sh-thumb"}.get(where)
+    if ready:
+        app.wait(f"!!document.querySelector({json.dumps(ready)})", 15, f"the {where} screen")
+        time.sleep(0.6)
+    if where == "write":
+        app.caret_to_paragraph("Newcomen")
+        time.sleep(0.4)
+
+
+def test_every_dropdown_grows_from_its_anchor(app):
+    app.fresh()
+    app.js("localStorage.setItem('studio.outline', '1'); renderOutline()")
+    bad = []
+    place = None
+    for name, where, opener, surface, anchor, side in DROPDOWNS:
+        if where != place:
+            open_place(app, where)
+            place = where
+        if name in ("Outline", "Tab menu"):
+            app.js(f"localStorage.setItem('studio.outline', '{'0' if name == 'Outline' else '1'}'); renderOutline(); 0")
+            time.sleep(0.5)
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 640, "y": 400})
+        try:
+            app.js(f"(() => {{ {opener}; }})(); 0")
+            seen = app.js(GROW_PROBE + f"({json.dumps(surface)}, {json.dumps(anchor)})")
+        except RuntimeError as error:
+            seen = {"why": str(error)[:120]}
+        if seen["why"]:
+            bad.append(f"{name}: {seen['why']}")
+        else:
+            problems = []
+            if not seen["grow"] or seen["fill"] != "backwards":
+                problems.append(f"no backwards grow animation ({seen['fill']})")
+            if seen["gap"] > 3:
+                problems.append(f"grows from {seen['gap']}px away from the point facing its button {seen['at']}")
+            if side and seen["side"] != side:
+                problems.append(f"opened {seen['side']}, expected {side}")
+            if seen["rows"] < 1 or seen["bare"] or (seen["rows"] > 1 and len(seen["delays"]) < 2):
+                problems.append(f"rows do not cascade ({seen['rows']} rows, {seen['bare']} still, delays {seen['delays']})")
+            if seen["fills"] != ["backwards"]:
+                problems.append(f"row fill {seen['fills']}")
+            if not seen["ordered"]:
+                problems.append("rows cascade away from the far side")
+            if name != "Colour palette" and (max(seen["delays"] or [0]) > 200 or len(seen["delays"]) > 10):
+                problems.append(f"stagger too long {seen['delays']}")
+            if problems:
+                bad.append(f"{name}: {'; '.join(problems)}")
+        app.js("flowPopClose(); closeMenu(); conceal(document.getElementById('palette')); 0")
+        time.sleep(0.35)
+    check(not bad, f"dropdowns that do not grow like the colour palette: {bad}")
+
+
+ICON_CENTRE = """(() => {
+  const out = [];
+  document.querySelectorAll('#fbar button, #statusbar button, #dock button, #bar .round').forEach((b) => {
+    if (!b.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || b.closest('.folded')) return;
+    const r = b.getBoundingClientRect();
+    const icons = b.querySelectorAll('svg');
+    if (r.width < 8 || icons.length !== 1 || b.textContent.trim()) return;
+    const svg = icons[0];
+    if (!svg.checkVisibility()) return;
+    const k = r.width / b.offsetWidth;
+    const shift = getComputedStyle(svg).translate.split(' ').map(parseFloat);
+    const s = svg.getBoundingClientRect();
+    const dx = s.left + s.width / 2 - (shift[0] || 0) * k - (r.left + r.width / 2);
+    const dy = s.top + s.height / 2 - (shift[1] || 0) * k - (r.top + r.height / 2);
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) out.push(`${b.id || b.dataset.cmd || b.className} ${dx.toFixed(1)},${dy.toFixed(1)}`);
+  });
+  return out;
+})()"""
+
+
+def test_icon_buttons_are_centred(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 640, "y": 500})
+    time.sleep(0.6)
+    count = app.js("document.querySelectorAll('#fbar .fbtn, #dock .round').length")
+    check(count > 8, f"the toolbar should be showing: {count}")
+    off = app.js(ICON_CENTRE)
+    check(not off, f"icons off centre in their button: {off}")
+
+
+LIST_BOXES = """((root, pick, hovered) => {
+  const list = document.querySelector(root);
+  const rows = [...list.querySelectorAll(pick)].filter((row) => row.checkVisibility());
+  const alpha = (colour) => { const parts = colour.match(/[\\d.]+/g) || []; return parts.length < 3 ? 0 : parts.length === 3 ? 1 : Number(parts[3]); };
+  window.__rest = window.__rest || new WeakMap();
+  if (hovered < 0) {
+    rows.forEach((row) => window.__rest.set(row, getComputedStyle(row).backgroundColor));
+    return rows.map((row) => { const r = row.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+  }
+  const target = rows[hovered];
+  const picked = (row) => row.matches('.now, .on, .active, .tk-sel');
+  const boxes = [...list.querySelectorAll('.menu-hl, .ol-mark, .glide-hl, .hv-mark')].filter((el) => {
+    const s = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return el.checkVisibility({ opacityProperty: true }) && r.width > 4 && r.height > 4 && parseFloat(s.opacity) > 0.05 && alpha(s.backgroundColor) > 0;
+  }).map((el) => ({ name: el.className.split(' ')[0], r: el.getBoundingClientRect(), radius: getComputedStyle(el).borderTopRightRadius }));
+  rows.forEach((row) => {
+    const s = getComputedStyle(row);
+    if (alpha(s.backgroundColor) > 0 && (picked(row) || s.backgroundColor !== window.__rest.get(row))) boxes.push({ name: 'row', r: row.getBoundingClientRect(), radius: s.borderTopRightRadius });
+  });
+  const near = (p, q) => Math.abs(p.left - q.left) <= 1 && Math.abs(p.right - q.right) <= 1 && Math.abs(p.top - q.top) <= 1 && Math.abs(p.bottom - q.bottom) <= 1;
+  const out = [];
+  const owned = new Map();
+  boxes.forEach((box) => {
+    const row = rows.find((one) => near(box.r, one.getBoundingClientRect()));
+    if (!row) return out.push(`${box.name} box matches no row`);
+    if (box.radius !== getComputedStyle(row).borderTopRightRadius) out.push(`${box.name} radius ${box.radius} on a ${getComputedStyle(row).borderTopRightRadius} row`);
+    owned.set(row, (owned.get(row) || 0) + 1);
+  });
+  owned.forEach((count, row) => {
+    const label = (row.textContent || '').trim().slice(0, 18);
+    if (count > 1) out.push(`${count} boxes stacked on ${label}`);
+    if (row !== target && !picked(row)) out.push(`stray box on ${label}`);
+  });
+  if ([...owned.keys()].filter((row) => !picked(row)).length > 1) out.push('more than one hover box');
+  return out;
+})"""
+
+
+def list_highlights(app, root, pick):
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1270, "y": 380})
+    time.sleep(0.5)
+    spots = app.js(LIST_BOXES + f"({json.dumps(root)}, {json.dumps(pick)}, -1)")
+    bad = []
+    for index, (x, y) in enumerate(spots):
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+        time.sleep(0.45)
+        found = app.js(LIST_BOXES + f"({json.dumps(root)}, {json.dumps(pick)}, {index})")
+        bad += [f"row {index}: {item}" for item in found]
+    return len(spots), bad
+
+
+def test_nested_lists_have_one_hover_and_one_selected_box(app):
+    app.fresh()
+    app.js("localStorage.setItem('studio.outline', '1'); renderOutline()")
+    app.wait("document.querySelectorAll('#outline .tab-row').length && document.querySelectorAll('#outline .ol').length > 2", 15, "the document tabs with headings")
+    time.sleep(0.8)
+    rows, bad = list_highlights(app, "#outline", ".tab-row, .ol")
+    check(rows > 3, f"the outline should list tabs and headings: {rows}")
+    words = app.js("[...document.querySelectorAll('#outline .ol-words.out')].map((el) => [getComputedStyle(el).textDecorationLine, getComputedStyle(el, '::before').content])")
+    check(all(line == "none" and "not counted" in content for line, content in words), f"uncounted sections should say so, not strike their number: {words}")
+    app.js("localStorage.setItem('studio.outline', '0'); renderOutline()")
+    app.caret_to_paragraph("Newcomen")
+    app.browser.type(" A sentence for the history list.")
+    app.settled(60)
+    app.js("openHistory()")
+    app.wait("document.querySelectorAll('#history .hv-row').length > 1", 30, "the history list")
+    time.sleep(1.2)
+    count, more = list_highlights(app, "#history .hv-list", ".hv-row")
+    bad += [f"history {item}" for item in more]
+    app.js("closeHistory()")
+    time.sleep(0.6)
+    app.js("modeSet('think'); 0")
+    app.wait("document.documentElement.classList.contains('think-mode') && document.querySelectorAll('#think .tk-item, #think .tk-row').length", 15, "the Think inbox")
+    time.sleep(1)
+    count, more = list_highlights(app, "#think .tk-inbox", ".tk-item, .tk-row")
+    bad += [f"think {item}" for item in more]
+    app.js("modeSet('write'); 0")
+    check(not bad, f"lists with stacked or offset highlights: {bad}")
+
+
 SNAP_PROPS = ["transform", "translate", "scale", "rotate", "box-shadow", "opacity", "background-color", "color", "border-top-color", "filter"]
 
 SNAP_MARK = """(() => {
@@ -6728,6 +6974,9 @@ APP_TESTS = [
     test_think_card_text_gets_the_highlight,
     test_every_control_has_motion,
     test_every_surface_opens_and_closes_with_motion,
+    test_every_dropdown_grows_from_its_anchor,
+    test_icon_buttons_are_centred,
+    test_nested_lists_have_one_hover_and_one_selected_box,
     test_hover_and_press_never_snap,
     test_nothing_stays_frozen_after_transitions,
     test_light_never_outlives_its_target,

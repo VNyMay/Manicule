@@ -121,6 +121,10 @@ button {
   background: none;
 }
 
+:where(.fbtn, .round, .wbtn, .numbox-arrow, .swatch, .swatch-dot, .tab-emo, .tab-twist, .tab-more, .tk-zoom-btn) {
+  padding: 0;
+}
+
 [hidden] {
   display: none !important;
 }

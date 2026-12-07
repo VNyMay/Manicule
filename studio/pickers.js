@@ -62,6 +62,7 @@ function placePop(node, anchor) {
   node.style.left = `${left / k}px`;
   node.style.top = `${Math.max(8, top) / k}px`;
   node.classList.toggle('up', !below);
+  menuGrow(node, anchor);
 }
 
 function closeColourPop() {
