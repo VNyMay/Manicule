@@ -59,6 +59,20 @@ numbers: latex
 | `caption-style` | `bold` (bold "Figure 1:" label) or `italic` (the whole caption in italics, like a Word document) | `bold` |
 | `accent` | Colour of links, and of headings in the `accent` heading style | `#1f4e79` |
 | `assets` | An extra folder where images / data / code are looked up | none |
+| `language` | The language of the text (`French`, `Spanish`, `Arabic` ... or a code such as `fr`), used for hyphenation | `English` |
+| `heading-color` | Colour of all headings, e.g. `#1f4e79` | the text colour |
+| `heading-align` | `center` or `right` for level-1 and level-2 headings | left |
+| `heading-case` | `upper` prints level-1 and level-2 headings in capitals | as written |
+| `h2-size`, `h3-size` | Size of level-2 and level-3 headings in pt | scaled |
+| `contents-title` | The heading of the contents page | `Contents` |
+| `contents-depth` | `1` lists only level-1 headings in the contents | `2` |
+| `contents-numbers`, `contents-dots` | `no` hides the section numbers / the dotted leaders in the contents | `yes` |
+| `heading-words` | `sections` (or `all`) prints each section's word count after its heading on the page | none |
+| `category` | A short label beside the subject on the `classic` cover (e.g. the EE category) | none |
+| `notes`, `header`, `footer`, `watermark`, `page-number-format` | Footnotes and running headers: see Layout | |
+| `citations`, `sources` | Automatic citations: see Citations | `apa` |
+| `embed-project` | `no` stops Manicule tucking the essay file inside the PDF (it lets the PDF be opened again in Manicule) | `yes` |
+| `comments` | `on` is written by Manicule when the essay holds comments (see Comments below). Keep it as it is; never add it yourself | none |
 
 Everything is optional except `title`.
 
@@ -81,16 +95,14 @@ Details (all optional, shown only when written): `title`, `subtitle`, `subject`,
 
 Looks: `cover-color` (the band, bar or panel colour; default is `accent`), `cover-text` (the text colour on coloured or picture covers), `cover-align` (`left`, `center`, `right`), `cover-logo: path` (a small logo beside the subject), and `cover-image: path` (the full page picture in `image`; a picture strip above the title in `classic`, `formal`, `modern` and `minimal`).
 
-Free cover (`cover-style: free`): every `cover-box: kind | settings | content` line adds one box, drawn in order (later boxes on top). `cover-color` is the page colour. Kinds: `text`, `rect`, `ellipse`, `line`, `image` (content = picture path). Position and size are percentages of the page: `x`, `y`, `w`, `h`. Text settings: `size` (pt), `bold`, `italic`, `underline`, `upper`, `font`, `color`, `align` (left/center/right/justify), `valign` (top/middle/bottom), `spacing`, `line`. Shape settings: `bg` (fill), `border`, `bw` (border width pt), `radius`, `opacity` (0-1), `rot` (degrees). Text content may use `{question}`, `{title}`, `{subject}`, `{subtitle}`, `{author}`, `{candidate}`, `{school}`, `{supervisor}`, `{session}`, `{course}`, `{date}`, `{words}`, and `
-` for a new line.
+Free cover (`cover-style: free`): every `cover-box: kind | settings | content` line adds one box, drawn in order (later boxes on top). `cover-color` is the page colour. Kinds: `text`, `rect`, `ellipse`, `line`, `image` (content = picture path). Position and size are percentages of the page: `x`, `y`, `w`, `h`. Text settings: `size` (pt), `bold`, `italic`, `underline`, `upper`, `font`, `color`, `align` (left/center/right/justify), `valign` (top/middle/bottom), `spacing`, `line`. Shape settings: `bg` (fill), `border`, `bw` (border width pt), `radius`, `opacity` (0-1), `rot` (degrees). Text content may use `{question}`, `{title}`, `{subject}`, `{subtitle}`, `{author}`, `{candidate}`, `{school}`, `{supervisor}`, `{session}`, `{course}`, `{date}`, `{words}`, and `\n` for a new line.
 
 ```
 cover-style: free
 cover-color: #fdf6e3
 cover-box: rect | x=8 y=12 w=2 h=40 bg=#1f4e79 |
 cover-box: text | x=14 y=30 w=72 size=30 bold align=left | {question}
-cover-box: text | x=14 y=62 w=60 size=13 color=#555555 | {author}
-{session}
+cover-box: text | x=14 y=62 w=60 size=13 color=#555555 | {author}\n{session}
 ```
 
 ```
@@ -109,9 +121,10 @@ cover-color: #1f4e79
 ### Comments, spacing, escapes
 
 - A line starting with `%%` (or `// `) is a private comment and is not printed.
+- **Saved comments.** Manicule keeps the student's margin comments in the settings, before the closing `---`, as one `%% comment: {...}` line per comment and at most one `%% comment-colours: {...}` line (the names the student gave the colours). They never print and travel with the file. Copy every such line exactly, character for character, in the same place, and keep the `comments: on` setting with them. Never edit, reorder, merge or delete them, and never write a new one, even to leave a note: put your notes in your reply. Each comment is tied to the words it quotes, so changing the student's words would also orphan their comments.
 - A blank line separates paragraphs. Lines inside one paragraph are joined; end a line with `\\` to force a line break.
 - A literal dollar sign: `\$5`. (A lone `$` before a number such as `$4.5m` is already safe.) Other escapes: `\*`, `\_`, `\#`, `\[`, `\@`, `\\`.
-- `:::pagebreak` starts a new page. `:::spacer 10mm` adds vertical space.
+- `:::pagebreak` starts a new page. `:::blank` adds an empty page. `:::spacer 10mm` adds vertical space.
 - `:::design` makes a full page laid out freely, like the free cover: one `box: kind | settings | content` line per box (same kinds and settings as `cover-box`) and an optional `color: #hex` line for the page colour, closed with `:::`. Use it for section dividers, posters or appendix title pages.
 - `:::overlay` (same `box:` lines, closed with `:::`) placed just before the first block of a page draws those boxes on top of that normal page, which still flows as usual: stickers, arrows, callouts, a coloured band.
 
@@ -174,7 +187,7 @@ Every build checks each font the essay asks for (`font`, `heading-font`, `code-f
 3. in the Google Fonts library (2,000+ families: serif, sans-serif, monospace, handwriting, display, and many non-Latin scripts such as Arabic, Cyrillic, Greek): **downloaded automatically with npm** the first time (about 2 MB, a few seconds, needs internet once), then kept;
 4. none of these: a warning with "did you mean ...?" suggestions, and the default font is used instead.
 
-So the AI only has to write the font name in the settings: `font: Lora`. Names are not case sensitive but must be spelled as Google spells them (`EB Garamond`, `Source Serif 4`, `Playfair Display`). Regular, bold and italic are loaded. Office fonts that Google does not offer (Cambria, Calibri, Arial, Times New Roman, Georgia, Courier New) are used from the computer; where missing, their metric-compatible twins are downloaded instead. To browse: `python engineuild.py --fonts serif` or `--fonts garamond`. To pre-download: `python engineuild.py --install-font "Lora"`.
+So the AI only has to write the font name in the settings: `font: Lora`. Names are not case sensitive but must be spelled as Google spells them (`EB Garamond`, `Source Serif 4`, `Playfair Display`). Regular, bold and italic are loaded. Office fonts that Google does not offer (Cambria, Calibri, Arial, Times New Roman, Georgia, Courier New) are used from the computer; where missing, their metric-compatible twins are downloaded instead. To browse: `python engine\build.py --fonts serif` or `--fonts garamond`. To pre-download: `python engine\build.py --install-font "Lora"`.
 
 Use at most two fonts in a document (one for the text, optionally one for headings). Handwriting and display fonts are for a single title or block, never for body text.
 
@@ -190,7 +203,7 @@ The highlighted statement, e.g. the research question.
 :::
 ```
 
-Also `:::note`, and numbered mathematical blocks `:::definition`, `:::theorem`, `:::lemma`, `:::proposition`, `:::corollary`, `:::example`, `:::remark`, plus `:::proof` (unnumbered, ends with a square). Give a name and id on the first line; the body is normal text and may contain `$maths$`, lists and several paragraphs:
+Also `:::note`, `:::question` (the same box, for a research question), and numbered mathematical blocks `:::definition`, `:::theorem`, `:::lemma`, `:::proposition`, `:::corollary`, `:::example`, `:::remark`, plus `:::proof` (unnumbered, ends with a square). Give a name and id on the first line; the body is normal text and may contain `$maths$`, lists and several paragraphs:
 
 ```
 :::definition Period-doubling cascade {#cascade}
@@ -630,7 +643,7 @@ id: time
 :::
 ```
 
-**Grid / SWOT / matrix** (2x2 or more boxes; titles end with a colon, content as bullets or plain lines; `cols` sets the number of columns, default 2):
+**Grid / SWOT / matrix** (`:::swot` or `:::grid`: 2x2 or more boxes; titles end with a colon, content as bullets or plain lines; `cols` sets the number of columns, default 2):
 
 ```
 :::swot
@@ -665,7 +678,7 @@ If a diagram fails, the error shows Mermaid's message; line numbers there count 
 
 ### References
 
-Write `# References` and then **one paragraph per source, in the order the user gave** (blank line between entries, or one per line). They are formatted with a hanging indent; `*italic*` for titles; URLs become links. Do not reformat or reorder the entries. Optional: `:::references` with `sort: yes` sorts alphabetically, only if the user asks.
+If the user wants Manicule to format the citations, use `:::sources` and `[@key]` instead (see Citations). Otherwise write `# References` and then **one paragraph per source, in the order the user gave** (blank line between entries, or one per line). They are formatted with a hanging indent; `*italic*` for titles; URLs become links. Do not reformat or reorder the entries. Optional: `:::references` with `sort: yes` sorts alphabetically, only if the user asks.
 
 ```
 # References
@@ -698,14 +711,16 @@ The count is automatic. To override, put `:::wc-start` before the first counted 
 | A flow, hierarchy, timeline, SWOT, mind map described in words | `:::flow`, `:::tree`, `:::timeline`, `:::swot`, `:::mindmap`, using only the items they listed |
 | Equations in Word / LaTeX / plain text | `$$ ... $$`, translated faithfully; numbered `(n)` in the source -> give them `{#id}` |
 | "Table 3 shows..." in the text | keep the words; link with `@tbl:id` only if the number is identical |
-| Footnotes | not supported: ask the user to use in-text citations |
+| Footnotes | `[^1]` at the mark and `[^1]: text` below (see Layout) |
+| A list of sources with all their details | `:::sources` and `[@key]` (see Citations); ask for any detail that is missing |
+| `%% comment:` lines in a file the student pasted | copy them exactly, in place |
 | A place, route, study area or data by country or region | `:::map` (see Maps): `focus`, then `shade`, `point`, `route`, `points` ... lines |
 | A chemical equation or a molecule | `$\ce{...}$` in the text, or `:::molecule` with `smiles:` |
 | A tune or a rhythm | `:::music` with ABC notation |
 
 ### Things the builder cannot do
 
-Footnotes and endnotes, merged table cells, landscape pages, text in colours, two-column layout, maps of areas smaller than a town without internet access (the street, topographic and light base maps are downloaded once), whole right-to-left pages (Arabic or Hebrew words inside a left-to-right document are fine with a font that has them, e.g. `Amiri`), automatic citation formatting (type citations and references exactly as the user supplied them), tracked changes. If the essay needs one of these, say so.
+Tracked changes, and maps of areas smaller than a town without internet access (the street, topographic and light base maps are downloaded once). Arabic or Hebrew paragraphs are set right to left by themselves, with an Arabic font added when needed. Footnotes, merged cells, landscape pages, columns and coloured text are all possible: see Layout and the formatting below. If the essay needs something that is not in this document, say so.
 
 ### Formatting words, sentences and paragraphs
 

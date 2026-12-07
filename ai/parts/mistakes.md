@@ -25,12 +25,15 @@ Each one has really happened. Check your file against this list.
 | 19 | A path with a changed slash, a missing drive, or a guessed folder | Exactly as the student gave it, spaces and apostrophes included |
 | 20 | A path from the student's mouth ("my picture of the plate") | Ask for the real path or the **List my files.bat** output |
 | 21 | A contents page, cover or word count typed by hand | They are generated; use `cover:`, `contents:`, `word-count:` |
-| 22 | HTML or Markdown tables with merged cells, footnotes `[^1]`, colours | Not supported: say so, ask the student for an alternative |
+| 22 | HTML tags (`<table>`, `<span style=...>`, `<sup>`) for merged cells, colours or notes | Only this document's syntax: `>>` `<<` `^^` merge markers, `[text]{color=red}`, `[^1]` footnotes |
 | 23 | A Markdown image `![x](path)` with a caption the student never wrote | Use `:::figure` (the short form is only for captioned images) |
 | 24 | Leaving a template placeholder like `{{HEADING 1}}` | Replace every `{{...}}` with the student's text or delete the block. The build reports leftovers as errors |
 | 25 | A font name guessed or misspelled (`font: Times`) | Exact Google Fonts name (`Tinos`, `EB Garamond`); if unsure, ask or leave the default |
 | 25b | LaTeX in a chart label shown as raw `$...$` | The builder turns `$\Omega/\omega_0$` into Ω/ω₀ for you, but plain Unicode (`Ω/ω₀`) is simplest |
 | 26 | Rewording, "fixing", or adding words to the student's text | Copy it exactly, curly quotes and accents included |
+| 27 | Dropping, editing or reordering the `%% comment:` and `%% comment-colours:` lines of a file the student pasted, or writing new ones | Copy them exactly, in the same place in the settings; your notes go in your reply |
+| 28 | A source in `:::sources` with a guessed year, publisher or link, or a detail silently left out (Check then warns "has no publisher") | Ask the student for every detail the style prints; if they do not have it, say so in your notes |
+| 29 | Asking the student to turn footnotes into in-text citations | Footnotes work: `[^1]` at the mark, `[^1]: text` below |
 
 ## Pre-flight checklist (run it silently before you send the file)
 
@@ -43,4 +46,6 @@ Each one has really happened. Check your file against this list.
 7. The look and the switches (cover, contents, numbers, page breaks, fonts) match the confirmed table.
 8. Wrapped figures come before their paragraph; sizes suit the pictures; flows have at most 4 boxes per row.
 9. No `{{PLACEHOLDER}}` is left.
-10. The file is one code block with nothing else inside it.
+10. Every `%% comment:` and `%% comment-colours:` line from the student's file is there, unchanged and in place; none is new.
+11. Every cited source has the details its style prints, all from the student.
+12. The file is one code block with nothing else inside it.

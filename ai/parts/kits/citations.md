@@ -2,7 +2,7 @@
 
 Students never format citations by hand. List the sources once, cite them with `[@key]`, and the builder writes the in-text citations and the reference list in the chosen style.
 
-Setting (top of the file): `citations: apa` (default), `mla`, `harvard`, `chicago` (author-date) or `ieee` (numbered). A sources file can also be named there: `sources: references.bib` (BibTeX) or a CSL-JSON `.json` export from Zotero or Mendeley.
+Setting (top of the file): `citations: apa` (default), `mla`, `harvard`, `chicago` (author-date), `chicago-notes` (notes and bibliography: each citation becomes a footnote) or `ieee` (numbered). A sources file can also be named there: `sources: references.bib` (BibTeX) or a CSL-JSON `.json` export from Zotero or Mendeley.
 
 Sources are typed in a `:::sources` block. Each source starts with `@key` on its own line, then `field: value` lines, and sources are separated by a blank line.
 
@@ -38,7 +38,9 @@ accessed: 2026-11-01
 :::
 ```
 
-Types: `book`, `article`, `website`, `chapter`, `report`, `thesis`, `newspaper`, `video`, `dataset`, `ai`, `lecture`, `interview`, `image`, `social`. Fields: `author` (several separated by `;`, written `Last, First`; an organisation in braces `{BBC News}`), `editor`, `year` or `date` (`2021-05-02`), `title`, `journal`/`site`/`book`/`container`, `publisher`, `city`, `volume`, `issue`, `pages`, `edition`, `url`, `doi`, `accessed`, `school`, `degree`, `version`.
+Types: `book`, `article`, `website`, `chapter`, `report`, `thesis`, `newspaper`, `video`, `dataset`, `ai`, `lecture`, `interview`, `image`, `social`. Fields: `author` (several separated by `;`, written `Last, First`; an organisation in braces `{BBC News}`), `editor`, `translator`, `year` or `date` (`2021-05-02`), `title`, `journal`/`site`/`book`/`newspaper`/`container`, `publisher`, `city`, `volume`, `issue`, `number`, `pages`, `edition`, `url`, `doi`, `accessed`, `school`, `degree`, `version`, `medium`.
+
+**Missing details.** Manicule's Check warns about every cited source that lacks a detail its style prints, for example "Smith 2020 has no publisher": the author, title, year (or date for websites and videos), the publisher of a book or chapter, the journal and the volume or pages of an article, the book title of a chapter, the newspaper's name, the link of a website or video, and the access date of a website or video in MLA, Harvard and IEEE. The student can fill them in on the source card, but it is better to get them right first: ask the student for each of these fields for every source, write only what they give you, and never guess. If a detail does not exist (an undated web page), say so in your notes.
 
 In the text:
 

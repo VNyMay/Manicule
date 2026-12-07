@@ -21,6 +21,10 @@ page-numbers: yes
 A paragraph. Blank line = new paragraph. **bold** *italic* `code` $x^2$ [link](https://example.com)\\
 A line ending with two backslashes starts a new line inside the paragraph.
 
+A sentence with a footnote.[^1]
+
+[^1]: The note, printed at the foot of the same page.
+
 - a bullet
 - another bullet
 1. a numbered item
@@ -117,7 +121,7 @@ id: map_1
 
 %% a data map: shade countries from a CSV; a street map for fieldwork
 :::map
-shade: C:ull\path	o\countries.csv | value=Population palette=blues legend=People
+shade: C:\full\path\to\countries.csv | value=Population palette=blues legend=People
 caption: The student's own caption.
 :::
 
@@ -139,12 +143,29 @@ smiles: CC(=O)Oc1ccccc1C(=O)O
 caption: The student's own caption.
 :::
 
-%% ---------- REFERENCES: one paragraph per source ----------
+%% ---------- REFERENCES TYPED BY THE STUDENT: one paragraph per source ----------
 # References
 
 Author, A. (2020). *Title of the book*. Publisher.
 
 Author, B. (2021). Article title. *Journal*, 5(2), 10-20.
+
+%% ---------- OR AUTOMATIC CITATIONS: [@key] in the text, citations: apa in the settings ----------
+Steam changed the towns [@smith2020, p. 14].
+
+# References
+
+:::bibliography
+:::
+
+:::sources
+@smith2020
+type: book
+author: Smith, John
+year: 2020
+title: The Industrial Revolution
+publisher: Oxford University Press
+:::
 ```
 
-**Rules of the syntax in one breath:** a block starts with `:::name` and ends with a line holding only `:::`; `key: value` lines come first; a line holding only `---` separates the options from the content of `chart`, `flow`, `timeline`, `mindmap`, `tree`, `swot`, `text`; a comment line starts with `%%`; settings are the first lines of the file and end with `---`; ids use letters, digits, `_` and `-` and start with a letter; paths are copied exactly as the student gave them.
+**Rules of the syntax in one breath:** a block starts with `:::name` and ends with a line holding only `:::`; `key: value` lines come first; a line holding only `---` separates the options from the content of `chart`, `flow`, `timeline`, `mindmap`, `tree`, `swot`, `text`; a comment line starts with `%%`; settings are the first lines of the file and end with `---`; ids use letters, digits, `_` and `-` and start with a letter; paths are copied exactly as the student gave them; lines that start with `%% comment:` or `%% comment-colours:` are the student's saved comments: copy them exactly and never write new ones.

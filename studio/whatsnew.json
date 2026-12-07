@@ -1,46 +1,38 @@
 {
-  "version": "3.0.0",
-  "name": "Pilcrow",
+  "version": "3.1.0",
+  "name": "Diple",
   "items": [
     [
-      "Essay Builder is now Manicule",
-      "Same app, new name and a new hand. Your essays and settings move with it. Shared files save as .manicule, and older ones still open."
+      "Comments in colour",
+      "Six colours with meanings you name, replies, and a list of them all. They travel inside your essay."
     ],
     [
-      "A home that picks up where you stopped",
-      "Your last essay waits on Home with the line you stopped at. Continue writing lands you right there."
+      "Files",
+      "Press Ctrl+O to browse, open, rename and organise your essays in folders."
     ],
     [
-      "Everything moves",
-      "Menus, panels, pages and buttons open, close and switch with motion, and respond to your cursor."
+      "Complete sources",
+      "Check warns when a source is missing a detail its style needs, and you fill it in on its card."
     ],
     [
-      "A floating toolbar",
-      "Highlight, colours, lists, links and comments up front, with your last highlight colour one click away."
+      "Footnotes stay put",
+      "Every footnote prints on the same page as its number."
     ],
     [
-      "Edit on the page",
-      "Callouts, boxes, titles and captions are typed straight on the page. No more forms."
+      "Pages that flow",
+      "Press Enter at the end of a page and carry on at the top of the next."
     ],
     [
-      "Your own file picker",
-      "Find images, data and essays with previews instead of File Explorer."
+      "A new colour picker",
+      "A smoother palette with an eyedropper and your recent colours."
     ],
     [
-      "Read your sources in the app",
-      "Open a source in a big, clean reader and add a quote from it."
+      "Calmer menus and zoom",
+      "Menus grow from their buttons, and zoom lands without a wobble."
     ],
     [
-      "Think board",
-      "Select many cards, cut, copy and paste them, and drop them exactly where you want."
-    ],
-    [
-      "Slides and versions",
-      "Swipe, use the arrows or jump from the strip below."
-    ],
-    [
-      "Calmer dates and fields",
-      "A calendar that zooms to months and years, and text boxes with live bullets."
+      "Smoother and safer",
+      "Motion keeps pace with any screen, presses near an edge always count, and big boards always save."
     ]
   ]
 }

@@ -380,7 +380,9 @@
       if (!target) return;
       e.preventDefault();
       const pad = id === "#top" ? 0 : parseFloat(getComputedStyle(target).paddingTop) || 0;
-      const to = id === "#top" ? 0 : Math.max(0, target.getBoundingClientRect().top + scrollY + pad - navH() - (pad ? 40 : 16));
+      const box = target.getBoundingClientRect();
+      const centre = target.id === "terminal" ? Math.max(0, (innerHeight - navH() - box.height) / 2 - 16) : 0;
+      const to = id === "#top" ? 0 : Math.max(0, box.top + scrollY + pad - navH() - (pad ? 40 : 16) - centre);
       const from = scrollY;
       const dist = to - from;
       history.pushState(null, "", id === "#top" ? location.pathname + location.search : id);
@@ -388,6 +390,11 @@
         const focus = id === "#top" ? $("#main") : target;
         if (!focus.hasAttribute("tabindex")) focus.setAttribute("tabindex", "-1");
         focus.focus({ preventScroll: true });
+        if (target.id === "terminal") {
+          target.classList.remove("flash");
+          void target.offsetWidth;
+          target.classList.add("flash");
+        }
       };
       if (calm.matches || Math.abs(dist) < 2) {
         scrollTo(0, to);
