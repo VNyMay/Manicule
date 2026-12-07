@@ -363,6 +363,8 @@ async function applyResult(result, sent) {
   if (typeof FLOW !== 'undefined' && FLOW.on && typeof flowRenumber === 'function') flowRenumber();
   S.cites = result.cites || {};
   S.sources = result.sources || {};
+  S.sourceGaps = result.sourceGaps || {};
+  if (typeof srcGapsSync === 'function') srcGapsSync();
   S.pages = result.pages;
   S.dpi = result.dpi || 144;
   S.regions = result.regions;

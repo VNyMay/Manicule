@@ -2,6 +2,7 @@
 .fnr a { color: var(--accent); }
 .fnb { height: 0; margin: 0; padding: 0; background: #fffffe; break-inside: avoid; break-after: avoid; }
 .fnb[data-keep] + * { break-inside: avoid; }
+.fnb[data-tail] { break-before: avoid; }
 .fnm { break-before: page; }
 .fnote { padding: 0 0 2pt; background: #fffffd; break-after: page; break-inside: avoid; font-size: 9pt; line-height: 1.38; text-align: left; hyphens: manual; }
 .fnote .fnn { display: inline-block; min-width: 1.5em; font-size: 0.75em; position: relative; top: -0.4em; line-height: 0; }

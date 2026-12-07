@@ -17,6 +17,20 @@ def group_items(raw):
     return items
 
 
+def source_gaps(compiler):
+    entries = getattr(compiler, "bib_entries", {})
+    style = str(compiler.cfg.get("citations", "apa")).strip().lower()
+    style = citations.ALIASES.get(style, style)
+    if style not in citations.STYLES:
+        style = "apa"
+    found = {}
+    for raw, _, _ in getattr(compiler, "bib_cites", []):
+        for key, _, _ in group_items(raw):
+            if key in entries and key not in found and "surname, firstname" not in entries[key].get("author").lower():
+                found[key] = citations.gaps(entries[key], style)
+    return {key: missing for key, missing in found.items() if missing}
+
+
 class Kit:
     DIRS = {"sources", "bibliography"}
 

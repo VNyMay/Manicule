@@ -524,6 +524,54 @@ def chicago_notes_reference(e):
     return f"{lead}{body}{tail}".replace("..", ".").replace(" .", ".").replace(": ,", ",").replace("?.", "?").replace("!.", "!").strip()
 
 
+ONLINE = {"website", "video"}
+UNDATED_IEEE = {"website", "video", "ai", "dataset", "image", "social", "lecture", "interview", "newspaper"}
+ACCESSED_STYLES = {"mla", "harvard", "ieee"}
+
+
+def gaps(e, style):
+    style = ALIASES.get(style, style)
+    out = []
+    if not e.authors:
+        out.append(("channel" if e.type == "video" else "author", ["author"]))
+    if not e.get("title"):
+        out.append(("title", ["title"]))
+    if not e.year and not (style == "ieee" and e.type in UNDATED_IEEE):
+        out.append(("date" if e.type in ONLINE else "year", ["date"]))
+    if e.type == "article":
+        if not e.container():
+            out.append(("journal", ["container"]))
+        if not e.get("volume", "pages"):
+            out.append(("volume or pages", ["volume", "pages"]))
+    elif e.type == "newspaper" and not e.container():
+        out.append(("newspaper", ["container"]))
+    elif e.type == "chapter" and not e.get("book", "container"):
+        out.append(("book title", ["container"]))
+    if e.type in {"book", "chapter"} and not e.get("publisher"):
+        out.append(("publisher", ["publisher"]))
+    if e.type in ONLINE:
+        if not e.link():
+            out.append(("link", ["url"]))
+        if style in ACCESSED_STYLES and not e.get("accessed"):
+            out.append(("access date", ["accessed"]))
+    return out
+
+
+def gap_text(e, missing):
+    if e.authors:
+        name = f"{e.authors[0].org or e.authors[0].family} {e.year}".strip()
+    elif e.get("title"):
+        name = f"“{short_title(e.get('title'))}” {e.year}".strip()
+    else:
+        name = e.key
+    words = [label for label, _ in missing]
+    if len(words) == 1 or " or " in words[-1]:
+        listed = ", ".join(words)
+    else:
+        listed = ", ".join(words[:-1]) + " or " + words[-1]
+    return f"{name} has no {listed}"
+
+
 REFERENCE = {"apa": apa_reference, "mla": mla_reference, "harvard": harvard_reference, "chicago": chicago_reference, "chicago-notes": chicago_notes_reference, "ieee": ieee_reference}
 
 

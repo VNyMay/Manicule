@@ -22,7 +22,7 @@ KATEX_FONT = MODULES / "katex" / "dist" / "fonts" / "KaTeX_Main-Regular.ttf"
 MONO = MODULES / "@fontsource" / "jetbrains-mono" / "files"
 RELATION = re.compile(r"=|\\(?:lt|gt|geq|leq|neq|approx|in|to)\b")
 PAPERS = {"a4": (210, 297), "a5": (148, 210), "letter": (215.9, 279.4), "legal": (215.9, 355.6)}
-BAND = re.compile(r'<div class="fnb" data-b="(\d+)" data-n="([\d ]+)"></div>')
+BAND = re.compile(r'<div class="fnb" data-b="(\d+)" data-n="([\d ]+)"( data-tail)?></div>')
 NOTE_PAGES = re.compile(r'<section class="fnm">[\s\S]*?</section>')
 WORD_RX = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|[^\W_][\w\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed’'.\-]*")
 NOTE_KEY = re.compile(r"FN\d+")
@@ -459,22 +459,50 @@ def fill_bands(text, sizes, keep, zoom):
         height = sum(sizes.get(n, 0) for n in serials)
         style = f' style="height:{(height + BAND_GAP) / zoom:.2f}pt"' if height else ""
         flag = " data-keep" if number in keep else ""
-        return f'<div class="fnb" data-b="{number}" data-n="{match.group(2)}"{style}{flag}></div>'
+        return f'<div class="fnb" data-b="{number}" data-n="{match.group(2)}"{match.group(3) or ""}{style}{flag}></div>'
 
     return BAND.sub(band, text)
 
 
-def stray_bands(raw, bands):
+def band_list(src):
+    return [(int(a), [int(n) for n in b.split()]) for a, b, _ in BAND.findall(src)]
+
+
+def band_pages(raw):
     import pymupdf
 
     with pymupdf.open(raw) as doc:
         spots = marked_rects(doc, BAND_BLUE)
-    pages = find_pages(raw, True)
+    return [page + 1 for page, _ in spots], find_pages(raw, True)
+
+
+def stray_bands(raw, bands):
+    spots, pages = band_pages(raw)
     late = set()
-    for (page, _), (number, serials) in zip(spots, bands):
-        if any(pages.get(f"FN{n}", page + 1) != page + 1 for n in serials):
+    for page, (number, serials) in zip(spots, bands):
+        if any(pages.get(f"FN{n}", page) != page for n in serials):
             late.add(number)
     return late
+
+
+def tail_bands(src, raw, bands, late):
+    spots, pages = band_pages(raw)
+    top = max(number for number, _ in bands)
+    moved = set()
+    for page, (number, serials) in zip(spots, bands):
+        later = [n for n in serials if pages.get(f"FN{n}", page) > page]
+        if number not in late or not later:
+            continue
+        match = re.search(rf'<div class="fnb" data-b="{number}" data-n="[\d ]+"></div>(\s*<p\b[\s\S]*?</p>)', src)
+        if not match:
+            continue
+        top += 1
+        stay = " ".join(str(n) for n in serials if n not in later)
+        head = f'<div class="fnb" data-b="{number}" data-n="{stay}"></div>' if stay else ""
+        tail = f'<div class="fnb" data-b="{top}" data-n="{" ".join(str(n) for n in later)}" data-tail></div>'
+        src = src[: match.start()] + head + match.group(1) + tail + src[match.end() :]
+        moved.add(number)
+    return src, moved
 
 
 def band_shift(moves, y):
@@ -578,7 +606,7 @@ PAGE_MEMO = {}
 
 def paginate(src, work, page, raw, cfg, probe=True, memo=None):
     expanded, pages_file = work / "essay.html", work / "pages.json"
-    bands = [(int(a), [int(n) for n in b.split()]) for a, b in BAND.findall(src)]
+    bands = band_list(src)
     text, pages = src, {}
 
     def probe_pass(body):
@@ -599,9 +627,12 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
             late = stray_bands(raw, bands) - keep
             if not late:
                 break
-            keep |= late
+            src, moved = tail_bands(src, raw, bands, late)
+            bands = band_list(src)
+            keep |= late - moved
         else:
             print("warning: a footnote may sit on the page before its mark")
+        text = fill_bands(src, sizes, keep, zoom_of(cfg))
         pages = find_pages(raw)
     elif probe and memo and memo in PAGE_MEMO:
         pages = PAGE_MEMO[memo]
@@ -1106,6 +1137,12 @@ def source_labels(compiler):
     return labels
 
 
+def source_gaps(compiler):
+    from lib.kits.bib import source_gaps as found
+
+    return {key: [{"label": label, "slots": slots} for label, slots in missing] for key, missing in found(compiler).items()}
+
+
 def studio_build(essay, source, output):
     from lib.parse import compile_text, page_lang
 
@@ -1130,6 +1167,7 @@ def studio_build(essay, source, output):
         "sectionWords": [[item["level"], item["title"], item["words"], item["counted"]] for item in section_words(page)],
         "cites": dict(getattr(compiler, "cite_map", {})),
         "sources": source_labels(compiler),
+        "sourceGaps": source_gaps(compiler),
         "settings": {
             key: compiler.cfg.get(key, "")
             for key in (
