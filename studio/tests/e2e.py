@@ -5639,6 +5639,291 @@ def test_calendar_rapid_clicks_and_year_jumps(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+CPOP_WATCH = """((read, count) => {
+  window.__seen = [];
+  const loop = () => {
+    __seen.push(read());
+    if (__seen.length < count) requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  return read();
+})"""
+
+CPOP_CENTRE = "(() => { const el = document.querySelector('.cpop:not(.leaving) %s'); if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round((r.left + r.width / 2) * 10) / 10, Math.round((r.top + r.height / 2) * 10) / 10]; })"
+
+
+def cpop_open(app, colour="#335577"):
+    app.js("closeColourPop(); document.querySelectorAll('.cpop').forEach((node) => node.remove()); 0")
+    app.js(f"window.__picked = []; openColourPop(document.querySelector('#fbar .fbtn'), {json.dumps(colour)}, (c) => __picked.push(c)); 0")
+    app.wait("!!document.querySelector('.cpop:not(.leaving) .cpop-dot')", 5, "the colour picker")
+    time.sleep(0.6)
+
+
+def cpop_box(app, selector):
+    return app.js(f"(() => {{ const r = document.querySelector('.cpop:not(.leaving) {selector}').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+
+
+def cpop_watch(app, read, act, count=40):
+    before = app.js(CPOP_WATCH + f"({read}, {count})")
+    act()
+    app.wait(f"__seen.length >= {count}", 5, "animation frames")
+    seen = [item for item in app.js("__seen") if item is not None]
+    return before, seen
+
+
+def cpop_between(before, seen):
+    end = seen[-1]
+    return {json.dumps(item) for item in seen if item != before and item != end}
+
+
+def cpop_key(app, name, code, shift=False):
+    base = {"key": name, "code": name, "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code, "modifiers": 8 if shift else 0}
+    app.browser.send("Input.dispatchKeyEvent", dict(base, type="rawKeyDown"))
+    app.browser.send("Input.dispatchKeyEvent", dict(base, type="keyUp"))
+
+
+def test_colour_picker_grows_from_its_anchor_and_dots_stagger(app):
+    surfaces = surface_motion(app, ["Colour picker"])
+    row = surfaces.get("Colour picker", {})
+    check(row.get("open", {}).get("ok") and row.get("close", {}).get("ok"), f"the colour picker should open and close with motion: {row}")
+    app.js("closeColourPop(); document.querySelectorAll('.cpop').forEach((node) => node.remove()); 0")
+    time.sleep(0.3)
+    opened = app.js(
+        """(async () => {
+  const anchor = document.querySelector('#fbar .fbtn');
+  openColourPop(anchor, '#335577', () => {});
+  const node = document.querySelector('.cpop:not(.leaving)');
+  const k = UI.size || 1;
+  const a = anchor.getBoundingClientRect();
+  const left = parseFloat(node.style.left) * k;
+  const [ox, oy] = getComputedStyle(node).transformOrigin.split(' ').map(parseFloat);
+  const scales = [];
+  for (let i = 0; i < 8; i += 1) {
+    const m = getComputedStyle(node).transform;
+    scales.push(m === 'none' ? 1 : Math.round(new DOMMatrix(m).a * 1000) / 1000);
+    await new Promise((done) => requestAnimationFrame(done));
+  }
+  const timing = (el, name) => {
+    const anim = el.getAnimations().find((item) => item.animationName === name);
+    if (!anim) return null;
+    const t = anim.effect.getComputedTiming();
+    return [t.delay, t.fill];
+  };
+  return {
+    names: node.getAnimations().map((anim) => anim.animationName),
+    origin: [left + ox * k, oy],
+    anchor: a.left + a.width / 2,
+    width: node.offsetWidth * k,
+    left,
+    up: node.classList.contains('up'),
+    scales,
+    parts: ['.cpop-area', '.cpop-hue', '.cpop-row'].map((sel) => timing(node.querySelector(sel), 'cpop-part-in')),
+    dots: [...node.querySelectorAll('.cpop-dot')].map((dot) => timing(dot, 'cpop-dot-in')),
+  };
+})()"""
+    )
+    check("cpop-in" in opened["names"], f"the picker should run the palette grow: {opened['names']}")
+    want = max(14, min(opened["width"] - 14, opened["anchor"] - opened["left"])) + opened["left"]
+    check(abs(opened["origin"][0] - want) <= 1.5 and (opened["up"] or opened["origin"][1] == 0), f"the picker should grow from its anchor at x {want:.1f}: {opened['origin']}")
+    check(opened["scales"][0] < 0.85 and opened["scales"][-1] > opened["scales"][0] and len(set(opened["scales"])) >= 4, f"the picker should scale up over several frames: {opened['scales']}")
+    check(all(opened["parts"]) and opened["parts"][0][0] < opened["parts"][1][0] < opened["parts"][2][0], f"the square, hue bar and row should arrive in turn: {opened['parts']}")
+    dots = opened["dots"]
+    check(len(dots) >= 8 and all(dots), f"every dot should spring in: {dots}")
+    delays = [item[0] for item in dots]
+    check(all(b > a for a, b in zip(delays, delays[1:])) and delays[0] > opened["parts"][2][0], f"dots should stagger after the square: {delays}")
+    check(all(item[1] == "backwards" for item in dots + opened["parts"]), f"entrances must fill backwards only: {dots + opened['parts']}")
+    closed = app.js(
+        """(async () => {
+  const node = document.querySelector('.cpop:not(.leaving)');
+  await new Promise((done) => setTimeout(done, 500));
+  const origin = getComputedStyle(node).transformOrigin;
+  closeColourPop();
+  const scales = [];
+  for (let i = 0; i < 6; i += 1) {
+    await new Promise((done) => requestAnimationFrame(done));
+    const m = getComputedStyle(node).transform;
+    scales.push(m === 'none' ? 1 : Math.round(new DOMMatrix(m).a * 1000) / 1000);
+  }
+  await new Promise((done) => setTimeout(done, 300));
+  return { steps: [...new Set(scales)].length, scales, same: getComputedStyle(node).transformOrigin === origin || !node.isConnected, gone: !node.isConnected };
+})()"""
+    )
+    check(closed["gone"] and closed["steps"] >= 3 and closed["scales"][-1] < closed["scales"][0] < 1.001, f"closing should shrink back toward the anchor: {closed}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_colour_picker_thumbs_glide_and_track_the_pointer(app):
+    app.fresh()
+    cpop_open(app)
+    left, top, width, height = cpop_box(app, ".cpop-area")
+    x, y = round(left + width * 0.85), round(top + height * 0.2)
+    before, seen = cpop_watch(app, CPOP_CENTRE % ".cpop-knob", lambda: app.browser.click(x, y))
+    end = seen[-1]
+    check(abs(end[0] - x) <= 1 and abs(end[1] - y) <= 1, f"the ring should land on the click: {end} vs {(x, y)}")
+    check(len(cpop_between(before, seen)) >= 3, f"a click on the square should glide the ring over at least 3 frames: {seen[:12]}")
+    left, top, width, height = cpop_box(app, ".cpop-hue")
+    x, y = round(left + width * 0.12), round(top + height / 2)
+    tint = "(() => [document.querySelector('.cpop:not(.leaving) .cpop-thumb').getBoundingClientRect().left, getComputedStyle(document.querySelector('.cpop:not(.leaving) .cpop-area')).getPropertyValue('--hue')])"
+    before, seen = cpop_watch(app, tint, lambda: app.browser.click(x, y))
+    thumbs = [item[0] for item in seen]
+    check(len({item for item in thumbs if item not in (before[0], thumbs[-1])}) >= 3, f"a click on the hue bar should glide its thumb over at least 3 frames: {thumbs[:12]}")
+    check(len({item[1] for item in seen}) >= 4, f"the square should crossfade to the new hue: {[item[1] for item in seen[:10]]}")
+    end = app.js(CPOP_CENTRE % ".cpop-thumb" + "()")
+    check(abs(end[0] - x) <= 1, f"the hue thumb should land on the click: {end} vs {x}")
+    fill = app.js("(() => { const thumb = getComputedStyle(document.querySelector('.cpop:not(.leaving) .cpop-thumb')).backgroundColor; const want = colourText(colourRgb(hsvToHex(hexToHsv(__picked[__picked.length - 1])[0], 1, 1))); return [thumb, want]; })()")
+    nums = [[float(v) for v in re.findall(r"[\d.]+", item)[:3]] for item in fill]
+    check(all(abs(a - b) <= 2 for a, b in zip(*nums)), f"the hue thumb should show the current hue: {fill}")
+    sx, sy = app.js(CPOP_CENTRE % ".cpop-knob" + "()")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": sx, "y": sy, "button": "left", "buttons": 1, "clickCount": 1})
+    time.sleep(0.4)
+    held = app.js("(() => { const knob = document.querySelector('.cpop:not(.leaving) .cpop-knob'); return [knob.parentElement.classList.contains('held'), parseFloat(getComputedStyle(knob).scale), getComputedStyle(knob).boxShadow]; })()")
+    check(held[0] and held[1] > 1.1, f"pressing should grow the ring: {held}")
+    offsets = []
+    for step in range(1, 15):
+        px, py = sx - step * 8, sy + step * 5
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": px, "y": py, "button": "left", "buttons": 1})
+        kx, ky = app.js(CPOP_CENTRE % ".cpop-knob" + "()")
+        offsets.append(round(max(abs(kx - px), abs(ky - py)), 2))
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": px, "y": py, "button": "left", "buttons": 0, "clickCount": 1})
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 700})
+    time.sleep(0.6)
+    check(max(offsets) <= 1, f"dragging should keep the ring under the pointer within 1px: {offsets}")
+    rest = app.js("(() => { const knob = document.querySelector('.cpop:not(.leaving) .cpop-knob'); return [knob.parentElement.classList.contains('held'), parseFloat(getComputedStyle(knob).scale) || 1]; })()")
+    check(not rest[0] and abs(rest[1] - 1) < 0.01, f"the ring should settle back after release: {rest}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_colour_picker_hex_field_reads_every_format(app):
+    app.fresh()
+    cpop_open(app, "#335577")
+    app.browser.click(*app.js(CPOP_CENTRE % ".cpop-field" + "()"))
+    app.wait("document.activeElement && document.activeElement.classList.contains('cpop-hex')", 5, "the hex field focus")
+    for text, want in (("0d1318", "#0d1318"), ("#2E7D32", "#2e7d32"), ("abc", "#aabbcc"), ("#f0a", "#ff00aa"), ("rgb(13, 19, 24)", "#0d1318"), ("rgb(192 57 43)", "#c0392b")):
+        app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').select(); 0")
+        app.browser.type(text)
+        time.sleep(0.7)
+        got = app.js("__picked[__picked.length - 1]")
+        check(got == want, f"{text!r} should read as {want}, got {got}")
+    check("#00dd11" not in app.js("__picked"), "a half-typed hex should never flash as a 3-digit colour")
+    app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').blur(); 0")
+    time.sleep(0.5)
+    check(app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').value") == "#c0392b", "leaving the field should show the colour as hex")
+    app.browser.click(*app.js(CPOP_CENTRE % ".cpop-field" + "()"))
+    app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').select(); 0")
+    app.browser.type("zz12")
+    app.browser.key("Enter")
+    shake = app.js(
+        """(() => {
+  const field = document.querySelector('.cpop:not(.leaving) .cpop-field');
+  if (!field) return null;
+  const anim = field.getAnimations().find((item) => item.effect.getKeyframes().some((frame) => frame.transform));
+  const frames = anim ? anim.effect.getKeyframes().map((frame) => parseFloat((frame.transform || '').replace(/[^\\d.-]/g, '')) || 0) : [];
+  return { bad: field.classList.contains('bad'), frames, ms: anim ? anim.effect.getComputedTiming().duration : 0 };
+})()"""
+    )
+    check(shake is not None, "a bad value should not close the picker")
+    check(shake["bad"] and shake["frames"], f"a bad value should shake the field: {shake}")
+    peaks = [abs(v) for v in shake["frames"] if v]
+    check(len(peaks) <= 2 and max(peaks) <= 5 and peaks == sorted(peaks, reverse=True) and shake["ms"] <= 400, f"the shake should be one small damped nudge: {shake}")
+    app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').blur(); 0")
+    time.sleep(0.5)
+    check(app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').value") == "#c0392b", "a bad value should revert on blur")
+    check(app.js("__picked[__picked.length - 1]") == "#c0392b", "a bad value should never be applied")
+    app.browser.click(*app.js(CPOP_CENTRE % ".cpop-field" + "()"))
+    app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').select(); 0")
+    app.browser.type("#141414")
+    app.browser.key("Enter")
+    app.wait("!document.querySelector('.cpop:not(.leaving)')", 5, "Enter to apply and close")
+    check(app.js("__picked[__picked.length - 1]") == "#141414", "Enter should apply the typed colour")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_colour_picker_keys_glide_and_close(app):
+    app.fresh()
+    cpop_open(app, "#335577")
+    app.js("document.querySelector('.cpop:not(.leaving) .cpop-area').focus(); 0")
+    before, seen = cpop_watch(app, CPOP_CENTRE % ".cpop-knob", lambda: cpop_key(app, "ArrowRight", 39, True))
+    check(seen[-1][0] > before[0] + 10 and len(cpop_between(before, seen)) >= 3, f"an arrow key should glide the ring: {seen[:12]}")
+    app.js("document.querySelector('.cpop:not(.leaving) .cpop-hue').focus(); 0")
+    before, seen = cpop_watch(app, CPOP_CENTRE % ".cpop-thumb", lambda: cpop_key(app, "ArrowLeft", 37, True))
+    check(seen[-1][0] < before[0] - 3 and len(cpop_between(before, seen)) >= 3, f"an arrow key should glide the hue thumb: {seen[:12]}")
+    picked = app.js("__picked[__picked.length - 1]")
+    check(picked and picked != "#335577", f"arrow keys should change the colour: {picked}")
+    cpop_key(app, "Enter", 13)
+    app.wait("!document.querySelector('.cpop:not(.leaving)')", 5, "Enter to close")
+    cpop_open(app, "#335577")
+    app.browser.key("Escape")
+    app.wait("!document.querySelector('.cpop:not(.leaving)')", 5, "Escape to close")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_colour_picker_eyedropper_dots_and_recents(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.colours'); window.EyeDropper = class { open() { return new Promise((done) => setTimeout(() => done({ sRGBHex: '#8e44ad' }), 300)); } }; 0")
+    cpop_open(app, "#335577")
+    app.browser.click(*app.js(CPOP_CENTRE % ".cpop-drop" + "()"))
+    time.sleep(0.1)
+    check(app.js("document.querySelector('.cpop:not(.leaving) .cpop-drop').classList.contains('picking')"), "the eyedropper should look pressed while picking")
+    chip = "(() => getComputedStyle(document.querySelector('.cpop:not(.leaving) .cpop-chip')).getPropertyValue('--c'))"
+    before, seen = cpop_watch(app, chip, lambda: time.sleep(0.25), 50)
+    check(not app.js("document.querySelector('.cpop:not(.leaving) .cpop-drop').classList.contains('picking')"), "the eyedropper should release after picking")
+    check(app.js("__picked[__picked.length - 1]") == "#8e44ad", "the picked colour should apply")
+    check(len(set(seen)) >= 4, f"the picked colour should arrive smoothly: {sorted(set(seen))[:8]}")
+    app.browser.key("Escape")
+    app.wait("!document.querySelector('.cpop:not(.leaving)')", 5, "Escape to close")
+    cpop_open(app, "#335577")
+    first = app.js("(() => { const dot = document.querySelector('.cpop:not(.leaving) .cpop-dot'); return [dot.dataset.colour, dot.classList.contains('recent')]; })()")
+    check(first == ["#8e44ad", True], f"the recent colour should lead the dots: {first}")
+    target = app.js("document.querySelectorAll('.cpop:not(.leaving) .cpop-dot')[3].dataset.colour")
+    app.browser.click(*app.js(f"(() => {{ const r = document.querySelectorAll('.cpop:not(.leaving) .cpop-dot')[3].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"))
+    time.sleep(0.05)
+    rolling = app.js("[...document.querySelectorAll('.cpop:not(.leaving) .cpop-roll i')].filter((i) => i.getAnimations().length).length")
+    time.sleep(0.6)
+    ring = app.js("(() => { const dot = document.querySelector('.cpop:not(.leaving) .cpop-dot.on'); return dot ? [dot.dataset.colour, getComputedStyle(dot).boxShadow] : null; })()")
+    check(app.js("__picked[__picked.length - 1]") == target, f"a dot should apply {target}")
+    check(ring and ring[0] == target and "4px" in ring[1], f"the chosen dot should get the ring: {ring}")
+    check(rolling >= 2, f"the hex text should roll its changed characters: {rolling}")
+    app.js("closeColourPop(); 0")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_colour_picker_has_no_browser_controls(app):
+    app.fresh()
+    cpop_open(app)
+    app.browser.click(*app.js(CPOP_CENTRE % ".cpop-dot" + "()"))
+    time.sleep(0.3)
+    ring = app.js("(() => { const el = document.activeElement; return el && el.closest('.cpop') ? [el.className, getComputedStyle(el).outlineStyle] : null; })()")
+    check(not ring or ring[1] == "none", f"a mouse click should never leave a focus ring: {ring}")
+    app.browser.click(*app.js(CPOP_CENTRE % ".cpop-field" + "()"))
+    time.sleep(0.3)
+    bad = app.js(
+        """(() => {
+  const root = document.querySelector('.cpop:not(.leaving)');
+  const bad = [];
+  root.querySelectorAll('input, select, textarea').forEach((el) => {
+    const s = getComputedStyle(el);
+    if (el.tagName !== 'INPUT' || el.type !== 'text') bad.push('native ' + el.tagName + ' ' + el.type);
+    if (parseFloat(s.borderTopWidth) || parseFloat(s.borderBottomWidth)) bad.push('input border');
+    if (s.backgroundColor !== 'rgba(0, 0, 0, 0)') bad.push('input background ' + s.backgroundColor);
+    if (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth)) bad.push('input outline');
+    if (s.appearance !== 'none' && s.appearance !== 'auto' && s.appearance !== 'textfield') bad.push('input appearance ' + s.appearance);
+    if (s.appearance === 'auto') bad.push('input keeps the browser look');
+  });
+  root.querySelectorAll('button').forEach((el) => {
+    const s = getComputedStyle(el);
+    if (s.borderTopStyle !== 'none' && parseFloat(s.borderTopWidth)) bad.push('button border ' + el.className);
+    if (['rgb(239, 239, 239)', 'rgb(240, 240, 240)'].includes(s.backgroundColor)) bad.push('button face ' + el.className);
+  });
+  const field = getComputedStyle(root.querySelector('.cpop-field'));
+  if (!parseFloat(field.borderTopLeftRadius) || !field.boxShadow.includes('inset')) bad.push('hex field is not the app field');
+  return bad;
+})()"""
+    )
+    check(not bad, f"browser controls inside the colour picker: {bad}")
+    native_left(app, "colour picker")
+    app.js("closeColourPop(); 0")
+
+
 def test_fields_set_the_same_values_and_events(app):
     app.fresh()
     app.js(FIELD_LAB)
@@ -6743,6 +7028,12 @@ APP_TESTS = [
     test_no_browser_control_shows_anywhere,
     test_fields_set_the_same_values_and_events,
     test_calendar_rapid_clicks_and_year_jumps,
+    test_colour_picker_grows_from_its_anchor_and_dots_stagger,
+    test_colour_picker_thumbs_glide_and_track_the_pointer,
+    test_colour_picker_hex_field_reads_every_format,
+    test_colour_picker_keys_glide_and_close,
+    test_colour_picker_eyedropper_dots_and_recents,
+    test_colour_picker_has_no_browser_controls,
     test_text_fields_show_lists_and_keep_the_text,
     test_new_blocks_start_empty_and_never_save_placeholders,
     test_titles_wrap_instead_of_clipping,

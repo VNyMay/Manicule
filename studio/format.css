@@ -117,6 +117,13 @@
 .mathpal button:hover {
   background: var(--panel);
   color: var(--green);
+  translate: 0 -1px;
+}
+
+.mathpal button:active {
+  translate: 0 0;
+  scale: 0.92;
+  transition-duration: 70ms;
 }
 
 
