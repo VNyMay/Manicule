@@ -212,7 +212,7 @@ class App:
         self.reset_essay()
         self.browser.go(self.url)
         where = "" if keep_where else "localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode');"
-        self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); {where}")
+        self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size'); {where}")
         self.browser.go(self.url)
         mine = f"(S.name === {json.dumps(ESSAY_NAME)} || (S.path || '').endsWith({json.dumps(ESSAY_NAME)})) && typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')"
         self.wait("document.readyState === 'complete' && typeof flowLoad === 'function' && typeof flowResume === 'function'", 20, "the app scripts to load")
@@ -1425,6 +1425,7 @@ def open_cover_text(app):
     time.sleep(0.6)
     app.js("CV.sel = CV.boxes.findIndex((b) => b.kind === 'text'); cvDrawPage(); 0")
     app.wait("!!document.querySelector('#panel .spill .tk-mode')", 5, "the section pill")
+    app.wait("!S.dirty && !S.building && !S.timer", 30, "the cover build to finish")
     for _ in range(20):
         app.js("document.querySelector('#panel .spill').dataset.kept = '1'; 0")
         time.sleep(0.8)
@@ -2963,6 +2964,7 @@ def test_title_blocks_are_placed_once(app):
 
 def test_menus_fit_at_extra_large_size(app):
     app.fresh()
+    size = app.js("UI.size")
     app.js("UI.size = 1.4; applyAppearance()")
     time.sleep(0.6)
     try:
@@ -2975,7 +2977,7 @@ def test_menus_fit_at_extra_large_size(app):
             app.browser.key("Escape")
             time.sleep(0.4)
     finally:
-        app.js("UI.size = 1; applyAppearance()")
+        app.js(f"UI.size = {size}; applyAppearance()")
 
 
 def test_pages_stay_live_with_a_problem(app):
@@ -6989,7 +6991,7 @@ DIM_PROBE = """(() => {
       });
       return Math.round((1 - clear) * 1000) / 1000;
     });
-    const above = list.length ? spots.slice(1, 7).map(([x, y]) => document.elementFromPoint(x, y)).filter((top) => top && !list.some((d) => d.el.contains(top))).map((top) => (top.id ? '#' + top.id : top.tagName.toLowerCase() + '.' + String(top.className).split(' ')[0])) : [];
+    const above = list.length ? spots.slice(1, 7).map(([x, y]) => document.elementFromPoint(x, y)).filter((top) => top && !list.some((d) => d.el.contains(top)) && !top.closest('[aria-modal="true"]')).map((top) => (top.id ? '#' + top.id : top.tagName.toLowerCase() + '.' + String(top.className).split(' ')[0])) : [];
     return { cover, above, count: list.length };
   };
   window.__dim = {
@@ -8132,7 +8134,7 @@ def files_drag(app, start, end, hold=0.0):
 
 
 def files_type_rename(app, text):
-    app.wait("!!document.querySelector('.fv-rename')", 5, "the name to become editable")
+    app.wait("!!document.querySelector('.fv-rename') && document.activeElement === document.querySelector('.fv-rename')", 5, "the name to become editable")
     app.js("document.querySelector('.fv-rename').select(); 0")
     app.browser.type(text)
     app.browser.key("Enter")
