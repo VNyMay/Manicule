@@ -69,7 +69,7 @@ function whatsNew(force = false) {
   const back = h('div', { id: 'newsSheet', class: 'keys-back' });
   const card = h('div', { class: 'keys-card news-card' });
   card.append(
-    h('div', { class: 'keys-head' }, h('span', { text: `What's new in ${info.current}` }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) })),
+    h('div', { class: 'keys-head' }, h('span', { text: info.news.name ? `What's new in ${info.current} ${info.news.name}` : `What's new in ${info.current}` }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) })),
     h('div', { class: 'news-list' }, ...info.news.items.map(([title, text]) => h('div', { class: 'news-item' }, h('b', { text: title }), h('span', { text })))),
     h('div', { class: 'news-foot' }, h('button', { type: 'button', class: 'pill solid', text: 'Start writing', onclick: () => conceal(back, true) })),
   );
