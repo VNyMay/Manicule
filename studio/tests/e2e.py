@@ -4047,7 +4047,12 @@ def test_think_overlapping_board_is_laid_out_once(app):
         check(app.js(BOARD_OVERLAPS) == 0, "an old board with overlapping cards should be laid out again")
         check(app.js("THINK.zoom") >= 0.85, "the laid out board should open at a readable zoom")
         end = time.time() + 10
-        while time.time() < end and '"layout": 2' not in path.read_text(encoding="utf-8"):
+        while time.time() < end:
+            try:
+                if '"layout": 2' in path.read_text(encoding="utf-8"):
+                    break
+            except PermissionError:
+                pass
             time.sleep(0.2)
         saved = json.loads(path.read_text(encoding="utf-8"))
         check(saved.get("layout") == 2, f"the new layout should be saved: {saved.get('layout')}")
@@ -4084,7 +4089,12 @@ def test_think_arranged_board_is_not_moved(app):
         moved = app.js("[thinkNode('c2').x, thinkNode('c2').y]")
         check(moved != [400, 320], f"the drag should move the claim: {moved}")
         end = time.time() + 10
-        while time.time() < end and '"layout": 2' not in path.read_text(encoding="utf-8"):
+        while time.time() < end:
+            try:
+                if '"layout": 2' in path.read_text(encoding="utf-8"):
+                    break
+            except PermissionError:
+                pass
             time.sleep(0.2)
         app.js("thinkSetMode('write'); THINK.board = null; THINK.path = null; 0")
         time.sleep(0.4)
