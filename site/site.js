@@ -429,7 +429,7 @@
         if (calm.matches || !a.animate) return;
         e.preventDefault();
         const opening = !d.open || d.classList.contains("closing");
-        const from = a.getBoundingClientRect().height;
+        const from = d.open ? a.getBoundingClientRect().height : 0;
         if (anim) anim.cancel();
         if (opening) {
           d.classList.remove("closing");
