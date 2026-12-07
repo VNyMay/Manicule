@@ -4807,6 +4807,214 @@ def test_selection_highlight_spans_pages_figures_and_arabic(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+NOTE_STATE = """(() => {
+  const cards = [...document.querySelectorAll('.note-card')].filter((c) => !c.classList.contains('note-going') && !c.classList.contains('away'));
+  const rects = cards.map((c) => { const r = c.getBoundingClientRect(); return { id: c.dataset.id, left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+  const sheet = FLOW.sheet.getBoundingClientRect();
+  const page = document.querySelector('.flow-doc').getBoundingClientRect();
+  const scroll = document.getElementById('scroll').getBoundingClientRect();
+  const hits = [];
+  rects.forEach((a, i) => rects.slice(i + 1).forEach((b) => { if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) hits.push([a.id, b.id]); }));
+  return { rects, hits, outside: rects.filter((r) => r.left < Math.max(page.right, sheet.right) - 0.5 || r.right > scroll.right + 0.5).map((r) => r.id) };
+})()"""
+
+
+def add_comment(app, start, a, b, text=""):
+    select_in(app, start, a, b)
+    time.sleep(0.2)
+    count = app.js("NOTES.all.length")
+    app.js("flowNoteAdd()")
+    app.wait(f"NOTES.all.length === {count + 1} && document.activeElement && document.activeElement.classList.contains('note-body')", 5, "the new comment to take the caret")
+    if text:
+        app.browser.type(text)
+    time.sleep(0.2)
+    app.browser.key("Escape")
+    time.sleep(0.6)
+    return app.js("NOTES.all[NOTES.all.length - 1].id")
+
+
+def entrance_fills(app):
+    return app.js("window.__noteFills || []")
+
+
+TRACK_FILLS = """(() => { window.__noteFills = []; if (window.__fillTimer) clearInterval(window.__fillTimer);
+  const seen = new WeakSet();
+  const look = () => document.getAnimations().forEach((a) => { if (seen.has(a) || !(a instanceof CSSAnimation)) return; const t = a.effect && a.effect.target; if (!t || !t.closest || !t.closest('.note-card, .note-mark, .note-chip, .note-pick, #noteCount, .note-row')) return; seen.add(a); window.__noteFills.push(a.animationName + ':' + a.effect.getTiming().fill); });
+  window.__fillTimer = setInterval(look, 8); const tick = () => { look(); requestAnimationFrame(tick); }; tick(); return 0; })()"""
+
+
+def moving(values):
+    return len({json.dumps(v) for v in values if v is not None})
+
+
+def test_comments_add_focus_resolve_and_undo_animate(app):
+    app.fresh()
+    app.js(TRACK_FILLS)
+    select_in(app, "Newcomen", 10, 40)
+    time.sleep(0.3)
+    read = "(() => { if (!window.__step) { window.__step = 1; flowNoteAdd(); } const c = document.querySelector('.note-card'); const m = document.querySelector('.flow-doc .note-mark'); if (!c || !m) return null; const s = getComputedStyle(c); return [s.opacity, s.transform, getComputedStyle(m).backgroundSize]; })"
+    frames = app.js(FRAMES + f"({read}, 16)")
+    check(moving([f and f[:2] for f in frames]) >= 4, f"a new comment card should grow out over several frames: {frames}")
+    check(moving([f and f[2] for f in frames]) >= 4, f"the comment mark should paint in like a highlighter: {frames}")
+    app.browser.type("Is this the first engine?")
+    time.sleep(0.3)
+    app.browser.key("Escape")
+    time.sleep(0.8)
+    note = app.js("NOTES.all[0].id")
+    check(app.js("FLOW.noteOn") is None, "Escape should close the card")
+    read = f"(() => {{ if (window.__step === 1) {{ window.__step = 2; notesFocus({json.dumps(note)}); }} const c = document.querySelector('.note-card'); const m = document.querySelector('.flow-doc .note-mark'); return [getComputedStyle(c).translate, getComputedStyle(m).getPropertyValue('--nf')]; }})"
+    frames = app.js(FRAMES + f"({read}, 14)")
+    check(moving([f[0] for f in frames]) >= 4, f"focusing a card should lift it over several frames: {frames}")
+    check(moving([f[1] for f in frames]) >= 4, f"focusing a card should brighten its mark smoothly: {frames}")
+    app.js("notesFocus(null); FLOW.editor.commands.setTextSelection(3); FLOW.editor.view.focus(); 0")
+    time.sleep(0.6)
+    read = f"(() => {{ if (window.__step === 2) {{ window.__step = 3; document.querySelector('.note-card .note-done').dispatchEvent(new MouseEvent('mousedown', {{ bubbles: true, cancelable: true }})); }} const c = document.querySelector('.note-card'); const m = document.querySelector('.flow-doc .note-mark'); return [c ? getComputedStyle(c).opacity : 'gone', c ? c.getBoundingClientRect().height : 0, m ? getComputedStyle(m).getPropertyValue('--nf') : 'gone']; }})"
+    frames = app.js(FRAMES + f"({read}, 24)")
+    check(moving([f[:2] for f in frames]) >= 5 and frames[-1][0] == "gone", f"resolving should collapse and fade the card: {frames}")
+    check(moving([f[2] for f in frames]) >= 4, f"resolving should fade the mark out: {frames}")
+    check(app.js(f"NOTES.all.find((n) => n.id === {json.dumps(note)}).done > 0"), "the comment should be resolved")
+    time.sleep(0.6)
+    read = "(() => { if (window.__step === 3) { window.__step = 4; FLOW.editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); } const c = document.querySelector('.note-card'); const m = document.querySelector('.flow-doc .note-mark'); return [c ? getComputedStyle(c).opacity : null, c ? getComputedStyle(c).transform : null, m ? getComputedStyle(m).backgroundSize : null]; })"
+    frames = app.js(FRAMES + f"({read}, 16)")
+    check(app.js(f"!NOTES.all.find((n) => n.id === {json.dumps(note)}).done"), "Ctrl+Z should bring the resolved comment back")
+    check(moving([f[:2] for f in frames]) >= 4 and moving([f[2] for f in frames]) >= 3, f"the comment should come back with motion: {frames}")
+    time.sleep(0.6)
+    check(app.js("FLOW.editor.state.doc.textContent.includes('Newcomen')"), "undoing a comment should never undo essay text")
+    fills = entrance_fills(app)
+    check(any(item.startswith("note-grow:") for item in fills) and any(item.startswith("note-paint:") for item in fills), f"cards and marks should have entrance animations: {fills}")
+    check(not [item for item in fills if item.endswith((":forwards", ":both"))], f"comment entrances should only fill backwards: {fills}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_comment_cards_never_overlap_and_glide(app):
+    app.fresh()
+    for i in range(6):
+        add_comment(app, "Newcomen", 6 + i * 26, 18 + i * 26, f"Point {i + 1}")
+    state = app.js(NOTE_STATE)
+    check(len(state["rects"]) == 6, f"six cards should show: {state}")
+    check(not state["hits"], f"comment cards should never overlap: {state}")
+    check(not state["outside"], f"every card should stay in the margin beside the page: {state}")
+    third = app.js("notesOpen()[2].id")
+    app.js(f"notesFocus({json.dumps(third)}); notesCaret(NOTES.cards.get({json.dumps(third)}).body); 0")
+    time.sleep(0.9)
+    state = app.js(NOTE_STATE)
+    check(not state["hits"] and not state["outside"], f"a focused card should push the others aside without overlap: {state}")
+    read = "(() => { window.__tick = (window.__tick || 0) + 1; if (window.__tick % 3 === 1 && window.__words.length) document.execCommand('insertText', false, ' ' + window.__words.shift()); const s = eval(window.__noteState); return [performance.now(), Object.fromEntries(s.rects.map((r) => [r.id, r.top])), s.hits.length]; })"
+    app.js(f"window.__noteState = {json.dumps(NOTE_STATE)}; window.__words = 'and this sentence keeps going word by word so that the comment grows by more than one whole line of text while the cards below make room'.split(' '); 0")
+    frames = app.js(FRAMES + f"({read}, 90)")
+    jumps = []
+    moved = 0
+    for before, after in zip(frames, frames[1:]):
+        allowed = 2 * max(1, (after[0] - before[0]) / 16.7) + 0.6
+        for key, top in after[1].items():
+            if key in before[1]:
+                step = abs(top - before[1][key])
+                moved = max(moved, abs(top - frames[0][1].get(key, top)))
+                if step > allowed:
+                    jumps.append((key, round(step, 1), round(allowed, 1)))
+    check(moved > 10, f"cards below should move aside as the comment grows: {moved}")
+    check(not jumps, f"cards should glide, never jump: {jumps}")
+    check(all(f[2] == 0 for f in frames), f"cards should never overlap while they move: {[f[2] for f in frames]}")
+    app.browser.key("Escape")
+    time.sleep(0.8)
+    state = app.js(NOTE_STATE)
+    check(not state["hits"] and not state["outside"], f"cards should settle without overlap: {state}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_comment_colours_and_meanings_round_trip(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.note-colour'); 0")
+    app.js(TRACK_FILLS)
+    first = add_comment(app, "Newcomen", 10, 40, "Needs a source")
+    second = add_comment(app, "Newcomen", 120, 160, "Comma splice")
+    app.js(f"notesFocus({json.dumps(second)})")
+    time.sleep(0.6)
+    app.browser.click(*centre_of(app, f".note-card[data-id='{second}'] .note-dot"))
+    app.wait(f"!!document.querySelector(\".note-card[data-id='{second}'] .note-pick .note-swatch\")", 5, "the colour dots")
+    time.sleep(0.5)
+    app.browser.click(*centre_of(app, f".note-card[data-id='{second}'] .note-swatch[data-c='#e8457c']"))
+    app.wait(f"NOTES.all.find((n) => n.id === {json.dumps(second)}).color === '#e8457c'", 5, "the colour to apply")
+    time.sleep(0.6)
+    app.js("document.getElementById('noteLegend').scrollIntoView({ block: 'center' }); 0")
+    time.sleep(0.4)
+    app.browser.click(*centre_of(app, "#noteLegend .note-chip[data-c='#e8457c'] .note-chip-name"))
+    time.sleep(0.2)
+    app.js("document.execCommand('selectAll'); 0")
+    app.browser.type("Comma rule")
+    app.browser.key("Enter")
+    app.wait("NOTES.names['#e8457c'] === 'Comma rule'", 5, "the meaning to be named")
+    fills = entrance_fills(app)
+    check(any(item.startswith("fdot-in") for item in fills) and any(item.startswith("fpalette-in") for item in fills), f"the colour dots should open with the palette motion: {fills}")
+    check(not [item for item in fills if item.endswith((":forwards", ":both"))], f"entrances should only fill backwards: {fills}")
+    app.wait("!S.dirty && S.lastSent === S.source && !NOTES.writeTimer", 20, "the comments to save")
+    time.sleep(0.8)
+    text = app.essay.read_text(encoding="utf-8")
+    check('"#e8457c":"Comma rule"' in text and '"c":"#e8457c"' in text, "the colour and its meaning should be saved in the essay file")
+    sys.path.insert(0, str(ROOT / "studio"))
+    import ebfile
+
+    with tempfile.TemporaryDirectory() as folder:
+        bundle = Path(folder) / "share.manicule"
+        ebfile.pack(app.essay, bundle)
+        opened = ebfile.unpack(bundle, Path(folder) / "opened").read_text(encoding="utf-8")
+        check('"#e8457c":"Comma rule"' in opened and "Comma splice" in opened, "comments and meanings should travel in the .manicule file")
+    app.browser.go("about:blank")
+    time.sleep(0.4)
+    app.browser.go(app.url)
+    app.wait("document.readyState === 'complete' && typeof openPath === 'function'", 20, "the app to reload")
+    app.js(f"openPath({json.dumps(str(app.essay))})")
+    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen') && NOTES.cards.size === 2", 30, "the essay to reopen with its comments")
+    time.sleep(1)
+    state = app.js(f"(() => {{ const c = NOTES.cards.get({json.dumps(second)}); return {{ colour: NOTES.all.find((n) => n.id === {json.dumps(second)}).color, first: NOTES.all.find((n) => n.id === {json.dumps(first)}).color, name: NOTES.names['#e8457c'], card: getComputedStyle(c.el).getPropertyValue('--nc').trim(), legend: [...document.querySelectorAll('#noteLegend .note-chip')].map((x) => x.dataset.c + '=' + x.textContent) }}; }})()")
+    check(state["colour"] == "#e8457c" and state["first"] == "" and state["name"] == "Comma rule", f"colours and names should reopen: {state}")
+    check(state["card"] == "232 69 124", f"the card should wear its colour: {state}")
+    check(any(item.startswith("#e8457c=Comma rule") for item in state["legend"]), f"the legend should show the named colour: {state}")
+    app.js("document.getElementById('noteLegend').scrollIntoView({ block: 'center' }); 0")
+    time.sleep(0.4)
+    app.browser.click(*centre_of(app, "#noteLegend .note-chip[data-c='#e8457c'] .note-chip-dot"))
+    read = f"(() => {{ const c = NOTES.cards.get({json.dumps(first)}); return c ? getComputedStyle(c.el).opacity : 'gone'; }})"
+    frames = app.js(FRAMES + f"({read}, 14)")
+    time.sleep(0.6)
+    state = app.js(f"(() => ({{ filter: NOTES.filter, shown: [...document.querySelectorAll('.note-card:not(.away):not(.note-going)')].map((c) => c.dataset.id), dim: getComputedStyle(document.querySelector('.flow-doc .note-mark[data-note={first}]')).getPropertyValue('--nf').trim() }}))()")
+    check(state["filter"] == "#e8457c" and state["shown"] == [second], f"filtering should leave only that colour: {state}")
+    check(moving(frames) >= 3, f"filtered cards should fade away: {frames}")
+    check(float(state["dim"]) < 0.05, f"other comment marks should fade while filtered: {state}")
+    app.browser.click(*centre_of(app, "#noteLegend .note-chip[data-c='#e8457c'] .note-chip-dot"))
+    app.wait("!NOTES.filter && document.querySelectorAll('.note-card:not(.away):not(.note-going)').length === 2", 5, "the filter to clear")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_comment_text_selection_is_rounded_and_nothing_is_default_blue(app):
+    app.fresh()
+    note = add_comment(app, "Newcomen", 10, 40, "Steam pressure rose sharply once the separate condenser was added")
+    app.js(f"notesFocus({json.dumps(note)}); 0")
+    time.sleep(0.5)
+    app.js(f"(() => {{ const b = NOTES.cards.get({json.dumps(note)}).body; b.focus(); const t = b.firstChild; const r = document.createRange(); r.setStart(t, 6); r.setEnd(t, 50); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }})()")
+    time.sleep(0.5)
+    state = app.js(
+        f"""(() => {{ const ink = SWIPE.card; const b = NOTES.cards.get({json.dumps(note)}).body; const d = ink ? ink.path.getAttribute('d') || '' : '';
+        return {{ on: !!ink && ink.svg.classList.contains('on'), curves: (d.match(/C/g) || []).length, inside: !!ink && b.closest('.note-card').contains(ink.layer),
+        native: getComputedStyle(b, '::selection').backgroundColor }}; }})()"""
+    )
+    check(state["on"] and state["curves"] >= 4 and state["inside"], f"selecting comment text should draw the rounded highlight: {state}")
+    check(see_through(state["native"]), f"comment text should hide the browser's square highlight: {state}")
+    app.js("flowFindOpen(false); 0")
+    time.sleep(0.4)
+    sweep = app.js(
+        """(() => { const out = []; const blue = (c) => /^rgba?\\(0, 0, 0, 0\\)$/.test(c) || /rgba?\\((0|51), (1[0-9]{2}|11[0-9]|120), (2[0-5][0-9])/.test(c);
+        document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), textarea, [contenteditable]:not([contenteditable=false])').forEach((el) => {
+          const bg = getComputedStyle(el, '::selection').backgroundColor;
+          const overlay = el.classList.contains('flow-doc') || el.classList.contains('swipe-text') || el.classList.contains('tk-text') || (!!el.parentElement && !!el.parentElement.closest('.flow-doc') && el.getAttribute('contenteditable') === 'true');
+          if (overlay) { if (!see_through(bg)) out.push(['overlay shows native', el.className, bg]); return; }
+          if (blue(bg) || see_through(bg)) out.push([el.tagName, el.id || el.className, bg]);
+        }); return out; function see_through(c) { const m = c.match(/rgba\\(\\d+, \\d+, \\d+, ([\\d.]+)\\)/); return !!m && Number(m[1]) < 0.01; } })()"""
+    )
+    check(not sweep, f"every text field should use the app's highlighter selection: {sweep}")
+    app.js("flowFindClose(); 0")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
 def test_think_card_text_gets_the_highlight(app):
     app.fresh()
     try:
@@ -4843,6 +5051,25 @@ def test_science_graphs_have_error_bars():
         check(html.count('stroke-width="1" fill="none"') >= 3 and html.count('stroke-width="1.1" fill="none"') >= 2, "every point and bar should have an error bar")
         check(">U<" not in html, "the uncertainty column should not be drawn as its own series")
 
+
+
+def test_comments_never_print():
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        (folder / "a.txt").write_text(
+            '# One\n\nSteam made the cities grow.\n',
+            encoding="utf-8",
+        )
+        (folder / "b.txt").write_text(
+            'comments: on\n%% comment-colours: {"#e8457c":"Comma rule"}\n%% comment: {"id":"n1","q":"Steam made","t":"Zebra margin remark","c":"#e8457c"}\n---\n# One\n\nSteam made the cities grow.\n',
+            encoding="utf-8",
+        )
+        for name in ("a", "b"):
+            run = subprocess.run([sys.executable, str(ROOT / "engine" / "build.py"), str(folder / f"{name}.txt"), str(folder / f"{name}.pdf"), "--keep-html"], capture_output=True, text=True)
+            check(run.returncode == 0, f"an essay with comments should build: {run.stdout}{run.stderr}")
+            check("unknown option" not in run.stdout + run.stderr, f"the comments setting should be known: {run.stdout}{run.stderr}")
+        html = next(folder.glob("b*.html")).read_text(encoding="utf-8")
+        check("Zebra" not in html and "Comma rule" not in html, "comments and their colour names should never reach the PDF")
 
 STARTERS = """
 const fs = require('fs');
@@ -6791,6 +7018,10 @@ APP_TESTS = [
     test_selection_highlight_follows_drag_and_shift_arrows,
     test_selection_highlight_spans_pages_figures_and_arabic,
     test_think_card_text_gets_the_highlight,
+    test_comments_add_focus_resolve_and_undo_animate,
+    test_comment_cards_never_overlap_and_glide,
+    test_comment_colours_and_meanings_round_trip,
+    test_comment_text_selection_is_rounded_and_nothing_is_default_blue,
     test_every_control_has_motion,
     test_every_surface_opens_and_closes_with_motion,
     test_hover_and_press_never_snap,
@@ -6822,7 +7053,7 @@ APP_TESTS = [
     test_captions_edit_on_the_page,
     test_block_panels_have_no_raw_fields_or_content_text,
 ]
-ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_callout_titles_print_and_old_boxes_stay]
+ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_comments_never_print, test_callout_titles_print_and_old_boxes_stay]
 
 
 def main():

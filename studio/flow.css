@@ -1589,105 +1589,6 @@ html.focus-mode .flow-front {
   cursor: pointer;
 }
 
-.flow-doc .note-mark {
-  background: rgb(253 214 99 / 0.38);
-  border-bottom: 2px solid rgb(234 179 8 / 0.75);
-  cursor: pointer;
-}
-
-.flow-doc .note-mark.on {
-  background: rgb(253 214 99 / 0.7);
-}
-
-.note-rail {
-  position: absolute;
-  top: 0;
-  left: calc(100% + 18px);
-  width: 230px;
-  height: 0;
-  user-select: none;
-}
-
-.note-card {
-  position: absolute;
-  left: 0;
-  width: 100%;
-  padding: 8px 10px 8px 12px;
-  border-radius: 12px;
-  background: var(--slip, #fff);
-  color: var(--text);
-  box-shadow: 0 0 0 1px var(--edge), 0 8px 20px -10px rgb(var(--shadow) / 0.45);
-  border-left: 3px solid #eab308;
-  transition: top 180ms ease, box-shadow 140ms ease, transform 140ms ease;
-  cursor: pointer;
-  user-select: text;
-}
-
-.note-card.on {
-  transform: translateX(-6px);
-  box-shadow: 0 0 0 1px rgb(234 179 8 / 0.6), 0 14px 30px -12px rgb(var(--shadow) / 0.55);
-  z-index: 2;
-}
-
-.note-card.lost {
-  border-left-color: var(--line-strong);
-  opacity: 0.85;
-}
-
-.note-top {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.note-quote {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: italic 400 11.5px/1.5 system-ui, sans-serif;
-  color: var(--muted);
-}
-
-.note-done {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.note-done:hover {
-  background: rgb(var(--accent-rgb) / 0.12);
-  color: var(--deep);
-}
-
-.note-card textarea {
-  width: 100%;
-  margin-top: 2px;
-  padding: 0;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--text);
-  font: 400 13.5px/1.45 system-ui, sans-serif;
-}
-
-html.flow-mode:has(.flow-sheet.has-notes) #flow {
-  padding-right: 260px;
-}
-
-html.focus-mode .note-rail {
-  display: none;
-}
-
 .flow-handle {
   position: absolute;
   z-index: 4;
@@ -1803,11 +1704,6 @@ html.focus-mode .flow-handle {
 
 .fb.sizing .fb-bar {
   opacity: 0;
-}
-
-html.flow-mode:has(#panel:not([hidden])) .note-rail,
-html.flow-mode:has(#checkSheet:not([hidden])) .note-rail {
-  display: none;
 }
 
 @media (max-width: 1400px) {

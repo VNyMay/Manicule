@@ -378,7 +378,7 @@ function swipeCardPaint() {
   const sel = window.getSelection();
   const at = sel && sel.rangeCount && !sel.isCollapsed ? sel.anchorNode : null;
   const el = at ? (at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement) : null;
-  const text = el ? el.closest('.tk-editing .tk-text') : null;
+  const text = el ? el.closest('.tk-editing .tk-text, .swipe-text') : null;
   if (!text || !text.contains(sel.focusNode)) {
     if (SWIPE.card) swipeHide(SWIPE.card);
     return;

@@ -44,7 +44,7 @@ SETTINGS = {
     "look", "heading-font", "code-font", "page-numbering", "heading-size", "caption-style",
     "cover-style", "subtitle", "author", "school", "date", "candidate", "supervisor", "session", "course",
     "cover-box", "category", "cover-image", "cover-logo", "cover-color", "cover-text", "cover-align", "math-input", "citations", "sources", "embed-project",
-    "notes", "header", "footer", "header-on-first", "footer-on-first", "page-number-format", "watermark",
+    "notes", "comments", "header", "footer", "header-on-first", "footer-on-first", "page-number-format", "watermark",
     "heading-color", "heading-align", "heading-case", "h2-size", "h3-size",
     "contents-title", "contents-depth", "contents-numbers", "contents-dots", "contents-words", "heading-words",
 }
