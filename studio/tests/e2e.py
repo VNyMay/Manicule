@@ -1080,7 +1080,7 @@ def test_pinch_zoom_follows_the_fingers(app):
     check(abs(moved[0] - under[0]) < 4 and abs(moved[1] - under[1]) < 4, f"the point under the fingers should stay put ({under} -> {moved})")
     check(f"{round(app.js('S.scale / PX') * 100)}%" in app.js("zoomPick.textContent"), "the zoom box should follow the pinch")
     wheel(app, spot[0], spot[1], 100)
-    app.wait("!FLOW.pinch && !FLOW.pinchHold", 10, "the wheel notch to finish")
+    app.wait("!FLOW.pinch && !FLOW.pinchHold && !FLOW.glide", 10, "the wheel notch to finish")
     check(abs(app.js("S.scale") / now - 1 / 1.1) < 0.03, f"one wheel notch should zoom about 10% ({now} -> {app.js('S.scale')})")
 
 
@@ -5463,6 +5463,10 @@ def test_box_title_edits_in_place_and_prints(app):
     check(flow_lines_starting(app, ":::box Key steps"), "undo should bring the title back")
 
 
+def menu_grown(app, selector):
+    app.wait(f"(() => {{ const node = document.querySelector({json.dumps(selector)}); return !!node && !node.getAnimations({{ subtree: true }}).some((anim) => ['menu-grow', 'menu-row'].includes(anim.animationName) && anim.playState === 'running'); }})()", 5, f"{selector} to finish growing")
+
+
 def test_callout_kind_changes_from_its_bar(app):
     open_callouts(app)
     x, y = bring_into_view(app, ".fcall-box")
@@ -5470,6 +5474,7 @@ def test_callout_kind_changes_from_its_bar(app):
     time.sleep(0.4)
     app.browser.click(*centre_of(app, ".fcall-box .fb-kind"))
     app.wait("document.querySelectorAll('.fkind .frow').length === 5", 5, "the kind menu")
+    menu_grown(app, ".fkind")
     tx, ty = centre_of(app, ".fkind .frow[data-kind=info]")
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tx, "y": ty})
     time.sleep(0.3)
@@ -5549,7 +5554,10 @@ def test_context_menu_opens_and_acts(app):
     time.sleep(0.5)
     check(picked not in app.js("FLOW.editor.state.doc.textContent"), f"Cut should remove the selected text: {picked!r}")
     home_open(app)
-    card = app.js("(() => { const c = document.querySelector('#recent button.sheet'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    app.js("document.getElementById('homeAll').click()")
+    app.wait("document.getElementById('start').classList.contains('home-all') && !!document.querySelector('#recent button.sheet[data-path]')", 10, "the full essay list")
+    time.sleep(0.8)
+    card = app.js("(() => { const c = document.querySelector('#recent button.sheet[data-path]'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     right_click(app, *card)
     labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => b.textContent.trim())")
     check(labels == ["Open", "Rename", "Duplicate", "Remove from list", "Show in folder"], f"right-click on an essay card should offer the card actions: {labels}")
