@@ -368,6 +368,8 @@ function flowMount() {
     content: '<p></p>',
     editorProps: {
       attributes: { spellcheck: 'true', lang: 'en', class: 'flow-doc' },
+      scrollThreshold: { top: 72, bottom: 96, left: 0, right: 0 },
+      scrollMargin: { top: 72, bottom: 96, left: 5, right: 5 },
       handleKeyDown: (view, event) => flowSlashKey(event),
       handleDOMEvents: {
         mousedown: (view, event) => {
@@ -377,27 +379,7 @@ function flowMount() {
             flowCaretNear(event.clientX, event.clientY);
             return true;
           }
-          const gap = FLOW.gaps.find((item) => {
-            if (item.kind === 'end' || item.kind === 'piece' || !item.el.isConnected) return false;
-            const rect = item.el.getBoundingClientRect();
-            return rect.height > 6 && event.clientY >= rect.top && event.clientY <= rect.bottom;
-          });
-          if (!gap) return false;
-          let at = null;
-          try {
-            at = view.posAtDOM(gap.el, 0);
-          } catch (error) {
-            return false;
-          }
-          event.preventDefault();
-          const $at = view.state.doc.resolve(Math.max(0, at));
-          if ($at.nodeBefore && $at.nodeBefore.type.name === 'figureBlock') {
-            flowAddLine($at.pos);
-            return true;
-          }
-          view.dispatch(view.state.tr.setSelection(TT.Selection.near($at, -1)));
-          view.focus();
-          return true;
+          return flowGapClick(view, event);
         },
       },
       handleClick: (view, pos, event) => {

@@ -246,8 +246,12 @@ function flowPageLayout() {
   return { first, last, breaks, ends, tops, firstTop: firstTop === null ? marginPt() : firstTop, cutTop: !edges.first, cutBottom: !edges.last };
 }
 
+function flowSheetPage(index) {
+  return S.pages[index] || S.pages[S.pages.length - 1];
+}
+
 function flowPageK(index) {
-  const page = S.pages[index];
+  const page = flowSheetPage(index);
   const base = S.pages[FLOW.frontCount || 0] || S.pages[0];
   if (!page || !base || page.w <= base.w + 1) return 1;
   return base.w / page.w;
@@ -255,7 +259,7 @@ function flowPageK(index) {
 
 function flowPageTop(page) {
   let top = 0;
-  for (let p = FLOW.frontCount || 0; p < page; p += 1) top += (S.pages[p] ? S.pages[p].h * flowPageK(p) : 842) * FLOW_L + FLOW_GAP;
+  for (let p = FLOW.frontCount || 0; p < page; p += 1) top += (flowSheetPage(p) ? flowSheetPage(p).h * flowPageK(p) : 842) * FLOW_L + FLOW_GAP;
   return top;
 }
 
@@ -394,13 +398,8 @@ function flowFitPages(typing = false) {
       el.style.height = `${Math.max(24, flowPageTop(gap.page) + page.h * scale * flowPageK(gap.page) - top)}px`;
       return;
     }
-    const target = flowPageTop(gap.page) + (gap.kind === 'piece' ? gap.y0 - 2 : gap.y0) * scale * flowPageK(gap.page);
-    const follower = () => {
-      if (gap.kind === 'inline') return at(el.getBoundingClientRect().bottom - sheetTop());
-      let next = el.nextElementSibling;
-      for (let left = gap.skip || 0; next && left > 0; next = next.nextElementSibling) if (next.classList.contains('fb')) left -= 1;
-      return at((next ? next.getBoundingClientRect().top : el.getBoundingClientRect().bottom) - sheetTop());
-    };
+    const target = flowGapTarget(gap);
+    const follower = () => flowGapFollower(gap);
     if (typing) {
       const old = parseFloat(el.style.height) || 0;
       const next = Math.max(0, old + target - follower());
@@ -408,19 +407,40 @@ function flowFitPages(typing = false) {
       if (next > 0.5) settled = true;
       return;
     }
-    el.style.height = '0px';
-    let height = Math.max(0, target - follower());
-    el.style.height = `${height}px`;
-    const miss = target - follower();
-    if (Math.abs(miss) > 0.5) {
-      height = Math.max(0, height + miss);
-      el.style.height = `${height}px`;
-    }
+    flowFitGap(gap);
   });
-  const sign = JSON.stringify([info.first, info.last, info.tops, info.ends, FLOW_L, S.pages.slice(info.first, info.last + 1).map((page) => [page.url, page.w, page.h])]);
+  flowSpill();
+  const sign = JSON.stringify([info.first, info.last, FLOW.spillLast, info.tops, info.ends, FLOW_L, S.pages.slice(info.first, info.last + 1).map((page) => [page.url, page.w, page.h])]);
   if (sign !== FLOW.paintSign || !FLOW.marks.childElementCount) {
     FLOW.paintSign = sign;
     flowPaintPages();
+  }
+}
+
+function flowGapTarget(gap) {
+  return flowPageTop(gap.page) + (gap.kind === 'piece' ? gap.y0 - 2 : gap.y0) * FLOW_L * flowPageK(gap.page);
+}
+
+function flowGapFollower(gap) {
+  const el = gap.el;
+  const top = FLOW.sheet.getBoundingClientRect().top;
+  const zoom = flowZoom();
+  if (gap.kind === 'inline') return (el.getBoundingClientRect().bottom - top) / zoom;
+  let next = el.nextElementSibling;
+  for (let left = gap.skip || 0; next && left > 0; next = next.nextElementSibling) if (next.classList.contains('fb')) left -= 1;
+  return ((next ? next.getBoundingClientRect().top : el.getBoundingClientRect().bottom) - top) / zoom;
+}
+
+function flowFitGap(gap) {
+  const el = gap.el;
+  const target = flowGapTarget(gap);
+  el.style.height = '0px';
+  let height = Math.max(0, target - flowGapFollower(gap));
+  el.style.height = `${height}px`;
+  const miss = target - flowGapFollower(gap);
+  if (Math.abs(miss) > 0.5) {
+    height = Math.max(0, height + miss);
+    el.style.height = `${height}px`;
   }
 }
 
@@ -429,8 +449,9 @@ function flowPaintPages() {
   if (!info || !FLOW.marks) return;
   const scale = FLOW_L;
   const sheets = [];
-  for (let p = info.first; p <= info.last; p += 1) {
-    const page = S.pages[p];
+  const end = Math.max(info.last, FLOW.spillLast || 0);
+  for (let p = info.first; p <= end; p += 1) {
+    const page = flowSheetPage(p);
     if (!page) continue;
     const top = flowPageTop(p);
     const k = flowPageK(p);
@@ -439,6 +460,11 @@ function flowPaintPages() {
     sheet.dataset.page = p;
     sheet.style.height = `${page.h * scale * k}px`;
     sheet.style.width = `${page.w * scale * k}px`;
+    if (p > info.last) {
+      sheet.classList.add('spare');
+      sheets.push(sheet);
+      continue;
+    }
     const fullHead = Math.max(0, ((p in info.tops ? info.tops[p] : marginPt()) - 3) * scale * k);
     const fullFoot = (p in info.ends ? info.ends[p] + 3 : page.h - marginPt()) * scale * k;
     let head = fullHead;
