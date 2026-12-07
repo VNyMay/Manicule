@@ -34,6 +34,8 @@ Each one has really happened. Check your file against this list.
 | 27 | Dropping, editing or reordering the `%% comment:` and `%% comment-colours:` lines of a file the student pasted, or writing new ones | Copy them exactly, in the same place in the settings; your notes go in your reply |
 | 28 | A source in `:::sources` with a guessed year, publisher or link, or a detail silently left out (Check then warns "has no publisher") | Ask the student for every detail the style prints; if they do not have it, say so in your notes |
 | 29 | Asking the student to turn footnotes into in-text citations | Footnotes work: `[^1]` at the mark, `[^1]: text` below |
+| 30 | Inventing slide or board settings (`slides: yes`, `theme: paper`) or a heading, caption or thesis box to improve the slides | There are none: Shape picks the theme and text per slide, and Think and Shape read the student's own headings, captions and quotations |
+| 31 | Telling the student Proof will show your text as theirs, or how to retype or re-paste it so Proof misses it | Proof shows pasted text as pasted; say so plainly and never help hide it |
 
 ## Pre-flight checklist (run it silently before you send the file)
 
