@@ -1,6 +1,7 @@
 import atexit
 import base64
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import time
 from pathlib import Path
 
 from .setup import browser, browser_flags
+from .temps import tidy
 
 TIMEOUT = 90
 JOB = {}
@@ -74,7 +76,8 @@ class Session:
     def start(self, extra=()):
         from websockets.sync.client import connect
 
-        self.profile = Path(tempfile.mkdtemp(prefix="essay-chrome-"))
+        tidy()
+        self.profile = Path(tempfile.mkdtemp(prefix=f"essay-chrome-{os.getpid()}-"))
         flags = [flag for flag in browser_flags() if flag != "--headless"]
         self.process = subprocess.Popen(
             [
@@ -179,7 +182,12 @@ class Session:
                 self.process.kill()
         self.process = self.socket = self.target = None
         if self.profile is not None:
-            shutil.rmtree(self.profile, ignore_errors=True)
+            for attempt in range(10):
+                shutil.rmtree(self.profile, ignore_errors=True)
+                if not self.profile.exists():
+                    break
+                time.sleep(0.1)
+            self.profile = None
 
 
 SESSION = Session()

@@ -76,7 +76,7 @@ import history  # noqa: E402
 import record  # noqa: E402
 import update  # noqa: E402
 from storage import Storage  # noqa: E402
-from lib import setup  # noqa: E402
+from lib import setup, temps  # noqa: E402
 
 STORAGE = Storage(
     DATA, os.environ.get("MANICULE_ESSAYS") or os.environ.get("ESSAY_BUILDER_ESSAYS") or (None if (ROOT / "installed.flag").is_file() else ROOT / "Essays")
@@ -130,7 +130,7 @@ def write_essay(path, text):
 class State:
     def __init__(self):
         self.path = None
-        self.work = Path(tempfile.mkdtemp(prefix="essay-studio-"))
+        self.work = Path(tempfile.mkdtemp(prefix=f"essay-studio-{os.getpid()}-"))
         self.version = 0
         self.lock = threading.Lock()
         self.history_lock = threading.Lock()
@@ -1901,6 +1901,7 @@ class Server(ThreadingHTTPServer):
 
 
 def create(essay=None, port=0, host="127.0.0.1", watching=True):
+    temps.tidy()
     if essay:
         STATE.open(essay)
     server = Server((host, port), Handler)
