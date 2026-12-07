@@ -365,11 +365,7 @@ function zoomSay(text) {
   }
   ZOOM_FEEL.veil.classList.add('on');
   clearTimeout(ZOOM_FEEL.timer);
-  ZOOM_FEEL.timer = setTimeout(() => {
-    ZOOM_FEEL.veil.classList.remove('on');
-    const page = typeof FLOW !== 'undefined' && FLOW.on && FLOW.zoomer ? FLOW.zoomer : document.getElementById('pages');
-    if (page && page.isConnected) page.animate([{ scale: '1' }, { scale: '1.006', offset: 0.35 }, { scale: '0.998', offset: 0.7 }, { scale: '1' }], { duration: 380, easing: 'ease-out' });
-  }, 120);
+  ZOOM_FEEL.timer = setTimeout(() => ZOOM_FEEL.veil.classList.remove('on'), 120);
 }
 
 function shut(node) {

@@ -1025,7 +1025,7 @@ function thinkPaintInbox() {
   );
 }
 
-function thinkCameraTo(zoom, x, y, after = null) {
+function thinkCameraTo(zoom, x, y, after = null, quick = false) {
   cancelAnimationFrame(THINK.camera);
   const from = { zoom: THINK.zoom, x: THINK.x, y: THINK.y };
   const far = Math.hypot(x - from.x, y - from.y) + Math.abs(Math.log(zoom / from.zoom)) * 600;
@@ -1035,11 +1035,18 @@ function thinkCameraTo(zoom, x, y, after = null) {
     if (after) after();
     return;
   }
-  const span = Math.min(760, 280 + Math.sqrt(far) * 14);
+  THINK.aim = zoom;
+  const span = quick ? 260 : Math.min(760, 280 + Math.sqrt(far) * 14);
   const began = performance.now();
+  const turn = Math.abs(zoom / from.zoom - 1) > 0.002;
+  const wx = turn ? (from.x - x) / (zoom - from.zoom) : 0;
+  const wy = turn ? (from.y - y) / (zoom - from.zoom) : 0;
+  const px = from.x + wx * from.zoom;
+  const py = from.y + wy * from.zoom;
   const stop = () => {
     cancelAnimationFrame(THINK.camera);
     THINK.camera = 0;
+    THINK.aim = 0;
     THINK.canvas.removeEventListener('wheel', stop);
     THINK.canvas.removeEventListener('pointerdown', stop);
   };
@@ -1047,10 +1054,10 @@ function thinkCameraTo(zoom, x, y, after = null) {
   THINK.canvas.addEventListener('pointerdown', stop, { once: true });
   const step = (now) => {
     const t = Math.min(1, (now - began) / span);
-    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    THINK.zoom = from.zoom * Math.pow(zoom / from.zoom, eased);
-    THINK.x = from.x + (x - from.x) * eased;
-    THINK.y = from.y + (y - from.y) * eased;
+    const eased = quick ? 1 - Math.pow(1 - t, 3) : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    THINK.zoom = t < 1 ? from.zoom * Math.pow(zoom / from.zoom, eased) : zoom;
+    THINK.x = t >= 1 ? x : turn ? px - wx * THINK.zoom : from.x + (x - from.x) * eased;
+    THINK.y = t >= 1 ? y : turn ? py - wy * THINK.zoom : from.y + (y - from.y) * eased;
     thinkPaintView();
     if (t < 1) THINK.camera = requestAnimationFrame(step);
     else {
@@ -1174,12 +1181,12 @@ function thinkZoomTo(zoom, at) {
 }
 
 function thinkStep(direction) {
-  const now = THINK.zoom;
+  const now = THINK.camera && THINK.aim ? THINK.aim : THINK.zoom;
   const next = direction > 0 ? THINK_STEPS.find((step) => step > now + 0.001) : [...THINK_STEPS].reverse().find((step) => step < now - 0.001);
   const zoom = Math.max(0.25, Math.min(2, next || now));
   const point = { x: THINK.canvas.offsetWidth / 2, y: THINK.canvas.offsetHeight / 2 };
   THINK.touched = true;
-  thinkCameraTo(zoom, point.x - ((point.x - THINK.x) / THINK.zoom) * zoom, point.y - ((point.y - THINK.y) / THINK.zoom) * zoom);
+  thinkCameraTo(zoom, point.x - ((point.x - THINK.x) / THINK.zoom) * zoom, point.y - ((point.y - THINK.y) / THINK.zoom) * zoom, null, true);
 }
 
 function thinkSnapshot() {

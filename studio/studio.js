@@ -2560,15 +2560,96 @@ function openHelpCard(tile, template) {
 const PX = 96 / 72;
 let pinch = null;
 
+function wheelNotch(event) {
+  return event.deltaMode !== 0 || (Math.abs(event.deltaY) >= 50 && Math.abs(event.deltaY - Math.round(event.deltaY)) < 0.01);
+}
+
 function wheelZoomStep(event) {
-  const notch = event.deltaMode !== 0 || (Math.abs(event.deltaY) >= 50 && Math.abs(event.deltaY - Math.round(event.deltaY)) < 0.01);
-  if (notch) return -Math.sign(event.deltaY) * Math.log(1.1);
+  if (wheelNotch(event)) return -Math.sign(event.deltaY) * Math.log(1.1);
   return Math.max(-0.5, Math.min(0.5, -event.deltaY * 0.01));
+}
+
+const ZOOM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+function pagesCalm(divs) {
+  divs.forEach((div) => {
+    div.style.transition = '';
+    div.style.transformOrigin = '';
+    div.style.transform = '';
+  });
+}
+
+function pagesRescale(scale, x, y, ms = 280, index = -1) {
+  const scroll = $('#scroll');
+  const pages = $('#pages');
+  const divs = [...pages.children];
+  const seen = divs.map((div) => div.getBoundingClientRect());
+  let at = index >= 0 && seen[index] ? index : seen.findIndex((rect) => y >= rect.top - 22 && y <= rect.bottom + 22);
+  if (at < 0) at = seen.reduce((best, rect, i) => (Math.abs(rect.top + rect.height / 2 - y) < Math.abs(seen[best].top + seen[best].height / 2 - y) ? i : best), 0);
+  const page = S.pages[at];
+  const shown = seen[at] && seen[at].width && page ? seen[at].width / page.w : 0;
+  const px = shown ? (x - seen[at].left) / shown : 0;
+  const py = shown ? (y - seen[at].top) / shown : 0;
+  clearTimeout(setZoom.timer);
+  pages.style.transition = 'none';
+  pages.style.transform = '';
+  pages.style.transformOrigin = '';
+  pages.style.willChange = '';
+  divs.forEach((div) => {
+    div.style.transition = 'none';
+    div.style.transform = '';
+  });
+  S.zoom = scale;
+  layout();
+  pages.style.transition = '';
+  const anchor = pages.children[at];
+  if (anchor && shown) {
+    const rect = anchor.getBoundingClientRect();
+    scroll.scrollLeft += rect.left + px * S.scale - x;
+    scroll.scrollTop += rect.top + py * S.scale - y;
+  }
+  const live = divs.filter((div) => div.isConnected);
+  if (!live.length || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    pagesCalm(live);
+    sharpen();
+    return;
+  }
+  const view = scroll.getBoundingClientRect();
+  const moving = [];
+  live.forEach((div, i) => {
+    const was = seen[i];
+    const now = div.getBoundingClientRect();
+    const near = (rect) => rect.bottom > view.top - 40 && rect.top < view.bottom + 40;
+    if (!was || !now.width || !(near(was) || near(now))) return;
+    const k = was.width / now.width;
+    const dx = was.left - now.left;
+    const dy = was.top - now.top;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(k - 1) < 0.0005) return;
+    div.style.transformOrigin = '0 0';
+    div.style.transform = `translate(${dx}px, ${dy}px) scale(${k})`;
+    moving.push(div);
+  });
+  void pages.offsetWidth;
+  moving.forEach((div) => {
+    div.style.transition = `transform ${ms}ms ${ZOOM_EASE}`;
+    div.style.transform = '';
+  });
+  live.forEach((div) => {
+    if (!moving.includes(div)) div.style.transition = '';
+  });
+  setZoom.timer = setTimeout(() => {
+    pagesCalm(live);
+    sharpen();
+  }, ms + 40);
 }
 
 function pinchWheel(event) {
   const pages = $('#pages');
   if (!S.pages.length || !pages.children.length) return;
+  if (!pinch && wheelNotch(event)) {
+    pagesRescale(Math.max(0.25 * PX, Math.min(4 * PX, (S.scale || PX) * Math.exp(wheelZoomStep(event)))), event.clientX, event.clientY, 240);
+    return;
+  }
   if (!pinch) {
     clearTimeout(setZoom.timer);
     const box = pages.getBoundingClientRect();
@@ -2596,34 +2677,19 @@ function pinchWheel(event) {
   pages.style.transform = `scale(${pinch.scale / pinch.base})`;
   if (zoomPick) zoomSay(`${Math.round((pinch.scale / PX) * 100)}%`);
   clearTimeout(pinch.timer);
-  pinch.timer = setTimeout(endPinch, 160);
+  pinch.timer = setTimeout(endPinch, 120);
 }
 
 function endPinch() {
   if (!pinch) return;
-  const { scale, index, fx, fy, cx, cy } = pinch;
+  const { scale, index, cx, cy } = pinch;
   pinch = null;
-  const scroll = $('#scroll');
-  const pages = $('#pages');
-  pages.style.transform = '';
-  pages.style.transformOrigin = '';
-  pages.style.willChange = '';
-  S.zoom = scale;
-  layout();
-  const div = pages.children[index];
-  if (div) {
-    const rect = div.getBoundingClientRect();
-    scroll.scrollLeft += rect.left + fx * rect.width - cx;
-    scroll.scrollTop += rect.top + fy * rect.height - cy;
-  }
-  void pages.offsetWidth;
-  pages.style.transition = '';
-  clearTimeout(setZoom.timer);
-  setZoom.timer = setTimeout(sharpen, 220);
+  pagesRescale(scale, cx, cy, 220, index);
 }
 
 function zoomStep(direction) {
-  const now = Math.round((S.scale / (96 / 72)) * 100);
+  const going = typeof FLOW !== 'undefined' && FLOW.on && FLOW.glide ? FLOW.glide.target : S.scale;
+  const now = Math.round((going / (96 / 72)) * 100);
   const next = direction > 0 ? ZOOM_STEPS.find((v) => v > now) : [...ZOOM_STEPS].reverse().find((v) => v < now);
   if (next) setZoom((next / 100) * (96 / 72));
 }
@@ -2661,27 +2727,13 @@ async function sharpen() {
 
 function setZoom(value) {
   const scroll = $('#scroll');
-  const pages = $('#pages');
-  const before = S.scale || 1;
-  const anchor = (scroll.scrollTop + scroll.clientHeight / 2) / before;
-  S.zoom = value;
-  layout();
-  const after = S.scale;
-  scroll.scrollTop = anchor * after - scroll.clientHeight / 2;
-  if (Math.abs(after - before) < 0.001 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const originY = scroll.scrollTop + scroll.clientHeight / 2 - pages.offsetTop;
-  pages.style.transition = 'none';
-  pages.style.transformOrigin = `50% ${originY}px`;
-  pages.style.transform = `scale(${before / after})`;
-  void pages.offsetWidth;
-  pages.style.transition = 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)';
-  pages.style.transform = '';
-  clearTimeout(setZoom.timer);
-  setZoom.timer = setTimeout(() => {
-    pages.style.transition = '';
-    pages.style.transformOrigin = '';
-    sharpen();
-  }, 360);
+  const box = scroll.getBoundingClientRect();
+  if (!$('#pages').children.length) {
+    S.zoom = value;
+    layout();
+    return;
+  }
+  pagesRescale(value, box.left + scroll.clientWidth / 2, box.top + scroll.clientHeight / 2, 300);
 }
 
 async function dropFile(event) {
