@@ -71,7 +71,7 @@ class Session:
     def alive(self):
         return self.process is not None and self.process.poll() is None and self.socket is not None
 
-    def start(self):
+    def start(self, extra=()):
         from websockets.sync.client import connect
 
         self.profile = Path(tempfile.mkdtemp(prefix="essay-chrome-"))
@@ -89,6 +89,7 @@ class Session:
                 "--disable-background-networking",
                 "--disable-component-update",
                 "--allow-file-access-from-files",
+                *extra,
                 "about:blank",
             ],
             stdout=subprocess.DEVNULL,

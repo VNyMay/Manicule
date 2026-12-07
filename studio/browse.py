@@ -37,6 +37,7 @@ SKIP = {
 }
 LIMIT = 3000
 DIMENSIONS = 240
+SIZING_SECONDS = 1.5
 BYTES_CAP = 200 * 1024 * 1024
 RECENT_MAX = 24
 PDF_LOCK = threading.Lock()
@@ -67,6 +68,16 @@ def odd(text):
     return not text or "\x00" in text or text.startswith(("\\\\", "//")) or re.match(r"^[\\/]{2}[.?][\\/]", text) is not None
 
 
+def through_link(path):
+    for step in (path, *path.parents):
+        try:
+            if step.is_symlink() or getattr(step, "is_junction", lambda: False)():
+                return True
+        except OSError:
+            return True
+    return False
+
+
 def clean(raw, want="any"):
     text = str(raw or "").strip()
     if odd(text):
@@ -80,7 +91,7 @@ def clean(raw, want="any"):
         raise ValueError("That place is not there any more")
     if odd(str(real)):
         raise ValueError("Not a local path")
-    if os.path.normcase(os.path.abspath(text)).rstrip("\\/") != os.path.normcase(str(real)).rstrip("\\/"):
+    if through_link(Path(os.path.abspath(text))):
         raise ValueError("That place is a link")
     if want == "dir" and not real.is_dir():
         raise ValueError("Not a folder")
@@ -137,35 +148,39 @@ def listing(raw):
     folder = clean(raw, "dir")
     items = []
     sized = 0
+    more = False
+    budget = time.monotonic() + SIZING_SECONDS
     try:
-        entries = list(os.scandir(folder))
+        entries = os.scandir(folder)
     except PermissionError:
         raise ValueError("Manicule cannot look inside this folder")
-    for entry in entries:
-        if len(items) >= LIMIT:
-            break
-        try:
-            info = entry.stat(follow_symlinks=False)
-        except OSError:
-            continue
-        if unseen(entry.name, info) or linked(entry):
-            continue
-        folder_like = stat.S_ISDIR(info.st_mode)
-        if not folder_like and not stat.S_ISREG(info.st_mode):
-            continue
-        item = {"name": entry.name, "path": str(Path(folder) / entry.name), "dir": folder_like, "modified": int(info.st_mtime)}
-        if not folder_like:
-            item["size"] = info.st_size
-            item["kind"] = kind_of(entry.name)
-            item["ext"] = Path(entry.name).suffix.lower().lstrip(".")
-            if cloud(info):
-                item["cloud"] = True
-            elif item["kind"] == "image" and sized < DIMENSIONS:
-                sized += 1
-                size = dimensions(entry.path)
-                if size:
-                    item["w"], item["h"] = size
-        items.append(item)
+    with entries:
+        for entry in entries:
+            if len(items) >= LIMIT:
+                more = True
+                break
+            try:
+                info = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if unseen(entry.name, info) or linked(entry):
+                continue
+            folder_like = stat.S_ISDIR(info.st_mode)
+            if not folder_like and not stat.S_ISREG(info.st_mode):
+                continue
+            item = {"name": entry.name, "path": str(Path(folder) / entry.name), "dir": folder_like, "modified": int(info.st_mtime)}
+            if not folder_like:
+                item["size"] = info.st_size
+                item["kind"] = kind_of(entry.name)
+                item["ext"] = Path(entry.name).suffix.lower().lstrip(".")
+                if cloud(info):
+                    item["cloud"] = True
+                elif item["kind"] == "image" and sized < DIMENSIONS and time.monotonic() < budget:
+                    sized += 1
+                    size = dimensions(entry.path)
+                    if size:
+                        item["w"], item["h"] = size
+            items.append(item)
     parent = folder.parent if folder.parent != folder else None
     return {
         "path": str(folder),
@@ -173,7 +188,7 @@ def listing(raw):
         "parent": str(parent) if parent else "",
         "crumbs": crumbs(folder),
         "items": items,
-        "more": len(entries) > LIMIT,
+        "more": more,
     }
 
 

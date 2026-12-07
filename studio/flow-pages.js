@@ -140,6 +140,11 @@ function flowRevealInserted() {
     FLOW.reveal = null;
     return;
   }
+  const sel = FLOW.editor.state.selection;
+  if (!(sel instanceof TT.NodeSelection && sel.node.attrs.uid === want.uid)) {
+    FLOW.reveal = null;
+    return;
+  }
   const dom = flowDomFor(want.uid);
   if (!dom || !dom.querySelector('.fb-crop')) return;
   FLOW.reveal = null;

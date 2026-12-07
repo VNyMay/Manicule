@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).resolve().parents[1] / "sample" / "Demo Essay"
 ESSAY_NAME = "Industrial Revolution Essay.txt"
 VERSION = (ROOT / "studio" / "version.txt").read_text(encoding="utf-8").strip()
+APP_WINDOW_FLAGS = ["--enable-smooth-scrolling"]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lib.cdp import Session
@@ -141,7 +142,7 @@ class Browser(Session):
 
 class App:
     def __init__(self):
-        self.temp = Path(tempfile.mkdtemp(prefix="manicule-tests-"))
+        self.temp = Path(tempfile.mkdtemp(prefix="manicule-tests-")).resolve()
         self.essays = self.temp / "essays"
         self.data = self.temp / "data"
         self.data.mkdir(parents=True)
@@ -166,10 +167,14 @@ class App:
             except OSError:
                 time.sleep(0.25)
         self.browser = Browser()
-        self.browser.start()
-        self.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
-        motion = os.environ.get("E2E_MOTION", "no-preference")
-        self.browser.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": motion}]})
+        try:
+            self.browser.start(APP_WINDOW_FLAGS)
+            self.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+            motion = os.environ.get("E2E_MOTION", "no-preference")
+            self.browser.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": motion}]})
+        except Exception:
+            self.close()
+            raise
 
     def reset_essay(self):
         for attempt in range(40):
@@ -198,7 +203,7 @@ class App:
         raise AssertionError(f"timed out waiting for {what or code}")
 
     def settled(self, timeout=30):
-        self.wait("typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && S.pages.length && !S.dirty && S.lastSent === S.source && !!FLOW.lastRects", timeout, "the pages to settle")
+        self.wait("typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && S.pages.length && !S.dirty && S.lastSent === S.source && !!FLOW.lastRects && !FLOW.resuming", timeout, "the pages to settle")
         time.sleep(0.6)
 
     def fresh(self, view="write", keep_where=False):
@@ -885,18 +890,26 @@ def caret_in_cell(app, last, end):
     time.sleep(0.2)
 
 
+def caret_after_scrolling(app):
+    try:
+        app.wait(f"(() => {{ const c = {CARET}; return c.y !== null && c.y >= 0 && c.y <= c.height; }})()", 3, "the caret on screen")
+    except AssertionError:
+        pass
+    return app.js(CARET)
+
+
 def test_arrow_keys_leave_a_table(app):
     app.fresh()
     app.caret_to_paragraph("Newcomen")
     app.js("flowInsertTemplate(TEMPLATES.find((t) => t.id === 'table'))")
     app.wait(TABLE_EDITOR, 15, "the table editor")
     at = app.js("FLOW.editor.state.selection.from")
-    time.sleep(0.8)
+    app.settled()
+    open_table_at(app, at)
     caret_in_cell(app, last=True, end=True)
     app.browser.key("ArrowDown")
     app.wait("!SHEET.root", 3, "ArrowDown in the last row to leave the table")
-    time.sleep(0.4)
-    caret = app.js(CARET)
+    caret = caret_after_scrolling(app)
     ok = caret["text"] and caret["para"].startswith("The consequence") and caret["offset"] == 0
     check(ok, f"ArrowDown should put the caret at the start of the next paragraph, got {caret}")
     check(caret["focused"], "the caret should be in the essay after leaving the table")
@@ -905,8 +918,7 @@ def test_arrow_keys_leave_a_table(app):
     caret_in_cell(app, last=False, end=False)
     app.browser.key("ArrowUp")
     app.wait("!SHEET.root", 3, "ArrowUp in the first row to leave the table")
-    time.sleep(0.4)
-    caret = app.js(CARET)
+    caret = caret_after_scrolling(app)
     ok = caret["text"] and caret["para"].startswith("Newcomen") and caret["offset"] == caret["size"]
     check(ok, f"ArrowUp should put the caret at the end of the paragraph above, got {caret}")
     check(caret["y"] is not None and 0 <= caret["y"] <= caret["height"], f"the caret should stay on screen: {caret}")
@@ -1061,14 +1073,14 @@ def test_pinch_zoom_follows_the_fingers(app):
     for _ in range(12):
         wheel(app, spot[0], spot[1], -5.25)
         time.sleep(0.016)
-    time.sleep(0.5)
+    app.wait("!FLOW.pinch && !FLOW.pinchHold", 10, "the pinch to finish")
     now = app.js("S.scale")
     check(abs(now / start - 1.878) < 0.12, f"a pinch should zoom as far as the fingers move ({start} -> {now}, want x1.88)")
     moved = app.js(local)
     check(abs(moved[0] - under[0]) < 4 and abs(moved[1] - under[1]) < 4, f"the point under the fingers should stay put ({under} -> {moved})")
     check(f"{round(app.js('S.scale / PX') * 100)}%" in app.js("zoomPick.textContent"), "the zoom box should follow the pinch")
     wheel(app, spot[0], spot[1], 100)
-    time.sleep(0.5)
+    app.wait("!FLOW.pinch && !FLOW.pinchHold", 10, "the wheel notch to finish")
     check(abs(app.js("S.scale") / now - 1 / 1.1) < 0.03, f"one wheel notch should zoom about 10% ({now} -> {app.js('S.scale')})")
 
 
@@ -2944,15 +2956,17 @@ def test_essays_folder_can_move(app):
     time.sleep(0.3)
     check(app.js("!document.getElementById('storageSheet')"), "Escape should close the folder chooser")
     target = app.temp / "moved essays"
-    answer = app.js(f"api('/api/storage_set', {{ path: {json.dumps(str(target))}, move: true }})")
-    check(not answer.get("error"), f"moving should work: {answer}")
-    check((target / FIXTURE.name / ESSAY_NAME).is_file(), "the essay should be in the new folder")
-    check(not app.essay.exists(), "the essay should no longer be in the old folder")
-    library = app.js("api('/api/library').then((a) => a.items.map((x) => x.path))")
-    check(any(str(target) in item for item in library), f"the library should list the moved essay: {library}")
-    app.essays = target
-    app.folder = target / FIXTURE.name
-    app.essay = app.folder / ESSAY_NAME
+    original = app.essays
+    try:
+        answer = app.js(f"api('/api/storage_set', {{ path: {json.dumps(str(target))}, move: true }})")
+        check(not answer.get("error"), f"moving should work: {answer}")
+        check((target / FIXTURE.name / ESSAY_NAME).is_file(), "the essay should be in the new folder")
+        check(not app.essay.exists(), "the essay should no longer be in the old folder")
+        library = app.js("api('/api/library').then((a) => a.items.map((x) => x.path))")
+        check(any(str(target) in item for item in library), f"the library should list the moved essay: {library}")
+    finally:
+        back = app.js(f"api('/api/storage_set', {{ path: {json.dumps(str(original))}, move: true }})")
+        check(not back.get("error") and (original / FIXTURE.name / ESSAY_NAME).is_file(), f"moving back should work: {back}")
 
 
 def test_footnotes_not_counted():
@@ -2960,6 +2974,44 @@ def test_footnotes_not_counted():
 
     html = '<!--WC-START--><p>Alpha beta gamma delta epsilon.<sup class="fnr" data-n="1">1</sup></p><div class="notes"><div class="nh">Notes</div><div>Zeta eta theta</div></div><!--WC-END-->'
     check(build.word_count(html) == 5, f"footnotes should not count, got {build.word_count(html)}")
+
+
+def test_picker_opens_short_names_and_refuses_links():
+    sys.path.insert(0, str(ROOT / "studio"))
+    import browse
+
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp) / "Pictures for the picker"
+        folder.mkdir()
+        (folder / "photo.png").write_bytes(b"")
+        names = {str(folder), str(folder.resolve())}
+        if sys.platform == "win32":
+            import ctypes
+
+            buffer = ctypes.create_unicode_buffer(1024)
+            if ctypes.windll.kernel32.GetShortPathNameW(str(folder), buffer, 1024):
+                names.add(buffer.value)
+        for name in sorted(names):
+            listed = browse.listing(name)
+            check(Path(listed["path"]) == folder.resolve(), f"the picker should open {name} as {folder.resolve()}, got {listed['path']}")
+            check([item["name"] for item in listed["items"]] == ["photo.png"], f"the picker should list {name}: {listed['items']}")
+        link = Path(temp) / "link"
+        if sys.platform == "win32":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(folder)], capture_output=True, check=True)
+        else:
+            link.symlink_to(folder)
+        try:
+            for place in (link, link / "photo.png"):
+                try:
+                    browse.clean(str(place))
+                except ValueError:
+                    continue
+                raise AssertionError(f"the picker should refuse a path through a link: {place}")
+        finally:
+            if sys.platform == "win32":
+                os.rmdir(link)
+            else:
+                link.unlink()
 
 
 def test_update_download_is_verified():
@@ -3965,7 +4017,10 @@ def test_preview_pages_step_by_keys_swipe_and_buttons(app):
     time.sleep(0.9)
     end = app.js("document.querySelector('#scroll').scrollTop")
     check(app.js("pageNavAt()") == 1, "PageDown should glide to the next page")
-    check(any(start < value < end - 2 for value in samples), f"the page change should glide, saw {samples} between {start} and {end}")
+    if app.js("matchMedia('(prefers-reduced-motion: reduce)').matches"):
+        check(all(value == end for value in samples), f"with reduced motion the page change should jump at once, saw {samples} between {start} and {end}")
+    else:
+        check(any(start < value < end - 2 for value in samples), f"the page change should glide, saw {samples} between {start} and {end}")
     check(app.js("document.querySelector('#pageNav').classList.contains('on')"), "the page counter should show while moving")
     check(app.js("document.querySelector('#pageNav .pg-count').textContent") == f"2 / {count}", "the counter should read the page")
     view = centre_of(app, "#scroll")
@@ -6391,11 +6446,15 @@ def picker_fixture(app):
     return folder
 
 
+def picker_in(folder):
+    return f"!!document.querySelector('.fp-crumb.here') && document.querySelector('.fp-crumb.here').textContent === {json.dumps(folder.name)} && document.querySelectorAll('.fp-back .fp-card').length > 0"
+
+
 def picker_open(app, accept="image/*", purpose="image"):
     folder = picker_fixture(app)
     app.js(f"localStorage.setItem('studio.pick.{purpose}', {json.dumps(str(folder))}); window.__picked = undefined; 0")
     app.js(f"chooseFiles({{ accept: {json.dumps(accept)}, purpose: {json.dumps(purpose)} }}).then((out) => {{ window.__picked = out ? out.map((item) => item.path || item.name) : null; }}); 0")
-    app.wait("document.querySelectorAll('.fp-back .fp-card').length > 0", 15, "the picker to list the folder")
+    app.wait(picker_in(folder), 15, "the picker to list its test folder")
     time.sleep(0.6)
     return folder
 
@@ -6426,7 +6485,7 @@ def test_picker_opens_from_insert_image(app):
     time.sleep(0.6)
     tile = app.js("(() => { const t = [...document.querySelectorAll('#palette .palette-grid button')].find((t) => t.title === 'Image' && t.getClientRects().length); t.scrollIntoView({ block: 'nearest' }); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(*tile)
-    app.wait("document.querySelectorAll('.fp-back .fp-card').length > 0", 15, "the picker to open from Insert > Image")
+    app.wait(picker_in(folder), 15, "the picker to open its test folder from Insert > Image")
     check(app.js("document.querySelector('.fp-title').textContent") == "Insert an image", "the picker should say what it is for")
     check(app.js("document.querySelector('.fp-go').textContent") == "Insert", "the main button should say Insert")
     check(app.js("document.querySelector('.fp-crumb.here').textContent") == folder.name, "the picker should start in the remembered folder")
@@ -6440,7 +6499,7 @@ def test_picker_opens_from_insert_image(app):
     app.browser.type("Image")
     app.wait("!!document.querySelector('.cmd-row.on .cmd-label') && document.querySelector('.cmd-row.on .cmd-label').textContent === 'Image'", 5, "Image in Search actions")
     app.browser.key("Enter")
-    app.wait("document.querySelectorAll('.fp-back .fp-card').length > 0", 15, "the picker to open from Search actions")
+    app.wait(picker_in(folder), 15, "the picker to open its test folder from Search actions")
     check(app.js("document.querySelector('.fp-title').textContent") == "Insert an image", "Search actions should open the same picker")
     picker_close(app)
     check(app.js("window.__native") == 0, "no browser file dialog should open on the way to an image")
@@ -6514,7 +6573,7 @@ def test_picker_choosing_inserts_the_image(app):
     check(app.caret_to_paragraph("Newcomen"), "the test paragraph should exist")
     before = app.js("(S.source.match(/:::figure/g) || []).length")
     app.js("flowQuickInsert('Image'); 0")
-    app.wait("document.querySelectorAll('.fp-back .fp-card').length > 0", 15, "the picker to open")
+    app.wait(picker_in(folder), 15, "the picker to open its test folder")
     time.sleep(0.6)
     picker_card(app, "blue sky.png")
     time.sleep(0.3)
@@ -6544,7 +6603,7 @@ def test_picker_opens_an_essay(app):
     folder = picker_fixture(app)
     app.js(f"localStorage.setItem('studio.pick.essay', {json.dumps(str(folder))}); 0")
     app.js("document.getElementById('openEssay').click(); 0")
-    app.wait("document.querySelectorAll('.fp-back .fp-card').length > 0", 15, "the picker to open for an essay")
+    app.wait(picker_in(folder), 15, "the picker to open its test folder for an essay")
     time.sleep(0.6)
     names = picker_names(app)
     check("notes.txt" in names and "blue sky.png" not in names, f"only essays should show: {names}")
@@ -6757,7 +6816,7 @@ APP_TESTS = [
     test_captions_edit_on_the_page,
     test_block_panels_have_no_raw_fields_or_content_text,
 ]
-ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_callout_titles_print_and_old_boxes_stay]
+ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_callout_titles_print_and_old_boxes_stay]
 
 
 def main():

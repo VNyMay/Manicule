@@ -1,6 +1,8 @@
 (() => {
+  const STAMP = 'studio.prefs-changed';
   const saved = window.SAVED_PREFS || {};
-  Object.keys(saved).forEach((key) => localStorage.setItem(key, saved[key]));
+  const newer = (Number(saved[STAMP]) || 0) >= (Number(localStorage.getItem(STAMP)) || 0);
+  if (newer) Object.keys(saved).forEach((key) => localStorage.setItem(key, saved[key]));
   const set = Storage.prototype.setItem;
   const remove = Storage.prototype.removeItem;
   let timer = 0;
@@ -24,13 +26,17 @@
   };
   window.addEventListener('pagehide', flush);
   window.addEventListener('beforeunload', flush);
+  const changed = () => {
+    set.call(localStorage, STAMP, String(Math.max(Date.now(), (Number(localStorage.getItem(STAMP)) || 0) + 1)));
+    push();
+  };
   Storage.prototype.setItem = function (key, value) {
     set.call(this, key, value);
-    if (this === localStorage && String(key).startsWith('studio.')) push();
+    if (this === localStorage && String(key).startsWith('studio.') && key !== STAMP) changed();
   };
   Storage.prototype.removeItem = function (key) {
     remove.call(this, key);
-    if (this === localStorage && String(key).startsWith('studio.')) push();
+    if (this === localStorage && String(key).startsWith('studio.') && key !== STAMP) changed();
   };
-  if (Object.keys(saved).length === 0) push();
+  if (!newer || Object.keys(saved).length === 0) push();
 })();

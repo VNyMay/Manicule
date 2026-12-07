@@ -29,6 +29,7 @@ LINKS = DATA / "exports.json"
 CHECKS = DATA / "checks.json"
 PICKS = DATA / "picks.json"
 PICK_THUMBS = DATA / "pickthumbs"
+PREFS_LOCK = threading.Lock()
 STARTER = "title: Untitled essay\nsubject:\ncover: no\ncontents: no\n---\n\n# Introduction\n\n"
 STARTER_DIR = STUDIO / "starters"
 OWN_TEMPLATES = DATA / "templates"
@@ -1320,6 +1321,13 @@ def save_links(saved):
     LINKS.write_text(json.dumps(saved, indent=1), encoding="utf-8")
 
 
+def prefs_stamp(prefs):
+    try:
+        return float(prefs.get("studio.prefs-changed") or 0)
+    except ValueError:
+        return 0
+
+
 def load_prefs():
     try:
         saved = json.loads(PREFS.read_text(encoding="utf-8"))
@@ -1467,7 +1475,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route == "/api/prefs":
                 clean = {str(key): str(value) for key, value in body.items() if str(key).startswith("studio.") and len(str(value)) <= 500_000}
-                PREFS.write_text(json.dumps(clean, indent=1), encoding="utf-8")
+                with PREFS_LOCK:
+                    if prefs_stamp(clean) < prefs_stamp(load_prefs()):
+                        return self.send_json({"ok": True, "stale": True})
+                    PREFS.write_text(json.dumps(clean, indent=1), encoding="utf-8")
                 return self.send_json({"ok": True})
             if route == "/api/link":
                 url = str(body.get("url", ""))
@@ -1841,20 +1852,23 @@ def shift_paths(moved):
             return shift(value)
         return value
 
-    for file in sorted(DATA.glob("*.json")):
-        if file.name == "running.json":
-            continue
-        try:
-            text = file.read_text(encoding="utf-8-sig")
-            before = json.loads(text)
-        except (OSError, ValueError):
-            continue
-        after = deep(before, nested=file == PREFS)
-        if after != before:
+    with PREFS_LOCK:
+        for file in sorted(DATA.glob("*.json")):
+            if file.name == "running.json":
+                continue
             try:
-                file.write_text(json.dumps(after, ensure_ascii=False), encoding="utf-8")
-            except OSError as error:
-                print(f"Could not update {file.name}: {error}", flush=True)
+                text = file.read_text(encoding="utf-8-sig")
+                before = json.loads(text)
+            except (OSError, ValueError):
+                continue
+            after = deep(before, nested=file == PREFS)
+            if after != before:
+                if file == PREFS and isinstance(after, dict):
+                    after["studio.prefs-changed"] = str(int(time.time() * 1000))
+                try:
+                    file.write_text(json.dumps(after, ensure_ascii=False), encoding="utf-8")
+                except OSError as error:
+                    print(f"Could not update {file.name}: {error}", flush=True)
 
 
 shift_paths(STORAGE.moved)

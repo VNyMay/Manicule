@@ -473,6 +473,7 @@ function flowHook() {
     if (!FLOW.on || !FLOW.zoomer) return basePinch(event);
     FLOW.sideMemo = null;
     cancelAnimationFrame(FLOW.zoomAnim);
+    cancelAnimationFrame(FLOW.fitAnim);
     const held = FLOW.pinchHold;
     const box = FLOW.zoomer.getBoundingClientRect();
     const near = held && Math.abs(held.x - event.clientX) < 4 && Math.abs(held.y - event.clientY) < 4;
