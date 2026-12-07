@@ -117,10 +117,8 @@ function fpGroupsFor(accept) {
   return groups;
 }
 
-function fpWanted(item) {
-  if (item.dir) return true;
+function fpFits(item) {
   const o = FP.opts;
-  if (o.mode === 'folder') return false;
   if (FP.all || (!o.accept && FP.filter === 'any')) return true;
   const ext = item.ext || fpExt(item.name);
   if (FP.filter === 'any') return !o.accept || o.accept.has(ext);
@@ -131,7 +129,16 @@ function fpWanted(item) {
 function fpUsable(item) {
   if (!item || item.dir || FP.opts.mode === 'folder') return false;
   if (FP.opts.mode === 'save') return true;
-  return FP.all || !FP.opts.accept || FP.opts.accept.has(item.ext || fpExt(item.name));
+  return fpFits(item);
+}
+
+function fpReachable(item) {
+  return Boolean(item) && (item.dir || fpUsable(item));
+}
+
+function fpFirst(list = FP.shown) {
+  if (FP.opts.mode === 'folder') return -1;
+  return list.findIndex(fpReachable);
 }
 
 function fpSize(bytes) {
@@ -313,7 +320,7 @@ function fpBuild(origin) {
   ui.pane = h('div', { class: 'fp-pane' }, ui.grid);
   ui.empty = h('div', { class: 'fp-empty', hidden: true });
   ui.stage = h('div', { class: 'fp-stage' }, ui.pane, ui.empty);
-  ui.system = h('button', { type: 'button', class: 'fp-system', text: 'System dialog', onclick: () => fpSystem() });
+  ui.system = h('button', { type: 'button', class: 'fp-nav fp-system', title: 'System dialog', 'aria-label': 'System dialog', html: fpIcon('desktop', 17), onclick: () => fpSystem() });
   const native = typeof nativeApi === 'function' && nativeApi();
   if (o.mode !== 'open' && !native) ui.system.hidden = true;
   ui.cancel = h('button', { type: 'button', class: 'pill ghost', text: 'Cancel', onclick: () => fpDone(null) });
@@ -535,7 +542,7 @@ async function fpGo(path, direction = null, quiet = false) {
   fpSidePaint();
   fpSlide(dir);
   const back = from ? FP.shown.findIndex((item) => fpSame(item.path, from)) : -1;
-  fpFocus(back >= 0 ? back : FP.opts.mode === 'folder' ? -1 : FP.shown.length ? 0 : -1, { scroll: true, select: back >= 0 || FP.opts.mode !== 'folder', instant: true });
+  fpFocus(back >= 0 ? back : fpFirst(), { scroll: true, select: back >= 0 || FP.opts.mode !== 'folder', instant: true });
   if (back >= 0) FP.picked = new Set();
   fpPaintNav();
   return true;
@@ -643,7 +650,7 @@ function fpApply(flip) {
   const ui = FP.ui;
   const focused = FP.shown[FP.focus];
   const before = flip && !fpCalm() ? new Map(FP.cards.filter((card) => card.isConnected && !card.hidden).map((card) => [card.dataset.path, card.getBoundingClientRect()])) : null;
-  const list = fpSorted(FP.items).filter((item) => fpWanted(item) && (!FP.term || item.name.toLowerCase().includes(FP.term)));
+  const list = fpSorted(FP.items).filter((item) => !FP.term || item.name.toLowerCase().includes(FP.term));
   FP.shown = list;
   const known = new Map(FP.cards.map((card) => [card.dataset.path, card]));
   const cards = list.map((item, index) => {
@@ -651,7 +658,9 @@ function fpApply(flip) {
     const card = old && old.parentNode === ui.grid ? old : fpCard(item);
     card.dataset.i = String(index);
     card.id = `fp-card-${index}`;
-    card.classList.toggle('dim', !item.dir && !fpUsable(item));
+    const dim = !item.dir && !fpUsable(item);
+    card.classList.toggle('dim', dim);
+    card.setAttribute('aria-disabled', dim ? 'true' : 'false');
     return card;
   });
   ui.grid.replaceChildren(...cards, ui.glow);
@@ -660,7 +669,7 @@ function fpApply(flip) {
   FP.observer = new IntersectionObserver((entries) => entries.forEach((entry) => entry.isIntersecting && fpLoad(entry.target)), { root: ui.pane, rootMargin: '240px 0px' });
   cards.forEach((card) => !card.dataset.loaded && FP.observer.observe(card));
   const index = focused ? list.indexOf(focused) : -1;
-  FP.focus = index >= 0 ? index : list.length && FP.opts.mode !== 'folder' ? 0 : -1;
+  FP.focus = index >= 0 && fpReachable(list[index]) ? index : fpFirst(list);
   FP.picked = new Set([...FP.picked].filter((item) => list.includes(item)));
   fpPaintPicked();
   fpGlow(true);
@@ -686,9 +695,8 @@ function fpEmpty() {
   const none = !FP.shown.length;
   ui.empty.hidden = !none;
   if (!none) return;
-  const hiddenFiles = FP.items.some((item) => !item.dir) && !FP.term;
   ui.empty.innerHTML = `<span class="fp-empty-art">${FP_FOLDER}</span><span class="fp-empty-text"></span>`;
-  ui.empty.querySelector('.fp-empty-text').textContent = FP.term ? 'No matches' : hiddenFiles && FP.opts.mode === 'open' ? 'Nothing here fits' : 'This folder is empty';
+  ui.empty.querySelector('.fp-empty-text').textContent = FP.term && FP.items.length ? 'No matches' : 'This folder is empty';
 }
 
 function fpStatus() {
@@ -722,16 +730,26 @@ function fpCard(item) {
     if (event.button !== 0) return;
     event.preventDefault();
     const index = Number(card.dataset.i);
+    FP.ui.grid.focus({ preventScroll: true });
+    if (!fpReachable(item)) {
+      fpRefuse(card);
+      return;
+    }
     if (FP.opts.multiple && (event.ctrlKey || event.metaKey)) fpToggle(index);
     else if (FP.opts.multiple && event.shiftKey && FP.anchor >= 0) fpRange(index);
     else fpFocus(index, { select: true });
     FP.ui.grid.focus({ preventScroll: true });
   });
-  card.addEventListener('dblclick', () => fpOpenItem(item));
+  card.addEventListener('dblclick', () => fpReachable(item) && fpOpenItem(item));
   if (item.dir) {
     card.addEventListener('dragover', (event) => event.preventDefault());
   }
   return card;
+}
+
+function fpRefuse(card) {
+  if (fpCalm() || !card.animate) return;
+  card.animate([{ transform: 'none' }, { transform: 'scale(0.97)' }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
 }
 
 function fpGlyph(item) {
@@ -903,15 +921,18 @@ function fpPreviewNow() {
   const ui = FP.ui;
   const item = FP.shown[FP.focus];
   const key = item ? item.path : FP.here;
-  if (ui.preview.dataset.path === key) return;
-  ui.preview.dataset.path = key;
+  const sign = `${key}|${FP.shown.length}`;
+  if (ui.preview.dataset.path === sign) return;
+  ui.preview.dataset.path = sign;
   const big = h('div', { class: 'fp-big-in' });
   const meta = [];
   if (!item) {
     big.innerHTML = FP_FOLDER;
     big.classList.add('folder');
     ui.pname.textContent = FP.listing ? FP.listing.name : '';
-    meta.push(`${FP.items.filter((entry) => entry.dir).length} folders`, `${FP.items.filter((entry) => !entry.dir).length} files`);
+    const folders = FP.shown.filter((entry) => entry.dir).length;
+    const files = FP.shown.length - folders;
+    meta.push(`${folders} ${folders === 1 ? 'folder' : 'folders'}`, `${files} ${files === 1 ? 'file' : 'files'}`);
   } else if (item.dir) {
     big.innerHTML = FP_FOLDER;
     big.classList.add('folder');
@@ -921,7 +942,7 @@ function fpPreviewNow() {
     ui.pname.textContent = item.name;
     big.classList.add('loading');
     big.append(fpGlyph(item));
-    const token = key;
+    const token = sign;
     fpThumb(item, 900).then((made) => {
       if (ui.preview.dataset.path !== token) return;
       fpPaint(big, made, true);
@@ -1201,6 +1222,15 @@ function fpKeys(event) {
       return;
     }
     next = Math.max(0, Math.min(count - 1, next));
+    const step = next >= FP.focus ? 1 : -1;
+    let probe = next;
+    while (probe >= 0 && probe < count && !fpReachable(FP.shown[probe])) probe += step;
+    if (probe < 0 || probe >= count) {
+      probe = next;
+      while (probe >= 0 && probe < count && !fpReachable(FP.shown[probe])) probe -= step;
+    }
+    if (probe < 0 || probe >= count) return;
+    next = probe;
     if (FP.opts.multiple && event.shiftKey) {
       if (FP.anchor < 0) FP.anchor = Math.max(0, FP.focus);
       const [a, b] = [Math.min(FP.anchor, next), Math.max(FP.anchor, next)];
@@ -1240,7 +1270,7 @@ function fpKeys(event) {
     FP.typedAt = now;
     const start = FP.typed.length > 1 ? Math.max(0, FP.focus) : FP.focus + 1;
     const order = [...FP.shown.slice(start), ...FP.shown.slice(0, start)];
-    const hit = order.find((item) => item.name.toLowerCase().startsWith(FP.typed));
+    const hit = order.find((item) => fpReachable(item) && item.name.toLowerCase().startsWith(FP.typed));
     if (hit) fpFocus(FP.shown.indexOf(hit), { select: true });
   }
 }

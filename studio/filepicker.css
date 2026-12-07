@@ -38,9 +38,13 @@ html.fp-open #tip {
 }
 
 .fp-title {
-  padding: 2px 10px 14px;
+  flex: none;
+  min-width: 0;
+  padding: 4px 12px 16px;
   font: 700 17px/1.25 var(--f-display, inherit);
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .fp-side-head {
@@ -428,7 +432,16 @@ html.fp-open #tip {
 }
 
 .fp-card.dim {
-  opacity: 0.45;
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.fp-card.dim:hover {
+  background: rgb(var(--shadow) / 0.03);
+}
+
+.fp-card.dim .fp-thumb img {
+  filter: saturate(0.4);
 }
 
 .fp-glow {
@@ -508,7 +521,11 @@ html.fp-open #tip {
 }
 
 .fp-thumb img.fp-paper {
+  position: absolute;
+  inset: 6% 0;
+  margin: auto;
   width: auto;
+  max-width: 86%;
   height: 88%;
   object-fit: contain;
   border-radius: 2px;
@@ -796,16 +813,10 @@ html.fp-open #tip {
 
 .fp-system {
   color: var(--muted);
-  font-size: 12.5px;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 3px;
-  transition: color 140ms ease, text-decoration-color 140ms ease;
 }
 
 .fp-system:hover {
   color: var(--text);
-  text-decoration-color: currentColor;
 }
 
 .fp-space {

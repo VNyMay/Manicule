@@ -71,6 +71,7 @@ import browse  # noqa: E402
 import build  # noqa: E402
 import capture  # noqa: E402
 import ebfile  # noqa: E402
+import fileops  # noqa: E402
 import history  # noqa: E402
 import record  # noqa: E402
 import update  # noqa: E402
@@ -1559,6 +1560,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(save_template(body.get("name"), body.get("page") or ""))
             if route == "/api/remove_template":
                 return self.send_json(remove_template(body.get("id")))
+            if route.startswith("/api/files_"):
+                return self.send_json(*fileops.answer(sys.modules[__name__], self, route, body))
             if route in {"/api/browse", "/api/browse_places", "/api/pick_recent"}:
                 if not browse.local(self):
                     return self.send_json({"error": "Not allowed"}, 403)
