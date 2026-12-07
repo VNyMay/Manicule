@@ -1,0 +1,359 @@
+html.flow-mode:not(.focus-mode) #scroll {
+  top: calc(56px * var(--ui));
+  padding-top: 72px;
+  background-position: 0 0, 0 0, -1px 45px, -1px 45px, -1px 45px, -1px 45px;
+}
+
+#fbar[data-floating] {
+  top: 62px;
+  left: 0;
+  right: 0;
+  width: max-content;
+  max-width: calc(100vw / var(--ui) - 40px);
+  height: 44px;
+  margin: 0 auto;
+  padding: 0 7px;
+  gap: 2px;
+  container-type: normal;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background-color: var(--surface);
+  background-image: linear-gradient(180deg, var(--surface-hi), transparent 46px);
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 1px 0 var(--hi-line),
+    0 1px 1px rgb(var(--shadow) / 0.08),
+    0 14px 30px -12px rgb(var(--shadow) / 0.4);
+  transform-origin: 50% 0;
+  animation: fbar-in 360ms var(--ease-out) backwards;
+}
+
+@keyframes fbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+#fbar[data-floating] .fbtn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform 140ms var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+#fbar[data-floating] .fbtn > svg {
+  position: relative;
+}
+
+#fbar[data-floating] .fbtn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgb(var(--accent-rgb) / 0.14);
+  box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.12);
+  opacity: 0;
+  scale: 0.6;
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--ease-out),
+    scale 320ms var(--ease-spring);
+}
+
+#fbar[data-floating] .fbtn.on::before {
+  opacity: 1;
+  scale: 1;
+}
+
+#fbar[data-floating] .fbtn:hover {
+  transform: translateY(-1px);
+}
+
+#fbar[data-floating] .fbtn:active {
+  transform: translateY(0) scale(0.92);
+  transition-duration: 60ms;
+}
+
+#fbar[data-floating] .fbtn.on {
+  background: transparent;
+}
+
+#fbar[data-floating] .fsep {
+  height: 22px;
+  margin: 0 5px;
+}
+
+#fbar[data-floating] .fpick {
+  height: 32px;
+  border-radius: 9px;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform 140ms var(--ease-out);
+}
+
+#fbar[data-floating] .fpick.font {
+  display: inline-flex;
+}
+
+#fbar[data-floating] .fpick:active {
+  transform: scale(0.97);
+  transition-duration: 60ms;
+}
+
+#fbar[data-floating] .fpick.addmenu {
+  gap: 6px;
+  margin-left: 3px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, var(--bright), var(--green) 55%, var(--deep));
+  color: var(--on-accent);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgb(var(--shadow) / 0.2),
+    inset 0 1px 0 rgb(255 255 255 / 0.18);
+}
+
+#fbar[data-floating] .fpick.addmenu:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 10px -3px rgb(var(--accent-rgb) / 0.55),
+    inset 0 1px 0 rgb(255 255 255 / 0.22);
+}
+
+#fbar[data-floating] .fpick.addmenu:active {
+  transform: translateY(0) scale(0.96);
+}
+
+[data-theme='periwinkle'] #fbar[data-floating] .fpick.addmenu {
+  background: linear-gradient(135deg, #6271bb, #4a57a8 55%, #3e4a99);
+}
+
+[data-theme='contrast'] #fbar[data-floating] .fpick.addmenu {
+  background: #000000;
+}
+
+#fbar[data-floating] .fbtn.more {
+  margin-left: 2px;
+}
+
+#fbar[data-floating] :is(.fsplit, .fseg) {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-block: -6px;
+  padding-block: 6px;
+  overflow: hidden;
+}
+
+#fbar[data-floating] .fseg {
+  gap: 2px;
+}
+
+#fbar[data-floating] .fglide {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgb(var(--accent-rgb) / 0.14);
+  box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.12);
+  opacity: 0;
+  scale: 0.6;
+  translate: var(--glide, 0) 0;
+  pointer-events: none;
+  transition:
+    translate 360ms var(--ease-spring),
+    opacity 160ms var(--ease-out),
+    scale 320ms var(--ease-spring);
+}
+
+#fbar[data-floating] .fseg.has-on .fglide {
+  opacity: 1;
+  scale: 1;
+}
+
+#fbar[data-floating] .fseg .fbtn.on::before {
+  opacity: 0;
+}
+
+#fbar[data-floating] .fsplit .fpaint {
+  width: 30px;
+  border-radius: 9px 3px 3px 9px;
+}
+
+#fbar[data-floating] .fsplit .fcaret {
+  width: 15px;
+  border-radius: 3px 9px 9px 3px;
+}
+
+#fbar[data-floating] .fsplit:hover .fcaret:not(:hover),
+#fbar[data-floating] .fsplit:hover .fpaint:not(:hover) {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+#fbar[data-floating] .fsplit.popped {
+  background: none !important;
+}
+
+#fbar[data-floating] .fsplit.popped .fcaret {
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+
+#fbar[data-floating] .fcaret svg {
+  opacity: 0.6;
+  transition: rotate 240ms var(--ease-out);
+}
+
+#fbar[data-floating] .fsplit.popped .fcaret svg {
+  rotate: 180deg;
+}
+
+#fbar[data-floating] .fpaint svg {
+  translate: 0 -2.5px;
+}
+
+#fbar[data-floating] .fpaint-bar {
+  position: absolute;
+  left: 8px;
+  right: 7px;
+  bottom: 5px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--swatch, currentColor);
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.22);
+  transition: background-color 260ms var(--ease-out);
+}
+
+#fbar[data-floating] .fpaint.flash .fpaint-bar {
+  animation: fpaint-flash 460ms var(--ease-out);
+}
+
+@keyframes fpaint-flash {
+  35% {
+    scale: 1.18 1.7;
+  }
+}
+
+#fbar[data-floating] .ffold {
+  flex: none;
+  max-width: var(--w, 480px);
+  overflow: hidden;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform 140ms var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease),
+    max-width 280ms var(--ease-out),
+    margin 280ms var(--ease-out),
+    padding 280ms var(--ease-out),
+    border-width 280ms var(--ease-out),
+    opacity 200ms var(--ease-out),
+    scale 280ms var(--ease-out);
+}
+
+#fbar[data-floating] .ffold.folded {
+  max-width: 0;
+  margin-left: 0;
+  margin-right: -2px;
+  padding-left: 0;
+  padding-right: 0;
+  border-left-width: 0;
+  border-right-width: 0;
+  opacity: 0;
+  scale: 0.7;
+  pointer-events: none;
+}
+
+#fbar[data-floating] .fsep.ffold.folded {
+  margin-right: -2px;
+}
+
+.fmenu.fpalette {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(6, 26px);
+  gap: 8px;
+  padding: 11px;
+  animation: fpalette-in 300ms var(--ease-out) backwards;
+}
+
+.fmenu.fpalette.up {
+  animation-name: fpalette-in;
+}
+
+@keyframes fpalette-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.fdot {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dot, var(--surface));
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  cursor: pointer;
+  transition:
+    transform 220ms var(--ease-spring),
+    box-shadow 200ms var(--ease-out);
+  animation: fdot-in 340ms var(--ease-spring) backwards;
+  animation-delay: calc(var(--i, 0) * 16ms + 50ms);
+}
+
+.fdot:hover {
+  transform: scale(1.15);
+}
+
+.fdot:active {
+  transform: scale(0.9);
+  transition-duration: 70ms;
+}
+
+.fdot.on {
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 0.12),
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--green);
+}
+
+.fdot.none {
+  background:
+    linear-gradient(135deg, transparent 45%, var(--danger) 45% 55%, transparent 55%),
+    var(--surface);
+}
+
+@keyframes fdot-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
+html.flow-mode #ffind {
+  top: calc(62px + 44px + 10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #fbar[data-floating],
+  .fmenu.fpalette,
+  .fdot {
+    animation: none;
+  }
+}

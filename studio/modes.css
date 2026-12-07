@@ -1,0 +1,312 @@
+:root {
+  --s1: 5px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 20px;
+  --s5: 32px;
+  --s6: 52px;
+  --s7: 84px;
+  --t0: 12px;
+  --t1: 14px;
+  --t2: 17px;
+  --t3: 22px;
+  --t4: 30px;
+  --r0: 6px;
+  --r1: 10px;
+  --r2: 14px;
+  --r3: 18px;
+  --r-sheet: 2px;
+  --dur-fast: 160ms;
+  --dur: 240ms;
+  --read: 1.6;
+  --bar-h: 56px;
+  --tool-h: 44px;
+  --ctl: 34px;
+  --f-ui: 'Segoe UI', system-ui, sans-serif;
+  --f-serif: var(--f-display);
+  --lift: 0 1px 2px rgb(var(--shadow) / 0.1), 0 4px 12px -2px rgb(var(--shadow) / 0.14), inset 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9));
+  --float: var(--float-shadow);
+  --accent: var(--green);
+  --accent-ink: var(--deep);
+  --accent-fg: var(--green);
+  --accent-hover: var(--deep);
+  --accent-soft: rgb(var(--accent-rgb) / 0.1);
+  --accent-line: rgb(var(--accent-rgb) / 0.3);
+  --hl: var(--marker);
+  --mark: var(--marker);
+  --mark-soft: color-mix(in srgb, var(--marker) 40%, transparent);
+  --ink: var(--text);
+  --ink2: color-mix(in srgb, var(--text) 74%, var(--surface));
+  --ink3: var(--muted);
+  --canvas: var(--mat);
+  --card: var(--surface);
+  --hover: rgb(var(--accent-rgb) / 0.08);
+  --ok: var(--green);
+  --warn: #b26a00;
+  --doc-paper: var(--sheet, #ffffff);
+  --doc-ink: #1f1f1f;
+  --bg: var(--surface);
+}
+
+[data-theme='dark'],
+[data-theme='ink'] {
+  --accent-fg: var(--bright);
+  --accent-ink: var(--bright);
+  --warn: #f1c46b;
+}
+
+#think,
+#shape,
+#proof {
+  background-color: var(--mat);
+  background-image:
+    radial-gradient(120% 90% at 50% 0%, transparent 55%, rgb(var(--shadow) / 0.14) 100%),
+    radial-gradient(1100px 520px at 28% -8%, rgb(255 255 255 / 0.32), transparent 62%),
+    linear-gradient(var(--mat-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mat-major) 1px, transparent 1px),
+    linear-gradient(var(--mat-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  background-position: 0 0, 0 0, -1px -1px, -1px -1px, -1px -1px, -1px -1px;
+}
+
+#think {
+  background-image:
+    radial-gradient(120% 90% at 50% 0%, transparent 55%, rgb(var(--shadow) / 0.14) 100%),
+    radial-gradient(1100px 520px at 28% -8%, rgb(255 255 255 / 0.32), transparent 62%);
+  background-size: 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0;
+}
+
+#think::before,
+#shape::before,
+#proof::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--grain);
+  opacity: var(--grain-a, 0.07);
+  mix-blend-mode: multiply;
+  z-index: 0;
+}
+
+:is(#modeSwitch, .spill) {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(var(--shadow) / 0.07);
+  box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.08);
+  isolation: isolate;
+}
+
+#modeSwitch.tk-modes {
+  margin: 0 auto;
+}
+
+html.home #modeSwitch.tk-modes {
+  display: none;
+}
+
+:is(#modeSwitch, .spill) .mode-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  z-index: -1;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow:
+    0 1px 4px rgb(var(--shadow) / 0.22),
+    inset 0 1px 0 var(--hi-line);
+  transition:
+    transform 320ms var(--ease-spring),
+    width 320ms var(--ease-out);
+}
+
+:is(#modeSwitch, .spill) .mode-thumb.snap {
+  transition: none;
+}
+
+:is(#modeSwitch, .spill).mode-snap :is(.tk-mode, .tk-mode span, .mode-thumb) {
+  transition: none !important;
+}
+
+:is(#modeSwitch, .spill) .tk-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 13.5px/1 inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    width 320ms var(--ease-out),
+    gap 320ms var(--ease-out),
+    color var(--dur-fast) var(--ease),
+    scale 140ms var(--ease-out);
+}
+
+:is(#modeSwitch, .spill) .tk-mode span {
+  max-width: 0;
+  opacity: 0;
+  transition:
+    max-width 320ms var(--ease-out),
+    opacity 200ms var(--ease);
+}
+
+:is(#modeSwitch, .spill) .tk-mode.on {
+  gap: 6px;
+}
+
+#modeSwitch .tk-mode {
+  width: 38px;
+  height: 32px;
+}
+
+#modeSwitch .tk-mode.on {
+  width: 88px;
+}
+
+:is(#modeSwitch, .spill) .tk-mode.on span {
+  max-width: var(--label-w, 48px);
+  opacity: 1;
+  transition:
+    max-width 320ms var(--ease-out),
+    opacity 240ms var(--ease) 80ms;
+}
+
+:is(#modeSwitch, .spill) .tk-mode svg {
+  transition: transform 320ms var(--ease-spring);
+}
+
+:is(#modeSwitch, .spill) .tk-mode:hover:not(.on) {
+  color: var(--text);
+}
+
+:is(#modeSwitch, .spill) .tk-mode:hover:not(.on) svg {
+  transform: translateY(-1px) scale(1.08);
+}
+
+:is(#modeSwitch, .spill) .tk-mode:active {
+  scale: 0.94;
+  transition-duration: 320ms, 320ms, var(--dur-fast), 60ms;
+}
+
+:is(#modeSwitch, .spill) .tk-mode.on {
+  color: var(--deep);
+}
+
+:is(#modeSwitch, .spill) .tk-mode.on svg {
+  transform: scale(1.06);
+}
+
+[data-theme='dark'] :is(#modeSwitch, .spill) .tk-mode.on,
+[data-theme='ink'] :is(#modeSwitch, .spill) .tk-mode.on {
+  color: var(--text);
+}
+
+[data-theme='dark'] :is(#modeSwitch, .spill) .mode-thumb,
+[data-theme='ink'] :is(#modeSwitch, .spill) .mode-thumb {
+  background: rgb(255 255 255 / 0.12);
+}
+
+[data-theme='contrast'] :is(#modeSwitch, .spill) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px #000000;
+}
+
+[data-theme='contrast'] :is(#modeSwitch, .spill) .mode-thumb {
+  background: #000000;
+}
+
+[data-theme='contrast'] :is(#modeSwitch, .spill) .tk-mode.on {
+  color: #ffffff;
+}
+
+html.tk-has-modes:not(.home) #bar #title {
+  min-width: 60px;
+}
+
+#bar .title-wrap {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 60px;
+  display: flex;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#bar .title-wrap #title {
+  width: 100%;
+  min-width: 0;
+}
+
+#bar .title-wrap .title-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 15px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+#bar .title-wrap.two .title-view {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  align-self: center;
+  inset: auto 0;
+  top: 50%;
+  translate: 0 -50%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  font-size: 13.5px;
+  line-height: 1.22;
+}
+
+#bar .title-wrap:not(:focus-within) #title {
+  color: transparent;
+}
+
+#bar .title-wrap:focus-within .title-view {
+  opacity: 0;
+}
+
+html.home #bar .title-wrap {
+  display: none;
+}
+
+#bar.tk-tight #modeSwitch .tk-mode.on {
+  width: 38px;
+  gap: 0;
+}
+
+#bar.tk-tight #modeSwitch .tk-mode.on span {
+  max-width: 0;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(#modeSwitch, .spill) .mode-thumb,
+  :is(#modeSwitch, .spill) .tk-mode,
+  :is(#modeSwitch, .spill) .tk-mode span,
+  :is(#modeSwitch, .spill) .tk-mode svg {
+    transition: none;
+  }
+}

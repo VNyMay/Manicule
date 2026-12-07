@@ -1,0 +1,293 @@
+const SPILL = {
+  off: 32,
+  pad: 3,
+  gap: 6,
+  ease: 'cubic-bezier(0.16, 1, 0.3, 1)',
+  last: null,
+};
+
+function spillMemory() {
+  if (!SPILL.last) {
+    try {
+      SPILL.last = JSON.parse(localStorage.getItem('studio.sections') || '{}') || {};
+    } catch (error) {
+      SPILL.last = {};
+    }
+  }
+  return SPILL.last;
+}
+
+function spillRemember(key, id) {
+  if (!key) return;
+  spillMemory()[key] = id;
+  try {
+    localStorage.setItem('studio.sections', JSON.stringify(SPILL.last));
+  } catch (error) {
+    return;
+  }
+}
+
+function spillCalm() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function pillGlide(thumb, x, y, width, height) {
+  const first = !thumb.style.width;
+  if (first) thumb.classList.add('snap');
+  thumb.style.width = `${width}px`;
+  if (height !== undefined) thumb.style.height = `${height}px`;
+  thumb.style.transform = y === undefined ? `translateX(${x}px)` : `translate(${x}px, ${y}px)`;
+  if (first) requestAnimationFrame(() => requestAnimationFrame(() => thumb.classList.remove('snap')));
+}
+
+function pillSpot(el, box) {
+  const outer = box.getBoundingClientRect();
+  const inner = el.getBoundingClientRect();
+  const scale = box.offsetWidth ? outer.width / box.offsetWidth : 1;
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
+  return {
+    x: (inner.left + inner.width / 2 - outer.left) / scale - box.clientLeft - width / 2,
+    y: (inner.top + inner.height / 2 - outer.top) / scale - box.clientTop - height / 2,
+    width,
+    height,
+  };
+}
+
+function spillSettle(stage) {
+  stage.getAnimations().forEach((anim) => anim.cancel());
+  stage.classList.remove('moving');
+  stage.querySelectorAll(':scope > .spill-page').forEach((page) => {
+    page.getAnimations().forEach((anim) => anim.cancel());
+    if (page.classList.contains('out')) {
+      page.classList.remove('out');
+      page.hidden = true;
+    }
+  });
+}
+
+function sectionPill(sections, { key = '', label = 'Sections' } = {}) {
+  const list = sections.filter((section) => section && section.kids.some((kid) => kid !== null && kid !== undefined && kid !== ''));
+  const pill = h('div', { class: 'tk-modes spill mode-snap', role: 'tablist', 'aria-label': label });
+  const thumb = h('span', { class: 'mode-thumb', 'aria-hidden': 'true' });
+  const stage = h('div', { class: 'spill-stage' });
+  pill.append(thumb);
+  const ids = list.map((section) => section.id || section.label.toLowerCase());
+  const remembered = spillMemory()[key];
+  let current = ids.includes(remembered) ? remembered : ids[0];
+  const buttons = new Map();
+  const pages = new Map();
+  list.forEach((section, index) => {
+    const id = ids[index];
+    const button = h('button', {
+      type: 'button',
+      class: 'tk-mode',
+      role: 'tab',
+      id: `spill-${key || 'x'}-${id}`.replace(/[^\w-]/g, '-'),
+      'data-section': id,
+      title: section.label,
+      'aria-label': section.label,
+      html: `${icon(section.icon, 16)}<span>${section.label}</span>`,
+    });
+    const page = h('div', { class: 'spill-page', role: 'tabpanel', 'data-section': id, 'aria-labelledby': button.id }, ...section.kids);
+    page.hidden = id !== current;
+    buttons.set(id, button);
+    pages.set(id, page);
+    pill.append(button);
+    stage.append(page);
+  });
+  const measure = () => {
+    const widths = [...buttons.values()].map((button) => Math.ceil(button.querySelector('span').scrollWidth));
+    if (widths.some((width) => !width)) return false;
+    [...buttons.values()].forEach((button, index) => {
+      button.style.setProperty('--label-w', `${widths[index]}px`);
+      button.style.setProperty('--on-w', `${widths[index] + 16 + SPILL.gap + 26}px`);
+    });
+    return true;
+  };
+  const glide = () => {
+    const button = buttons.get(current);
+    if (!button || !pill.isConnected || !pill.offsetWidth) return;
+    const index = ids.indexOf(current);
+    const width = parseFloat(button.style.getPropertyValue('--on-w')) || button.offsetWidth;
+    pillGlide(thumb, SPILL.pad + index * SPILL.off, undefined, width);
+  };
+  const paint = () => {
+    buttons.forEach((button, id) => {
+      const on = id === current;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-selected', String(on));
+      button.tabIndex = on ? 0 : -1;
+      if (on) button.removeAttribute('title');
+      else button.title = button.getAttribute('aria-label');
+    });
+    glide();
+  };
+  const show = (id, animate = true) => {
+    if (!pages.has(id) || id === current) return;
+    const dir = ids.indexOf(id) > ids.indexOf(current) ? 1 : -1;
+    const from = pages.get(current);
+    const next = pages.get(id);
+    current = id;
+    spillRemember(key, id);
+    paint();
+    const moving = animate && !spillCalm() && stage.isConnected && stage.getClientRects().length;
+    const before = moving ? stage.getBoundingClientRect().height : 0;
+    const was = moving ? getComputedStyle(from) : null;
+    const start = was ? { opacity: was.opacity, transform: was.transform === 'none' ? 'translateX(0px)' : was.transform } : null;
+    spillSettle(stage);
+    if (!moving) {
+      pages.forEach((page, name) => {
+        page.hidden = name !== id;
+      });
+      return;
+    }
+    pages.forEach((page, name) => {
+      if (page !== from) page.hidden = name !== id;
+    });
+    from.hidden = false;
+    from.classList.add('out');
+    stage.classList.add('moving');
+    const after = next.getBoundingClientRect().height;
+    const body = stage.closest('.panel-body, .cvs-side');
+    if (body && body.scrollTop) body.scrollTo({ top: 0, behavior: 'smooth' });
+    const shift = 26 * dir;
+    const height = stage.animate([{ height: `${before}px` }, { height: `${after}px` }], { duration: 380, easing: SPILL.ease });
+    next.animate(
+      [
+        { opacity: 0, transform: `translateX(${shift}px)`, easing: SPILL.ease },
+        { opacity: 0, offset: 0.38, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' },
+        { opacity: 1, transform: 'translateX(0px)' },
+      ],
+      { duration: 380 },
+    );
+    const leave = from.animate(
+      [
+        { ...start, easing: SPILL.ease },
+        { opacity: 0, offset: 0.5 },
+        { opacity: 0, transform: `translateX(${-shift}px)` },
+      ],
+      { duration: 380, fill: 'forwards' },
+    );
+    leave.onfinish = () => {
+      if (!from.classList.contains('out')) return;
+      from.classList.remove('out');
+      from.hidden = true;
+      leave.cancel();
+    };
+    height.onfinish = () => stage.classList.remove('moving');
+  };
+  const step = (by) => {
+    const index = (ids.indexOf(current) + by + ids.length) % ids.length;
+    show(ids[index]);
+    return buttons.get(ids[index]);
+  };
+  pill.addEventListener('pointerdown', (event) => {
+    const button = event.target.closest('.tk-mode');
+    if (!button || event.button !== 0) return;
+    event.preventDefault();
+    show(button.dataset.section);
+  });
+  pill.addEventListener('click', (event) => {
+    const button = event.target.closest('.tk-mode');
+    if (button && !event.detail) show(button.dataset.section);
+  });
+  const watch = new ResizeObserver(() => {
+    if (!pill.offsetWidth || !measure()) return;
+    watch.disconnect();
+    glide();
+    requestAnimationFrame(() => requestAnimationFrame(() => pill.classList.remove('mode-snap')));
+  });
+  watch.observe(pill);
+  stage.pill = pill;
+  pill.stage = stage;
+  pill.show = show;
+  pill.step = step;
+  pill.ends = (last) => {
+    const id = ids[last ? ids.length - 1 : 0];
+    show(id);
+    return buttons.get(id);
+  };
+  paint();
+  return pill;
+}
+
+function sectionPanel(sections, options = {}) {
+  const pill = sectionPill(sections, options);
+  const wrap = h('div', { class: 'spill-wrap' }, h('div', { class: 'spill-bar' }, pill), pill.stage);
+  if (options.pinned) wrap.append(h('div', { class: 'spill-pin' }, ...[].concat(options.pinned)));
+  wrap.pill = pill;
+  return wrap;
+}
+
+const SPILL_BLOCK_GROUPS = [
+  { id: 'content', label: 'Content', icon: 'paragraph' },
+  { id: 'options', label: 'Options', icon: 'gear', titles: ['Options', 'Look', 'Labels', 'Uncertainty', 'Shape', 'Show', 'Direction', 'Layers', 'Style'] },
+  { id: 'layout', label: 'Layout', icon: 'frame', titles: ['Layout', 'Caption', 'Size'] },
+  { id: 'more', label: 'More', icon: 'more', titles: ['More'] },
+];
+
+function spillBlockGroup(node) {
+  if (node.classList.contains('more')) return 'more';
+  if (!node.classList.contains('sec')) return 'content';
+  const title = node.querySelector(':scope > .group-title');
+  if (!title) return node.querySelector('textarea, input') && /caption/i.test(node.textContent) ? 'layout' : 'content';
+  const found = SPILL_BLOCK_GROUPS.find((group) => group.titles && group.titles.includes(title.textContent.trim()));
+  return found ? found.id : 'content';
+}
+
+function spillBlockPanel() {
+  const body = document.querySelector('#panel .panel-body[data-rid]');
+  if (!body || !S.panel || body.querySelector(':scope > .spill-wrap')) return;
+  const kids = [...body.children];
+  if (kids.length < 3) return;
+  const groups = new Map(SPILL_BLOCK_GROUPS.map((group) => [group.id, []]));
+  kids.forEach((node) => groups.get(spillBlockGroup(node)).push(node));
+  const sections = SPILL_BLOCK_GROUPS.filter((group) => groups.get(group.id).length).map((group) => ({ ...group, kids: groups.get(group.id) }));
+  if (sections.length < 3) return;
+  body.append(sectionPanel(sections, { key: `block-${S.panel.range.kind}`, label: 'Sections' }));
+}
+
+function spillActive() {
+  const shown = [...document.querySelectorAll('.spill:not(.vert)')].filter((pill) => pill.isConnected && pill.getClientRects().length && !pill.closest('.leaving, [inert], [hidden]'));
+  const focus = document.activeElement;
+  return shown.find((pill) => focus && (pill.contains(focus) || (pill.stage && pill.stage.contains(focus)))) || shown[shown.length - 1] || null;
+}
+
+function spillArrows(event) {
+  const focus = document.activeElement;
+  const pill = focus && focus.closest && focus.closest('.spill:not(.vert)');
+  if (!pill || event.ctrlKey || event.altKey || event.metaKey) return false;
+  const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+  const end = { Home: false, End: true }[event.key];
+  if (!by && end === undefined) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  (by ? pill.step(by) : pill.ends(end)).focus();
+  return true;
+}
+
+function spillKeys(event) {
+  if (spillArrows(event)) return;
+  if (event.key !== 'Tab' || !event.ctrlKey || event.altKey || event.metaKey) return;
+  const pill = spillActive();
+  if (!pill) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const inside = pill.contains(document.activeElement);
+  const button = pill.step(event.shiftKey ? -1 : 1);
+  if (inside) button.focus();
+}
+
+function spillInit() {
+  const base = renderPanel;
+  renderPanel = function () {
+    const out = base.apply(this, arguments);
+    spillBlockPanel();
+    return out;
+  };
+}
+
+window.addEventListener('keydown', spillKeys, true);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', spillInit);
+else spillInit();

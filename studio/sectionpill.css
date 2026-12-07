@@ -1,0 +1,174 @@
+.spill-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.spill-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  margin: -8px -4px 0;
+  padding: 8px 4px 10px;
+  background: linear-gradient(var(--surface) 72%, color-mix(in srgb, var(--surface) 0%, transparent));
+}
+
+.spill .tk-mode {
+  width: 32px;
+  height: 28px;
+  font: 600 12.5px/1 var(--f-ui);
+  letter-spacing: 0.005em;
+}
+
+.spill .tk-mode.on {
+  width: var(--on-w, 92px);
+}
+
+.spill .tk-mode svg {
+  flex: none;
+}
+
+.spill .tk-mode span {
+  display: block;
+}
+
+.spill-stage {
+  position: relative;
+}
+
+.spill-stage.moving {
+  overflow: clip;
+  overflow-clip-margin: 10px;
+}
+
+.spill-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spill-page[hidden] {
+  display: none;
+}
+
+.spill-page.out {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+
+.spill-pin > * {
+  flex: 1;
+}
+
+.spill-pin {
+  display: flex;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+#think .tk-rail.spill-rail {
+  gap: 0;
+  padding: 5px;
+}
+
+#think .spill.vert {
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 13px;
+}
+
+#think .spill.vert .mode-thumb {
+  top: 0;
+  bottom: auto;
+  border-radius: 10px;
+  transition:
+    transform 320ms var(--ease-spring),
+    width 320ms var(--ease-out),
+    height 320ms var(--ease-out);
+}
+
+#think .spill.vert hr {
+  width: 20px;
+  margin: 4px 0;
+}
+
+#think .spill.vert .tk-tool,
+#think .spill.vert .tk-tool:hover,
+#think .spill.vert .tk-tool.on {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  transition:
+    color var(--dur-fast) var(--ease),
+    scale 140ms var(--ease-out);
+}
+
+#think .spill.vert .tk-tool:hover:not(.on) {
+  color: var(--text);
+}
+
+#think .spill.vert .tk-tool.on {
+  color: var(--deep);
+}
+
+[data-theme='dark'] #think .spill.vert .tk-tool.on,
+[data-theme='ink'] #think .spill.vert .tk-tool.on {
+  color: var(--text);
+}
+
+[data-theme='contrast'] #think .spill.vert .tk-tool.on {
+  color: #ffffff;
+}
+
+#think .spill.vert .tk-tool svg {
+  transition: transform 320ms var(--ease-spring);
+}
+
+#think .spill.vert .tk-tool:hover:not(.on) svg {
+  transform: translateY(-1px) scale(1.08);
+}
+
+#think .spill.vert .tk-tool.on svg {
+  transform: scale(1.06);
+}
+
+#think .spill.vert .tk-tool:active {
+  translate: 0 0;
+  scale: 0.94;
+  transition-duration: var(--dur-fast), 60ms;
+}
+
+#think .spill.vert .tk-tool.flag::after {
+  opacity: 1;
+  transform: translate(0, -50%);
+  transition-delay: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spill-page,
+  .spill-stage {
+    animation: none;
+  }
+
+  #think .spill.vert .mode-thumb,
+  #think .spill.vert .tk-tool,
+  #think .spill.vert .tk-tool svg {
+    transition: none;
+  }
+}
+
+.panel-body:has(> .spill-wrap) {
+  scrollbar-gutter: stable both-edges;
+  padding-left: var(--spill-pad, 7px);
+  padding-right: var(--spill-pad, 7px);
+}

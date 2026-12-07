@@ -1,0 +1,95 @@
+:root {
+  --swipe-a: 0.24;
+  --swipe-page: 0.24;
+}
+
+[data-theme='dark'] {
+  --swipe-a: 0.42;
+}
+
+[data-theme='ink'] {
+  --swipe-a: 0.34;
+  --swipe-page: 0.46;
+}
+
+::selection {
+  background: rgb(var(--accent-rgb) / var(--swipe-a));
+}
+
+.flow-doc ::selection,
+.flow-doc::selection,
+.tk-editing .tk-text::selection {
+  background: rgb(255 255 255 / 0.004);
+}
+
+.flow-ink,
+.tk-ink {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.flow-ink {
+  z-index: 0;
+}
+
+.tk-ink {
+  border-radius: inherit;
+}
+
+.tk-editing .tk-text {
+  position: relative;
+}
+
+.swipe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  opacity: 0;
+  transition: opacity 90ms ease-out;
+}
+
+.swipe.on {
+  opacity: 1;
+  transition-duration: 140ms;
+}
+
+.swipe.on.idle {
+  opacity: 0.5;
+  transition-duration: 200ms;
+}
+
+.swipe path {
+  fill: rgb(var(--accent-rgb) / var(--swipe-page));
+}
+
+.tk-ink .swipe path {
+  fill: rgb(var(--accent-rgb) / var(--swipe-a));
+}
+
+.fb.fb-swiped::before {
+  background: rgb(var(--accent-rgb) / var(--swipe-page));
+}
+
+.flow-doc:not(.ProseMirror-focused) .fb.fb-swiped::before {
+  background: rgb(var(--accent-rgb) / calc(var(--swipe-page) * 0.5));
+}
+
+.fb.ProseMirror-selectednode::before {
+  background: rgb(var(--accent-rgb) / 0.06);
+}
+
+.flow-doc code {
+  background: rgb(60 60 0 / 0.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe,
+  .swipe.on,
+  .swipe.on.idle {
+    transition: none;
+  }
+}

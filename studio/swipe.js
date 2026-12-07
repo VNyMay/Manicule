@@ -1,0 +1,410 @@
+const SWIPE = { NS: 'http://www.w3.org/2000/svg', R: 4.5, K: 0.5523, flow: null, card: null, cardQueued: false };
+
+function swipeStill() {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function swipeMake(layer) {
+  const svg = document.createElementNS(SWIPE.NS, 'svg');
+  svg.setAttribute('class', 'swipe');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SWIPE.NS, 'path');
+  svg.append(path);
+  layer.append(svg);
+  return { layer, svg, path, lines: [], frame: 0, hide: 0, queued: false, moved: false, anchor: null, top: 0 };
+}
+
+function swipeOrigin(layer) {
+  const box = layer.getBoundingClientRect();
+  const k = layer.offsetWidth ? box.width / layer.offsetWidth : 0;
+  return k > 0 && Number.isFinite(k) ? { x: box.left, y: box.top, k } : null;
+}
+
+function swipeLocal(rect, origin, block, rtl) {
+  return {
+    l: (rect.left - origin.x) / origin.k,
+    r: (rect.right - origin.x) / origin.k,
+    t: (rect.top - origin.y) / origin.k,
+    b: (rect.bottom - origin.y) / origin.k,
+    block,
+    rtl,
+  };
+}
+
+function swipeRects(root, range) {
+  const out = [];
+  const piece = document.createRange();
+  const whole = document.createRange();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (node) => {
+      if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      const el = node;
+      if (el.classList.contains('pg-gap')) return NodeFilter.FILTER_REJECT;
+      if (el !== root && el.contentEditable === 'false') {
+        whole.selectNode(el);
+        if (range.compareBoundaryPoints(Range.START_TO_START, whole) <= 0 && range.compareBoundaryPoints(Range.END_TO_END, whole) >= 0) {
+          for (const rect of el.getClientRects()) if (rect.width > 0.3 && rect.height > 0.3) out.push(rect);
+        }
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_SKIP;
+    },
+  });
+  let node = walker.nextNode();
+  while (node) {
+    if (range.intersectsNode(node)) {
+      const size = node.length;
+      const from = node === range.startContainer ? range.startOffset : 0;
+      const to = node === range.endContainer ? range.endOffset : size;
+      if (to > from) {
+        piece.setStart(node, from);
+        piece.setEnd(node, to);
+        for (const rect of piece.getClientRects()) if (rect.width > 0.3 && rect.height > 0.3) out.push(rect);
+      }
+    }
+    node = walker.nextNode();
+  }
+  return out;
+}
+
+function swipeLines(rects, pad = 1.5) {
+  const lines = [];
+  rects.sort((a, b) => a.t - b.t || a.l - b.l).forEach((rect) => {
+    const tall = rect.b - rect.t;
+    const line = lines.find((item) => Math.min(item.b, rect.b) - Math.max(item.t, rect.t) > Math.min(tall, item.b - item.t) * 0.5);
+    if (!line) {
+      lines.push({ ...rect });
+      return;
+    }
+    line.l = Math.min(line.l, rect.l);
+    line.r = Math.max(line.r, rect.r);
+    if (tall > line.b - line.t) {
+      line.t = rect.t;
+      line.b = rect.b;
+    }
+  });
+  return lines.map((line) => ({ ...line, l: line.l - pad, r: line.r + pad, h: line.b - line.t }));
+}
+
+function swipeEdge(line, forward) {
+  const start = line.rtl ? line.r1 : line.l1;
+  const end = line.rtl ? line.l1 : line.r1;
+  return forward ? start : end;
+}
+
+function swipeSet(ink, goals, how) {
+  const now = performance.now();
+  const still = swipeStill();
+  clearTimeout(ink.hide);
+  if (how.fresh) ink.lines = [];
+  const left = new Set(ink.lines);
+  const order = how.forward ? goals : [...goals].reverse();
+  let born = 0;
+  order.forEach((goal) => {
+    const mid = (goal.t + goal.b) / 2;
+    const line = ink.lines.find((item) => left.has(item) && item.block === goal.block && Math.abs((item.t + item.b) / 2 - mid) < Math.min(item.h, goal.h) * 0.5);
+    if (line) {
+      left.delete(line);
+      Object.assign(line, { t: goal.t, b: goal.b, h: goal.h, rtl: goal.rtl, l0: line.l, r0: line.r, l1: goal.l, r1: goal.r, at: now, delay: 0, dur: still || !how.moved ? 1 : 110, dying: false });
+      if (still) Object.assign(line, { l: goal.l, r: goal.r });
+      return;
+    }
+    const made = { block: goal.block, rtl: goal.rtl, t: goal.t, b: goal.b, h: goal.h, l1: goal.l, r1: goal.r, at: now, delay: 0, dur: 1, dying: false };
+    const edge = swipeEdge(made, how.forward);
+    if (still || !how.moved) Object.assign(made, { l0: goal.l, r0: goal.r });
+    else Object.assign(made, { l0: edge, r0: edge, dur: how.fresh ? 200 : 110, delay: how.fresh ? Math.min(born, 8) * 16 : 0 });
+    made.l = made.l0;
+    made.r = made.r0;
+    born += 1;
+    ink.lines.push(made);
+  });
+  left.forEach((line) => {
+    if (still || !how.moved) {
+      ink.lines.splice(ink.lines.indexOf(line), 1);
+      return;
+    }
+    const edge = swipeEdge({ rtl: line.rtl, l1: line.l, r1: line.r }, how.forward);
+    Object.assign(line, { l0: line.l, r0: line.r, l1: edge, r1: edge, at: now, delay: 0, dur: 100, dying: true });
+  });
+  ink.svg.classList.add('on');
+  swipeRun(ink);
+}
+
+function swipeHide(ink) {
+  ink.anchor = null;
+  if (!ink.svg.classList.contains('on')) return;
+  ink.svg.classList.remove('on');
+  clearTimeout(ink.hide);
+  const clear = () => {
+    if (ink.svg.classList.contains('on')) return;
+    cancelAnimationFrame(ink.frame);
+    ink.frame = 0;
+    ink.lines = [];
+    ink.path.removeAttribute('d');
+  };
+  if (swipeStill()) clear();
+  else ink.hide = setTimeout(clear, 160);
+}
+
+function swipeRun(ink) {
+  if (ink.frame) return;
+  const step = (now) => {
+    ink.frame = 0;
+    let busy = false;
+    ink.lines = ink.lines.filter((line) => {
+      const p = Math.min(1, Math.max(0, (now - line.at - line.delay) / line.dur));
+      const e = 1 - (1 - p) ** 3;
+      line.l = line.l0 + (line.l1 - line.l0) * e;
+      line.r = line.r0 + (line.r1 - line.r0) * e;
+      if (p < 1) busy = true;
+      return !(line.dying && p >= 1);
+    });
+    swipeDraw(ink);
+    if (busy) ink.frame = requestAnimationFrame(step);
+  };
+  ink.frame = requestAnimationFrame(step);
+}
+
+function swipeDraw(ink) {
+  const lines = ink.lines.filter((line) => line.r - line.l > 0.5).sort((a, b) => a.t - b.t || a.l - b.l);
+  const boxes = lines.map((line) => ({ l: line.l, r: line.r, t: line.t, b: line.b, h: line.h, block: line.block, top: line.t - line.h * 0.14, bot: line.b + line.h * 0.14 }));
+  for (let i = 1; i < boxes.length; i += 1) {
+    const up = boxes[i - 1];
+    const down = boxes[i];
+    const gap = down.t - up.b;
+    const tall = Math.max(up.h, down.h);
+    if (gap > -tall * 0.5 && gap < tall * (up.block === down.block ? 1.6 : 0.45)) {
+      const meet = (up.b + down.t) / 2;
+      up.bot = meet;
+      down.top = meet;
+    }
+  }
+  const runs = [];
+  boxes.forEach((box) => {
+    const run = runs[runs.length - 1];
+    const last = run && run[run.length - 1];
+    if (last && Math.abs(last.bot - box.top) < 0.5 && Math.min(last.r, box.r) - Math.max(last.l, box.l) > 1) run.push(box);
+    else runs.push([box]);
+  });
+  ink.path.setAttribute('d', runs.map(swipeShape).join(''));
+}
+
+function swipeShape(boxes) {
+  const run = boxes.map((box) => ({ ...box }));
+  for (let i = 1; i < run.length; i += 1) {
+    if (Math.abs(run[i].r - run[i - 1].r) < 0.75) run[i].r = run[i - 1].r;
+    if (Math.abs(run[i].l - run[i - 1].l) < 0.75) run[i].l = run[i - 1].l;
+  }
+  const raw = [];
+  run.forEach((box) => raw.push([box.r, box.top], [box.r, box.bot]));
+  [...run].reverse().forEach((box) => raw.push([box.l, box.bot], [box.l, box.top]));
+  let points = raw.filter((p, i) => {
+    const q = raw[(i + raw.length - 1) % raw.length];
+    return Math.abs(p[0] - q[0]) > 0.01 || Math.abs(p[1] - q[1]) > 0.01;
+  });
+  points = points.filter((p, i) => {
+    const a = points[(i + points.length - 1) % points.length];
+    const c = points[(i + 1) % points.length];
+    return !((Math.abs(a[0] - p[0]) < 0.01 && Math.abs(c[0] - p[0]) < 0.01) || (Math.abs(a[1] - p[1]) < 0.01 && Math.abs(c[1] - p[1]) < 0.01));
+  });
+  const n = points.length;
+  if (n < 3) return '';
+  const f = (value) => Math.round(value * 100) / 100;
+  const corners = points.map((p, i) => {
+    const a = points[(i + n - 1) % n];
+    const c = points[(i + 1) % n];
+    const before = Math.hypot(a[0] - p[0], a[1] - p[1]);
+    const after = Math.hypot(c[0] - p[0], c[1] - p[1]);
+    const r = Math.min(SWIPE.R, before / 2, after / 2);
+    const s = [p[0] + ((a[0] - p[0]) / before) * r, p[1] + ((a[1] - p[1]) / before) * r];
+    const e = [p[0] + ((c[0] - p[0]) / after) * r, p[1] + ((c[1] - p[1]) / after) * r];
+    return { p, s, e };
+  });
+  const k = SWIPE.K;
+  let d = `M${f(corners[0].e[0])} ${f(corners[0].e[1])}`;
+  for (let i = 1; i <= n; i += 1) {
+    const { p, s, e } = corners[i % n];
+    d += `L${f(s[0])} ${f(s[1])}C${f(s[0] + (p[0] - s[0]) * k)} ${f(s[1] + (p[1] - s[1]) * k)} ${f(e[0] + (p[0] - e[0]) * k)} ${f(e[1] + (p[1] - e[1]) * k)} ${f(e[0])} ${f(e[1])}`;
+  }
+  return `${d}Z`;
+}
+
+function swipeFlowMount(host) {
+  const layer = h('div', { class: 'flow-ink' });
+  host.before(layer);
+  SWIPE.flow = swipeMake(layer);
+  const view = FLOW.editor.view;
+  view.dom.addEventListener('focus', () => swipeFlowSoon());
+  view.dom.addEventListener('blur', () => swipeFlowSoon());
+  window.addEventListener('focus', () => swipeFlowSoon());
+  window.addEventListener('blur', () => swipeFlowSoon());
+  new ResizeObserver(() => swipeFlowSoon()).observe(host);
+  const scroll = document.getElementById('scroll');
+  if (scroll) {
+    scroll.addEventListener('scroll', () => {
+      const ink = SWIPE.flow;
+      if (ink.lines.length && Math.abs(scroll.scrollTop - ink.top) > scroll.clientHeight / 2) swipeFlowSoon();
+    }, { passive: true });
+  }
+}
+
+function swipeFlowSoon(moved = false) {
+  const ink = SWIPE.flow;
+  if (!ink || !FLOW.editor) return;
+  if (moved) ink.moved = true;
+  if (ink.queued) return;
+  if (FLOW.editor.state.selection.empty && !ink.lines.length && !ink.svg.classList.contains('on')) {
+    ink.moved = false;
+    return;
+  }
+  ink.queued = true;
+  requestAnimationFrame(() => {
+    ink.queued = false;
+    swipeFlowPaint();
+  });
+}
+
+function swipeFlowPaint() {
+  const ink = SWIPE.flow;
+  const view = FLOW.editor.view;
+  const sel = view.state.selection;
+  const moved = ink.moved;
+  ink.moved = false;
+  ink.svg.classList.toggle('idle', !(view.hasFocus() && document.hasFocus()));
+  if (!FLOW.on || sel.empty || !(sel instanceof TT.TextSelection || sel instanceof TT.AllSelection)) return swipeHide(ink);
+  const goals = swipeFlowGoals(view, sel);
+  if (!goals) return;
+  const scroll = document.getElementById('scroll');
+  ink.top = scroll ? scroll.scrollTop : 0;
+  const fresh = !ink.svg.classList.contains('on') || ink.anchor !== sel.anchor;
+  ink.anchor = sel.anchor;
+  if (!goals.length && fresh) return;
+  swipeSet(ink, goals, { fresh, moved: moved || fresh, forward: sel.head >= sel.anchor });
+}
+
+function swipeFlowGoals(view, sel) {
+  const origin = swipeOrigin(SWIPE.flow.layer);
+  if (!origin) return null;
+  const scroll = document.getElementById('scroll');
+  const port = (scroll || document.documentElement).getBoundingClientRect();
+  const low = port.top - port.height;
+  const high = port.bottom + port.height;
+  const { from, to } = sel;
+  const out = [];
+  view.state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    const dom = view.nodeDOM(pos);
+    if (!dom || dom.nodeType !== Node.ELEMENT_NODE) return false;
+    const el = dom;
+    const box = el.getBoundingClientRect();
+    if (box.bottom < low || box.top > high) return false;
+    const rtl = getComputedStyle(el).direction === 'rtl';
+    const start = pos + 1;
+    const end = pos + node.nodeSize - 1;
+    const a = Math.max(from, start);
+    const b = Math.min(to, end);
+    let rects = [];
+    if (a < b) {
+      const range = document.createRange();
+      try {
+        const head = view.domAtPos(a);
+        const tail = view.domAtPos(b);
+        range.setStart(head.node, head.offset);
+        range.setEnd(tail.node, tail.offset);
+        rects = swipeRects(el, range);
+      } catch (error) {
+        rects = [];
+      }
+    }
+    const lines = swipeLines(rects.map((rect) => swipeLocal(rect, origin, pos, rtl)));
+    if (to > end) {
+      const last = lines.reduce((best, line) => (!best || line.t > best.t ? line : best), null);
+      if (last) {
+        if (rtl) last.l -= last.h * 0.32;
+        else last.r += last.h * 0.32;
+      } else {
+        let caret = null;
+        try {
+          caret = view.coordsAtPos(a);
+        } catch (error) {
+          caret = null;
+        }
+        if (caret && caret.bottom > caret.top) {
+          const spot = swipeLocal({ left: caret.left, right: caret.left, top: caret.top, bottom: caret.bottom }, origin, pos, rtl);
+          const wide = (spot.b - spot.t) * 0.32;
+          lines.push({ ...spot, l: rtl ? spot.l - wide : spot.l - 1, r: rtl ? spot.l + 1 : spot.l + wide, h: spot.b - spot.t });
+        }
+      }
+    }
+    out.push(...lines);
+    return false;
+  });
+  return out;
+}
+
+const FlowSwipe = () => TT.Extension.create({
+  name: 'flowSwipe',
+  addProseMirrorPlugins() {
+    return [new TT.Plugin({
+      props: {
+        decorations(state) {
+          const sel = state.selection;
+          if (sel.empty || sel instanceof TT.NodeSelection) return null;
+          const out = [];
+          state.doc.nodesBetween(sel.from, sel.to, (node, pos) => {
+            if (node.isTextblock) return false;
+            if (node.type.name === 'figureBlock' && pos >= sel.from && pos + node.nodeSize <= sel.to) out.push(TT.Decoration.node(pos, pos + node.nodeSize, { class: 'fb-swiped' }));
+            return !node.isAtom;
+          });
+          return out.length ? TT.DecorationSet.create(state.doc, out) : null;
+        },
+      },
+    })];
+  },
+});
+
+function swipeCardSoon() {
+  if (SWIPE.cardQueued) return;
+  const sel = window.getSelection();
+  if ((!sel || sel.isCollapsed) && !(SWIPE.card && SWIPE.card.svg.classList.contains('on'))) return;
+  SWIPE.cardQueued = true;
+  requestAnimationFrame(() => {
+    SWIPE.cardQueued = false;
+    swipeCardPaint();
+  });
+}
+
+function swipeCardPaint() {
+  const sel = window.getSelection();
+  const at = sel && sel.rangeCount && !sel.isCollapsed ? sel.anchorNode : null;
+  const el = at ? (at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement) : null;
+  const text = el ? el.closest('.tk-editing .tk-text') : null;
+  if (!text || !text.contains(sel.focusNode)) {
+    if (SWIPE.card) swipeHide(SWIPE.card);
+    return;
+  }
+  const card = text.parentElement;
+  let layer = card.querySelector(':scope > .tk-ink');
+  if (!layer) {
+    layer = h('div', { class: 'tk-ink' });
+    card.prepend(layer);
+  }
+  if (!SWIPE.card || SWIPE.card.layer !== layer) {
+    if (SWIPE.card) swipeHide(SWIPE.card);
+    SWIPE.card = swipeMake(layer);
+  }
+  const ink = SWIPE.card;
+  const origin = swipeOrigin(layer);
+  if (!origin) return;
+  const lines = swipeLines(swipeRects(text, sel.getRangeAt(0)).map((rect) => swipeLocal(rect, origin, 0, getComputedStyle(text).direction === 'rtl')));
+  if (!lines.length) return swipeHide(ink);
+  const same = sel.anchorNode === sel.focusNode;
+  const forward = same ? sel.anchorOffset <= sel.focusOffset : !(sel.anchorNode.compareDocumentPosition(sel.focusNode) & Node.DOCUMENT_POSITION_PRECEDING);
+  const anchor = `${Array.prototype.indexOf.call(text.childNodes, sel.anchorNode)}:${sel.anchorOffset}`;
+  const fresh = !ink.svg.classList.contains('on') || ink.anchor !== anchor;
+  ink.anchor = anchor;
+  ink.svg.classList.toggle('idle', !document.hasFocus());
+  swipeSet(ink, lines, { fresh, moved: true, forward });
+}
+
+document.addEventListener('selectionchange', swipeCardSoon);

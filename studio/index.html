@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manicule</title>
+<link rel="icon" type="image/png" href="brand-mark.png">
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="kits.css">
+<link rel="stylesheet" href="format.css">
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="rich.css">
+<link rel="stylesheet" href="place.css">
+<link rel="stylesheet" href="panels.css">
+<link rel="stylesheet" href="coverfree.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="press.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="depth.css">
+<link rel="stylesheet" href="sources.css">
+<link rel="stylesheet" href="gallery.css">
+<link rel="stylesheet" href="pager.css">
+<link rel="stylesheet" href="history.css">
+<link rel="stylesheet" href="flow.css">
+<link rel="stylesheet" href="callouts.css">
+<link rel="stylesheet" href="check.css">
+<link rel="stylesheet" href="rows.css">
+<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="statusbar.css">
+<link rel="stylesheet" href="tabs.css">
+<link rel="stylesheet" href="modes.css">
+<link rel="stylesheet" href="sectionpill.css">
+<link rel="stylesheet" href="floatbar.css">
+<link rel="stylesheet" href="think.css">
+<link rel="stylesheet" href="proof.css">
+<link rel="stylesheet" href="shape.css">
+<link rel="stylesheet" href="evidence.css">
+<link rel="stylesheet" href="feel.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="fields.css">
+<link rel="stylesheet" href="surfaces.css">
+<link rel="stylesheet" href="swipe.css">
+<link rel="stylesheet" href="filepicker.css">
+</head>
+<body>
+<header id="bar">
+  <button id="outlineBtn" class="round" title="Document tabs"></button>
+  <button id="searchBtn" class="round" title="Search actions (Ctrl+Shift+K)" aria-label="Search actions"></button>
+  <button id="homeBtn" class="brand" title="All essays"><span class="home-arrow"></span><img class="logo" src="brand-mark.png" alt=""><span class="word">Manicule</span></button>
+  <input id="title" type="text" spellcheck="false" title="Title"><span id="fileTag" hidden></span>
+  <div class="right">
+    <span id="status"></span>
+    <button id="issues" class="pill soft" title="Issues" hidden></button>
+    <button id="coverBtn" class="pill soft" title="Cover"></button>
+    <button id="themeBtn" class="pill soft" title="Appearance"></button>
+    <button id="settingsBtn" class="pill soft" title="Settings"></button>
+    <button id="checkBtn" class="pill soft" title="Check before submitting"></button>
+    <div id="exportGroup" class="split">
+      <button id="export" class="pill solid" title="Export PDF"></button>
+      <button id="exportMore" class="pill solid" title="Export as" aria-haspopup="menu"></button>
+    </div>
+    <div id="winctl" hidden>
+      <button id="wMin" class="wbtn" title="Minimise"></button>
+      <button id="wMax" class="wbtn" title="Maximise"></button>
+      <button id="wClose" class="wbtn close" title="Close"></button>
+    </div>
+  </div>
+</header>
+<div id="edges" hidden>
+  <i data-edge="n"></i><i data-edge="ne"></i><i data-edge="nw"></i>
+</div>
+<main id="scroll"><div id="pages"></div></main>
+<div id="statusbar" aria-hidden="true"></div>
+<div id="dock">
+  <button id="insertBtn" class="pill solid" title="Insert"></button>
+  <button id="pageBtn" class="round" title="New page (Ctrl+Shift+Enter)"></button>
+  <span class="sep"></span>
+  <button id="zoomOut" class="round" title="Zoom out (Ctrl and -)"></button>
+  <button id="zoomIn" class="round" title="Zoom in (Ctrl and +)"></button>
+  <span id="zoomHolder"></span>
+</div>
+<div id="statusPill" hidden></div>
+<aside id="outline" hidden></aside>
+<aside id="panel" hidden></aside>
+<div id="tip" hidden></div>
+<div id="palette" hidden></div>
+<div id="issueList" hidden></div>
+<div id="toast" hidden></div>
+<section id="start" hidden>
+  <div class="hero">
+    <h1 id="homeHello" class="home-hello"></h1>
+    <div id="homeHero" class="home-hero" hidden></div>
+    <div id="recentBox" hidden>
+      <div class="recent-head"><div class="recent-title">Recent</div><input type="search" id="recentSearch" class="recent-search" placeholder="Search essays" spellcheck="false" autocomplete="off"><button type="button" id="homeAll" class="home-all-link"></button><button type="button" id="recentSort" class="pill ghost small"></button><button type="button" id="recentView" class="round"></button><button type="button" id="recentSelect" class="pill ghost small">Select</button></div>
+      <div id="recentBar" class="recent-bar" hidden></div>
+      <div id="recent"></div>
+    </div>
+    <div class="home-start">
+      <div class="recent-title">Start something</div>
+      <div id="startTiles" class="tiles"></div>
+      <button type="button" id="homeSample" class="home-sample" hidden>Open the sample essay</button>
+      <div id="homeKeep" hidden><button id="newEssay" class="home-tile"></button><button id="openEssay" class="home-tile"></button></div>
+    </div>
+  </div>
+</section>
+<input type="file" id="file" hidden>
+<script src="prefs.js"></script>
+<script src="report.js"></script>
+<script src="icons.js"></script>
+<script src="blocks.js"></script>
+<script src="help.js"></script>
+<script src="guide.js"></script>
+<script src="guideview.js"></script>
+<script src="ui.js"></script>
+<script src="lift.js"></script>
+<script src="controls.js"></script>
+<script src="sectionpill.js"></script>
+<script src="pickers.js"></script>
+<script src="panels.js"></script>
+<script src="rowkinds.js"></script>
+<script src="rows.js"></script>
+<script src="cover.js"></script>
+<script src="coverfree.js"></script>
+<script src="coverpage.js"></script>
+<script src="kits.js"></script>
+<script src="kit-bundle.js"></script>
+<script src="/vendor/katex/katex.min.js"></script>
+<script src="/vendor/asciimath.js"></script>
+<script src="format.js"></script>
+<script src="rich.js"></script>
+<script src="richlist.js"></script>
+<script src="prose.js"></script>
+<script src="sheet.js"></script>
+<script src="place.js"></script>
+<script src="commands.js"></script>
+<script src="sources.js"></script>
+<script src="tour.js"></script>
+<script src="pagemove.js"></script>
+<script src="gallery.js"></script>
+<script src="pager.js"></script>
+<script src="history.js"></script>
+<script src="filepicker.js"></script>
+<script src="studio.js"></script>
+<script src="/vendor/tiptap.js"></script>
+<script src="flow-model.js"></script>
+<script src="flow-nodes.js"></script>
+<script src="callouts.js"></script>
+<script src="flow-notes.js"></script>
+<script src="flow-plugins.js"></script>
+<script src="flow-blocks.js"></script>
+<script src="flow-toolbar.js"></script>
+<script src="flow-cite.js"></script>
+<script src="flow-insert.js"></script>
+<script src="flow-pages.js"></script>
+<script src="flow-writing.js"></script>
+<script src="flow-view.js"></script>
+<script src="swipe.js"></script>
+<script src="tabs.js"></script>
+<script src="think.js"></script>
+<script src="evidence.js"></script>
+<script src="check.js"></script>
+<script src="update.js"></script>
+<script src="helpcenter.js"></script>
+<script src="storage.js"></script>
+<script src="welcome.js"></script>
+<script src="shell.js"></script>
+<script src="proof-record.js"></script>
+<script src="proof.js"></script>
+<script src="shape.js"></script>
+<script src="modes.js"></script>
+<script src="floatbar.js"></script>
+<script src="feel.js"></script>
+<script src="home.js"></script>
+<script src="fields.js"></script>
+<script src="scrollers.js"></script>
+<script src="context.js"></script>
+</body>
+</html>

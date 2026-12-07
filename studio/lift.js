@@ -1,0 +1,220 @@
+const LIFT = { drag: null };
+
+function liftCalm() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function liftDown(event, row, options) {
+  if (event.button !== 0 || LIFT.drag || event.target.closest('input, textarea, [contenteditable=true], .no-lift')) return;
+  LIFT.drag = { row, options, x: event.clientX, y: event.clientY, live: false, id: event.pointerId };
+  window.addEventListener('pointermove', liftMove, true);
+  window.addEventListener('pointerup', liftUp, true);
+  window.addEventListener('pointercancel', liftCancel, true);
+  window.addEventListener('keydown', liftKey, true);
+}
+
+const LIFT_OWN = ['position', 'left', 'top', 'right', 'bottom', 'margin', 'margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'z-index', 'pointer-events', 'transform', 'translate', 'scale', 'rotate', 'transition', 'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'animation', 'animation-name', 'animation-duration', 'animation-delay', 'animation-fill-mode', 'opacity', 'box-shadow', 'background-color', 'background-image', 'border-radius', 'will-change', 'zoom', 'width', 'height', 'inset-block-start', 'inset-block-end', 'inset-inline-start', 'inset-inline-end', 'margin-block-start', 'margin-block-end', 'margin-inline-start', 'margin-inline-end', 'cursor'];
+
+function liftCopyStyle(from, to) {
+  const style = getComputedStyle(from);
+  for (const name of style) to.style.setProperty(name, style.getPropertyValue(name));
+  [...from.children].forEach((child, at) => {
+    if (to.children[at]) liftCopyStyle(child, to.children[at]);
+  });
+}
+
+function liftStart(drag) {
+  const rows = drag.options.rows().filter((el) => el.getClientRects().length);
+  const index = rows.indexOf(drag.row);
+  if (index < 0) return false;
+  drag.live = true;
+  drag.rows = rows.map((el) => ({ el, rect: el.getBoundingClientRect(), shift: 0, anim: null }));
+  drag.index = index;
+  drag.slot = index;
+  drag.into = null;
+  const rect = drag.rows[index].rect;
+  const next = drag.rows[index + 1];
+  const prev = drag.rows[index - 1];
+  drag.gap = next ? next.rect.top - rect.top : prev ? rect.top - prev.rect.top : rect.height;
+  drag.grabY = drag.y - rect.top;
+  drag.home = { x: rect.left, y: rect.top };
+  drag.at = { x: rect.left, y: rect.top, vx: 0, vy: 0 };
+  drag.goal = { x: rect.left, y: rect.top };
+  const ghost = drag.row.cloneNode(true);
+  liftCopyStyle(drag.row, ghost);
+  LIFT_OWN.forEach((name) => ghost.style.removeProperty(name));
+  ghost.className = 'lift-ghost';
+  ghost.removeAttribute('id');
+  ghost.setAttribute('aria-hidden', 'true');
+  const zoom = rect.width / Math.max(1, drag.row.offsetWidth) || 1;
+  drag.zoom = zoom;
+  ghost.style.zoom = String(zoom);
+  ghost.style.width = `${drag.row.offsetWidth}px`;
+  ghost.style.height = `${drag.row.offsetHeight}px`;
+  ghost.style.transform = `translate(${rect.left / zoom}px, ${rect.top / zoom}px)`;
+  document.body.append(ghost);
+  drag.ghost = ghost;
+  drag.dim = drag.row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' });
+  drag.row.classList.add('lift-source');
+  document.body.classList.add('lift-dragging');
+  requestAnimationFrame(() => ghost.classList.add('up'));
+  liftSpin(drag);
+  return true;
+}
+
+function liftSpin(drag) {
+  let last = performance.now();
+  const step = (now) => {
+    if (LIFT.drag !== drag && !drag.settling) return;
+    const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
+    last = now;
+    const [k, z] = drag.settling ? [520, 0.82] : [1100, 0.9];
+    const c = 2 * Math.sqrt(k) * z;
+    const at = drag.at;
+    if (liftCalm()) {
+      at.x = drag.goal.x;
+      at.y = drag.goal.y;
+    } else {
+      at.vx += (-k * (at.x - drag.goal.x) - c * at.vx) * dt;
+      at.vy += (-k * (at.y - drag.goal.y) - c * at.vy) * dt;
+      at.x += at.vx * dt;
+      at.y += at.vy * dt;
+    }
+    const zoom = parseFloat(drag.ghost.style.zoom) || 1;
+    drag.ghost.style.transform = `translate(${(at.x / zoom).toFixed(2)}px, ${(at.y / zoom).toFixed(2)}px)`;
+    const still = Math.abs(at.x - drag.goal.x) < 0.3 && Math.abs(at.y - drag.goal.y) < 0.3 && Math.abs(at.vx) + Math.abs(at.vy) < 6;
+    if (drag.settling && still) return drag.done();
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function liftAim(drag, x, y) {
+  drag.goal.x = drag.home.x + (x - drag.x) * 0.18;
+  drag.goal.y = y - drag.grabY;
+  let into = null;
+  let slot = drag.rows.length;
+  for (let index = 0; index < drag.rows.length; index += 1) {
+    if (index === drag.index) continue;
+    const { rect, el } = drag.rows[index];
+    const part = (y - rect.top) / rect.height;
+    if (part >= 0 && part <= 1 && drag.options.nest && drag.options.nest(el, part)) {
+      into = index;
+      break;
+    }
+    if (y < rect.top + rect.height / 2) {
+      slot = index;
+      break;
+    }
+  }
+  if (into !== drag.into) {
+    if (drag.into !== null) drag.rows[drag.into].el.classList.remove('lift-into');
+    drag.into = into;
+    if (into !== null) drag.rows[into].el.classList.add('lift-into');
+  }
+  if (into !== null) slot = drag.index;
+  if (slot === drag.slot) return;
+  drag.slot = slot;
+  liftRoom(drag);
+}
+
+function liftRoom(drag) {
+  drag.rows.forEach((item, index) => {
+    if (index === drag.index) return;
+    let shift = 0;
+    if (index > drag.index && index < drag.slot) shift = -drag.gap;
+    if (index < drag.index && index >= drag.slot) shift = drag.gap;
+    if (shift === item.shift) return;
+    const from = item.anim ? getComputedStyle(item.el).transform : 'none';
+    if (item.anim) item.anim.cancel();
+    item.shift = shift;
+    item.anim = item.el.animate([{ transform: from === 'none' ? 'translateY(0px)' : from }, { transform: `translateY(${shift / drag.zoom}px)` }], { duration: liftCalm() ? 1 : 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+  });
+}
+
+function liftMove(event) {
+  const drag = LIFT.drag;
+  if (!drag) return;
+  if (!event.buttons) return liftCancel();
+  if (!drag.live) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+    if (!liftStart(drag)) return liftOff();
+  }
+  event.preventDefault();
+  liftAim(drag, event.clientX, event.clientY);
+}
+
+function liftKey(event) {
+  if (event.key !== 'Escape' || !LIFT.drag) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  liftCancel();
+}
+
+function liftOff() {
+  window.removeEventListener('pointermove', liftMove, true);
+  window.removeEventListener('pointerup', liftUp, true);
+  window.removeEventListener('pointercancel', liftCancel, true);
+  window.removeEventListener('keydown', liftKey, true);
+  LIFT.drag = null;
+}
+
+function liftSwallowClick() {
+  const swallow = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  window.addEventListener('click', swallow, true);
+  setTimeout(() => window.removeEventListener('click', swallow, true), 60);
+}
+
+function liftSettle(drag, x, y, then) {
+  drag.goal = { x, y };
+  drag.ghost.classList.remove('up');
+  drag.settling = true;
+  drag.done = () => {
+    drag.settling = false;
+    if (then) then();
+    drag.rows.forEach((item) => item.anim && item.anim.cancel());
+    if (drag.dim) drag.dim.cancel();
+    if (drag.into !== null) drag.rows[drag.into].el.classList.remove('lift-into');
+    drag.row.classList.remove('lift-source');
+    document.body.classList.remove('lift-dragging');
+    drag.ghost.remove();
+  };
+}
+
+function liftBack(drag) {
+  drag.slot = drag.index;
+  if (drag.into !== null) drag.rows[drag.into].el.classList.remove('lift-into');
+  drag.into = null;
+  liftRoom(drag);
+  liftSettle(drag, drag.home.x, drag.home.y, null);
+}
+
+function liftCancel() {
+  const drag = LIFT.drag;
+  liftOff();
+  if (drag && drag.live) {
+    liftSwallowClick();
+    liftBack(drag);
+  }
+}
+
+function liftUp() {
+  const drag = LIFT.drag;
+  liftOff();
+  if (!drag || !drag.live) return;
+  liftSwallowClick();
+  const { index, slot, into, rows } = drag;
+  if (into !== null) {
+    const rect = rows[into].rect;
+    liftSettle(drag, rect.left + 18, rect.top + rect.height * 0.35, () => drag.options.onDrop({ from: index, into }));
+    drag.ghost.classList.add('into');
+    return;
+  }
+  if (slot === index || slot === index + 1 || (drag.options.allow && !drag.options.allow(index, slot))) return liftBack(drag);
+  const height = rows[index].rect.height;
+  const y = slot > index ? rows[slot - 1].rect.bottom - height : rows[slot].rect.top;
+  liftSettle(drag, drag.home.x, y, () => drag.options.onDrop({ from: index, slot }));
+}

@@ -1,0 +1,390 @@
+.fc-v {
+  position: relative;
+  transition:
+    background-color var(--mid) var(--ease),
+    border-color var(--mid) var(--ease),
+    color var(--mid) var(--ease);
+}
+
+.fc-v.fcall-box,
+.fc-v.fcall-question {
+  --tone: #5d5d58;
+}
+
+.fc-v.fcall-tip,
+.fc-v.fcall-info,
+.fc-v.fcall-warning,
+.fc-v.fcall-important {
+  border-left: calc(3 * var(--u)) solid var(--tone);
+  background: var(--wash);
+  margin: calc(4 * var(--u)) 0 calc(16 * var(--u));
+  padding: calc(8 * var(--u)) calc(14 * var(--u)) calc(9 * var(--u));
+  font-weight: 400;
+  font-style: normal;
+}
+
+.fc-v.fcall-abstract {
+  --tone: #141414;
+  margin: calc(4 * var(--u)) 0 calc(16 * var(--u));
+  padding: calc(10 * var(--u)) calc(16 * var(--u)) calc(11 * var(--u));
+  border-left: 0;
+  border-top: calc(1.3 * var(--u)) solid #141414;
+  border-bottom: calc(0.6 * var(--u)) solid #cfcfc8;
+  background: #f4f4f0;
+}
+
+.fc-v.fcall-abstract p {
+  margin-bottom: calc(6 * var(--u));
+  line-height: 1.55;
+}
+
+.fc-v.fcall-abstract:has(> .fcall-foot:not([hidden]):not(.empty)) > .fcall-body > p:last-child {
+  margin-bottom: calc(6 * var(--u));
+}
+
+.fcall-foot {
+  margin-top: calc(8 * var(--u));
+  font-size: 0.92em;
+  line-height: 1.55;
+  user-select: none;
+  cursor: text;
+  transition: opacity var(--mid) var(--ease), translate var(--mid) var(--ease);
+}
+
+.fcall-foot[hidden] {
+  display: none;
+}
+
+.fcall-foot.empty {
+  position: absolute;
+  left: calc(16 * var(--u));
+  bottom: calc(1.5 * var(--u));
+  margin: 0;
+  font-size: 0.78em;
+  line-height: 1;
+  opacity: 0;
+  translate: 0 2px;
+}
+
+.fc-v:hover > .fcall-foot.empty {
+  opacity: 0.55;
+  translate: 0 0;
+}
+
+.fc-v.fcall-steps {
+  margin: calc(4 * var(--u)) 0 calc(14 * var(--u));
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 400;
+}
+
+.fc-v.fcall-steps > .fcall-head.kick {
+  margin-bottom: calc(6 * var(--u));
+  font-size: 1em;
+  letter-spacing: 0;
+  text-transform: none;
+  color: inherit;
+}
+
+.fc-v.fcall-steps > .fcall-head.kick.empty {
+  margin-bottom: 0;
+}
+
+.fc-v.fcall-steps ol,
+.fc-v.fcall-steps ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  counter-reset: fstep;
+}
+
+.fc-v.fcall-steps li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 calc(9 * var(--u)) 2.6em;
+  counter-increment: fstep;
+  text-align: left;
+}
+
+.fc-v.fcall-steps li::before {
+  content: counter(fstep);
+  position: absolute;
+  left: 0;
+  top: 0.18em;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: var(--flow-accent, #1f4e79);
+  color: #fff;
+  font-size: 0.82em;
+  font-weight: 700;
+  line-height: 1.5em;
+  text-align: center;
+  user-select: none;
+}
+
+.fc-v.fcall-steps li::after {
+  content: '';
+  position: absolute;
+  left: 0.6em;
+  top: 2.1em;
+  bottom: 0.15em;
+  border-left: calc(0.8 * var(--u)) solid #cfcfc8;
+}
+
+.fc-v.fcall-steps li:last-child::after {
+  display: none;
+}
+
+.fc-v.fcall-note > .fcall-body > p:first-child::before { content: 'Note. '; }
+.fc-v.fcall-proof > .fcall-body > p:first-child::before { content: 'Proof. '; font-style: italic; font-weight: 400; }
+
+.fc-v.fcall-note > .fcall-body > p:first-child::before,
+.fc-v.fcall-proof > .fcall-body > p:first-child::before {
+  font-style: normal;
+  user-select: none;
+}
+
+.fc-v.fcall-note > .fcall-body > p:first-child::before {
+  font-weight: 700;
+}
+
+.fc-v.fcall-proof > .fcall-body > p:last-child::after {
+  content: '\220E';
+  float: right;
+  margin-left: calc(12 * var(--u));
+  user-select: none;
+}
+
+.fcall-head {
+  user-select: none;
+  cursor: text;
+}
+
+.fcall-head[hidden] {
+  display: none;
+}
+
+.fcall-head.kick {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-bottom: calc(3 * var(--u));
+  font-size: 0.82em;
+  font-weight: 700;
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--tone);
+  transition:
+    grid-template-rows var(--mid) var(--ease),
+    margin-bottom var(--mid) var(--ease),
+    color var(--mid) var(--ease);
+}
+
+.fcall-head.kick > .fcall-title {
+  min-height: 0;
+  justify-self: start;
+  transition:
+    translate var(--mid) var(--ease),
+    opacity var(--mid) var(--ease),
+    background-color var(--fast) ease,
+    text-decoration-color var(--fast) ease;
+}
+
+.fcall-head.kick.empty:not(.stock) {
+  grid-template-rows: 0fr;
+  margin-bottom: 0;
+}
+
+.fcall-head.kick.empty:not(.stock) > .fcall-title {
+  line-height: 1;
+  translate: 0 calc(-9.5 * var(--u));
+  opacity: 0;
+}
+
+.fc-v:hover > .fcall-head.kick.empty:not(.stock) > .fcall-title {
+  opacity: 1;
+}
+
+.fcall-title {
+  outline: none;
+  border-radius: 3px;
+  margin: 0 -2px;
+  padding: 0 2px;
+  user-select: text;
+  white-space: pre-wrap;
+  text-decoration: underline dotted transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  caret-color: var(--tone, currentColor);
+}
+
+.fcall-title:empty::before {
+  content: attr(data-ph);
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.fcall-head.stock:not(.editing) .fcall-title:empty::before {
+  opacity: 1;
+}
+
+.fcall-head:hover .fcall-title,
+.fcall-head:hover .fcall-word {
+  background: rgb(var(--accent-rgb) / 0.07);
+  text-decoration-color: currentColor;
+}
+
+.fcall-head.editing .fcall-title {
+  background: rgb(var(--accent-rgb) / 0.1);
+  text-decoration-color: transparent;
+}
+
+.fcall-head.lead {
+  float: left;
+  margin-right: 0.28em;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.fcall-word {
+  border-radius: 3px;
+  font-weight: 700;
+  text-decoration: underline dotted transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  transition: background-color var(--fast) ease, text-decoration-color var(--fast) ease;
+}
+
+.fc-v.fcall-definition .fcall-word::after { content: ' ' counter(fdef); }
+.fc-v.fcall-theorem .fcall-word::after { content: ' ' counter(fthm); }
+.fc-v.fcall-lemma .fcall-word::after { content: ' ' counter(flem); }
+.fc-v.fcall-proposition .fcall-word::after { content: ' ' counter(fprop); }
+.fc-v.fcall-corollary .fcall-word::after { content: ' ' counter(fcor); }
+.fc-v.fcall-example .fcall-word::after { content: ' ' counter(fex); }
+.fc-v.fcall-remark .fcall-word::after { content: ' ' counter(frem); }
+
+.fcall-head.lead.empty .fcall-paren {
+  display: none;
+}
+
+.fc-v > .fb-bar {
+  left: calc(100% + 12px);
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  user-select: none;
+}
+
+.fc-v:hover > .fb-bar,
+.fc-v.picking > .fb-bar {
+  opacity: 1;
+  translate: 0 0;
+  pointer-events: auto;
+}
+
+.fb-cap {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  z-index: 2;
+  height: var(--cap-h);
+  border-radius: 6px;
+  border-bottom: 1px dotted transparent;
+  cursor: text;
+  transition:
+    background-color var(--fast) ease,
+    border-color var(--fast) ease,
+    opacity var(--mid) var(--ease);
+}
+
+.fb-cap.above {
+  top: 0;
+  bottom: auto;
+}
+
+.fb-cap:hover,
+.fb-cap.editing {
+  background: rgb(var(--accent-rgb) / 0.07);
+  border-bottom-color: rgb(var(--accent-rgb) / 0.55);
+}
+
+.fb-cap.empty {
+  bottom: calc(-1 * var(--cap-h) - 2px);
+  display: grid;
+  place-items: center;
+  color: #8a8a83;
+  font: italic 400 calc(10.5 * var(--u)) / 1 var(--doc-font, serif);
+  opacity: 0;
+}
+
+.fb-cap.empty.above {
+  top: calc(-1 * var(--cap-h) - 2px);
+  bottom: auto;
+}
+
+.fb-cap.empty::after {
+  content: attr(data-ph);
+}
+
+.fb:hover > .fb-cap.empty,
+.fb-cap.empty.editing {
+  opacity: 1;
+}
+
+.fkind .fkind-dot {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 16%, transparent);
+}
+
+.kind-swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.kind-swatch {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 8px 2px 7px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 11.5px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.kind-swatch i {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone) 22%, transparent);
+  transition: box-shadow var(--mid) var(--ease), scale var(--fast) var(--ease);
+}
+
+.kind-swatch:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.kind-swatch.on {
+  color: var(--text);
+}
+
+.kind-swatch.on i {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone) 22%, transparent);
+}
+
+.kind-swatch:active i {
+  scale: 0.92;
+}
