@@ -77,7 +77,7 @@ function conceal(node, remove = false) {
   }, leaveTime(node));
 }
 
-const MENU_ROWS = '.frow, .menu-list > button, .fpop-item, .hv-menu > button, .fx-toggle, .swatch, .tab-emo, .cpop-swatches > *, .palette-grid button, .swatch-dot, .swatch-reset, .mathpal > button';
+const MENU_ROWS = '.frow, .menu-list > button, .fpop-item, .hv-menu > button, .fx-toggle, .swatch, .tab-emo, .palette-grid button, .swatch-dot, .swatch-reset, .mathpal > button';
 
 function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
   if (!node || !node.isConnected) return;
@@ -85,7 +85,10 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
   node.querySelectorAll('.mrow').forEach((row) => row.classList.remove('mrow'));
   const box = node.getBoundingClientRect();
   const scale = node.offsetWidth ? box.width / node.offsetWidth : 1;
-  const spot = anchor && anchor.getBoundingClientRect ? (anchor.getClientRects().length ? anchor.getBoundingClientRect() : null) : anchor;
+  const raw = anchor && anchor.getBoundingClientRect ? (typeof anchor.getClientRects !== 'function' || anchor.getClientRects().length ? anchor.getBoundingClientRect() : null) : anchor;
+  const right = raw && (Number.isFinite(raw.right) ? raw.right : raw.left + (raw.width || 0));
+  const bottom = raw && (Number.isFinite(raw.bottom) ? raw.bottom : raw.top + (raw.height || 0));
+  const spot = raw && Number.isFinite(raw.left) && Number.isFinite(raw.top) ? { left: raw.left, top: raw.top, right, bottom, width: right - raw.left, height: bottom - raw.top } : null;
   const edge = 14 * scale;
   const clamp = (value, size) => Math.max(Math.min(edge, size / 2), Math.min(size - Math.min(edge, size / 2), value));
   let side = 'down';
