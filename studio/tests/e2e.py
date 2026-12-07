@@ -7625,7 +7625,7 @@ def test_light_never_outlives_its_target(app):
     x, y = app.js("(() => { const r = document.querySelector('#designBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
     app.browser.click(x, y)
-    time.sleep(0.6)
+    app.wait("FLOW.pop && FLOW.pop.querySelectorAll('.frow').length > 1 && !FLOW.pop.getAnimations({ subtree: true }).some((a) => a.playState === 'running')", 10, "the Design menu to open")
     rx, ry = app.js("(() => { const r = [...FLOW.pop.querySelectorAll('.frow')][1].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     for step in range(1, 9):
         app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x + (rx - x) * step / 8, "y": y + (ry - y) * step / 8})
