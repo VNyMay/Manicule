@@ -778,7 +778,7 @@ function notesLayout(items) {
     if (card.y === undefined) return;
     far = Math.max(far, Math.abs(tops[i] - card.y), Math.abs(heights[i] - card.h));
   });
-  const span = motionCalm() ? 0 : Math.min(480, Math.max(220, far * 14));
+  const span = motionCalm() ? 0 : Math.min(520, Math.max(220, far * 16));
   const now = performance.now();
   items.forEach((item, i) => {
     const card = item.card;
