@@ -1084,6 +1084,93 @@ def test_pinch_zoom_follows_the_fingers(app):
     check(abs(app.js("S.scale") / now - 1 / 1.1) < 0.03, f"one wheel notch should zoom about 10% ({now} -> {app.js('S.scale')})")
 
 
+ZOOM_TRACE = """(() => {
+  const think = document.documentElement.classList.contains('think-mode');
+  const flow = typeof FLOW !== 'undefined' && FLOW.on;
+  let probe = think ? document.querySelector('#think .tk-card') : null;
+  if (!probe) {
+    const box = document.querySelector('#scroll').getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width * 0.42, box.top + box.height * 0.3);
+    probe = (hit && hit.closest(flow ? 'p, h1, h2, h3, li, .fb' : '#pages > *')) || (flow ? FLOW.sheet : document.querySelector('#pages > *'));
+  }
+  const trace = { frames: [], on: true };
+  window.__zoomTrace = trace;
+  const read = (time) => {
+    if (!trace.on) return;
+    const r = probe.getBoundingClientRect();
+    trace.frames.push([time, r.width / Math.max(1, probe.offsetWidth), r.left, r.top, r.right, r.bottom]);
+    requestAnimationFrame(read);
+  };
+  requestAnimationFrame(read);
+  return true;
+})()"""
+
+
+def zoom_lands_calmly(app, label, act, limit=400):
+    app.js(ZOOM_TRACE)
+    time.sleep(0.12)
+    act()
+    stopped = app.js("performance.now()")
+    time.sleep(0.9)
+    frames = app.js("(() => { __zoomTrace.on = false; return __zoomTrace.frames; })()")
+    after = [frame for frame in frames if frame[0] >= stopped - 1]
+    check(len(after) > 20, f"{label}: the zoom should be sampled every frame, got {len(after)} frames")
+    scales = [frame[1] for frame in after]
+    rising = scales[-1] >= scales[0]
+    back = max((max(scales[: i + 1]) - s if rising else s - min(scales[: i + 1])) for i, s in enumerate(scales)) / scales[-1]
+    check(back < 0.0005, f"{label}: the scale should ease one way into its level, it came back {back * 100:.2f}%")
+    for name, column in (("left", 2), ("top", 3), ("right", 4), ("bottom", 5)):
+        values = [frame[column] for frame in after]
+        sign = 1 if values[-1] >= values[0] else -1
+        reversal = max(max(v * sign for v in values[: i + 1]) - value * sign for i, value in enumerate(values))
+        check(reversal <= 1.0, f"{label}: the page {name} edge moved back {reversal:.1f}px while settling")
+    moving = [after[i][0] for i in range(1, len(after)) if abs(after[i][1] - after[i - 1][1]) > 0.0004 or any(abs(after[i][c] - after[i - 1][c]) > 0.25 for c in (2, 3, 4, 5))]
+    settle = (moving[-1] - stopped) if moving else 0
+    check(settle < limit, f"{label}: the zoom should come to rest within {limit}ms, took {settle:.0f}ms")
+
+
+def test_zoom_settles_without_a_shake(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.6)
+    spot = app.js("(() => { const s = document.querySelector('#scroll').getBoundingClientRect(); return [Math.round(s.left + s.width * 0.45), Math.round(s.top + s.height * 0.45)]; })()")
+
+    def pinch(sign):
+        def run():
+            for _ in range(12):
+                wheel(app, spot[0], spot[1], sign * 5.25)
+                time.sleep(0.016)
+
+        return run
+
+    def ctrl(key, code, vk):
+        def run():
+            app.browser.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": key, "code": code, "modifiers": 2, "windowsVirtualKeyCode": vk})
+            app.browser.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": key, "code": code, "modifiers": 2, "windowsVirtualKeyCode": vk})
+
+        return run
+
+    for prefix in ("write", "pages"):
+        if prefix == "pages":
+            app.js("flowShow(false)")
+            app.wait("!FLOW.on && document.querySelectorAll('#pages > .page img').length > 0", 15, "the pages view")
+            time.sleep(1)
+            spot = app.js("(() => { const s = document.querySelector('#scroll').getBoundingClientRect(); return [Math.round(s.left + s.width * 0.45), Math.round(s.top + s.height * 0.45)]; })()")
+        zoom_lands_calmly(app, f"{prefix}: wheel in", lambda: wheel(app, spot[0], spot[1], -100))
+        zoom_lands_calmly(app, f"{prefix}: wheel out", lambda: wheel(app, spot[0], spot[1], 100))
+        zoom_lands_calmly(app, f"{prefix}: pinch in", pinch(-1))
+        zoom_lands_calmly(app, f"{prefix}: pinch out", pinch(1))
+        zoom_lands_calmly(app, f"{prefix}: Ctrl+=", ctrl("=", "Equal", 187))
+        zoom_lands_calmly(app, f"{prefix}: Ctrl+-", ctrl("-", "Minus", 189))
+        zoom_lands_calmly(app, f"{prefix}: status bar", lambda: app.browser.click(*centre_of(app, "#zoomIn")))
+    app.js("flowShow(true)")
+    time.sleep(1)
+    open_think(app)
+    zoom_lands_calmly(app, "think: zoom button", lambda: app.js("thinkStep(1)"))
+    zoom_lands_calmly(app, "think: fit", lambda: app.js("thinkFit(true)"), 800)
+    check(app.errors() == "[]", f"zooming should raise no errors: {app.errors()}")
+
+
 def test_overlay_card_sits_on_its_own_page(app):
     app.fresh()
     app.js("(() => { let at = null; FLOW.editor.state.doc.forEach((n, o) => { if (at === null && n.type.name === 'callout') at = o; }); FLOW.editor.commands.setTextSelection(at + 3); return at; })()")
@@ -7143,6 +7230,7 @@ APP_TESTS = [
     test_clicking_below_a_figure_puts_the_caret_after_it,
     test_pinch_over_the_toolbar_zooms_the_essay,
     test_pinch_zoom_follows_the_fingers,
+    test_zoom_settles_without_a_shake,
     test_overlay_card_sits_on_its_own_page,
     test_preview_switch_stays_put_and_typing_is_kept,
     test_customised_cover_keeps_everything,

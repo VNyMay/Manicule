@@ -468,12 +468,42 @@ function flowHook() {
       });
     }, 400);
   };
+  const holdAt = (x, y) => {
+    const box = FLOW.zoomer.getBoundingClientRect();
+    return { x, y, lx: (x - box.left) / flowZoom(), ly: (y - box.top) / flowZoom() };
+  };
+  const glideTo = (target, hold, ms, done = null) => {
+    cancelAnimationFrame(FLOW.zoomAnim);
+    cancelAnimationFrame(FLOW.fitAnim);
+    const from = S.scale || PX;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    FLOW.glide = { target };
+    let start = 0;
+    const tick = (time) => {
+      if (!start) start = time - 16;
+      const t = still ? 1 : Math.min(1, (time - start) / ms);
+      const ease = 1 - Math.pow(1 - t, 3);
+      zoomAt(t < 1 ? from + (target - from) * ease : target, hold.x, hold.y, hold);
+      if (t < 1) FLOW.zoomAnim = requestAnimationFrame(tick);
+      else {
+        FLOW.glide = null;
+        if (done) done();
+      }
+    };
+    FLOW.zoomAnim = requestAnimationFrame(tick);
+  };
   const basePinch = pinchWheel;
   pinchWheel = function (event) {
     if (!FLOW.on || !FLOW.zoomer) return basePinch(event);
     FLOW.sideMemo = null;
+    if (!FLOW.pinch && wheelNotch(event)) {
+      const base = FLOW.glide ? FLOW.glide.target : S.scale || PX;
+      glideTo(Math.max(0.25 * PX, Math.min(4 * PX, base * Math.exp(wheelZoomStep(event)))), holdAt(event.clientX, event.clientY), 240);
+      return;
+    }
     cancelAnimationFrame(FLOW.zoomAnim);
     cancelAnimationFrame(FLOW.fitAnim);
+    FLOW.glide = null;
     const held = FLOW.pinchHold;
     const box = FLOW.zoomer.getBoundingClientRect();
     const near = held && Math.abs(held.x - event.clientX) < 4 && Math.abs(held.y - event.clientY) < 4;
@@ -501,25 +531,11 @@ function flowHook() {
     FLOW.sideMemo = null;
     const scroll = $('#scroll');
     const box = scroll.getBoundingClientRect();
-    const from = S.scale || PX;
-    S.zoom = value;
     const to = value === 'fit' ? flowFitScale() : value === 'page' ? pageScale() : value;
-    const x = box.left + box.width / 2;
-    const y = box.top + box.height / 2;
-    cancelAnimationFrame(FLOW.zoomAnim);
-    const start = performance.now();
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const tick = (time) => {
-      const t = still ? 1 : Math.min(1, (time - start) / 220);
-      const ease = 1 - Math.pow(1 - t, 3);
-      zoomAt(from + (to - from) * ease, x, y);
-      if (t < 1) FLOW.zoomAnim = requestAnimationFrame(tick);
-      else {
-        S.zoom = value;
-        if (FLOW.editor) FLOW.editor.commands.focus(null, { scrollIntoView: false });
-      }
-    };
-    FLOW.zoomAnim = requestAnimationFrame(tick);
+    glideTo(to, holdAt(box.left + box.width / 2, box.top + box.height / 2), 260, () => {
+      S.zoom = value;
+      if (FLOW.editor) FLOW.editor.commands.focus(null, { scrollIntoView: false });
+    });
   };
   let sideTimer = 0;
   const sideChanged = () => {
