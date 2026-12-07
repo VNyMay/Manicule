@@ -146,6 +146,21 @@
 
 .tab-emo:hover {
   background: var(--panel);
+  translate: 0 -1px;
+  scale: 1.14;
+}
+
+.tab-emo {
+  transition:
+    background-color var(--fast) ease,
+    scale 260ms var(--ease-spring),
+    translate 260ms var(--ease-spring);
+}
+
+.tab-emo:active {
+  translate: 0 0;
+  scale: 0.9;
+  transition-duration: 70ms;
 }
 
 .tab-emo-clear {
