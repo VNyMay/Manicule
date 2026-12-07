@@ -3545,11 +3545,13 @@ def test_tabs_new_tab_opens_and_undo_is_safe(app):
 
 
 def test_superscripts_survive_reloading(app):
+    app.browser.go("about:blank")
+    app.reset_essay()
     text = app.essay.read_text(encoding="utf-8")
     try:
         app.essay.write_text(text.replace("Early mechanised", "Area 5 cm[[2]{sup}]{sup}, H[2]{sub}O and [x]{sup color=red}. Early mechanised", 1), encoding="utf-8")
         app.browser.go(app.url)
-        app.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.view', 'write')")
+        app.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.view', 'write'); localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode')")
         app.browser.go(app.url)
         app.wait("typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts")
         app.js(f"openPath({json.dumps(str(app.essay))})")
@@ -5639,24 +5641,28 @@ def cal_key(app, name, code):
     app.browser.send("Input.dispatchKeyEvent", dict(base, type="keyUp"))
 
 
+CALENDAR_STILL = "!!document.querySelector('.nf-cal') && !document.querySelector('.nf-cal').getAnimations({ subtree: true }).some((a) => a.playState === 'running')"
+
+
 def test_calendar_rapid_clicks_and_year_jumps(app):
     app.fresh()
     app.js(FIELD_LAB)
     app.wait("!!document.querySelector('#fieldLab .nf-date')", 5, "the lab date field")
     app.browser.click(*centre_of(app, "#fieldLab .nf-date"))
     app.wait("!!document.querySelector('.nf-cal .nf-day')", 5, "the calendar")
+    app.wait(CALENDAR_STILL, 5, "the calendar to finish opening")
     x, y = centre_of(app, ".nf-cal-nav.next")
     for _ in range(9):
         app.browser.click(x, y)
     during = app.js("[document.querySelectorAll('.nf-cal-title .nf-cal-caption').length, document.querySelectorAll('.nf-cal-pages .nf-cal-grid').length]")
     check(during[0] <= 2 and during[1] <= 2, f"rapid clicks should never stack titles or grids: {during}")
-    time.sleep(0.6)
+    app.wait(CALENDAR_STILL, 5, "the calendar to finish turning")
     after = app.js("[[...document.querySelectorAll('.nf-cal-title .nf-cal-caption')].map((c) => c.textContent), document.querySelectorAll('.nf-cal-pages .nf-cal-grid').length]")
     want = app.js("(() => { const d = new Date(); const t = new Date(d.getFullYear(), d.getMonth() + 9, 1); return FIELDS_MONTHS[t.getMonth()] + ' ' + t.getFullYear(); })()")
     check(after[0] == [want] and after[1] == 1, f"after rapid clicks exactly one title should show {want}: {after}")
     for _ in range(9):
         app.browser.click(*centre_of(app, ".nf-cal-nav.prev"))
-    time.sleep(0.6)
+    app.wait(CALENDAR_STILL, 5, "the calendar to finish turning back")
     app.browser.click(*centre_of(app, ".nf-cal-title"))
     app.wait("document.querySelector('.nf-cal').dataset.level === 'months' && document.querySelectorAll('.nf-cal-grid').length === 1", 5, "the month grid")
     app.browser.click(*centre_of(app, ".nf-cal-title"))
@@ -6840,6 +6846,12 @@ def main():
                 detail = str(error) if isinstance(error, AssertionError) else traceback.format_exc(limit=3)
                 print(f"  FAIL  {test.__name__[5:]}  {detail}")
                 if app is not None and test in APP_TESTS:
+                    try:
+                        noted = app.js("typeof REPORT !== 'undefined' ? REPORT.errors : []")
+                        for item in noted or []:
+                            print(f"        page error: {item.get('message')} ({item.get('where')})")
+                    except Exception:
+                        pass
                     try:
                         import base64
 
