@@ -29,5 +29,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      - name: Let the upload settle
+        run: sleep 20
       - id: deployment
         uses: actions/deploy-pages@v5
