@@ -10963,6 +10963,14 @@ def test_sample_is_the_carbon_cycle_and_builds_clean():
     check(not (ROOT / "studio" / "sample" / "Demo Essay").exists(), "the old demo must stay with the tests, not ship as the sample")
 
 
+def test_chemistry_and_organisation_names_show_properly(app):
+    app.fresh()
+    drawn = app.js("(() => { try { return katex.renderToString(String.fromCharCode(92) + 'ce{CO2 + H2O -> CH2O + O2}', { throwOnError: true }).includes('katex-error') ? 'error' : 'ok'; } catch (error) { return String(error).slice(0, 120); } })()")
+    check(drawn == "ok", f"chemical equations must render in the editor, not show as raw text: {drawn}")
+    names = app.js("[srcLead('{United States Geological Survey}'), srcLead('Lacis, A. A.; Schmidt, G. A.'), evName('{Global Carbon Project}'), srcLead('org: NASA'), evName('Riebeek, Holli')]")
+    check(names == ["United States Geological Survey", "Lacis", "Global Carbon Project", "NASA", "Holli Riebeek"], f"organisation names must show without their braces: {names}")
+
+
 def test_side_checks_still_pass():
     for name in ("test_rows.py", "test_temps.py"):
         done = subprocess.run([sys.executable, str(ROOT / "studio" / "tests" / name)], capture_output=True, text=True, encoding="utf-8")
@@ -10992,7 +11000,7 @@ def test_hidden_browser_rests_when_idle():
 
 
 ENGINE_TESTS += [test_side_checks_still_pass, test_hidden_browser_rests_when_idle, test_footnotes_keep_the_links_in_the_pdf, test_sample_is_the_carbon_cycle_and_builds_clean]
-APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device]
+APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device, test_chemistry_and_organisation_names_show_properly]
 
 
 def main():

@@ -153,7 +153,7 @@
         </button>
         <button class="tab" role="tab" id="tab-proof" aria-controls="panel-proof" aria-selected="false" tabindex="-1" data-tab="proof">
           <span class="tab-name">Proof</span>
-          <span class="tab-text">A record of typing and pastes that shows you wrote it. Share it sealed.</span>
+          <span class="tab-text">A record of typing and pastes that shows you wrote it. Watch it play back.</span>
           <span class="tab-progress" aria-hidden="true"><i></i></span>
         </button>
         <span class="tabs-glow" aria-hidden="true"></span>
@@ -169,7 +169,7 @@
             <noscript><img src="media/write.webp" width="1600" height="1000" loading="lazy" alt="The Write view with a page of the document and the floating toolbar"></noscript>
           </div>
           <div class="panel" role="tabpanel" id="panel-think" aria-labelledby="tab-think" hidden>
-            <video muted playsinline preload="none" data-poster="media/think.webp" width="1600" height="1000" aria-label="The Think board laying out the thesis, a claim for each section and the sources, then adding a new claim">
+            <video muted playsinline preload="none" data-poster="media/think.webp" width="1600" height="1000" aria-label="The Think board laying out a claim for each section and the sources, then linking two sources to a claim">
               <source src="media/think.mp4" type="video/mp4">
               <source src="media/think.webm" type="video/webm">
             </video>
@@ -181,7 +181,7 @@
             </video>
           </div>
           <div class="panel" role="tabpanel" id="panel-proof" aria-labelledby="tab-proof" hidden>
-            <video muted playsinline preload="none" data-poster="media/proof.webp" width="1600" height="1000" aria-label="Proof showing sessions, words typed and pasted, then sealing a share file with a check code">
+            <video muted playsinline preload="none" data-poster="media/proof.webp" width="1600" height="1000" aria-label="Proof showing time writing, sessions and words typed, then playing the writing back">
               <source src="media/proof.mp4" type="video/mp4">
               <source src="media/proof.webm" type="video/webm">
             </video>
@@ -232,7 +232,7 @@
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/check.webp" width="800" height="500" loading="lazy" decoding="async" alt="The Check panel showing the word count, the checks passed and a checklist to tick off"></figure>
+        <figure class="shot"><img src="img/check.webp" width="800" height="500" loading="lazy" decoding="async" alt="The Check panel showing one thing to check, the checks passed and a place for your own checklist"></figure>
         <h3>Check before you send it.</h3>
         <p>Your word count, anything left to fix, and a checklist to tick off.</p>
       </article>
@@ -275,7 +275,7 @@
                 <span class="af-sel"></span>
                 <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Reports</b><em>3 files</em></div>
                 <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Drafts</b><em>5 files</em></div>
-                <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>Steam and the city</b><em>Today</em></div>
+                <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>The Carbon Cycle</b><em>Today</em></div>
                 <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>Site visit report</b><em>Monday</em></div>
               </div>
             </div>
@@ -287,13 +287,13 @@
         <article class="card lit reveal">
           <figure class="shot art art-source" aria-hidden="true">
             <div class="as-card">
-              <div class="as-head"><span class="as-kind">Book</span><b>Smith 2020</b></div>
-              <div class="as-field"><span>Author</span><b>Smith, John</b></div>
-              <div class="as-field"><span>Title</span><b>The Industrial Revolution</b></div>
-              <div class="as-field as-gap"><span>Publisher</span><b class="as-slot"><span class="as-fill">Oxford University Press</span><span class="as-miss">Missing</span></b></div>
+              <div class="as-head"><span class="as-kind">Chapter</span><b>Sabine 2007</b></div>
+              <div class="as-field"><span>Author</span><b>Sabine, C. L.</b></div>
+              <div class="as-field"><span>Book</span><b>Greenhouse Gas Sinks</b></div>
+              <div class="as-field as-gap"><span>Publisher</span><b class="as-slot"><span class="as-fill">CAB International</span><span class="as-miss">Missing</span></b></div>
             </div>
             <div class="as-check">
-              <span class="as-state as-warn"><i></i>Smith 2020 has no publisher</span>
+              <span class="as-state as-warn"><i></i>Sabine 2007 has no publisher</span>
               <span class="as-state as-ok"><i></i>Every source has its details</span>
             </div>
           </figure>
@@ -323,7 +323,7 @@
         <img src="img/page-1.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
         <img src="img/page-3.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
       </div>
-      <p class="press-done" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5 6.8 11.5 12.5 4.8"/></svg>8 pages, ready to print</p>
+      <p class="press-done" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5 6.8 11.5 12.5 4.8"/></svg>9 pages, ready to print</p>
     </div>
   </div>
 </section>
@@ -452,7 +452,7 @@
       </details>
       <details class="q reveal">
         <summary>What does Proof record?</summary>
-        <div class="a"><p>When you typed, how much, and when you pasted. It never stores the words themselves. Share it as a sealed .manicule file with a check code.</p></div>
+        <div class="a"><p>When you typed, how much, and when you pasted, plus the text you typed so Playback can replay it. It all stays in a file next to your document. Share it as a sealed .manicule file with a check code.</p></div>
       </details>
       <details class="q reveal">
         <summary>Why does Windows warn me when I install it?</summary>

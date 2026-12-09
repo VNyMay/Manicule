@@ -353,7 +353,7 @@ function thinkRefLine(node, long = false) {
   if (ref.startsWith('@')) {
     const found = thinkRefTable()[ref.slice(1)];
     if (!found) return ref;
-    const name = (found.author || found.publisher || '').split(/[,;&]| and /)[0].trim();
+    const name = srcLead(found.author || found.publisher);
     const parts = [[name, found.year].filter(Boolean).join(', ')];
     if (long && found.type) parts.push(found.type);
     return parts.filter(Boolean).join(' · ') || ref;

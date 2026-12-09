@@ -367,6 +367,16 @@ function srcNamesOut(people, original = '') {
   return out.join('; ');
 }
 
+function srcLead(author) {
+  const raw = String(author || '').trim();
+  if (raw.startsWith('{')) return raw.slice(1).split('}')[0].trim();
+  return raw
+    .replace(/^org:\s*/i, '')
+    .split(/;| and /)[0]
+    .split(',')[0]
+    .trim();
+}
+
 function srcWho(author) {
   const names = srcNamesIn(author).map((person) => person.text);
   if (!names.length) return '';

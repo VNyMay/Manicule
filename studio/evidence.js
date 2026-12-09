@@ -119,6 +119,7 @@ function evName(author) {
     .split(';')[0]
     .trim();
   if (!first) return '';
+  if (first.startsWith('{') || /^org:/i.test(first)) return srcLead(first);
   const parts = first.split(',').map((part) => part.trim());
   return parts.length === 2 && parts[1] ? `${parts[1]} ${parts[0]}` : first;
 }
@@ -406,7 +407,7 @@ function evAddSource(id) {
   const same = Object.entries(srcEntries()).find(([, entry]) => (url && srcClean(entry.url).replace(/\/$/, '') === url) || (title && evPlain(entry.title) === title));
   const { key, existed } = same ? { key: same[0], existed: true } : addSource(fields);
   if (!S.sources || !S.sources[key]) {
-    const who = String(fields.author || '').split(/;| and /)[0].split(',')[0].trim() || String(fields.title || key).split(/\s+/).slice(0, 3).join(' ');
+    const who = srcLead(fields.author) || String(fields.title || key).split(/\s+/).slice(0, 3).join(' ');
     const year = (String(fields.date || '').match(/\d{4}/) || [''])[0];
     S.sources = { ...(S.sources || {}), [key]: `${who} ${year}`.trim() };
   }
