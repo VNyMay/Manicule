@@ -15,5 +15,5 @@ registerKit({
   ],
 });
 
-if (typeof PANELS !== 'undefined') PANELS.quiz = quizPanel;
+if (typeof PANELS !== 'undefined' && typeof quizPanel === 'function') PANELS.quiz = quizPanel;
 if (typeof ICONS !== 'undefined') Object.assign(ICONS, { qzIn: 'M4 6h16M11 12h9M11 18h9M4 10l3.5 3L4 16', qzOut: 'M4 6h16M11 12h9M11 18h9M7.5 10 4 13l3.5 3' });

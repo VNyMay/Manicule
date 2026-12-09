@@ -10963,6 +10963,12 @@ def test_sample_is_the_carbon_cycle_and_builds_clean():
     check(not (ROOT / "studio" / "sample" / "Demo Essay").exists(), "the old demo must stay with the tests, not ship as the sample")
 
 
+def test_side_checks_still_pass():
+    for name in ("test_rows.py", "test_temps.py"):
+        done = subprocess.run([sys.executable, str(ROOT / "studio" / "tests" / name)], capture_output=True, text=True, encoding="utf-8")
+        check(done.returncode == 0, f"{name} must pass too, it runs on every push: {(done.stdout + done.stderr)[-400:]}")
+
+
 def test_hidden_browser_rests_when_idle():
     from lib import cdp
 
@@ -10985,7 +10991,7 @@ def test_hidden_browser_rests_when_idle():
         shutil.rmtree(folder, ignore_errors=True)
 
 
-ENGINE_TESTS += [test_hidden_browser_rests_when_idle, test_footnotes_keep_the_links_in_the_pdf, test_sample_is_the_carbon_cycle_and_builds_clean]
+ENGINE_TESTS += [test_side_checks_still_pass, test_hidden_browser_rests_when_idle, test_footnotes_keep_the_links_in_the_pdf, test_sample_is_the_carbon_cycle_and_builds_clean]
 APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device]
 
 
