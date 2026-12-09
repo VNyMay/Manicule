@@ -27,7 +27,7 @@ if (Test-Path $build) { Remove-Item $build -Recurse -Force }
 New-Item -ItemType Directory $app | Out-Null
 
 Write-Host "Copying Manicule..."
-$skip = @("node_modules", "__pycache__", "fonts", "cache", ".git", ".github", "installer", "dist", "docker", "Essays", "essays", "tests", "editor-src")
+$skip = @("node_modules", "__pycache__", "fonts", "cache", ".git", ".github", ".claude", "installer", "dist", "docker", "Essays", "essays", "tests", "editor-src")
 robocopy $repo $app /E /XD $skip /XF *.log *.pdf running.json recent.json launcher.json Dockerfile docker-compose.yml .dockerignore .gitignore .gitattributes build-docker.bat /NFL /NDL /NJH /NJS /NP | Out-Null
 New-Item -ItemType Directory (Join-Path $app "engine\fonts") -Force | Out-Null
 

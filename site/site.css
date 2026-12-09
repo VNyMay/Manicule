@@ -2340,25 +2340,25 @@ html:not(.js) .ss-hand {
   14%,
   36% {
     opacity: 1;
-    transform: translate(-44px, 104px) rotate(-6deg);
+    transform: translate(-43px, 119px) rotate(-6deg);
   }
   38% {
-    transform: translate(-40px, 106px) rotate(-6deg) scale(0.94);
+    transform: translate(-39px, 121px) rotate(-6deg) scale(0.94);
   }
   41% {
-    transform: translate(-44px, 104px) rotate(-6deg);
+    transform: translate(-43px, 119px) rotate(-6deg);
   }
   58%,
   78% {
     opacity: 1;
-    transform: translate(132px, 198px) rotate(-6deg);
+    transform: translate(144px, 184px) rotate(-6deg);
   }
   80% {
-    transform: translate(136px, 200px) rotate(-6deg) scale(0.94);
+    transform: translate(148px, 186px) rotate(-6deg) scale(0.94);
   }
   83% {
     opacity: 1;
-    transform: translate(132px, 198px) rotate(-6deg);
+    transform: translate(144px, 184px) rotate(-6deg);
   }
   96%,
   100% {
