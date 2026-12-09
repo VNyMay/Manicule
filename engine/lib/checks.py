@@ -738,6 +738,85 @@ TASKS = {
             ),
         ],
     },
+    "research-paper": {
+        "name": "Research Paper",
+        "keys": r"\bpaper\b",
+        "criteria": [
+            (
+                "A",
+                "Content",
+                [
+                    "Summarised the paper in the abstract",
+                    "Stated the question and why it matters",
+                    "Described a method others could repeat",
+                    "Reported results before interpreting them",
+                ],
+            ),
+            (
+                "B",
+                "Sources",
+                [
+                    "Cited every source",
+                    "Listed every reference",
+                ],
+            ),
+            (
+                "C",
+                "Presentation",
+                [
+                    "Captioned every figure and table",
+                    "Proofread the whole paper",
+                ],
+            ),
+        ],
+    },
+    "letter": {
+        "name": "Letter",
+        "keys": r"\bletter\b",
+        "criteria": [
+            (
+                "A",
+                "Content",
+                [
+                    "Said why you are writing in the first lines",
+                    "Kept to one idea in each paragraph",
+                    "Ended with what happens next",
+                ],
+            ),
+            (
+                "B",
+                "Presentation",
+                [
+                    "Checked the names and addresses",
+                    "Used the right greeting and sign-off",
+                    "Proofread the whole letter",
+                ],
+            ),
+        ],
+    },
+    "worksheet": {
+        "name": "Worksheet",
+        "keys": r"\bworksheet\b|\bquiz\b",
+        "criteria": [
+            (
+                "A",
+                "Questions",
+                [
+                    "Given clear instructions",
+                    "Put marks on every question",
+                    "Left enough space to answer",
+                ],
+            ),
+            (
+                "B",
+                "Answers",
+                [
+                    "Marked the right answers",
+                    "Checked the total marks",
+                ],
+            ),
+        ],
+    },
 }
 
 
@@ -942,7 +1021,7 @@ def run(path, source, pages=None, task=None, extra=None):
         head, body, _ = compiler.build()
     except (Exception, SystemExit) as error:
         return {
-            "findings": [{"level": "error", "text": f"The essay could not be read: {error}", "line": None}],
+            "findings": [{"level": "error", "text": f"The document could not be read: {error}", "line": None}],
             "task": task,
             "detected": None,
             "words": 0,

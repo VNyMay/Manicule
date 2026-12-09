@@ -528,7 +528,9 @@ html.bar-out :is(#statusPill, #dock) {
 }
 
 #gallery .g-name {
-  transition: color var(--fast) ease;
+  transition:
+    color var(--fast) ease,
+    text-decoration-color var(--fast) ease;
 }
 
 button.colour-swatch {

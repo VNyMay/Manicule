@@ -79,11 +79,12 @@ function toast(text, bad = false, actions = []) {
 
 function setStatus(kind) {
   const node = $('#status');
-  node.className = kind === 'busy' ? 'busy' : kind === 'bad' ? 'bad' : '';
-  node.textContent = kind === 'busy' ? 'Saving' : kind === 'bad' ? 'Fix needed' : 'Saved';
+  node.className = kind === 'busy' || kind === 'stalled' ? 'busy' : kind === 'bad' ? 'bad' : '';
+  node.textContent = kind === 'busy' ? 'Saving' : kind === 'stalled' ? 'Redrawing' : kind === 'bad' ? 'Fix needed' : 'Saved';
   if (kind === 'ok') S.savedAt = new Date();
   node.onclick = kind === 'bad' && typeof checkOpen === 'function' ? () => checkOpen() : null;
   node.title = kind === 'bad' ? 'See what needs fixing' : '';
+  S.stalled = kind === 'stalled';
   updatePill(kind);
 }
 
@@ -94,8 +95,8 @@ function updatePill(kind) {
   pill.hidden = !open;
   if (!open) return;
   const parts = [];
-  const state = kind || (S.dirty ? 'busy' : 'ok');
-  parts.push(state === 'busy' ? 'Saving' : state === 'bad' ? 'Fix needed' : S.savedAt ? `Saved ${S.savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saved');
+  const state = kind || (S.dirty ? 'busy' : S.stalled ? 'stalled' : 'ok');
+  parts.push(state === 'busy' ? 'Saving' : state === 'stalled' ? 'Saved, redrawing' : state === 'bad' ? 'Fix needed' : S.savedAt ? `Saved ${S.savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saved');
   const limit = parseInt(String(headerValue('word-limit') || (S.settings && S.settings['word-limit']) || '').replace(/[^\d]/g, ''), 10) || 0;
   const words = Number(S.words) || 0;
   const picked = typeof flowSelectedWords === 'function' ? flowSelectedWords() : 0;
@@ -279,10 +280,11 @@ async function run() {
   try {
     result = await api('/api/render', { source: sent, have: S.fontStamp || '', dpi: wantedDpi(), stamp: saveStamp(), path: sentPath });
   } catch (error) {
-    result = { fatal: String(error) };
+    result = { fatal: String(error), internal: true };
   }
   S.building = false;
   if (S.path !== sentPath || (result && result.stale)) return;
+  if (!result || (!result.fatal && !Array.isArray(result.pages) && !(result.errors && result.errors.length))) result = { fatal: String((result && result.error) || 'No pages came back'), internal: true };
   if (S.source !== sent) {
     schedule(250);
     return;
@@ -332,8 +334,26 @@ function loadImage(url) {
   });
 }
 
+function redrawSoon() {
+  S.stalls = (S.stalls || 0) + 1;
+  clearTimeout(S.stallTimer);
+  S.stallTimer = setTimeout(() => {
+    S.stallTimer = null;
+    if (!S.timer && !S.building && S.path) run();
+  }, Math.min(30000, 1200 * 2 ** (S.stalls - 1)));
+  if (S.stalls === 3) toast('Pages are not updating. Your writing is saved.', true, [{ label: 'Try again', run: () => !S.building && run() }]);
+}
+
 async function applyResult(result, sent) {
   if (result && result.conflict && typeof conflictAsk === 'function') conflictAsk();
+  if (result.fatal && result.internal) {
+    S.dirty = false;
+    setStatus('stalled');
+    redrawSoon();
+    return;
+  }
+  S.stalls = 0;
+  clearTimeout(S.stallTimer);
   S.issues = parseIssues(result);
   renderIssues();
   const problems = Boolean(result.errors && result.errors.length);
@@ -374,6 +394,7 @@ async function applyResult(result, sent) {
   S.front = result.front;
   S.settings = result.settings;
   S.words = result.words || 0;
+  S.wordsOf = typeof sent === 'string' ? sent : S.source;
   S.title = result.title;
   const limit = parseInt(String(headerValue('word-limit') || (S.settings && S.settings['word-limit']) || '').replace(/[^\d]/g, ''), 10) || 0;
   peekSave(S.path, { labels: S.labels, refTitles: S.refTitles, unnamed: S.unnamed, cites: S.cites, words: S.words, sectionWords: S.sectionWords, limit });
@@ -1802,7 +1823,7 @@ function plainPanel(body, model, schema, range) {
 }
 
 const SETTING_FIELDS = [
-  { group: 'Essay', icon: 'info' },
+  { group: 'Document', id: 'essay', icon: 'info' },
   { key: 'title', label: 'Title', spec: 't' },
   { key: 'subject', label: 'Subject', spec: 't' },
   { key: 'language', label: 'Language', spec: [{ value: '', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' }, { value: 'de', label: 'Deutsch' }, { value: 'it', label: 'Italiano' }, { value: 'pt', label: 'Português' }, { value: 'nl', label: 'Nederlands' }, { value: 'ar', label: 'العربية' }, { value: 'zh', label: '中文' }, { value: 'ja', label: '日本語' }, { value: 'ko', label: '한국어' }, { value: 'ru', label: 'Русский' }, { value: 'hi', label: 'हिन्दी' }, { value: 'tr', label: 'Türkçe' }] },
@@ -1944,6 +1965,7 @@ function pdfFolderRow(body) {
 }
 
 function openSettings(part) {
+  if (typeof modeHome === 'function') modeHome();
   if (typeof part === 'string') spillRemember('settings', part);
   closeEditor(true);
   S.panel = null;
@@ -1958,7 +1980,7 @@ function openSettings(part) {
   const sections = [];
   SETTING_FIELDS.forEach((item) => {
     if (item.group) {
-      sections.push({ id: item.group.toLowerCase(), label: item.group, icon: item.icon, kids: [] });
+      sections.push({ id: item.id || item.group.toLowerCase(), label: item.group, icon: item.icon, kids: [] });
       return;
     }
     const current = headerValue(item.key) || (item.key === 'citations' ? 'apa' : '');
@@ -2295,7 +2317,7 @@ function openExportMenu() {
 async function exportAs(kind) {
   if (S.busyExport) return;
   const format = EXPORTS[kind] || EXPORTS.pdf;
-  const base = String(S.title || S.name || 'Essay').replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Essay';
+  const base = String(S.title || S.name || 'Document').replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Document';
   let handle = null;
   let target = null;
   const blocking = !S.dirty && S.issues.filter((item) => item.level === 'error').length;
@@ -2760,7 +2782,7 @@ function bindTilt(box, selector, spread = [6, 5]) {
   box.dataset.tilt = '1';
   box.addEventListener('pointermove', (event) => {
     const card = event.target.closest(selector);
-    if (!card || event.buttons) return;
+    if (!card || event.buttons || tierLite()) return;
     const rect = card.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
@@ -2832,7 +2854,7 @@ function showStart(state) {
     localStorage.setItem('studio.recentSort', value);
     flipKeyed('#recent [data-path]', 'data-path', () => showStart(state));
   });
-  document.querySelector('#recentBox .recent-title').textContent = S.showAll && !query ? 'All essays' : query ? 'Search' : 'Recent';
+  document.querySelector('#recentBox .recent-title').textContent = S.showAll && !query ? 'All documents' : query ? 'Search' : 'Recent';
   S.shownRecent = items;
   const none = !items.length && !query && !(state.recent || []).length && !S.showAll;
   $('#recentBox').hidden = false;
@@ -2865,8 +2887,8 @@ function showStart(state) {
   bindTilt($('#recent'), 'button.sheet');
   bindTilt($('#start .tiles'), '.tile');
   $('#recent').replaceChildren(
-    ...(query && !items.length ? [h('div', { class: 'recent-empty', text: 'No essays match' })] : []),
-    ...(none ? [h('div', { class: 'recent-empty first' }, h('span', { text: 'No essays yet. Start one above, or ' }), h('button', { type: 'button', class: 'link-button', text: 'look at a finished sample essay', onclick: () => openSample() }), h('span', { text: '.' }))] : []),
+    ...(query && !items.length ? [h('div', { class: 'recent-empty', text: 'No documents match' })] : []),
+    ...(none ? [h('div', { class: 'recent-empty first' }, h('span', { text: 'No documents yet. Start one above, or ' }), h('button', { type: 'button', class: 'link-button', text: 'look at a finished sample', onclick: () => openSample() }), h('span', { text: '.' }))] : []),
     ...items.map((path, index) => {
       const card = essayCard(state, path, index);
       card.classList.toggle('picked', Boolean(S.recentPick && S.recentPick.has(path)));
@@ -2893,7 +2915,7 @@ function showStart(state) {
     ...(!query && (S.showAll || (state.recent || []).length >= 1) ? [h('button', {
       type: 'button',
       class: 'sheet-more-all',
-      html: `${icon(S.showAll ? 'up' : 'folder', 22)}<span>${S.showAll ? 'Show less' : 'Show all essays'}</span>`,
+      html: `${icon(S.showAll ? 'up' : 'folder', 22)}<span>${S.showAll ? 'Show less' : 'Show all documents'}</span>`,
       onclick: async () => {
         if (!S.showAll && !S.library) S.library = (await api('/api/library')).items || [];
         S.showAll = !S.showAll;
@@ -2917,7 +2939,7 @@ function deletedToast(text, tokens) {
     }
     S.library = null;
     showStart(back);
-    toast(tokens.length > 1 ? 'Essays brought back' : 'Essay brought back');
+    toast(tokens.length > 1 ? 'Documents brought back' : 'Document brought back');
   } }] : []);
 }
 
@@ -2967,7 +2989,7 @@ function essayCardActions(card, path, state, full = false) {
       const next = await api(route, { path });
       if (next.error) throw new Error(next.error.replace(/^\w+: /, ''));
       S.library = null;
-      if (route === '/api/trash') deletedToast('Essay deleted', next.undo);
+      if (route === '/api/trash') deletedToast('Document deleted', next.undo);
       else toast('Removed from Recent. Search still finds it.');
       showStart(next);
     } catch (error) {
@@ -3090,7 +3112,7 @@ function paintRecentBar(state) {
       showStart(state);
     } }),
     h('button', { type: 'button', class: 'pill ghost small', text: 'Remove from list', disabled: !count, onclick: () => act('/api/forget', count === 1 ? 'Removed from Recent' : `${count} removed from Recent`) }),
-    h('button', { type: 'button', class: 'pill small danger-pill', html: `${icon('trash', 14)}<span>Delete</span>`, disabled: !count, onclick: () => act('/api/trash', count === 1 ? 'Essay deleted' : `${count} essays deleted`) }),
+    h('button', { type: 'button', class: 'pill small danger-pill', html: `${icon('trash', 14)}<span>Delete</span>`, disabled: !count, onclick: () => act('/api/trash', count === 1 ? 'Document deleted' : `${count} documents deleted`) }),
   );
   reveal(bar);
 }
@@ -3171,6 +3193,7 @@ function load(state) {
   S.title = '';
   S.settings = headerSettings(state.source || '');
   S.words = Number.isFinite(peek.words) ? peek.words : null;
+  S.wordsOf = null;
   S.issues = [];
   renderIssues();
   closeEditor(true);
@@ -3230,7 +3253,7 @@ function bind() {
   $('#homeBtn').querySelector('.home-arrow').innerHTML = icon('arrowLeft', 18);
   $('#newEssay').onclick = openGallery;
   $('#openEssay').onclick = async () => {
-    const [chosen] = (await chooseFiles({ accept: '.txt,.manicule,.eb,.docx,.pdf', title: 'Open an essay', purpose: 'essay' })) || [];
+    const [chosen] = (await chooseFiles({ accept: '.txt,.manicule,.eb,.docx,.pdf', title: 'Open a document', purpose: 'essay' })) || [];
     if (!chosen) return;
     if (chosen.path) {
       const answer = await api('/api/open', { path: chosen.path });
@@ -3516,6 +3539,7 @@ async function main() {
   if (document.readyState === 'loading') await new Promise((done) => document.addEventListener('DOMContentLoaded', done, { once: true }));
   load(state);
   pickTheme();
+  welcomeAsk();
 }
 
 main();

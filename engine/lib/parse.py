@@ -74,6 +74,7 @@ COVER_ITEMS = (
     ("session", "Session"), ("course", "Course"), ("date", "Date"),
 )
 COLOR = re.compile(r"^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)$")
+TITLE_STEPS = ((60, 1), (105, 0.88), (160, 0.76))
 END_WORDS = ("references", "bibliography", "works cited", "sources", "appendix", "appendices", "bibliographie", "références", "annexe", "annexes", "المراجع", "المصادر", "قائمة المراجع", "الملاحق", "ملحق")
 FRONT_WORDS = {"abstract", "acknowledgements", "acknowledgments", "preface", "declaration", "foreword", "contents"}
 CALLOUTS = {
@@ -117,6 +118,7 @@ IMAGE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)\s*(\{.*\})?\s*$")
 COMMENT = re.compile(r"^\s*(%%|//(\s|$))")
 PLACEHOLDER = re.compile(r"\{\{(?!WORDS\}\})[A-Z][A-Z0-9 _/.,'-]*\}\}")
 SOURCE_PREFIX = re.compile(r"^(source|sources|own work|adapted|based on|image|photo|data)\b", re.I)
+GUARDED = re.compile(r"^\\(?=\d+[.)](?:\s|$)|:::|%%|//(?:\s|$)|Table:\s)")
 
 
 class Line(NamedTuple):
@@ -279,6 +281,7 @@ class Compiler(*KITS):
                 text = ""
                 for ln in para:
                     piece = ln.text.strip()
+                    piece = GUARDED.sub("", piece)
                     if piece.endswith("\\\\"):
                         text += piece[:-2].rstrip() + HARD_BREAK
                     else:
@@ -530,6 +533,10 @@ class Compiler(*KITS):
             self.implicit_front = not self.seen_heading
 
     # ---- document frame --------------------------------------------------------------
+    def title_scale(self, *sources):
+        length = max(len(re.sub(r"\s+", " ", re.sub(r"\$[^$]*\$", "xxxx", source)).strip()) for source in sources)
+        return next((scale for limit, scale in TITLE_STEPS if length <= limit), 0.6)
+
     def cover_file(self, key):
         value = self.cfg.get(key, "").strip()
         if not value:
@@ -549,20 +556,18 @@ class Compiler(*KITS):
             style = "classic"
         hint = (lambda label: f'<span class="ph">{label}</span>') if self.studio else (lambda label: "")
         subject = render_inline(self.cfg.get("subject", ""), self) or hint("Subject")
-        question = render_inline(self.cfg.get("title") or self.cfg.get("question", ""), self) or hint("Title of your essay")
+        question = render_inline(self.cfg.get("title") or self.cfg.get("question", ""), self) or hint("Title of your document")
         both = self.cfg.get("title", "").strip() and self.cfg.get("question", "").strip()
         asked_line = f'<p class="cv-subtitle">{render_inline(self.cfg["question"], self)}</p>' if both else ""
         lines = list(self.cover_lines)
         session = self.cfg.get("session", "").strip()
         if session:
-            lines = [f"Session: {session}"] + [text for text in lines if not re.match(r"(?i)^\s*session\s*:", text)]
-        extra = "".join(f"{render_inline(text, self)}<br>" for text in lines)
+            lines = [text for text in lines if not re.match(r"(?i)^\s*session\s*:", text)]
+        named = ([f"Session: {session}"] if session else []) + lines
         count = self.cfg["word-count"].lower()
-        if count in {"off", "no", "none", "false"}:
-            foot = extra.removesuffix("<br>")
-        else:
-            number = "{{WORDS}}" if count == "auto" else self.cfg["word-count"]
-            foot = f"{extra}{escape(self.cfg['word-count-label'])}: {number}"
+        number = "" if count in {"off", "no", "none", "false"} else "{{WORDS}}" if count == "auto" else escape(self.cfg["word-count"])
+        counted = f"{escape(self.cfg['word-count-label'])}: {number}" if number else ""
+        foot = "<br>".join([*(render_inline(text, self) for text in named), *([counted] if counted else [])])
         if style == "free":
             self.cover_free()
             return
@@ -585,9 +590,10 @@ class Compiler(*KITS):
                 )
             elif self.studio and not asked:
                 question_block = f'<div class="ib-label">Research question</div><p class="ib-question">{hint("Your research question")}</p>'
-            main = title or render_inline(asked, self) or hint("Title of your essay")
+            main = title or render_inline(asked, self) or hint("Title of your document")
+            scale = max(0.72, self.title_scale(self.cfg.get("title", "").strip() or asked))
             self.emit(
-                f'<section class="cover cover-ib"><div class="ib-subject">{heading}</div>'
+                f'<section class="cover cover-ib" style="--ts:{scale:g}"><div class="ib-subject">{heading}</div>'
                 f'<div class="ib-mid"><div class="ib-title">{main}</div>{question_block}</div>'
                 f'<div class="ib-foot">{foot}</div></section>'
             )
@@ -611,6 +617,10 @@ class Compiler(*KITS):
             for key, label in COVER_ITEMS
             if self.cfg.get(key, "").strip() or self.studio
         )
+        if number:
+            items += f'<div class="cv-item"><b>{escape(self.cfg["word-count-label"])}</b><span>{number}</span></div>'
+        foot = "<br>".join(render_inline(text, self) for text in lines)
+        colors.append(f"--ts:{self.title_scale(self.cfg.get('title', '').strip() or self.cfg.get('question', '')):g}")
         subtitle = self.cfg.get("subtitle", "").strip()
         subtitle = render_inline(subtitle, self) if subtitle else hint("Subtitle")
         subtitle = f'<p class="cv-subtitle">{subtitle}</p>' if subtitle else ""
@@ -637,7 +647,7 @@ class Compiler(*KITS):
             f'<div class="cv-top"><div class="cv-head">{logo}<div class="cv-kicker">{subject}</div></div>'
             f'<div class="cv-mid"><div class="cv-title">{question}</div>{asked_line}{subtitle}</div></div>'
             f'<div class="cv-bottom">{f"<div class={chr(34)}cv-meta{chr(34)}>{items}</div>" if items else ""}'
-            f'<div class="cv-foot">{foot}</div></div></section>'
+            f'{f"<div class={chr(34)}cv-foot{chr(34)}>{foot}</div>" if foot else ""}</div></section>'
         )
 
     def cover_free(self, boxes=None, background=None, page=False, fragment=False):
@@ -2131,8 +2141,8 @@ class Compiler(*KITS):
     def list_of(self, kind):
         entries = self.lists[kind]
         rows = "".join(
-            f'<a class="lo" href="#{anchor}"><span class="n">{label}</span><span class="t">{cap}</span>'
-            f'<span class="dots"></span><span class="pg">@PG:{anchor}@</span></a>'
+            f'<a class="lo" href="#{anchor}"><span class="n">{label}</span><span class="t">{cap}<span class="dots"></span></span>'
+            f'<span class="pg">@PG:{anchor}@</span></a>'
             for label, anchor, cap in entries
         )
         return f'<nav class="toc lof">{rows}</nav>' if rows else ""
@@ -2202,6 +2212,7 @@ GENERIC_TITLES = {
     "title of your report",
     "tok essay",
     "tok exhibition",
+    "untitled document",
     "untitled essay",
 }
 PLACEHOLDER_TITLE = re.compile(r"\b(copy your|your|here|titre de votre)\b|^title of the\b", re.I)

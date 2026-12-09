@@ -7,6 +7,7 @@ SIZE = re.compile(r"^\d+(?:\.\d+)?(?:pt|px|em|rem|%)?$")
 COLOR = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|rgba?\(\s*\d{1,3}\s*(?:,\s*\d{1,3}\s*){2}(?:,\s*[\d.]+\s*)?\))$")
 PAIR = re.compile(r"([A-Za-z][\w-]*)\s*=\s*(\"[^\"]*\"|\'[^\']*\'|[^\s\"\']+)|([A-Za-z][\w-]*)")
 HIGHLIGHT = "#fff3a3"
+MARKED = "padding:0 1pt;border-radius:0.22em;-webkit-box-decoration-break:clone;box-decoration-break:clone"
 FLAGS = {
     "bold": "font-weight:700", "italic": "font-style:italic", "underline": "text-decoration:underline",
     "strike": "text-decoration:line-through", "smallcaps": "font-variant:small-caps",
@@ -35,7 +36,7 @@ def style_css(text, doc=None, where=""):
         if flag:
             key = flag.lower()
             if key == "highlight":
-                parts.append(f"background-color:{HIGHLIGHT};padding:0 1pt")
+                parts.append(f"background-color:{HIGHLIGHT};{MARKED}")
             elif key in FLAGS:
                 parts.append(FLAGS[key])
             else:
@@ -55,7 +56,7 @@ def style_css(text, doc=None, where=""):
             parts.append(f"color:{css}") if css else problems.append(f"bad colour '{value}'")
         elif key in {"bg", "highlight"}:
             css = color(value)
-            parts.append(f"background-color:{css};padding:0 1pt") if css else problems.append(f"bad colour '{value}'")
+            parts.append(f"background-color:{css};{MARKED}") if css else problems.append(f"bad colour '{value}'")
         elif key == "spacing":
             css = length(value)
             parts.append(f"letter-spacing:{css}") if css else problems.append(f"bad spacing '{value}'")

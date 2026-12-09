@@ -688,7 +688,7 @@ async function histShow() {
     }
     bar.append(
       h('span', { class: 'hv-grow' }),
-      h('button', { type: 'button', class: 'pill ghost', html: `${icon('copy', 15)}<span>Copy</span>`, title: 'Open this version as a separate essay', onclick: () => histCopy(item) }),
+      h('button', { type: 'button', class: 'pill ghost', html: `${icon('copy', 15)}<span>Copy</span>`, title: 'Open this version as a separate document', onclick: () => histCopy(item) }),
       h('button', { type: 'button', class: 'pill solid', html: `${icon('undo', 15)}<span>Restore</span>`, title: text === S.source ? 'This version is the same as now' : 'Go back to this version', disabled: text === S.source, onclick: () => histRestore(item) }),
     );
   }

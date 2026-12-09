@@ -113,7 +113,7 @@ function swatchMenu(anchor, colors, onPick, reset) {
   colors.forEach((color) => node.append(dot(color)));
   const used = [...new Set((S.source.match(/color=(#[0-9a-fA-F]{3,8})\b/g) || []).map((item) => item.slice(6).toLowerCase()))].filter((color) => !colors.map((item) => item.toLowerCase()).includes(color)).slice(0, 12);
   if (used.length) {
-    node.append(h('div', { class: 'swatch-title', text: 'In this essay' }));
+    node.append(h('div', { class: 'swatch-title', text: 'In this document' }));
     used.forEach((color) => node.append(dot(color)));
   }
   node.append(h('button', { type: 'button', class: 'swatch-reset', html: `${icon('palette', 14)}<span>Custom</span>`, onclick: () => {

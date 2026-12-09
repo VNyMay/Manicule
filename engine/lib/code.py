@@ -9,7 +9,7 @@ def lexer_for(name=None, language=None):
     try:
         if language:
             return get_lexer_by_name(language)
-        return get_lexer_for_filename(name)
+        return get_lexer_for_filename(name) if name else None
     except ClassNotFound:
         return None
 

@@ -32,3 +32,42 @@ header-rows: 2
 ```
 
 **Small blocks.** `:::tip`, `:::warning`, `:::info`, `:::important` are coloured callouts (a title after the name replaces the label: `:::tip Remember`). `:::abstract` is a box with a `keywords: a, b, c` option line, then `---`, then the text. `:::glossary` takes `term: definition` lines and sorts them (`sort: no` keeps the order). `:::checklist` takes `- [x] done` and `- [ ] to do` lines. `:::steps Title` takes one step per line (numbers are added).
+
+**Questions (worksheets, quizzes, exam papers).** `:::quiz` prints numbered questions with their marks. Options come first and are all optional: `style: exam` (plain exam-paper look: marks at the right edge, boxed dotted answer lines; the default is the coloured worksheet look), `show: blank` (the student copy: hides right answers and model answers and prints lines to write on; the default `answers` is the answer key), `title:`, `subtitle:`, `time:`, `fields: Name, Class, Date` (blanks to fill in), `letters: A | a | 1 | none`, `columns: 1` to `4` (option columns), `marks: no`, `start: 5` (first question number), `colour:` (numbers and rules) and `answer:` (highlight of right answers). Then `---`, then the questions:
+
+```
+:::quiz
+title: Unit 3 test
+time: 45 minutes
+fields: Name, Class
+---
+Answer all questions.
+
+# Section A
+
+? Which gate outputs 1 only when both inputs are 1? [1]
+( ) OR
+(x) AND
+( ) XOR
+
+? Tick the primary memory. [2]
+[x] RAM
+[x] ROM
+[ ] SSD
+
+? Define the term *algorithm*. [2]
+= A finite sequence of steps that solves a problem.
+
+# Section B
+
+? A school stores student records in a database.
+?? State **two** advantages of a relational database. [2]
+lines: 3
+?? The school plans to share the records.
++ Explain **one** ethical issue. [3]
+??? Sketch the table.
+box: 5
+:::
+```
+
+`?` starts a question, `??` a part (a), `???` a sub-part (i), and `[2]` at the end of that line is its marks. `( )` and `(x)` are options with one right answer, `[ ]` and `[x]` are tick boxes, `= text` is a model answer, `lines: 3` prints ruled answer lines, `box: 5` an empty box five lines tall, `lines: 0` no answer space, `+ text` a further paragraph of the question, `# Title` a section title. Plain lines before the first question are instructions (`- ` makes bullets). Write the answer key once; the teacher switches `show: blank` for the student copy.

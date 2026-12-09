@@ -45,6 +45,17 @@ function modeRemember(mode) {
 function modeCloseOthers(mode) {
   if (mode !== 'proof' && document.documentElement.classList.contains('proof-open') && typeof closeProof === 'function') closeProof();
   if (mode !== 'shape' && modeShapeOpen() && typeof window.closeShape === 'function') window.closeShape();
+  if (mode !== 'write') modeFold();
+}
+
+function modeFold() {
+  if (typeof CHECK !== 'undefined' && CHECK.open) checkClose();
+  if (S.settingsOpen && typeof closeSettings === 'function') closeSettings();
+  else if (S.panel && typeof closePanel === 'function') closePanel();
+}
+
+function modeHome() {
+  if (modeNow() !== 'write') modeSet('write');
 }
 
 function modeCalm() {

@@ -1,5 +1,10 @@
 const COVER_LABELS = [
-  { value: 'classic', label: 'IB standard' },
+  {
+    value: 'classic',
+    get label() {
+      return typeof whoIB === 'function' && whoIB() ? 'IB standard' : 'Classic';
+    },
+  },
   { value: 'formal', label: 'Formal' },
   { value: 'modern', label: 'Modern' },
   { value: 'minimal', label: 'Minimal' },
@@ -108,7 +113,7 @@ function openCover() {
       coverText('Category', 'category', 'Category 1'),
       coverText('Session', 'session', 'May 2027'),
       ...(style === 'classic'
-        ? [h('p', { class: 'hint', text: 'The IB cover is anonymous, so your name, school and candidate number are not printed.' })]
+        ? [h('p', { class: 'hint', text: typeof whoIB === 'function' && whoIB() ? 'The IB cover is anonymous, so your name, school and candidate number are not printed.' : 'This cover is anonymous, so your name and school are not printed.' })]
         : [
           coverText('Author', 'author'),
           coverText('Candidate', 'candidate', 'Candidate number'),

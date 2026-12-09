@@ -1,10 +1,42 @@
-const WELCOME_CHOICES = [
-  { id: 'extended-essay', icon: 'bibliography', name: 'Extended Essay', note: '4,000 words' },
-  { id: 'tok-essay', icon: 'quote', name: 'TOK essay', note: '1,600 words' },
-  { id: '', group: 'Subjects', icon: 'chart', name: 'Internal Assessment', note: 'Every subject' },
-  { id: '', group: 'Languages', icon: 'globe', name: 'Languages', note: 'English, French, Arabic' },
-  { id: '', group: 'General', icon: 'newFile', name: 'Something else', note: 'Reports, lab reports, blank' },
+const WHO_CHOICES = [
+  { id: 'school', icon: 'page', name: 'School', note: 'Essays and reports' },
+  { id: 'ib', icon: 'bibliography', name: 'IB Diploma', note: 'EE, TOK and IAs' },
+  { id: 'university', icon: 'sources', name: 'University', note: 'Papers and reports' },
+  { id: 'teaching', icon: 'checklist', name: 'Teaching', note: 'Worksheets and handouts' },
+  { id: 'work', icon: 'file', name: 'Work or personal', note: 'Letters and documents' },
 ];
+const WHO_FIRST = { school: ['essay', 'report', 'lab-report'], university: ['research-paper', 'report', 'essay'], teaching: ['worksheet', 'report', 'essay'], work: ['letter', 'report', 'essay'] };
+const WHO_IB_GROUPS = ['Core', 'Subjects', 'Languages'];
+
+function whoAmI() {
+  return localStorage.getItem('studio.who') || '';
+}
+
+function whoIB() {
+  return whoAmI() === 'ib';
+}
+
+function whoRefresh() {
+  if (typeof GALLERY !== 'undefined' && document.documentElement.classList.contains('gallery-open')) openGallery();
+  const start = document.getElementById('start');
+  if (typeof homeTiles === 'function' && start && !start.hidden && document.documentElement.classList.contains('home') && !start.classList.contains('home-all')) homeTiles(start.classList.contains('home-first'));
+}
+
+function whoSet(id) {
+  localStorage.setItem('studio.who', id);
+  whoRefresh();
+}
+
+function whoStarters(items) {
+  const usable = items.filter((item) => item.group !== 'Mine');
+  if (whoIB()) {
+    const order = ['Core', 'Subjects', 'General', 'Languages'];
+    return [...usable].sort((a, b) => order.indexOf(a.group || 'General') - order.indexOf(b.group || 'General'));
+  }
+  const first = WHO_FIRST[whoAmI()] || WHO_FIRST.school;
+  const rank = (item) => (first.includes(item.id) ? first.indexOf(item.id) : first.length);
+  return usable.filter((item) => !WHO_IB_GROUPS.includes(item.group)).sort((a, b) => rank(a) - rank(b));
+}
 
 function welcomeClose(then) {
   const back = document.querySelector('#welcomeSheet:not(.leaving)');
@@ -15,30 +47,18 @@ function welcomeClose(then) {
 
 function welcomeSheet() {
   if (document.getElementById('welcomeSheet')) return;
-  const choices = WELCOME_CHOICES.map((item, index) => {
+  const mine = whoAmI();
+  const choices = WHO_CHOICES.map((item, index) => {
     const card = h(
       'button',
-      { type: 'button', class: 'welcome-choice', style: `--i:${index}` },
+      { type: 'button', class: `welcome-choice${item.id === mine ? ' on' : ''}`, 'data-who': item.id, style: `--i:${index}` },
       h('span', { class: 'welcome-choice-icon', html: icon(item.icon, 24) }),
       h('span', { class: 'welcome-choice-main' }, h('b', { text: item.name }), h('span', { text: item.note })),
-      h('span', { class: 'welcome-choice-go', html: icon('chevron', 16) }),
+      h('span', { class: 'welcome-choice-go', html: icon(item.id === mine ? 'check' : 'chevron', 16) }),
     );
-    card.addEventListener('click', () =>
-      welcomeClose(() => {
-        if (!item.id) openGallery(item.group);
-        else createFrom({ id: item.id });
-      }),
-    );
+    card.addEventListener('click', () => welcomeClose(() => whoSet(item.id)));
     return card;
   });
-  const sample = h('button', { type: 'button', class: 'welcome-link', html: `${icon('bibliography', 16)}<span>Look at a finished sample essay first</span>` });
-  sample.addEventListener('click', () =>
-    welcomeClose(async () => {
-      const state = await api('/api/sample').catch((error) => ({ error: String(error) }));
-      if (state.error) toast(state.error, true);
-      else load(state);
-    }),
-  );
   const colours = h('button', { type: 'button', class: 'welcome-link quiet', text: 'Choose colours' });
   colours.addEventListener('click', () =>
     welcomeClose(() => {
@@ -52,14 +72,20 @@ function welcomeSheet() {
     h(
       'div',
       { class: 'keys-card welcome-card' },
-      h('div', { class: 'welcome-head' }, h('img', { class: 'welcome-logo', src: 'brand-mark.png', alt: '' }), h('div', {}, h('div', { class: 'welcome-title', text: 'Welcome to Manicule' }), h('div', { class: 'welcome-sub', text: 'Write on real pages and hand in a perfect PDF.' }))),
-      h('div', { class: 'welcome-ask', text: 'What are you writing?' }),
+      h('div', { class: 'welcome-head' }, h('img', { class: 'welcome-logo', src: 'brand-mark.png', alt: '' }), h('div', {}, h('div', { class: 'welcome-title', text: 'Welcome to Manicule' }), h('div', { class: 'welcome-sub', text: 'Just write. It formats itself.' }))),
+      h('div', { class: 'welcome-ask', text: 'I write for' }),
       h('div', { class: 'welcome-choices' }, ...choices),
-      h('div', { class: 'welcome-foot' }, sample, colours),
+      h('div', { class: 'welcome-foot' }, colours),
     ),
   );
   document.body.append(back);
-  choices[0].focus({ preventScroll: true });
+  (choices.find((card) => card.classList.contains('on')) || choices[0]).focus({ preventScroll: true });
+}
+
+function welcomeAsk() {
+  if (!localStorage.getItem('studio.welcomed') || whoAmI() || !document.documentElement.classList.contains('home')) return;
+  if (document.querySelector('.keys-back:not(.leaving), .theme-pick, .tour')) return;
+  welcomeSheet();
 }
 
 document.addEventListener(

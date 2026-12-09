@@ -1,6 +1,7 @@
 const CMD = { open: false, items: [], shown: [], index: 0, root: null, input: null, list: null };
 
 const CMD_WORDS = {
+  quiz: 'question questions quiz test exam paper worksheet mcq multiple choice answer answers marks teacher assessment homework',
   table: 'spreadsheet grid rows columns',
   chart: 'graph bar pie line plot data',
   equation: 'maths math formula',
@@ -39,30 +40,31 @@ function cmdItems() {
   const open = Boolean(S.name) && !document.documentElement.classList.contains('home');
   const add = (label, group, run, words = '', iconName = 'arrow') => items.push({ label, group, run, words: `${label} ${group} ${words}`.toLowerCase(), icon: iconName });
   if (!open) {
-    add('New essay', 'Start', () => $('#newEssay').click(), 'create blank', 'newFile');
-    add('Open essay', 'Start', () => $('#openEssay').click(), 'file browse', 'folder');
+    add('New document', 'Start', () => $('#newEssay').click(), 'create blank essay', 'newFile');
+    add('Open document', 'Start', () => $('#openEssay').click(), 'file browse essay', 'folder');
     if (typeof openGallery === 'function') add('Templates', 'Start', () => openGallery(), 'new template gallery subject ia ee tok', 'newFile');
-    if (typeof openSample === 'function') add('Sample essay', 'Start', () => openSample(), 'example finished demo', 'page');
+    if (typeof welcomeSheet === 'function') add('I write for', 'Start', () => welcomeSheet(), 'who am i school ib university teaching work templates audience', 'home');
+    if (typeof openSample === 'function') add('Sample document', 'Start', () => openSample(), 'example finished demo essay', 'page');
     const state = S.startState || {};
     const paths = S.library ? S.library.map((item) => item.path) : state.recent || [];
     paths.slice(0, 200).forEach((path) => {
       const info = typeof essayInfo === 'function' ? essayInfo(state, path) : {};
       const file = String(path).split(/[\\/]/).pop().replace(/\.(txt|pdf)$/i, '');
-      add(info.title || file, 'Essays', () => openPath(path), `open essay ${file}`, 'page');
+      add(info.title || file, 'Documents', () => openPath(path), `open document ${file}`, 'page');
     });
   } else {
-    add('Export PDF', 'Essay', () => $('#export').click(), 'save download print', 'export');
-    add('Export Word', 'Essay', () => exportDocx(), 'docx microsoft word document save download teacher comments', 'export');
-    add('Cover designer', 'Essay', () => openCover(), 'title page front', 'cover');
-    add('Edit cover on the page', 'Essay', () => openCoverFree(), 'design own cover word count fields custom', 'shapes');
-    add('Settings', 'Essay', () => openSettings(), 'font paper margins accent contents', 'gear');
-    if (typeof checkOpen === 'function') add('Check before submitting', 'Essay', () => checkOpen(), 'check submit hand in criteria word count errors warnings review proofread ready', 'checklist');
-    if (typeof openShape === 'function') add('Shape', 'Essay', () => openShape(), 'slides deck presentation formats export pdf word preview theme', 'shapeView');
-    if (typeof openProof === 'function') add('Proof', 'Essay', () => openProof(), 'writing record share review manicule eb sealed check code sessions typed pasted', 'checklist');
-    add('Previous versions', 'Essay', () => openVersions(), 'history restore backup version name named', 'clock');
-    add('Make a copy', 'Essay', () => makeCopy(), 'duplicate', 'copy');
-    add('All essays', 'Essay', () => goHome(), 'home back menu', 'home');
-    add('New page', 'Essay', () => addPageAfter(pageInView()), 'blank page add break', 'newFile');
+    add('Export PDF', 'Document', () => $('#export').click(), 'save download print', 'export');
+    add('Export Word', 'Document', () => exportDocx(), 'docx microsoft word document save download teacher comments', 'export');
+    add('Cover designer', 'Document', () => openCover(), 'title page front', 'cover');
+    add('Edit cover on the page', 'Document', () => openCoverFree(), 'design own cover word count fields custom', 'shapes');
+    add('Settings', 'Document', () => openSettings(), 'font paper margins accent contents', 'gear');
+    if (typeof checkOpen === 'function') add('Check before submitting', 'Document', () => checkOpen(), 'check submit hand in criteria word count errors warnings review proofread ready', 'checklist');
+    if (typeof openShape === 'function') add('Shape', 'Document', () => openShape(), 'slides deck presentation formats export pdf word preview theme', 'shapeView');
+    if (typeof openProof === 'function') add('Proof', 'Document', () => openProof(), 'writing record share review manicule eb sealed check code sessions typed pasted', 'checklist');
+    add('Previous versions', 'Document', () => openVersions(), 'history restore backup version name named', 'clock');
+    add('Make a copy', 'Document', () => makeCopy(), 'duplicate', 'copy');
+    add('All documents', 'Document', () => goHome(), 'home back menu', 'home');
+    add('New page', 'Document', () => addPageAfter(pageInView()), 'blank page add break', 'newFile');
     add('Outline', 'View', () => toggleOutline(), 'headings navigation contents', 'list');
     add('Show the tour', 'Help', () => startTour(true), 'guide tutorial help how start basics', 'sparkle');
     if (typeof openSourceLookup === 'function') {

@@ -30,7 +30,7 @@ CHECKS = DATA / "checks.json"
 PICKS = DATA / "picks.json"
 PICK_THUMBS = DATA / "pickthumbs"
 PREFS_LOCK = threading.Lock()
-STARTER = "title: Untitled essay\nsubject:\ncover: no\ncontents: no\n---\n\n# Introduction\n\n"
+STARTER = "title: Untitled document\nsubject:\ncover: no\ncontents: no\n---\n\n# Introduction\n\n"
 STARTER_DIR = STUDIO / "starters"
 OWN_TEMPLATES = DATA / "templates"
 STARTERS = (
@@ -52,6 +52,9 @@ STARTERS = (
     ("essay", "Essay", "General", "Any length"),
     ("report", "Report", "General", "Any length"),
     ("lab-report", "Lab Report", "General", "Any length"),
+    ("research-paper", "Research Paper", "General", "Abstract and references"),
+    ("letter", "Letter", "General", ""),
+    ("worksheet", "Worksheet", "General", "Questions and answer key"),
 )
 PNG_DPI = 144
 SLIDE_DPI = 120
@@ -130,7 +133,7 @@ def write_essay(path, text):
 class State:
     def __init__(self):
         self.path = None
-        self.work = Path(tempfile.mkdtemp(prefix=f"essay-studio-{os.getpid()}-"))
+        self.folder = Path(tempfile.mkdtemp(prefix=f"essay-studio-{os.getpid()}-"))
         self.version = 0
         self.lock = threading.Lock()
         self.history_lock = threading.Lock()
@@ -144,6 +147,29 @@ class State:
         self.kept = []
         self.slides_lock = threading.Lock()
         self.slide_cache = {}
+
+    @property
+    def work(self):
+        if not self.folder.is_dir():
+            self.folder.mkdir(parents=True, exist_ok=True)
+        return self.folder
+
+    def mend(self):
+        try:
+            from lib import cdp
+
+            with cdp.SESSION.lock:
+                cdp.SESSION.stop()
+        except Exception:
+            pass
+        try:
+            worker = build.WORKER
+            with worker.lock:
+                if worker.process is not None:
+                    worker.process.kill()
+                    worker.process = None
+        except Exception:
+            pass
 
     def stored(self):
         try:
@@ -192,9 +218,9 @@ class State:
     def trash(self, path):
         target = Path(path)
         if str(target) not in self.everything(True) or target.suffix.lower() != ".txt" or not target.is_file():
-            raise ValueError("Only your own essays can be deleted")
+            raise ValueError("Only your own documents can be deleted")
         if self.path is not None and Path(self.path) == target:
-            raise ValueError("Close this essay before deleting it")
+            raise ValueError("Close this document before deleting it")
         token = f"{int(time.time() * 1000)}-{len(self.held())}"
         hold = DATA / "deleted" / token
         hold.mkdir(parents=True, exist_ok=True)
@@ -247,7 +273,7 @@ class State:
     def rename_file(self, path, name):
         source = Path(path)
         if str(source) not in self.everything(True) or source.suffix.lower() != ".txt" or not source.is_file():
-            raise ValueError("Only your own essays can be renamed")
+            raise ValueError("Only your own documents can be renamed")
         clean = re.sub(r'[\\/:*?"<>|]+', "", str(name or "")).strip().rstrip(".")[:80]
         if not clean:
             raise ValueError("Type a name first")
@@ -255,7 +281,7 @@ class State:
         if target == source:
             return str(source)
         if target.exists():
-            raise ValueError(f"There is already an essay called {clean}")
+            raise ValueError(f"There is already a document called {clean}")
         with self.lock:
             source.rename(target)
             versions = versions_folder(source)
@@ -329,7 +355,7 @@ class State:
     def copy_file(self, path):
         source = Path(path)
         if str(source) not in self.everything(True) or source.suffix.lower() != ".txt" or not source.is_file():
-            raise ValueError("Only your own essays can be copied")
+            raise ValueError("Only your own documents can be copied")
         number = 1
         stem = re.sub(r" copy( \d+)?$", "", source.stem)
         target = source.with_name(f"{stem} copy.txt")
@@ -435,7 +461,7 @@ class State:
         import hashlib
 
         if self.path is None:
-            return {"error": "No essay is open"}
+            return {"error": "No document is open"}
         source = self.read_version(name)
         key = hashlib.sha1(f"{self.path}|{source}".encode("utf-8")).hexdigest()[:16]
         output = self.work / f"v{key}.pdf"
@@ -466,7 +492,7 @@ class State:
         from lib.docx_import import import_docx
 
         ESSAYS.mkdir(parents=True, exist_ok=True)
-        stem = re.sub(r"[^\w -]+", "", source.stem).strip() or "Essay"
+        stem = re.sub(r"[^\w -]+", "", source.stem).strip() or "Document"
         folder = ESSAYS / stem
         number = 2
         while folder.exists():
@@ -497,7 +523,7 @@ class State:
                 raise ValueError("This PDF was not made by Manicule, so it cannot be edited")
             data = doc.embfile_get("essay-project.zip")
         ESSAYS.mkdir(parents=True, exist_ok=True)
-        stem = re.sub(r"[^\w -]+", "", pdf.stem).strip() or "Essay"
+        stem = re.sub(r"[^\w -]+", "", pdf.stem).strip() or "Document"
         folder = ESSAYS / stem
         number = 2
         while folder.exists():
@@ -512,7 +538,7 @@ class State:
             bundle.extractall(folder)
         texts = sorted(folder.glob("*.txt"))
         if not texts:
-            raise ValueError("No essay was found inside this PDF")
+            raise ValueError("No document was found inside this PDF")
         fresh_versions(texts[0].resolve())
         saved["links"][str(texts[0].resolve())] = str(pdf.resolve())
         save_links(saved)
@@ -541,9 +567,9 @@ class State:
 
     def import_file(self, name, data):
         ESSAYS.mkdir(parents=True, exist_ok=True)
-        clean = re.sub(r"[^\w. -]+", "", Path(name).name).strip() or "Essay.txt"
+        clean = re.sub(r"[^\w. -]+", "", Path(name).name).strip() or "Document.txt"
         if Path(clean).suffix.lower() not in {".txt", ".pdf", ".docx", *ebfile.EXTENSIONS}:
-            raise ValueError("Choose an essay (.txt or .manicule), a Word file (.docx) or a PDF made by Manicule")
+            raise ValueError("Choose a document (.txt or .manicule), a Word file (.docx) or a PDF made by Manicule")
         if Path(clean).suffix.lower() == ".docx" or ebfile.is_bundle(clean):
             with tempfile.TemporaryDirectory() as folder:
                 source = Path(folder) / clean
@@ -564,7 +590,7 @@ class State:
         if template and template not in names and not (own and own.is_file()):
             raise ValueError(f"Unknown template: {template}")
         ESSAYS.mkdir(parents=True, exist_ok=True)
-        stem = own.stem if own else names.get(template, "Untitled essay")
+        stem = own.stem if own else names.get(template, "Untitled document")
         if own:
             text = own.read_text(encoding="utf-8")
         else:
@@ -641,48 +667,53 @@ class State:
             return {"pages": pages, "dpi": dpi, "version": self.version}
 
     def render(self, source, have="", dpi=PNG_DPI, stamp=0, owner=None):
-        import pymupdf
-
         with self.lock:
             if owner and self.path is not None and not same_file(owner, self.path):
                 return {"stale": True}
             conflict = self.save(source, stamp=stamp, owner=owner)
-            self.version += 1
-            version = self.version
-            output = self.work / f"r{version}.pdf"
-            try:
-                result = build.studio_build(self.path, source, output)
-            except SystemExit as error:
-                return {"version": version, "fatal": str(error)}
-            except Exception as error:
-                return {"version": version, "fatal": f"{type(error).__name__}: {error}"}
-            result["version"] = version
-            if result.get("title") is not None:
-                result["title"] = display_title(source, str(result["title"]))
-            if "pdf" in result:
-                dpi = max(96, min(300, int(dpi or PNG_DPI)))
-                pages, names = self.rasterise(output, version, dpi)
-                self.last_pdf = output
-                self.make_thumb(output)
-                result["dpi"] = dpi
-                self.kept = (self.kept + [names])[-3:]
-                result["pages"] = pages
-                fonts = re.sub(
-                    r'url\("file:///([^"]+)"\)',
-                    lambda match: f'url("/fontfile/{quote(unquote(match.group(1)))}")',
-                    result.pop("fontCss", ""),
-                )
-                stamp = str(hash(fonts))
-                if stamp != have:
-                    result["fontCss"] = fonts
-                result["fontStamp"] = stamp
-                result["regions"] = {str(key): value for key, value in result["regions"].items()}
-                result.pop("pdf")
-                result.pop("sizes", None)
-                self.clean(version)
-            if conflict is not None and isinstance(result, dict):
+            for attempt in range(2):
+                self.version += 1
+                try:
+                    result = self.draw(source, have, dpi, self.version)
+                    break
+                except SystemExit as error:
+                    result = {"version": self.version, "fatal": str(error)}
+                    break
+                except Exception as error:
+                    result = {"version": self.version, "fatal": f"{type(error).__name__}: {error}", "internal": True}
+                    self.mend()
+            if conflict is not None:
                 result["conflict"] = True
             return result
+
+    def draw(self, source, have, dpi, version):
+        output = self.work / f"r{version}.pdf"
+        result = build.studio_build(self.path, source, output)
+        result["version"] = version
+        if result.get("title") is not None:
+            result["title"] = display_title(source, str(result["title"]))
+        if "pdf" in result:
+            dpi = max(96, min(300, int(dpi or PNG_DPI)))
+            pages, names = self.rasterise(output, version, dpi)
+            self.last_pdf = output
+            self.make_thumb(output)
+            result["dpi"] = dpi
+            self.kept = (self.kept + [names])[-3:]
+            result["pages"] = pages
+            fonts = re.sub(
+                r'url\("file:///([^"]+)"\)',
+                lambda match: f'url("/fontfile/{quote(unquote(match.group(1)))}")',
+                result.pop("fontCss", ""),
+            )
+            stamp = str(hash(fonts))
+            if stamp != have:
+                result["fontCss"] = fonts
+            result["fontStamp"] = stamp
+            result["regions"] = {str(key): value for key, value in result["regions"].items()}
+            result.pop("pdf")
+            result.pop("sizes", None)
+            self.clean(version)
+        return result
 
     def peek_page(self, page):
         import pymupdf
@@ -754,7 +785,7 @@ class State:
 
         essay = Path(path).resolve() if path else self.path
         if essay is None or not essay.is_file():
-            return {"error": "Open an essay first."}
+            return {"error": "Open a document first."}
         saved = load_links()
         linked = saved["links"].get(str(essay), "")
         folder = essay.parent
@@ -779,7 +810,7 @@ class State:
 
         essay = Path(path).resolve() if path else self.path
         if essay is None or not essay.is_file():
-            return {"error": "Open an essay first."}
+            return {"error": "Open a document first."}
         theme = theme if theme in slides.THEMES else "midnight"
         density = density if density in slides.DENSITIES else "balanced"
         digest = hashlib.sha1(essay.read_bytes())
@@ -924,7 +955,7 @@ def evidence(route, body):
         return capture.page_meta(str(body.get("url") or ""))
     essay = Path(str(body.get("path") or STATE.path or ""))
     if essay.suffix.lower() != ".txt" or not essay.is_file():
-        raise ValueError("Open an essay first")
+        raise ValueError("Open a document first")
     if route == "/api/capture_clipboard":
         return capture.from_clipboard(essay)
     if route == "/api/capture_snapshot":
@@ -961,7 +992,7 @@ def recycle(path):
 
         operation = Operation(None, 3, str(path) + "\0", None, 0x40 | 0x10 | 0x4 | 0x400, False, None, None)
         if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation)) or operation.fAnyOperationsAborted:
-            raise OSError("The essay could not be moved to the Recycle Bin")
+            raise OSError("The document could not be moved to the Recycle Bin")
         return
     folder = DATA / "trash"
     folder.mkdir(parents=True, exist_ok=True)
@@ -984,7 +1015,7 @@ def pick_file():
         "root = tk.Tk()\n"
         "root.withdraw()\n"
         "root.attributes('-topmost', True)\n"
-        "print(filedialog.askopenfilename(filetypes=[('Essay, Word file or Manicule PDF', '*.txt *.manicule *.eb *.docx *.pdf'), ('All files', '*.*')]))\n"
+        "print(filedialog.askopenfilename(filetypes=[('Document, Word file or Manicule PDF', '*.txt *.manicule *.eb *.docx *.pdf'), ('All files', '*.*')]))\n"
     )
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
     return done.stdout.strip()
@@ -1009,7 +1040,7 @@ def thumb_url(path):
 
 def save_template(name, page=""):
     if STATE.path is None:
-        return {"error": "Open an essay first"}
+        return {"error": "Open a document first"}
     clean = re.sub(r'[\\/:*?"<>|]+', "", str(name or "")).strip()[:60]
     if not clean:
         return {"error": "Give the template a name"}
@@ -1501,10 +1532,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if route == "/api/record":
                 return self.send_json(record.summary(STATE.path) if STATE.path else {"ok": False})
+            if route == "/api/record_story":
+                return self.send_json(record.story(STATE.path) if STATE.path else {"steps": [], "from": None})
             if route == "/api/eb_export":
                 essay = Path(str(body.get("path") or STATE.path or ""))
                 if essay.suffix.lower() != ".txt" or not essay.is_file():
-                    raise ValueError("Open an essay first")
+                    raise ValueError("Open a document first")
                 target = essay.with_suffix(ebfile.EXTENSION)
                 seal = ebfile.pack(essay, target)
                 ebfile.retire(essay.with_suffix(".eb"), target)
@@ -1554,9 +1587,9 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.path = None
                 return self.send_json(STATE.snapshot())
             if route == "/api/sample":
-                source = STUDIO / "sample" / "Demo Essay"
-                target = ESSAYS / "Sample essay"
-                essay = target / "Industrial Revolution Essay.txt"
+                source = STUDIO / "sample" / "The Carbon Cycle"
+                target = ESSAYS / "The Carbon Cycle"
+                essay = target / "The Carbon Cycle.txt"
                 if not essay.is_file():
                     shutil.copytree(source, target, dirs_exist_ok=True)
                 STATE.open(essay)
@@ -1912,7 +1945,7 @@ def create(essay=None, port=0, host="127.0.0.1", watching=True):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("essay", nargs="?")
+    parser.add_argument("essay", nargs="?", metavar="document")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--no-window", action="store_true")
     parser.add_argument("--host", default="127.0.0.1")
@@ -1928,7 +1961,7 @@ def main():
     try:
         server.serve_forever()
     finally:
-        shutil.rmtree(STATE.work, ignore_errors=True)
+        shutil.rmtree(STATE.folder, ignore_errors=True)
 
 
 if __name__ == "__main__":

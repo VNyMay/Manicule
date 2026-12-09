@@ -15,6 +15,33 @@ function homeGreeting(hour = new Date().getHours()) {
   return 'Good afternoon.';
 }
 
+function homeHelloNext() {
+  const now = new Date();
+  const next = new Date(now);
+  const hour = [5, 12, 18].find((mark) => mark > now.getHours());
+  if (hour === undefined) next.setDate(next.getDate() + 1);
+  next.setHours(hour === undefined ? 5 : hour, 0, 1, 0);
+  setTimeout(
+    () => {
+      homeHello();
+      homeHelloNext();
+    },
+    Math.min(next - now, 3600000),
+  );
+}
+
+function homeHello() {
+  const box = document.getElementById('homeHello');
+  if (!box) return;
+  const hello = homeGreeting();
+  if (box.getAttribute('aria-label') === hello && box.firstChild) return;
+  const word = hello.replace(/^Good |\.$/g, '');
+  const shown = box.firstChild && document.documentElement.classList.contains('home') && !motionCalm();
+  box.innerHTML = `Good <i>${word}</i>.`;
+  box.setAttribute('aria-label', hello);
+  if (shown) box.querySelector('i').animate([{ opacity: 0, translate: '0 0.18em' }, { opacity: 1, translate: '0 0' }], { duration: 420, easing: MOTION_EASE });
+}
+
 function homeClock(date) {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
@@ -169,7 +196,7 @@ async function homeStarters() {
   }
 }
 
-const HOME_ICONS = { 'extended-essay': 'bibliography', 'tok-essay': 'quote', 'lab-report': 'flask', 'science-ia': 'flask', 'history-ia': 'bibliography', report: 'newFile', essay: 'paragraph' };
+const HOME_ICONS = { worksheet: 'checklist', letter: 'file', 'research-paper': 'sources', 'extended-essay': 'bibliography', 'tok-essay': 'quote', 'lab-report': 'flask', 'science-ia': 'flask', 'history-ia': 'bibliography', report: 'newFile', essay: 'paragraph' };
 
 function homeTile(label, iconName, run, extra = {}) {
   const tile = h('button', { type: 'button', class: 'home-tile', ...extra }, h('span', { class: 'home-tile-icon', html: icon(iconName, 18) }), h('span', { class: 'home-tile-name', text: label }));
@@ -180,11 +207,8 @@ function homeTile(label, iconName, run, extra = {}) {
 function homeTiles(first) {
   const box = $('#startTiles');
   const items = typeof GALLERY !== 'undefined' && GALLERY.items ? GALLERY.items : [];
-  const order = ['Core', 'Subjects', 'General', 'Languages'];
-  const picked = items
-    .filter((item) => item.group !== 'Mine')
-    .sort((a, b) => order.indexOf(a.group || 'General') - order.indexOf(b.group || 'General'))
-    .slice(0, 3);
+  const lone = first || $('#recentBox').hidden;
+  const picked = whoStarters(items).slice(0, lone && !first ? 2 : 3);
   const blank = homeTile('Blank', 'plus', () => createFrom({ id: '', name: 'Blank' }), { 'data-template': '' });
   const starters = picked.map((item) => homeTile(item.name, HOME_ICONS[item.id] || 'newFile', () => createFrom(item), { 'data-template': item.id }));
   const more = $('#newEssay');
@@ -193,8 +217,8 @@ function homeTiles(first) {
   const open = $('#openEssay');
   open.className = 'home-tile';
   open.innerHTML = `<span class="home-tile-icon">${icon('folder', 18)}</span><span class="home-tile-name">Open a file</span>`;
-  box.replaceChildren(blank, ...starters, ...(first ? [open] : []), more);
-  if (!first) document.getElementById('homeKeep').append(open);
+  box.replaceChildren(blank, ...starters, ...(lone ? [open] : []), more);
+  if (!lone) document.getElementById('homeKeep').append(open);
   [...box.children].forEach((tile, index) => tile.style.setProperty('--i', index));
 }
 
@@ -218,10 +242,7 @@ function homeRender(state) {
   const start = $('#start');
   const recent = state.recent || [];
   const first = !recent.length;
-  const hello = homeGreeting();
-  const word = hello.replace(/^Good |\.$/g, '');
-  $('#homeHello').innerHTML = `Good <i>${word}</i>.`;
-  $('#homeHello').setAttribute('aria-label', hello);
+  homeHello();
   start.classList.toggle('home-first', first);
   if (first) {
     $('#homeHero').hidden = true;
@@ -392,6 +413,9 @@ function homeInit() {
     if (S.startState) showStart(S.startState);
   });
   $('#homeSample').onclick = () => typeof openSample === 'function' && openSample();
+  homeHelloNext();
+  window.addEventListener('focus', homeHello);
+  document.addEventListener('visibilitychange', homeHello);
   window.addEventListener('keydown', homeKeys);
   const baseHome = goHome;
   goHome = async function () {

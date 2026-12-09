@@ -13,7 +13,7 @@ RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"
 SIDECARS = (".board.json", ".record.jsonl", ".evidence")
 COPY_CAP = 5000
 ASSET_SCAN = 4000
-OUTSIDE = "Only your essays folder can be changed here"
+OUTSIDE = "Only your Manicule folder can be changed here"
 
 
 class Refused(ValueError):
@@ -176,7 +176,7 @@ def places(app):
     base = root(app)
     found = browse.places(base)
     wanted = {"desktop": 2, "documents": 3, "downloads": 4}
-    out = [{"id": "essays", "name": "Essays", "path": str(base), "icon": "essays"}, {"id": "recent", "name": "Recent", "path": "", "icon": "clock"}]
+    out = [{"id": "essays", "name": "Manicule", "path": str(base), "icon": "essays"}, {"id": "recent", "name": "Recent", "path": "", "icon": "clock"}]
     out += sorted((item for item in found["places"] if item["id"] in wanted), key=lambda item: wanted[item["id"]])
     return {"places": out, "root": str(base), "open": str(app.STATE.path or "")}
 
@@ -315,7 +315,8 @@ def count_files(path):
 def copy_one(app, source, folder):
     stem, suffix = split(source)
     if source.parent == folder:
-        target = free(folder, f'{re.sub(r" copy( \d+)?$", "", stem)} copy', suffix)
+        base = re.sub(r" copy( \d+)?$", "", stem)
+        target = free(folder, f"{base} copy", suffix)
     else:
         target = free(folder, stem, suffix)
     if source.is_dir():
@@ -374,7 +375,7 @@ def trash(app, paths):
     if state.path is not None:
         current = Path(state.path)
         if any(current == path or path in current.parents for path in picked):
-            raise Refused("Close this essay before deleting it")
+            raise Refused("Close this document before deleting it")
     picked = [path for path in picked if not any(other in path.parents for other in picked)]
     return {"undo": [hold(app, path) for path in picked]}
 

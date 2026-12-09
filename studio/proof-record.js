@@ -1,25 +1,116 @@
-const PR = { path: null, open: false, started: false, delta: 0, dirty: false, first: 0, idle: null, typedAt: 0, touchedAt: 0, pasteAt: 0, editor: null, chain: Promise.resolve() };
+const PR = { path: null, open: false, started: false, delta: 0, dirty: false, first: 0, idle: null, typedAt: 0, touchedAt: 0, pasteAt: 0, editor: null, chain: Promise.resolve(), text: null, ops: [] };
 const PR_SWITCH = new Set(['/api/open', '/api/close', '/api/new', '/api/copy', '/api/version_copy', '/api/sample', '/api/pick', '/api/import', '/api/eb_open']);
 const PR_IDLE = 5000;
 const PR_BATCH = 30000;
+const PR_RUN = 1000;
+const PR_BURST = 32;
+const PR_CRC = Array.from({ length: 256 }, (_, start) => {
+  let value = start;
+  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+function proofSum(text) {
+  let sum = -1;
+  for (let i = 0; i < text.length; i += 1) {
+    const unit = text.charCodeAt(i);
+    sum = PR_CRC[(sum ^ unit) & 255] ^ (sum >>> 8);
+    sum = PR_CRC[(sum ^ (unit >>> 8)) & 255] ^ (sum >>> 8);
+  }
+  return (sum ^ -1) >>> 0;
+}
+
+function proofCut(old, next) {
+  const most = Math.min(old.length, next.length);
+  let head = 0;
+  while (head < most && old.charCodeAt(head) === next.charCodeAt(head)) head += 1;
+  if (head && (old.charCodeAt(head - 1) & 0xfc00) === 0xd800) head -= 1;
+  let end = 0;
+  while (end < most - head && old.charCodeAt(old.length - 1 - end) === next.charCodeAt(next.length - 1 - end)) end += 1;
+  if (end && (old.charCodeAt(old.length - end) & 0xfc00) === 0xdc00) end -= 1;
+  return { pos: head, del: old.length - head - end, ins: next.slice(head, next.length - end) };
+}
+
+function proofCuts(old, next) {
+  const whole = proofCut(old, next);
+  if (whole.del <= PR_BURST || whole.ins.length <= PR_BURST) return [whole];
+  const lines = (text) => text.match(/[^\n]*\n|[^\n]+/g) || [];
+  const cuts = [];
+  let at = whole.pos;
+  let gone = '';
+  let made = '';
+  const close = () => {
+    const cut = proofCut(gone, made);
+    if (cut.del || cut.ins) cuts.push({ pos: at + cut.pos, del: cut.del, ins: cut.ins });
+    at += made.length;
+    gone = '';
+    made = '';
+  };
+  histMyers(lines(old.substr(whole.pos, whole.del)), lines(whole.ins), 400).forEach((op) => {
+    if (op.t === '-') gone += op.v;
+    else if (op.t === '+') made += op.v;
+    else {
+      close();
+      at += op.v.length;
+    }
+  });
+  close();
+  return cuts;
+}
+
+function proofSample(how = 1) {
+  if (PR.text === null || !PR.path || S.path !== PR.path || typeof S.source !== 'string' || S.source === PR.text) return;
+  const now = Date.now();
+  proofCuts(PR.text, S.source).forEach((cut) => {
+    const last = PR.ops[PR.ops.length - 1];
+    const kind = how || cut.ins.length > PR_BURST ? 1 : 0;
+    const runs = last && !kind && !last.how && now - last.end < PR_RUN;
+    if (runs && !cut.del && last.ins && cut.pos === last.pos + last.ins.length) {
+      last.ins += cut.ins;
+      last.end = now;
+    } else if (runs && !cut.ins && !last.ins && (cut.pos + cut.del === last.pos || cut.pos === last.pos)) {
+      last.pos = cut.pos;
+      last.del += cut.del;
+      last.end = now;
+    } else PR.ops.push({ ...cut, start: now, end: now, how: kind });
+  });
+  PR.text = S.source;
+}
+
+function proofOps() {
+  proofSample();
+  if (PR.text === null || !PR.ops.length) return null;
+  const now = Date.now();
+  const ops = PR.ops.map((op) => [op.pos, op.del, op.ins, Math.max(0, now - op.start), Math.max(0, op.end - op.start), ...(op.how ? [1] : [])]);
+  PR.ops = [];
+  return { ops, sum: proofSum(PR.text) };
+}
+
+function proofBase() {
+  PR.ops = [];
+  PR.text = PR.path && S.path === PR.path && typeof S.source === 'string' ? S.source : null;
+  return PR.text === null ? null : { text: PR.text };
+}
 
 function proofWords() {
   const source = S.source || '';
-  if (!Number.isFinite(S.words)) return histWordsOf(source);
-  if (typeof S.lastSent !== 'string' || S.lastSent === source) return S.words;
-  return Math.max(0, S.words + histWordsOf(source) - histWordsOf(S.lastSent));
+  if (!Number.isFinite(S.words) || typeof S.wordsOf !== 'string') return histWordsOf(source);
+  if (S.wordsOf === source) return S.words;
+  return Math.max(0, S.words + histWordsOf(source) - histWordsOf(S.wordsOf));
 }
 
 function proofSend(kind, delta = 0, detail = null) {
   const path = PR.path;
   if (!path) return PR.chain;
+  const extra = kind === 'open' ? proofBase() : proofOps();
+  const full = extra ? { ...(detail || {}), ...extra } : detail;
   PR.chain = PR.chain
     .then(() => {
       if (kind === 'open') {
         if (!PR.open || PR.path !== path) return null;
         PR.started = true;
       } else if (!PR.started) return null;
-      return api('/api/record_event', { kind, words: proofWords(), delta, detail, path });
+      return api('/api/record_event', { kind, words: proofWords(), delta, detail: full, path });
     })
     .catch(() => null);
   return PR.chain;
@@ -27,7 +118,7 @@ function proofSend(kind, delta = 0, detail = null) {
 
 function proofBeacon(kind, delta = 0) {
   if (!PR.path || !PR.started) return;
-  const body = JSON.stringify({ kind, words: proofWords(), delta, detail: null, path: PR.path });
+  const body = JSON.stringify({ kind, words: proofWords(), delta, detail: proofOps(), path: PR.path });
   if (!navigator.sendBeacon('/api/record_event', new Blob([body], { type: 'application/json' }))) fetch('/api/record_event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
 }
 
@@ -50,13 +141,15 @@ function proofEnsure() {
 
 function proofFlush() {
   const delta = proofTake();
-  if (delta !== null && PR.open) proofSend('type', delta);
+  proofSample();
+  if ((delta !== null || PR.ops.length) && PR.open) proofSend('type', delta || 0);
   return PR.chain;
 }
 
 function proofStart() {
   proofBind();
-  proofTake();
+  if (PR.open && PR.started && PR.path && PR.path === S.path) proofFlush();
+  else proofTake();
   PR.path = S.path || null;
   PR.open = Boolean(PR.path);
   PR.started = false;
@@ -74,7 +167,10 @@ async function proofBefore(route) {
   if (!PR.open) return;
   proofFlush();
   PR.open = false;
-  await proofSend('close');
+  const sent = proofSend('close');
+  PR.text = null;
+  PR.ops = [];
+  await sent;
 }
 
 function proofLeave() {
@@ -83,6 +179,8 @@ function proofLeave() {
   if (delta !== null) proofBeacon('type', delta);
   proofBeacon('close');
   PR.open = false;
+  PR.text = null;
+  PR.ops = [];
 }
 
 function proofMine() {
@@ -130,10 +228,18 @@ function proofTransaction({ transaction: tr }) {
   PR.idle = setTimeout(proofFlush, now - PR.first >= PR_BATCH ? 0 : PR_IDLE);
 }
 
+function proofUpdate({ transaction: tr }) {
+  if (!proofMine()) return;
+  const now = Date.now();
+  const pasting = tr.getMeta('paste') || tr.getMeta('uiEvent') === 'paste' || now - PR.pasteAt < 400;
+  proofSample(tr.getMeta('history$') || pasting || now - PR.typedAt >= 1500 ? 1 : 0);
+}
+
 function proofBind() {
   if (typeof FLOW === 'undefined' || !FLOW.editor || PR.editor === FLOW.editor) return;
   PR.editor = FLOW.editor;
   FLOW.editor.on('transaction', proofTransaction);
+  FLOW.editor.on('update', proofUpdate);
 }
 
 function proofInEditor(event) {

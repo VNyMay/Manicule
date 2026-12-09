@@ -154,7 +154,7 @@ function shellDesign() {
     if (shellToggled(button)) return;
     flowMenu(button, [
       { label: 'Cover page', icon: 'cover', hint: 'Title, name, school', run: later(() => openCover()) },
-      { label: 'Fonts, margins and page', icon: 'gear', hint: 'Whole essay', run: later(() => openSettings('page')) },
+      { label: 'Fonts, margins and page', icon: 'gear', hint: 'Whole document', run: later(() => openSettings('page')) },
       { label: 'App colours', icon: 'palette', hint: 'Only on this computer', cls: 'sep-top', run: later(() => $('#themeBtn').click()) },
     ]);
   });
@@ -166,7 +166,7 @@ function shellDock() {
   const back = h('button', { id: 'writeBtn', class: 'pill solid', type: 'button', title: 'Back to writing (Esc)', html: `${icon('arrowLeft', 16)}<span>Back to writing</span>` });
   back.addEventListener('click', () => flowShow(true));
   const thumb = h('span', { class: 'view-thumb' });
-  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Write and edit your essay', html: `${icon('paragraph', 15)}<span>Write</span>` });
+  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Write and edit your document', html: `${icon('paragraph', 15)}<span>Write</span>` });
   const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'See the exact PDF pages (Ctrl+Shift+P)', html: `${icon('page', 15)}<span>Preview</span>` });
   const toggle = h('div', { class: 'view-switch', role: 'group', 'aria-label': 'View' }, thumb, write, look);
   const hint = h('span', { class: 'preview-hint', text: 'Double-click to edit' });

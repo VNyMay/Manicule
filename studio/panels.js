@@ -1144,7 +1144,7 @@ function mathPanel(model, body, range) {
           rowSet(model, 'n', '');
           if (!id) rowSet(model, 'id', mathFreeId());
         } else if (id && new RegExp(`@eq:${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(String(S.source))) {
-          toast('This equation is referred to in your essay');
+          toast('This equation is referred to in your document');
           setTimeout(() => S.panel && S.panel.model === model && renderPanel(), 260);
           return;
         } else {

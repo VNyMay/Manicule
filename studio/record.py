@@ -3,6 +3,7 @@ import json
 import os
 import threading
 import time
+import zlib
 from pathlib import Path
 
 KINDS = ("open", "close", "type", "paste", "cite", "milestone")
@@ -63,12 +64,15 @@ def append(essay_path, event):
             prev = str(json.loads(line).get("hash", "")) if line.strip() else ""
         except (ValueError, AttributeError):
             prev = ""
+        detail = event.get("detail")
+        if isinstance(detail, dict) and "text" in detail:
+            detail = settle(events(read(target)), kind, detail)
         entry = {
             "t": int(CLOCK() * 1000),
             "kind": kind,
             "words": whole(event.get("words")),
             "delta": whole(event.get("delta")),
-            "detail": event.get("detail"),
+            "detail": mend(detail),
             "prev": prev,
         }
         entry["hash"] = digest(entry)
@@ -77,6 +81,143 @@ def append(essay_path, event):
             file.flush()
             os.fsync(file.fileno())
     return entry
+
+
+def tidy(text):
+    plain = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    return plain.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
+def mend(value):
+    if isinstance(value, str):
+        return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    if isinstance(value, list):
+        return [mend(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): mend(item) for key, item in value.items()}
+    return value
+
+
+def units(text):
+    return str(text).encode("utf-16-le", "surrogatepass")
+
+
+def crc(data):
+    return zlib.crc32(bytes(data)) & 0xFFFFFFFF
+
+
+def shared(a, b, most):
+    low, high = 0, most
+    while low < high:
+        mid = (low + high + 1) // 2
+        if a[:mid] == b[:mid]:
+            low = mid
+        else:
+            high = mid - 1
+    return low - low % 2
+
+
+def tail(a, b, most):
+    low, high = 0, most
+    while low < high:
+        mid = (low + high + 1) // 2
+        if a[len(a) - mid :] == b[len(b) - mid :]:
+            low = mid
+        else:
+            high = mid - 1
+    return low - low % 2
+
+
+def cut(old, new):
+    head = shared(old, new, min(len(old), len(new)))
+    if head and 0xD8 <= old[head - 1] <= 0xDB:
+        head -= 2
+    end = tail(old, new, min(len(old), len(new)) - head)
+    if end and 0xDC <= old[len(old) - end + 1] <= 0xDF:
+        end -= 2
+    return [head // 2, (len(old) - head - end) // 2, new[head : len(new) - end].decode("utf-16-le", "replace"), 0, 0]
+
+
+def fits(state, op):
+    if not isinstance(op, list) or len(op) < 3 or not isinstance(op[2], str):
+        return False
+    if any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in op[:2]):
+        return False
+    return (op[0] + op[1]) * 2 <= len(state)
+
+
+def put(state, op):
+    state[op[0] * 2 : (op[0] + op[1]) * 2] = units(op[2])
+
+
+def facts(event):
+    detail = event.get("detail")
+    detail = detail if isinstance(detail, dict) else {}
+    ops = detail.get("ops")
+    return detail, ops if isinstance(ops, list) else []
+
+
+def advance(state, event):
+    detail, ops = facts(event)
+    if isinstance(detail.get("base"), str):
+        state = bytearray(units(detail["base"]))
+    if state is None:
+        return None
+    for op in ops:
+        if not fits(state, op):
+            return None
+        put(state, op)
+    total = detail.get("sum")
+    if total is not None and crc(state) != total:
+        return None
+    return state
+
+
+def final(items):
+    state = None
+    for event in items:
+        state = advance(state, event)
+    return state
+
+
+def settle(items, kind, detail):
+    rest = {key: value for key, value in detail.items() if key != "text"}
+    if not isinstance(detail.get("text"), str):
+        return rest
+    text = tidy(detail["text"])
+    fresh = units(text)
+    state = final(items)
+    if state is None:
+        return {**rest, "base": text, "sum": crc(fresh)} if kind == "open" else rest
+    if bytes(state) == fresh:
+        return {**rest, "sum": crc(fresh)}
+    return {**rest, "ops": [cut(bytes(state), fresh)], "sum": crc(fresh), "outside": True}
+
+
+def story(essay_path):
+    items = events(read(path_for(essay_path)))
+    steps, state, known, began = [], None, False, None
+    for index, event in enumerate(items):
+        detail, ops = facts(event)
+        moment = whole(event.get("t"))
+        made = []
+        if isinstance(detail.get("base"), str):
+            made.append([moment, 0, 0, 0, detail["base"], "b"])
+        state = advance(state, event)
+        if state is None:
+            if known:
+                steps.append([moment, 0, 0, 0, "", "l"])
+            known = False
+            continue
+        how = "x" if detail.get("outside") else ("c" if cited(items, index) else "p") if event.get("kind") == "paste" else ""
+        for op in ops:
+            at = whole(op[3]) if len(op) > 3 else 0
+            span = whole(op[4]) if len(op) > 4 else 0
+            made.append([moment - max(0, at), max(0, span), op[0], op[1], op[2], how or ("o" if len(op) > 5 and op[5] else "t")])
+        began = moment if began is None else began
+        known = True
+        steps += made
+    return {"steps": steps, "from": began}
 
 
 def lines_of(text):

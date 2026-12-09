@@ -232,10 +232,11 @@ def ppr_xml(o):
     borders = o.get("borders") or {}
     if borders:
         sides = "".join(
-            f'<w:{side} w:val="single" w:sz="{eighths(size)}" w:space="{int(round(space))}" w:color="{color}"/>'
-            for side in ("top", "left", "bottom", "right")
+            f'<w:{side} w:val="{kind[0] if kind else "single"}" w:sz="{eighths(size)}" w:space="{int(round(space))}" '
+            f'w:color="{color}"/>'
+            for side in ("top", "left", "bottom", "right", "between")
             if side in borders
-            for size, color, space in [borders[side]]
+            for size, color, space, *kind in [borders[side]]
         )
         parts.append(f"<w:pBdr>{sides}</w:pBdr>")
     if o.get("fill"):
@@ -803,7 +804,7 @@ class Writer:
                 ppr_xml(
                     {"tabs": [("right", width, dots)], "before": 18 * z, "after": 0, "line": 1.35 * fs, "jc": "left"}
                 ),
-                rpr_xml({"bold": True}),
+                rpr_xml({"bold": look[1].get("bold", False), "font": self.hfont, "color": look[1].get("color", INK)}),
                 '<w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:unhideWhenUsed/>',
             ),
             style_xml(
@@ -1594,6 +1595,8 @@ class Writer:
             with self.panel(decor):
                 self.titled(el, INK)
             self.pending_space = 16 * z
+        elif "qa" in cls:
+            self.quiz(el)
         elif "notes" in cls:
             self.endnotes(el)
         elif "bibwrap" in cls:
@@ -1759,6 +1762,369 @@ class Writer:
             self.last_space = True
             self.inline(item, paragraph, self.fmt())
             self.finish(paragraph)
+
+    def quiz(self, el):
+        z, em = self.z, self.fs
+        look = css(el)
+        exam = "exam" in classes(el)
+        cols = re.search(r"\d+", look.get("--qa-cols", ""))
+        kit = {
+            "exam": exam,
+            "tone": colour(look.get("--qa"), self.accent) or (INK if exam else self.accent),
+            "rule": "55554F" if exam else "8A8A84",
+            "glow": colour(look.get("--qa-hi"), self.accent) or "FFF3A3",
+            "cols": max(1, min(4, int(cols.group(0)))) if cols else 1,
+        }
+        fresh = True
+        with self.panel({}, None, self.quiz_flow()):
+            for child in el:
+                if not is_tag(child):
+                    continue
+                cls = classes(child)
+                if "qa-head" in cls:
+                    self.quiz_head(child, kit)
+                    continue
+                if "qa-intro" in cls:
+                    with self.panel(None, None, {"after": 3 * z}):
+                        self.children(child)
+                    self.pending_space = 8 * z
+                elif "qa-part" in cls:
+                    size = 1.12 * em
+                    with self.panel(None, {"bold": True, "color": kit["tone"], "size": size}):
+                        self.inline_para(
+                            child,
+                            keep_next=True,
+                            before=None if fresh else (18 if exam else 15) * z,
+                            after=(9 if exam else 7) * z,
+                            line=1.5 * size,
+                            jc="center" if exam else None,
+                        )
+                elif "qa-q" in cls:
+                    self.quiz_ask(child, kit, [])
+                    self.pending_space = (self.pending_space or 0) + (17 if exam else 11) * z
+                elif "qa-total" in cls and not exam:
+                    with self.panel(None, {"bold": True}):
+                        self.inline_para(child, jc="right")
+                else:
+                    continue
+                fresh = False
+        self.pending_space = 14 * z
+        if self.target is None:
+            self.at_top = False
+            self.emitted = True
+
+    def quiz_flow(self):
+        return {"jc": "left", "after": 0, "line": 1.5 * self.fs}
+
+    def quiz_clear(self):
+        if self.pending_break and self.target is None:
+            self.para(line=1, rule="exact")
+
+    def quiz_gap(self, gap):
+        gap = max(gap, self.pending_space or 0)
+        self.pending_space = None
+        self.quiz_clear()
+        blocks = self.body_el if self.target is None else self.target
+        last = next((block for block in reversed(blocks) if block.tag in (qn("w:p"), qn("w:tbl"))), None)
+        props = last.find(qn("w:pPr")) if last is not None and last.tag == qn("w:p") else None
+        plain = props is not None and props.find(qn("w:pBdr")) is None and props.find(qn("w:sectPr")) is None
+        spacing = props.find(qn("w:spacing")) if plain else None
+        if spacing is None:
+            self.put_block(self.spacer(max(0, gap - 1)))
+        else:
+            spacing.set(qn("w:after"), twips(gap))
+
+    def quiz_edges(self, sides, size, tint):
+        return "".join(
+            f'<w:{side} w:val="single" w:sz="{eighths(size)}" w:space="0" w:color="{tint}"/>' for side in sides
+        )
+
+    def quiz_pad(self, top=0, left=0, bottom=0, right=0):
+        return (
+            f'<w:tcMar><w:top w:w="{twips(top)}" w:type="dxa"/><w:left w:w="{twips(left)}" w:type="dxa"/>'
+            f'<w:bottom w:w="{twips(bottom)}" w:type="dxa"/><w:right w:w="{twips(right)}" w:type="dxa"/></w:tcMar>'
+        )
+
+    def quiz_table(self, widths, left=0):
+        grid = "".join(f'<w:gridCol w:w="{twips(width)}"/>' for width in widths)
+        return node(
+            f'<w:tbl><w:tblPr><w:tblW w:w="{twips(sum(widths))}" w:type="dxa"/>'
+            f'<w:tblInd w:w="{twips(left)}" w:type="dxa"/><w:tblBorders/><w:tblLayout w:type="fixed"/>'
+            '<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/>'
+            '<w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>'
+            '<w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" '
+            f'w:noVBand="1"/></w:tblPr><w:tblGrid>{grid}</w:tblGrid></w:tbl>'
+        )
+
+    def quiz_row(self, table, height=None, rule="atLeast"):
+        tall = f'<w:trHeight w:val="{twips(height)}" w:hRule="{rule}"/>' if height else ""
+        row = node(f"<w:tr><w:trPr><w:cantSplit/>{tall}</w:trPr></w:tr>")
+        table.append(row)
+        return row
+
+    @contextmanager
+    def quiz_cell(self, row, width, shape=""):
+        cell = node(f'<w:tc><w:tcPr><w:tcW w:w="{twips(width)}" w:type="dxa"/>{shape}</w:tcPr></w:tc>')
+        row.append(cell)
+        with self.into(cell), self.panel(None, None, self.quiz_flow()):
+            yield cell
+
+    def quiz_head(self, el, kit):
+        z = self.z
+        top = next((child for child in el if is_tag(child) and "qa-top" in classes(child)), None)
+        fields = next((child for child in el if is_tag(child) and "qa-fields" in classes(child)), None)
+        if top is not None:
+            self.quiz_top(top, kit)
+        if fields is not None:
+            self.quiz_fields(fields, kit, 12 * z if top is not None else None)
+        self.pending_space = 14 * z
+
+    def quiz_top(self, el, kit):
+        z, em, exam, tone = self.z, self.fs, kit["exam"], kit["tone"]
+        found = {name: el.find(f".//div[@class='qa-{name}']") for name in ("title", "sub", "time")}
+        total = el.find(".//span[@class='qa-max']/b")
+        side = 42 * z if total is not None else 0
+        wide = self.text_w - side
+        big = (1.22 if exam else 1.55) * em
+        upper, lower = [], []
+        if found["title"] is not None:
+            upper.append(
+                ([found["title"]], {"bold": True, "color": tone, "size": big}, big * (1.3 if exam else 1.2), None)
+            )
+        if exam and found["sub"] is not None:
+            upper.append(([found["sub"]], {"bold": True, "size": big}, big * 1.3, None))
+        soft = [found[name] for name in (("time",) if exam else ("sub", "time")) if found[name] is not None]
+        if soft and exam:
+            lower.append((soft, {}, 1.5 * em, 9 * z if upper else None))
+        elif soft:
+            upper.append((soft, {"color": MUTE}, 1.5 * em, None))
+        pad = (5 if exam else 9) * z
+        edge = (0.9 if exam else 1) * z
+        merge = ('<w:vMerge w:val="restart"/>', "<w:vMerge/>") if side else ("", "")
+        shape = self.quiz_pad(right=16 * z if side else 0) + f'<w:vAlign w:val="{"top" if exam else "bottom"}"/>'
+        if self.pending_space:
+            self.quiz_gap(0)
+        self.quiz_clear()
+        table = self.quiz_table([wide, side] if side else [wide])
+        if upper or side:
+            row = self.quiz_row(table, 21 * z if side else None)
+            with self.quiz_cell(row, wide, merge[0] + shape):
+                self.quiz_words(upper)
+        if side:
+            sides = self.quiz_edges(("top", "left", "bottom", "right"), edge, tone)
+            with self.quiz_cell(row, side, f'<w:tcBorders>{sides}</w:tcBorders><w:vAlign w:val="center"/>'):
+                self.para(jc="center", line=1.3 * em, keep_next=True)
+            row = self.quiz_row(table)
+            with self.quiz_cell(row, wide, merge[1] + shape):
+                self.para(line=1, rule="exact", keep_next=True)
+            sides = self.quiz_edges(("left", "bottom", "right"), edge, tone)
+            with self.quiz_cell(row, side, f'<w:tcBorders>{sides}</w:tcBorders><w:vAlign w:val="center"/>'):
+                paragraph = self.para(jc="center", line=1.3 * em, before=1.5 * z, after=2 * z, keep_next=True)
+                self.last_space = True
+                self.inline(total, paragraph, self.fmt(bold=True))
+        row = self.quiz_row(table, None if lower else pad, "exact")
+        span = '<w:gridSpan w:val="2"/>' if side else ""
+        rule = self.quiz_edges(("bottom",), (1.1 if exam else 1.6) * z, tone)
+        tail = self.quiz_pad(bottom=pad) if lower else ""
+        with self.quiz_cell(row, self.text_w, f"{span}<w:tcBorders>{rule}</w:tcBorders>{tail}"):
+            self.quiz_words(lower)
+        self.put_block(table)
+
+    def quiz_words(self, rows):
+        for pieces, fmt, line, before in rows:
+            paragraph = self.para(line=line, before=before, keep_next=True)
+            self.last_space = True
+            for index, piece in enumerate(pieces):
+                if index:
+                    self.text(" \u00b7 ", paragraph, self.fmt(**fmt))
+                self.inline(piece, paragraph, self.fmt(**fmt))
+            self.finish(paragraph)
+        if not rows:
+            self.para(line=1, rule="exact", keep_next=True)
+
+    def quiz_fields(self, el, kit, before):
+        z = self.z
+        names = [child for child in el if is_tag(child) and local(child) == "span"]
+        gap = 20 * z
+        per = max(1, int((self.text_w + gap) // (110 * z + gap)))
+        for start in range(0, len(names), per):
+            row = names[start : start + per]
+            share = (self.text_w - gap * (len(row) - 1)) / len(row)
+            stops = []
+            for index in range(len(row)):
+                stops.append(("right", index * (share + gap) + share, "underscore"))
+                if index < len(row) - 1:
+                    stops.append(("left", (index + 1) * (share + gap), "none"))
+            paragraph = self.para(tabs=stops, before=8 * z if start else before, keep_next=True)
+            for index, name in enumerate(row):
+                label = name.find("em")
+                self.last_space = True
+                self.inline(
+                    label if label is not None else name, paragraph, self.fmt(color=INK if kit["exam"] else MUTE)
+                )
+                paragraph.append(make_run(" \t", {"color": kit["rule"]}))
+                if index < len(row) - 1:
+                    paragraph.append(make_run("\t", {}))
+
+    def quiz_ask(self, el, kit, lead, left=0):
+        z, em, exam = self.z, self.fs, kit["exam"]
+        cls = classes(el)
+        depth = 2 if "d2" in cls else 1 if "d1" in cls else 0
+        inner = left + ((2.1 if depth == 0 else 2.4) if exam else (2.2 if depth == 2 else 1.9)) * em
+        number = el.find("span[@class='qa-n']")
+        worth = el.find("span[@class='qa-worth']")
+        marks = "".join(worth.itertext()).strip() if worth is not None else ""
+        label = "".join(number.itertext()).strip() if number is not None else ""
+        heads = lead + [(label, left, {"bold": depth == 0 or not exam, "color": kit["tone"]})]
+        before = None if depth == 0 or lead else (9 if exam else 6) * z
+        strong = True if not exam and depth == 0 and "stem" not in cls else None
+        small = {} if exam else {"size": 0.9 * em, "color": MUTE}
+        reserve = 12 * z + 0.5 * small.get("size", em) * len(marks) if marks else None
+        parts = [child for child in el if is_tag(child) and child is not number and child is not worth]
+        for index, child in enumerate(parts):
+            kind = classes(child)
+            more = index < len(parts) - 1
+            if "qa-ask" in kind:
+                pieces = [piece for piece in child if is_tag(piece) and local(piece) == "p"] or [child]
+                for place, piece in enumerate(pieces):
+                    final = place == len(pieces) - 1
+                    stops = [("left", at, "none") for _, at, _ in heads[1:]]
+                    stops += [("left", inner, "none")] if heads else []
+                    stops += [("right", self.text_w, "none")] if final and marks else []
+                    paragraph = self.para(
+                        left=inner,
+                        hanging=inner - heads[0][1] if heads else None,
+                        right=reserve,
+                        tabs=stops or None,
+                        before=5 * z if place else before,
+                        keep_next=more or not final or None,
+                    )
+                    for text, _, fmt in heads:
+                        paragraph.append(make_run(f"{text}\t", fmt))
+                    heads = []
+                    self.last_space = True
+                    self.inline(piece, paragraph, self.fmt(bold=strong))
+                    self.finish(paragraph)
+                    if final and marks:
+                        paragraph.append(make_run(f"\t{marks}", small))
+            elif "qa-picks" in kind:
+                self.quiz_picks(child, kit, inner)
+            elif "qa-written" in kind:
+                self.quiz_gap(4 * z)
+                paragraph = self.para(
+                    left=inner + 11 * z, line=1.55 * em, borders={"left": (2 * z, kit["tone"], 9 * z)}
+                )
+                self.last_space = True
+                self.inline(child, paragraph, self.fmt())
+                self.finish(paragraph)
+            elif "qa-lines" in kind:
+                self.quiz_lines(child, kit, inner)
+            elif "qa-box" in kind:
+                self.quiz_box(child, kit, inner)
+            elif "qa-q" in kind:
+                self.quiz_ask(child, kit, heads, inner)
+                heads = []
+
+    def quiz_picks(self, el, kit, inner):
+        z, em, exam = self.z, self.fs, kit["exam"]
+        items = [child for child in el if is_tag(child) and local(child) == "li"]
+        if not items:
+            return
+        many = "many" in classes(el)
+        letters = [found for found in el.iter("span") if "qa-let" in classes(found)]
+        longest = max((len("".join(found.itertext()).strip()) for found in letters), default=0)
+        wide = (max(1.3 * em if exam else 0, 0.47 * em * longest) + 6 * z) if longest else 0
+        lead = (6.5 if exam else 5.5) * z
+        step = (6 if exam else 5) * z
+        cols = kit["cols"]
+        if cols == 1:
+            for index, item in enumerate(items):
+                self.quiz_pick(item, kit, many, inner, wide, step if index else lead, index < len(items) - 1)
+            return
+        gap = 14 * z
+        share = (self.text_w - inner - gap * (cols - 1)) / cols
+        widths = [share + gap] * (cols - 1) + [share]
+        table = self.quiz_table(widths, inner)
+        for start in range(0, len(items), cols):
+            row = self.quiz_row(table)
+            for index, width in enumerate(widths):
+                with self.quiz_cell(row, width, self.quiz_pad(right=gap if index < cols - 1 else 0)):
+                    if start + index < len(items):
+                        more = start + cols < len(items)
+                        self.quiz_pick(items[start + index], kit, many, 0, wide, step if start else lead, more)
+                    else:
+                        self.para(line=1, rule="exact")
+        self.quiz_clear()
+        self.put_block(table)
+
+    def quiz_pick(self, item, kit, many, left, wide, before, keep=False):
+        z, em, exam = self.z, self.fs, kit["exam"]
+        on = "on" in classes(item)
+        letter = item.find("span[@class='qa-let']")
+        answer = item.find("span[@class='qa-pick']")
+        label = "".join(letter.itertext()).strip() if letter is not None else ""
+        dot = many or not exam
+        shade = kit["glow"] if on and not exam else None
+        strong = True if on and exam else None
+        at = left + (14 * z if dot else 0)
+        stops = [("left", at, "none")] if dot and label else []
+        at += wide if label else 0
+        stops.append(("left", at, "none"))
+        paragraph = self.para(
+            left=at, hanging=at - left, tabs=stops, before=before, line=1.45 * em, keep_next=keep or None
+        )
+        if dot:
+            glyph = ("\u2611" if on else "\u2610") if many else ("\u25c9" if on else "\u25cb")
+            tint = kit["tone"] if on else INK
+            paragraph.append(make_run(f"{glyph}\t", {"font": "Segoe UI Symbol", "color": tint, "shade": shade}))
+        if label:
+            paragraph.append(make_run(f"{label}\t", self.fmt(bold=strong if exam else True, shade=shade)))
+        self.last_space = True
+        if answer is not None:
+            self.inline(answer, paragraph, self.fmt(bold=strong, shade=shade))
+        self.finish(paragraph)
+
+    def quiz_lines(self, el, kit, inner):
+        z, exam, rule = self.z, kit["exam"], kit["rule"]
+        count = len([child for child in el if is_tag(child) and local(child) == "i"])
+        if not count:
+            return
+        if not exam:
+            edge = (0.6 * z, rule, 0)
+            for index in range(count):
+                self.para(
+                    left=inner + 1.5,
+                    right=1.5,
+                    line=19 * z,
+                    rule="exact",
+                    keep_next=index < count - 1 or None,
+                    borders={"bottom": edge, "between": edge},
+                )
+            return
+        edge = (1 * z, rule, 0, "dotted")
+        self.quiz_gap(9 * z)
+        table = self.quiz_table([self.text_w])
+        sides = self.quiz_edges(("top", "left", "bottom", "right"), 0.7 * z, rule)
+        shape = f"<w:tcBorders>{sides}</w:tcBorders>" + self.quiz_pad(5 * z, 22 * z, 15 * z, 22 * z)
+        with self.quiz_cell(self.quiz_row(table), self.text_w, shape):
+            for index in range(count):
+                self.para(line=20 * z, rule="exact", borders={"bottom": edge, "between": edge})
+        self.put_block(table)
+        self.pending_space = 2 * z
+
+    def quiz_box(self, el, kit, inner):
+        z, exam, rule = self.z, kit["exam"], kit["rule"]
+        count = re.search(r"\d+", css(el).get("--n", ""))
+        height = 19 * z * (int(count.group(0)) if count else 1)
+        left = 0 if exam else inner
+        self.quiz_gap((9 if exam else 6) * z)
+        table = self.quiz_table([self.text_w - left], left)
+        sides = self.quiz_edges(("top", "left", "bottom", "right"), (0.7 if exam else 0.8) * z, rule)
+        shape = f"<w:tcBorders>{sides}</w:tcBorders>" + self.quiz_pad(3 * z, 6 * z, 3 * z, 6 * z)
+        with self.quiz_cell(self.quiz_row(table, height), self.text_w - left, shape):
+            self.para()
+        self.put_block(table)
+        self.pending_space = 2 * z if exam else None
 
     def list_block(self, el, steps=False):
         kinds = {}
@@ -2490,41 +2856,38 @@ class Writer:
         mm = 72 / 25.4
         rows = [[], [], []]
         fills = [None, None, None]
+        scale = self.cover_scale(el)
         if "cover-ib" in cls:
             align = "center"
+            head = self.heading_look()[1]
+            ruled = self.cfg.get("heading-style", "rule").strip().lower() == "rule"
             subject = el.find(".//div[@class='ib-subject']")
             category = subject.find(".//span[@class='ib-category']") if subject is not None else None
             if category is not None:
                 self.drop(category)
             if self.has_text(subject):
-                size = 13 * z
+                size = 12.5 * z
                 rows[0].append(
                     (
                         subject,
-                        {"size": size, "bold": True, "caps": True, "tracking": size * 0.08},
-                        {"line": size * 1.5, "before": 14 * mm * z},
+                        {"size": size, "bold": True, "caps": True, "tracking": size * 0.12, "font": self.hfont},
+                        {"line": size * 1.5},
                     )
                 )
             if self.has_text(category):
-                rows[0].append((category, {"size": 11 * z, "color": MUTE}, {"before": 3}))
+                rows[0].append((category, {"size": 11 * z, "color": MUTE}, {"before": 4 * z}))
             title = el.find(".//div[@class='ib-title']")
             if self.has_text(title):
-                size = 22 * z
-                rows[1].append(
-                    (
-                        title,
-                        {"size": size, "bold": True},
-                        {"line": size * 1.3, "after": 16 * z, **self.balance(title, size, 0.55)},
-                    )
-                )
+                size = 24 * z * scale
+                look = {"size": size, "bold": head.get("bold", False), "font": self.hfont, "color": head.get("color", INK)}
+                rows[1].append((title, look, {"line": size * 1.26, "after": 15 * z, **self.balance(title, size, 0.55)}))
             label = el.find(".//div[@class='ib-label']")
             if self.has_text(label):
-                size = 10 * z
-                side = self.text_w * 0.27
-                look = {"size": size, "bold": True, "caps": True, "color": MUTE, "tracking": size * 0.14}
-                rows[1].append(
-                    (label, look, {"before": 18 * z, "borders": {"top": (1, RULE, 16)}, "left": side, "right": side})
-                )
+                size = 9.5 * z
+                side = self.text_w * 0.3
+                look = {"size": size, "bold": True, "caps": True, "color": MUTE, "tracking": size * 0.16}
+                edge = {"borders": {"top": (1, RULE, 17)}} if ruled else {}
+                rows[1].append((label, look, {"before": (17 if ruled else 34) * z, **edge, "left": side, "right": side}))
             question = el.find(".//p[@class='ib-question']")
             if self.has_text(question):
                 size = 14 * z
@@ -2532,12 +2895,12 @@ class Writer:
                     (
                         question,
                         {"size": size, "italic": True},
-                        {"before": 10 * z, "line": size * 1.6, **self.balance(question, size, 0.47)},
+                        {"before": 9 * z, "line": size * 1.6, **self.balance(question, size, 0.47)},
                     )
                 )
             foot = el.find(".//div[@class='ib-foot']")
             if self.has_text(foot):
-                rows[2].append((foot, {"size": 12 * z}, {"line": 12 * z * 1.6, "after": 6 * mm * z}))
+                rows[2].append((foot, {"size": 12 * z}, {"line": 12 * z * 1.6}))
         else:
             look = css(el)
             style = next(
@@ -2557,17 +2920,24 @@ class Writer:
                 rows[0].append(
                     (
                         kicker,
-                        {"size": 11, "bold": True, "caps": True, "tracking": 11 * 0.16, "color": light.get(0, colour_)},
-                        {"before": 8 * mm, "line": 15},
+                        {
+                            "size": 10.5,
+                            "bold": True,
+                            "caps": True,
+                            "tracking": 10.5 * 0.16,
+                            "color": light.get(0, colour_),
+                            "font": self.hfont,
+                        },
+                        {"line": 15},
                     )
                 )
             title = el.find(".//div[@class='cv-title']")
-            size = {"formal": 25, "modern": 34, "minimal": 38, "banner": 34, "image": 38}.get(style, 30)
+            size = {"formal": 26, "modern": 34, "minimal": 38, "banner": 34, "image": 38}.get(style, 30) * scale
             middle = {}
             if style == "modern":
-                middle = {"borders": {"left": (6, tone, 22)}, "left": 8 * mm + 6}
+                middle = {"borders": {"left": (4, tone, 22)}, "left": 8 * mm + 4}
             if style == "formal":
-                middle = {"borders": {"top": (1.4, RULE, 31), "bottom": (1.4, RULE, 31)}}
+                middle = {"borders": {"top": (1.3, RULE, 31), "bottom": (1.3, RULE, 31)}}
             if self.has_text(title):
                 fmt = {"size": size, "bold": style != "minimal", "font": self.hfont, "color": light.get(1, INK)}
                 rows[1].append((title, fmt, {"line": size * 1.18, **middle}))
@@ -2594,7 +2964,7 @@ class Writer:
                     (
                         "pair",
                         pair,
-                        {**(first if index == 0 else {}), "before": 10 if index else 0, "tint": light.get(2)},
+                        {**(first if index == 0 else {}), "before": 12 if index else 0, "tint": light.get(2)},
                     )
                 )
             foot = el.find(".//div[@class='cv-foot']")
@@ -2602,13 +2972,10 @@ class Writer:
                 rows[2].append(
                     (
                         foot,
-                        {"size": 11, "color": light.get(2, MUTE)},
-                        {"line": 11 * 1.6, "before": 14, **(first if not items else {})},
+                        {"size": 10.5, "color": light.get(2, MUTE)},
+                        {"line": 10.5 * 1.6, "before": 16, **(first if not items else {})},
                     )
                 )
-            if rows[2]:
-                last = rows[2][-1]
-                rows[2][-1] = (last[0], last[1], {**last[2], "after": 4 * mm})
         height = self.body_h - 30
         needs = [sum(self.estimate(spec) for spec in row) for row in rows]
         heights = [needs[0], max(needs[1], height - needs[0] - needs[2]), needs[2]]
@@ -2655,10 +3022,16 @@ class Writer:
     def has_text(self, el):
         return el is not None and bool("".join(el.itertext()).strip())
 
+    def cover_scale(self, el):
+        try:
+            return max(0.5, min(1.0, float(css(el).get("--ts", 1))))
+        except ValueError:
+            return 1.0
+
     def estimate(self, spec):
         item, fmt, options = spec
         if isinstance(item, str):
-            return 8.2 * 1.6 + 12 * 1.35 + (options.get("before") or 0) + 24 * bool(options.get("borders"))
+            return 8 * 1.6 + 11.5 * 1.35 + (options.get("before") or 0) + 24 * bool(options.get("borders"))
         size = fmt.get("size", 12)
         width = self.text_w - (options.get("left") or 0) - (options.get("right") or 0)
         text = re.sub(r"\s+", " ", "".join(item.itertext())).strip()
@@ -2677,8 +3050,8 @@ class Writer:
             tabs = [("left", half_w + 12, "none")]
         borders = options.get("borders")
         for row, look in (
-            (0, {"size": 8.2, "bold": True, "caps": True, "tracking": 8.2 * 0.14, "color": tint or MUTE}),
-            (1, {"size": 12, "color": tint or INK}),
+            (0, {"size": 8, "bold": True, "caps": True, "tracking": 8 * 0.14, "color": tint or MUTE}),
+            (1, {"size": 11.5, "color": tint or INK}),
         ):
             paragraph = self.para(
                 jc="left",

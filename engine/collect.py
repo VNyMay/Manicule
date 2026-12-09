@@ -176,7 +176,7 @@ def build(files):
             groups["OTHER FILES"].append(f"file_{counters['file']}: {path.resolve()}")
 
     out = [
-        "FILES FOR MY ESSAY (made by Manicule, \"List my files\")",
+        "FILES FOR MY DOCUMENT (made by Manicule, \"List my files\")",
         "These are the exact paths on my computer. Use them as they are.",
         "",
     ]

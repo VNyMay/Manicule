@@ -1,0 +1,83 @@
+.qa { margin: 4pt 0 14pt; --qa: var(--accent); --qa-hi: #fff3a3; --qa-cols: 1; --qa-rule: #8a8a84; }
+.qa-head { margin: 0 0 14pt; break-inside: avoid; break-after: avoid; }
+.qa-top { display: flex; gap: 16pt; align-items: stretch; justify-content: space-between; padding: 0 0 9pt; border-bottom: 1.6pt solid var(--qa); }
+.qa-words { min-width: 0; align-self: flex-end; text-align: left; }
+.qa-title { font-size: 1.55em; font-weight: 700; line-height: 1.2; color: var(--qa); }
+.qa-sub, .qa-time { display: inline; color: var(--mute); line-height: 1.5; }
+.qa-sub + .qa-time::before { content: " · "; }
+.qa-max { flex: none; display: grid; grid-template-rows: minmax(21pt, 1fr) auto; width: 42pt; border: 1pt solid var(--qa); border-radius: 5pt; }
+.qa-max i { border-bottom: 1pt solid var(--qa); }
+.qa-max b { padding: 1.5pt 0 2pt; font-weight: 700; line-height: 1.3; text-align: center; font-variant-numeric: tabular-nums; }
+.qa-fields { display: flex; flex-wrap: wrap; gap: 8pt 20pt; margin: 12pt 0 0; }
+.qa-fields span { flex: 1 1 110pt; display: flex; gap: 6pt; align-items: baseline; }
+.qa-fields em { flex: none; font-style: normal; color: var(--mute); }
+.qa-fields i { flex: 1; min-width: 40pt; height: 11pt; border-bottom: 0.6pt solid var(--qa-rule); }
+.qa-fields:first-child { margin-top: 0; }
+.qa-intro { margin: 0 0 11pt; text-align: left; line-height: 1.5; }
+.qa-intro p { margin: 0 0 3pt; text-indent: 0; }
+.qa-intro ul { margin: 2pt 0 3pt; padding-left: 15pt; }
+.qa-intro li { margin: 0 0 1.5pt; }
+.qa-part { margin: 15pt 0 7pt; font-size: 1.12em; font-weight: 700; text-align: left; color: var(--qa); break-after: avoid; }
+.qa-part:first-child, .qa-head + .qa-part { margin-top: 0; }
+.qa-q { display: grid; grid-template-columns: 1.9em minmax(0, 1fr) auto; align-items: baseline; margin: 0 0 11pt; }
+.qa-q:not(.stem) { break-inside: avoid; }
+.qa-q:last-child { margin-bottom: 0; }
+.qa-q .qa-q { grid-column: 2 / 4; margin: 6pt 0 0; }
+.qa-q > .qa-n + .qa-q { margin-top: 0; }
+.qa-q.d2 { grid-template-columns: 2.2em minmax(0, 1fr) auto; }
+.qa-n { font-weight: 700; line-height: 1.5; color: var(--qa); font-variant-numeric: tabular-nums; }
+.qa-q .qa-q > .qa-n { font-weight: 600; }
+.qa-ask { font-weight: 600; text-align: left; line-height: 1.5; break-after: avoid; }
+.qa-ask p { margin: 0 0 5pt; text-indent: 0; }
+.qa-ask p:last-child { margin: 0; }
+.qa-q.stem > .qa-ask, .qa-q .qa-q > .qa-ask { font-weight: 400; }
+.qa-worth { padding-left: 12pt; font-size: 0.9em; line-height: 1.5; color: var(--mute); white-space: nowrap; }
+.qa-picks { grid-column: 2 / 4; display: grid; grid-template-columns: repeat(var(--qa-cols), minmax(0, 1fr)); gap: 2pt 14pt; list-style: none; margin: 4pt 0 0 -5pt; padding: 0; }
+.qa-picks li { justify-self: start; display: flex; gap: 6pt; align-items: baseline; margin: 0; padding: 1.5pt 7pt 1.5pt 5pt; border-radius: 4pt; text-align: left; line-height: 1.45; break-inside: avoid; }
+.qa-dot { position: relative; top: 0.8pt; flex: none; width: 8pt; height: 8pt; box-sizing: border-box; border: 0.9pt solid var(--ink); border-radius: 50%; }
+.qa-picks.many .qa-dot { border-radius: 1.6pt; }
+.qa-let { flex: none; font-weight: 600; }
+.qa-let:empty { display: none; }
+.qa-picks .on { background: var(--qa-hi); }
+.qa-picks .on .qa-dot { border-color: var(--qa); }
+.qa-picks:not(.many) .on .qa-dot::after { content: ""; position: absolute; inset: 1.5pt; border-radius: 50%; background: var(--qa); }
+.qa-picks.many .on .qa-dot { background: var(--qa); }
+.qa-picks.many .on .qa-dot::after { content: ""; position: absolute; left: 2pt; top: 0.2pt; width: 2pt; height: 4.4pt; border: solid #fff; border-width: 0 1.1pt 1.1pt 0; transform: rotate(45deg); }
+.qa-written { grid-column: 2 / 4; margin: 4pt 0 0; padding: 1pt 0 1pt 9pt; border-left: 2pt solid var(--qa); text-align: left; line-height: 1.55; }
+.qa-lines { grid-column: 2 / 4; margin: 0; }
+.qa-lines i { display: block; height: 19pt; border-bottom: 0.6pt solid var(--qa-rule); }
+.qa-box { grid-column: 2 / 4; height: calc(var(--n) * 19pt); margin: 6pt 0 0; box-sizing: border-box; border: 0.8pt solid var(--qa-rule); border-radius: 4pt; }
+.qa-total { margin: 4pt 0 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+
+.qa.exam { --qa: var(--ink); --qa-rule: #55554f; }
+.qa.exam .qa-top { border-bottom-width: 1.1pt; }
+.qa.exam .qa-top { padding-bottom: 5pt; }
+.qa.exam .qa-title { font-size: 1.22em; line-height: 1.3; }
+.qa.exam .qa-sub { font-size: 1.22em; font-weight: 700; line-height: 1.3; }
+.qa.exam .qa-time { margin-top: 9pt; }
+.qa.exam .qa-words { align-self: stretch; }
+.qa.exam .qa-max { align-self: flex-start; min-height: 40pt; }
+.qa.exam .qa-sub, .qa.exam .qa-time { display: block; color: var(--ink); }
+.qa.exam .qa-sub + .qa-time::before { content: none; }
+.qa.exam .qa-fields em { color: var(--ink); }
+.qa.exam .qa-max { border-radius: 0; border-width: 0.9pt; }
+.qa.exam .qa-max i { border-bottom-width: 0.9pt; }
+.qa.exam .qa-part { margin: 18pt 0 9pt; font-size: 1.12em; text-align: center; }
+.qa.exam .qa-q { grid-template-columns: 2.1em minmax(0, 1fr) auto; margin-bottom: 17pt; }
+.qa.exam .qa-q .qa-q { margin: 9pt 0 0; }
+.qa.exam .qa-q > .qa-n + .qa-q { margin-top: 0; }
+.qa.exam .qa-q.d1, .qa.exam .qa-q.d2 { grid-template-columns: 2.4em minmax(0, 1fr) auto; }
+.qa.exam .qa-q .qa-q > .qa-n { font-weight: 400; }
+.qa.exam .qa-ask { font-weight: 400; }
+.qa.exam .qa-worth { align-self: end; font-size: 1em; color: var(--ink); }
+.qa.exam .qa-picks .on { background: none; padding-left: 5pt; }
+.qa.exam .qa-picks { margin: 5pt 0 0 -5pt; gap: 3pt 14pt; }
+.qa.exam .qa-picks:not(.many) .qa-dot { display: none; }
+.qa.exam .qa-let { font-weight: 400; min-width: 1.3em; }
+.qa.exam .qa-picks .on, .qa.exam .qa-picks .on .qa-let { font-weight: 700; }
+.qa.exam .qa-lines { grid-column: 1 / 4; margin: 9pt 0 2pt; padding: 5pt 22pt 15pt; border: 0.7pt solid var(--qa-rule); }
+.qa.exam .qa-q.d1 > :is(.qa-lines, .qa-box) { margin-left: -2.1em; }
+.qa.exam .qa-q.d2 > :is(.qa-lines, .qa-box) { margin-left: -4.5em; }
+.qa.exam .qa-lines i { height: 20pt; border-bottom: 1pt dotted var(--qa-rule); }
+.qa.exam .qa-box { grid-column: 1 / 4; border-color: var(--qa-rule); border-width: 0.7pt; border-radius: 0; margin: 9pt 0 2pt; }
+.qa.exam .qa-total { display: none; }

@@ -136,7 +136,7 @@ def pack(essay_path, out_path):
     essay_sha = sha(raw)
     paths = sidecars(essay)
     known = record.events(record.read(paths["record.jsonl"]))
-    record.append(essay, {"kind": "milestone", "words": known[-1].get("words", 0) if known else 0, "delta": 0, "detail": {"sealed": essay_sha}})
+    record.append(essay, {"kind": "milestone", "words": known[-1].get("words", 0) if known else 0, "delta": 0, "detail": {"sealed": essay_sha, "text": text}})
     log = paths["record.jsonl"].read_bytes()
     state = record.check(log.decode("utf-8"))
     board = paths["board.json"].read_bytes() if paths["board.json"].is_file() else dumps(BOARD)
@@ -183,7 +183,7 @@ def safe(name):
 
 
 def clean_stem(stem):
-    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", stem).strip(" .") or "Essay"
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", stem).strip(" .") or "Document"
 
 
 def destination(name, stem):
@@ -293,7 +293,7 @@ def verify(eb_path):
             final = record.events(text)[-1:] if text else []
             detail = final[0].get("detail") if final else None
             if essay_sha != seal.get("essay_sha256"):
-                reasons.append("The essay was edited after it was sealed")
+                reasons.append("The document was edited after it was sealed")
             elif not isinstance(detail, dict) or detail.get("sealed") != essay_sha:
                 reasons.append("The seal is not the last entry in the writing record")
         sealed = seal.get("files") if isinstance(seal.get("files"), dict) else None

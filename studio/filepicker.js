@@ -33,8 +33,8 @@ const FP = {
 const FP_GROUPS = [
   ['Images', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'tif', 'tiff', 'ico']],
   ['Data', ['csv', 'tsv', 'xlsx', 'xlsm', 'json', 'geojson']],
-  ['Essays', ['txt', 'manicule', 'eb']],
-  ['Documents', ['pdf', 'docx']],
+  ['Documents', ['txt', 'manicule', 'eb']],
+  ['PDF and Word', ['pdf', 'docx']],
 ];
 
 const FP_MIME = {

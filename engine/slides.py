@@ -496,7 +496,7 @@ def plan_deck(essay, density):
         notes = [plain(p) for p in part["notes"]]
         visual = part["visual"]
         if visual:
-            notes.append(f"Visual: {visual['caption']}" if visual["caption"] else "Visual from the essay.")
+            notes.append(f"Visual: {visual['caption']}" if visual["caption"] else "Visual from the document.")
         if part["role"] in {"intro", "conclusion"}:
             statement = key_sentence(part["paragraphs"], 8 if part["role"] == "conclusion" else 6)
             extra = []
@@ -780,8 +780,8 @@ def build_slides(essay_path, out_pdf, theme="midnight", density="balanced"):
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description="Turn an essay into a slide deck PDF.")
-    parser.add_argument("essay")
+    parser = argparse.ArgumentParser(description="Turn a document into a slide deck PDF.")
+    parser.add_argument("essay", metavar="document")
     parser.add_argument("output", nargs="?")
     parser.add_argument("--theme", default="midnight", choices=sorted(THEMES))
     parser.add_argument("--density", default="balanced", choices=list(DENSITIES))

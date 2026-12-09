@@ -1501,3 +1501,8 @@ html.kbd .srcs-cut:focus-visible {
   border-width: 2px;
   border-color: #000;
 }
+
+.panel-body:has(.srcs-form-foot),
+.sview-side-in:has(.srcs-form-foot) {
+  scroll-padding-bottom: 68px;
+}

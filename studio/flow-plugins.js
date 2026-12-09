@@ -337,6 +337,7 @@ function flowExtensions() {
     FlowNotes(),
     FlowPages(),
     FlowSwipe(),
+    FlowSmart(),
     TT.Placeholder.configure({
       placeholder: ({ node, editor }) => {
         if (node.type.name === 'heading') return 'Heading';

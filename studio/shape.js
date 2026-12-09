@@ -11,7 +11,7 @@ Object.assign(ICON_SET, {
 });
 
 const SHAPE_FORMATS = [
-  { id: 'pdf', label: 'Essay', icon: 'shapePdf' },
+  { id: 'pdf', label: 'Document', icon: 'shapePdf' },
   { id: 'docx', label: 'Word', icon: 'shapeWord' },
   { id: 'slides', label: 'Slides', icon: 'shapeSlides' },
   { id: 'poster', label: 'Poster', icon: 'shapePoster', note: 'A3 · one page', soon: true },

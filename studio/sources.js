@@ -1150,7 +1150,7 @@ function srcDelete(model, key, card, list) {
     }
   }, () => card.remove());
   const cited = new RegExp(`@${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(String(S.source));
-  toast(cited ? 'Source deleted. It is still cited in your essay.' : 'Source deleted', false, [
+  toast(cited ? 'Source deleted. It is still cited in your document.' : 'Source deleted', false, [
     {
       label: 'Undo',
       run: () => {
@@ -1358,7 +1358,7 @@ function srcPeekUses(key) {
     let section = '';
     FLOW.editor.state.doc.descendants((node, pos) => {
       if (node.type.name === 'heading') section = node.textContent.trim();
-      if (node.type.name === 'chip' && node.attrs.kind === 'cite' && new RegExp(`@${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(node.attrs.src)) out.push({ kind: 'essay', pos, label: section || 'Your essay' });
+      if (node.type.name === 'chip' && node.attrs.kind === 'cite' && new RegExp(`@${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(node.attrs.src)) out.push({ kind: 'essay', pos, label: section || 'Your document' });
       return true;
     });
   }
@@ -1875,7 +1875,7 @@ function openSourcePeek(key, from = null) {
       waiting = null;
       if (seq === PEEK.seq) srcViewSwap(paper, [srcViewSkeleton()]);
     }, 90);
-    const reply = S.path ? await api('/api/source_view', { path: S.path, fields: raw, refresh }).catch(() => ({ error: 'No connection' })) : { error: 'Open an essay first' };
+    const reply = S.path ? await api('/api/source_view', { path: S.path, fields: raw, refresh }).catch(() => ({ error: 'No connection' })) : { error: 'Open a document first' };
     if (seq !== PEEK.seq) return;
     if (waiting) clearTimeout(waiting);
     paper.dataset.cached = reply && reply.cached ? '1' : '0';

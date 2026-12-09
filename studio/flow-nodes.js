@@ -1,3 +1,5 @@
+const FLOW_OWN_MARKS = new Set(['sup', 'sub', 'underline', 'strike', 'bold', 'italic']);
+
 const FlowFmt = () => TT.Mark.create({
   name: 'fmt',
   excludes: '',
@@ -9,7 +11,7 @@ const FlowFmt = () => TT.Mark.create({
       tag: 'span.fmt',
       getAttrs: (el) => {
         const all = attrList(el.dataset.attrs || '');
-        const kept = all.filter((item) => item.flag !== 'sup' && item.flag !== 'sub');
+        const kept = all.filter((item) => !FLOW_OWN_MARKS.has(item.flag));
         if (all.length && !kept.length) return false;
         return { attrs: kept.length === all.length ? el.dataset.attrs || '' : attrString(kept) };
       },

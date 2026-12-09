@@ -126,7 +126,7 @@ else
 [Desktop Entry]
 Type=Application
 Name=Manicule
-Comment=Write essays on real pages and export a PDF
+Comment=Write on real pages and export a PDF
 Exec="$ROOT/launcher/start.sh" %f
 Icon=$ROOT/studio/icon.png
 Terminal=false

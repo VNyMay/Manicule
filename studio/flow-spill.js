@@ -242,7 +242,7 @@ function flowSpill() {
 
 function flowSpillFollow() {
   const view = FLOW.editor.view;
-  if (!view.hasFocus() || !view.state.selection.empty) return;
+  if (FLOW.resuming || !view.hasFocus() || !view.state.selection.empty) return;
   const scroll = $('#scroll');
   if (!scroll) return;
   let caret = null;
@@ -252,6 +252,7 @@ function flowSpillFollow() {
     return;
   }
   const box = scroll.getBoundingClientRect();
+  if (caret.top > box.bottom + box.height || caret.bottom < box.top - box.height) return;
   if (caret.bottom > box.bottom - 96) glideScroll(scroll, scroll.scrollTop + caret.top - box.top - box.height * 0.55);
   else if (caret.top < box.top + 72) glideScroll(scroll, scroll.scrollTop + caret.top - box.top - box.height * 0.4);
 }

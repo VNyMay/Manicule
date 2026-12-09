@@ -65,10 +65,20 @@ function flowFixNested(source) {
   while (before !== text) {
     before = text;
     text = text
-      .replace(/\[\[([^[\]\\\n]*)\]\{(sup|sub)\}\]\{\2\}/g, '[$1]{$2}')
-      .replace(/\[\[\\\[([^[\]\\\n]*)\]\{(sup|sub)\}\]\{\2\}\\\]\{\2\}/g, '[$1]{$2}');
+      .replace(/\[\[([^[\]\\\n]*)\]\{(sup|sub|underline|strike|bold|italic)\}\]\{\2\}/g, '[$1]{$2}')
+      .replace(/\[\[\\\[([^[\]\\\n]*)\]\{(sup|sub|underline|strike|bold|italic)\}\]\{\2\}\\\]\{\2\}/g, '[$1]{$2}')
+      .replace(FLOW_BROKEN_NEST, flowMendNest);
   }
   return text;
+}
+
+const FLOW_STYLE_LIST = /^\s*(?:[A-Za-z][\w-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"']+))?\s*)+$/;
+const FLOW_BROKEN_NEST = /\[((?:\\\[)+)([^[\]\\\n]*)\]\{([^{}\n]*)\}((?:\\\]\{[^{}\n]*\})+)/g;
+
+function flowMendNest(whole, opens, inner, first, tails) {
+  const outer = tails.split('\\]').slice(1);
+  if (outer.length !== opens.length / 2 || ![`{${first}}`, ...outer].every((item) => FLOW_STYLE_LIST.test(item.slice(1, -1)))) return whole;
+  return `${'['.repeat(outer.length)}[${inner}]{${first}}${outer.map((item) => `]${item}`).join('')}`;
 }
 
 function flowSplit(source) {

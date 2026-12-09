@@ -172,3 +172,7 @@
   padding-left: var(--spill-pad, 7px);
   padding-right: var(--spill-pad, 7px);
 }
+
+.panel-body:has(> .spill-wrap) {
+  scroll-padding-top: 56px;
+}

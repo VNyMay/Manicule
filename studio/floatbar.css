@@ -339,6 +339,18 @@ html.flow-mode:not(.focus-mode) #scroll {
     var(--surface);
 }
 
+.fdot.add {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.fdot.add:hover {
+  color: var(--text);
+}
+
 @keyframes fdot-in {
   from {
     opacity: 0;

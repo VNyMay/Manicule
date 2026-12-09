@@ -19,7 +19,7 @@ async function storageLine() {
   const best = info.options.find((item) => item.kind !== 'local');
   line.hidden = false;
   line.className = `storage-line ${info.cloud ? 'safe' : best ? 'nudge' : 'plain'}`;
-  const text = info.cloud ? `Your essays are backed up in <b>${info.service}</b>` : 'Your essays are saved only on this computer';
+  const text = info.cloud ? `Your documents are backed up in <b>${info.service}</b>` : 'Your documents are saved only on this computer';
   line.replaceChildren(
     h('span', { class: 'storage-icon', html: icon(info.cloud ? 'cloud' : 'laptop', 16) }),
     h('span', { class: 'storage-text', html: text }),
@@ -42,7 +42,7 @@ function storageSheet(preferred) {
   if (!options.some((item) => item.path === info.current)) options.unshift({ kind: info.cloud || 'other', name: info.service || 'Current folder', path: info.current, exists: true });
   const list = h('div', { class: 'storage-list' });
   const move = h('input', { type: 'checkbox', checked: true });
-  const moveRow = h('label', { class: 'storage-move' }, move, h('span', { text: `Move my ${info.count} ${info.count === 1 ? 'essay' : 'essays'} there too` }));
+  const moveRow = h('label', { class: 'storage-move' }, move, h('span', { text: `Move my ${info.count} ${info.count === 1 ? 'document' : 'documents'} there too` }));
   const go = h('button', { type: 'button', class: 'pill solid', text: 'Use this folder' });
   const paint = () => {
     list.replaceChildren(
@@ -64,7 +64,7 @@ function storageSheet(preferred) {
     if (typeof chooseFiles === 'function') {
       const other = h('button', { type: 'button', class: 'storage-option other' }, h('span', { class: 'storage-option-icon', html: icon('folder', 20) }), h('span', { class: 'storage-option-main' }, h('b', { text: 'Choose another folder…' }), h('span', { text: 'Any folder, for example a USB stick' })));
       other.addEventListener('click', async () => {
-        const [chosen] = (await chooseFiles({ folder: true, title: 'Where your essays live', purpose: 'storage' })) || [];
+        const [chosen] = (await chooseFiles({ folder: true, title: 'Where your documents live', purpose: 'storage' })) || [];
         const folder = chosen && chosen.path;
         if (!folder) return;
         options.push({ kind: 'other', name: folder.split(/[\\/]/).pop() || folder, path: folder, exists: true });
@@ -89,7 +89,7 @@ function storageSheet(preferred) {
     }
     storageClose();
     STORE.info = answer;
-    toast(answer.cloud ? `Your essays are now backed up in ${answer.service}` : 'Your essays are now saved in the new folder');
+    toast(answer.cloud ? `Your documents are now backed up in ${answer.service}` : 'Your documents are now saved in the new folder');
     const state = await (await fetch('/api/state')).json();
     if (!state.open) showStart(state);
   });
@@ -98,7 +98,7 @@ function storageSheet(preferred) {
   const card = h(
     'div',
     { class: 'keys-card storage-card' },
-    h('div', { class: 'keys-head' }, h('span', { text: 'Where your essays are saved' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: storageClose })),
+    h('div', { class: 'keys-head' }, h('span', { text: 'Where your documents are saved' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: storageClose })),
     h('p', { class: 'storage-lead', text: 'A backed-up folder keeps them safe.' }),
     list,
     moveRow,
@@ -142,7 +142,7 @@ function conflictAsk() {
     savedSource = S.source;
     done();
     const copy = answer.copy;
-    toast(copy ? `Saved both. The other version is the essay “${copy}”.` : 'Saved.', false, copy ? [{ label: 'Open it', run: () => openPath(`${conflictFolder()}${copy}.txt`) }] : []);
+    toast(copy ? `Saved both. The other version is the document “${copy}”.` : 'Saved.', false, copy ? [{ label: 'Open it', run: () => openPath(`${conflictFolder()}${copy}.txt`) }] : []);
   });
   theirs.addEventListener('click', async () => {
     await api('/api/resolve', { mode: 'theirs', source: S.source }).catch(() => ({}));
@@ -156,10 +156,10 @@ function conflictAsk() {
     h(
       'div',
       { class: 'keys-card storage-card' },
-      h('div', { class: 'keys-head' }, h('span', { text: 'This essay was changed somewhere else' })),
+      h('div', { class: 'keys-head' }, h('span', { text: 'This document was changed somewhere else' })),
       h('p', { class: 'storage-lead', text: 'While it was open here, it was also edited somewhere else, for example on another computer through OneDrive. Nothing has been lost.' }),
       h('div', { class: 'conflict-choices' },
-        h('div', {}, h('b', { text: 'Keep both' }), h('span', { text: 'Your version stays here. The other version is saved next to it as its own essay.' })),
+        h('div', {}, h('b', { text: 'Keep both' }), h('span', { text: 'Your version stays here. The other version is saved next to it as its own document.' })),
         h('div', {}, h('b', { text: 'Use the other version' }), h('span', { text: 'Your version is kept in Saved versions, so you can bring it back.' })),
       ),
       h('div', { class: 'storage-foot' }, theirs, both),

@@ -140,7 +140,7 @@ function flowFxMenu(anchor) {
       if (key === 'bg') flowSetFmt('highlight', '');
     });
     row.append(none);
-    list.forEach((value) => {
+    [...list, ...(typeof floatbarOwn === 'function' ? floatbarOwn(key) : [])].forEach((value) => {
       const swatch = h('button', { type: 'button', class: 'swatch', title: value });
       swatch.style.background = value;
       swatch.addEventListener('mousedown', (event) => {
@@ -196,14 +196,22 @@ function flowPaintBar() {
   const type = flowBlockType();
   const style = FLOW_STYLES.find((item) => item.value === type);
   const styleBtn = FLOW.bar.querySelector('.fpick.style');
-  styleBtn.innerHTML = `<span>${style ? style.label : 'Text'}</span>${icon('chevron', 14)}`;
+  const styleName = style ? style.label : 'Text';
+  if (styleBtn.dataset.shown !== styleName) {
+    styleBtn.dataset.shown = styleName;
+    styleBtn.innerHTML = `<span>${styleName}</span>${icon('chevron', 14)}`;
+  }
   const fmt = flowFmtAt();
   const size = (fmt.find((item) => item.key === 'size') || {}).value;
   const font = (fmt.find((item) => item.key === 'font') || {}).value;
   FLOW.bar.querySelector('.fpick.size').setValue(size || (S.settings && S.settings['font-size']) || '11');
   const fontBtn = FLOW.bar.querySelector('.fpick.font');
-  fontBtn.innerHTML = `<span>${font || (S.settings && S.settings.font) || 'Cambria'}</span>${icon('chevron', 14)}`;
-  fontBtn.firstChild.style.fontFamily = `"${font || (S.settings && S.settings.font) || 'Cambria'}"`;
+  const fontName = font || (S.settings && S.settings.font) || 'Cambria';
+  if (fontBtn.dataset.shown !== fontName) {
+    fontBtn.dataset.shown = fontName;
+    fontBtn.innerHTML = `<span>${fontName}</span>${icon('chevron', 14)}`;
+    fontBtn.firstChild.style.fontFamily = `"${fontName}"`;
+  }
   const color = (fmt.find((item) => item.key === 'color') || {}).value;
   if (fxBtn) fxBtn.style.setProperty('--swatch', color || 'currentColor');
 }

@@ -62,6 +62,7 @@ function ctxEditor(event) {
     { label: 'Paste', run: ctxPaste },
     picked && typeof flowNoteAdd === 'function' && { label: 'Comment', run: () => flowNoteAdd() },
     picked && typeof flowLinkPop === 'function' && { label: 'Link', run: () => flowLinkPop(flowCaretAnchor()) },
+    picked && typeof quizCanConvert === 'function' && quizCanConvert() && { label: 'Turn into questions', run: () => quizFromSelection() },
   ];
 }
 

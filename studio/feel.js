@@ -76,7 +76,7 @@ const FEEL_TILT = { '#think .tk-card': [2.5, 2], '#proof .pf-card': [2, 1.6] };
 const FEEL_QUIET = '#pages, .ProseMirror, [contenteditable="true"], [contenteditable="plaintext-only"], input, textarea, select, .tk-editing';
 
 function feelCalm() {
-  return FEEL.calm.matches || document.documentElement.dataset.theme === 'contrast';
+  return FEEL.calm.matches || tierLite() || document.documentElement.dataset.theme === 'contrast';
 }
 
 function feelScale(el) {

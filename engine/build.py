@@ -174,7 +174,7 @@ def body_words(src):
         r"<span class=\"mk\">[^<]*</span>",
         r"<!--[\s\S]*?-->",
         r"\((?:[A-Za-z][^()]*?,\s*(?:\d{4}|n\.d\.)(?:;\s*)?)+\)",
-        r"\([A-Z][\w.&' -]*? \d+(?:[–-]\d+)?\)",
+        r"\([A-Z][\w.&'’ -]*? \d+(?:[–—-]\d+)?\)",
         r"<[^>]+>",
     ]:
         body = re.sub(pattern, " ", body)
@@ -230,22 +230,27 @@ def settings_css(cfg, font):
             "h1,h2{font-weight:400;border-bottom:0;padding-bottom:0;text-decoration:underline;"
             "text-decoration-thickness:0.7pt;text-underline-offset:3.5pt}"
             f"h1{{font-size:{17 / zoom:.2f}pt;margin-bottom:14pt}}h2{{font-size:{14 / zoom:.2f}pt}}"
+            ":root{--head-w:400;--cover-rule:0pt;--cover-pad:4pt}"
         )
     elif style == "plain":
-        rules.append(f"h1,h2{{border-bottom:0;padding-bottom:0}}h1{{font-size:{17 / zoom:.2f}pt;margin-bottom:12pt}}")
+        rules.append(
+            f"h1,h2{{border-bottom:0;padding-bottom:0}}h1{{font-size:{17 / zoom:.2f}pt;margin-bottom:12pt}}"
+            ":root{--cover-rule:0pt;--cover-pad:4pt}"
+        )
     elif style == "accent":  # bold headings in the accent colour, no rules: the clean modern look
         rules.append(
             "h1,h2,h3{color:var(--accent)}"
             f"h1{{border-bottom:0;padding-bottom:0;margin:20pt 0 6pt;font-size:{15 / zoom:.2f}pt;line-height:1.3}}"
             f"h2{{margin:14pt 0 4pt;font-size:{12.5 / zoom:.2f}pt}}h3{{margin:10pt 0 2pt}}"
             "section.sec.flow{margin-top:0}"
+            ":root{--head:var(--accent);--cover-rule:0pt;--cover-pad:4pt}"
         )
     if cfg.get("heading-size", "").strip():
         heading = number("heading-size", 15)
         rules.append(f"h1{{font-size:{heading / zoom:.2f}pt}}h2{{font-size:{heading * 0.85 / zoom:.2f}pt}}")
     colour = cfg.get("heading-color", "").strip()
     if re.fullmatch(r"#[0-9a-fA-F]{3,8}|[a-zA-Z]+", colour or "-"):
-        rules.append(f"h1,h2,h3{{color:{colour}}}")
+        rules.append(f"h1,h2,h3{{color:{colour}}}:root{{--head:{colour}}}")
     if cfg.get("heading-align", "").strip().lower() in {"center", "centre", "right"}:
         rules.append(f"h1,h2{{text-align:{'right' if cfg['heading-align'].strip().lower() == 'right' else 'center'}}}")
     if cfg.get("heading-case", "").strip().lower() in {"upper", "caps", "uppercase"}:
@@ -256,7 +261,7 @@ def settings_css(cfg, font):
     if cfg.get("contents-depth", "").strip() == "1":
         rules.append(".toc a.l2{display:none}")
     if cfg.get("contents-numbers", "yes").strip().lower() in OFF:
-        rules.append(".toc:not(.lof) a .n{display:none}")
+        rules.append(".toc:not(.lof){--n1:0em;--n2:0em;--sub:1.6em}.toc:not(.lof) a .n{display:none}")
     if cfg.get("contents-dots", "yes").strip().lower() in OFF:
         rules.append(".toc .dots{visibility:hidden}")
     if cfg.get("caption-style", "bold").lower() == "italic":  # whole caption italic, like a Word document
@@ -562,16 +567,35 @@ def rebuild_page(doc, src, number, cuts, notes, margin):
             target = pymupdf.Rect(rect.x0, cursor, rect.x1, cursor + rect.height)
             fresh.show_pdf_page(target, only_inside(src, spot, rect, held), 0, clip=rect)
             cursor += rect.height
-    for link in page.get_links():
-        box = link["from"]
-        lift = band_shift(moves, (box.y0 + box.y1) / 2)
-        link["from"] = pymupdf.Rect(box.x0, box.y0 - lift, box.x1, box.y1 - lift)
-        link.pop("xref", None)
-        link.pop("id", None)
-        try:
-            fresh.insert_link(link)
-        except Exception:
-            continue
+    return moves
+
+
+def carry_links(doc, src, count, moved):
+    import pymupdf
+
+    for number in range(count):
+        page = doc[number]
+        for old in page.get_links():
+            page.delete_link(old)
+        for link in src[number].get_links():
+            box = link["from"]
+            lift = band_shift(moved[number], (box.y0 + box.y1) / 2) if number in moved else 0
+            spot = pymupdf.Rect(box.x0, box.y0 - lift, box.x1, box.y1 - lift)
+            if link.get("kind") == pymupdf.LINK_URI and link.get("uri"):
+                fresh = {"kind": pymupdf.LINK_URI, "from": spot, "uri": link["uri"]}
+            elif link.get("kind") in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED) and isinstance(link.get("page"), int) and 0 <= link["page"] < count:
+                goal = link["page"]
+                tall = src[goal].rect.height
+                to = link.get("to") or pymupdf.Point(0, tall)
+                down = tall - to.y
+                drop = band_shift(moved[goal], down) if goal in moved else 0
+                fresh = {"kind": pymupdf.LINK_GOTO, "from": spot, "page": goal, "to": pymupdf.Point(to.x, max(0, down - drop))}
+            else:
+                continue
+            try:
+                page.insert_link(fresh)
+            except Exception:
+                continue
 
 
 def place_footnotes(raw, output, cfg, bands):
@@ -588,11 +612,13 @@ def place_footnotes(raw, output, cfg, bands):
         for (page, rect), (_, serials) in zip(spots, bands):
             grouped.setdefault(page, []).append((rect, serials))
         with pymupdf.open() as doc:
+            moved = {}
             for number in range(start):
                 if number in grouped:
-                    rebuild_page(doc, src, number, grouped[number], notes, margin_of(cfg))
+                    moved[number] = rebuild_page(doc, src, number, grouped[number], notes, margin_of(cfg))
                 else:
-                    doc.insert_pdf(src, from_page=number, to_page=number)
+                    doc.insert_pdf(src, from_page=number, to_page=number, links=False)
+            carry_links(doc, src, start, moved)
             try:
                 doc.set_toc(src.get_toc(simple=False))
             except Exception:
@@ -791,6 +817,43 @@ def parts_of(value):
     return parts[:3]
 
 
+def clip_text(text, font, size, room):
+    if not text or font.text_length(text, fontsize=size) <= room:
+        return text
+    dots = "…" if font.has_glyph(0x2026) else "..."
+    words = text.split()
+    while len(words) > 1:
+        words.pop()
+        shown = " ".join(words).rstrip(",;:.") + dots
+        if font.text_length(shown, fontsize=size) <= room:
+            return shown
+    shown = text
+    while len(shown) > 1 and font.text_length(shown + dots, fontsize=size) > room:
+        shown = shown[:-1]
+    return shown.rstrip() + dots
+
+
+def fit_parts(parts, font, size, room, gap=18):
+    left, centre, right = parts
+    wide = {part: font.text_length(part, fontsize=size) for part in parts}
+    if centre:
+        centre = clip_text(centre, font, size, room if not (left or right) else room * 0.5)
+        side = max((room - font.text_length(centre, fontsize=size)) / 2 - gap, 0)
+        return [clip_text(left, font, size, side), centre, clip_text(right, font, size, side)]
+    if wide[left] + wide[right] + gap <= room:
+        return parts
+    share = (room - gap) / 2
+    if wide[left] <= share:
+        return [left, "", clip_text(right, font, size, room - gap - wide[left])]
+    if wide[right] <= share:
+        return [clip_text(left, font, size, room - gap - wide[right]), "", right]
+    return [clip_text(left, font, size, share), "", clip_text(right, font, size, share)]
+
+
+def furniture_y(page, margin):
+    return min(40, margin * 0.55), page.rect.height - min(34, margin * 0.48)
+
+
 def stamp(page, text, side, y, margin, font, font_file, size, color):
     if not text:
         return
@@ -862,18 +925,17 @@ def number_pages(
             page = doc[i]
             values["page"] = plan[i]["text"]
             values["section"] = next((t for p, t in reversed(sections) if p <= i), "")
-            for text, kind, y in (
-                (header, "header", min(40, margin * 0.55)),
-                (footer, "footer", page.rect.height - 34),
-            ):
+            top, bottom = furniture_y(page, margin)
+            room = page.rect.width - 2 * margin
+            for text, kind, y in ((header, "header", top), (footer, "footer", bottom)):
                 skip = i == shown_pages[0] and cfg.get(f"{kind}-on-first", "yes").lower() in OFF
                 if text and not skip:
-                    for side, part in zip(("left", "centre", "right"), parts_of(text)):
-                        shown = fill_tokens(part, values)
+                    parts = fit_parts([fill_tokens(part, values) for part in parts_of(text)], font, 9.5, room)
+                    for side, shown in zip(("left", "centre", "right"), parts):
                         stamp(page, shown, side, y, margin, font, font_file, 9.5, grey)
             if numbered and not footer:
                 shown = fill_tokens(pattern, {"n": plan[i]["text"], "pages": values["pages"]})
-                stamp(page, shown, "centre", page.rect.height - 34, margin, font, font_file, 10.5, (0.27, 0.27, 0.27))
+                stamp(page, shown, "centre", bottom, margin, font, font_file, 10.5, (0.27, 0.27, 0.27))
         if cfg.get("watermark", "").strip():
             for page in doc:
                 watermark(page, cfg["watermark"].strip(), font, font_file)
@@ -1215,12 +1277,12 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description="Turn a plain-text essay (or an HTML essay) into a print-ready PDF.")
-    parser.add_argument("essay", nargs="?", help="path to the essay .txt (or .html) file")
-    parser.add_argument("output", nargs="?", help="where to save the PDF (default: next to the essay)")
-    parser.add_argument("--check", action="store_true", help="only check the essay for mistakes; do not make the PDF")
+    parser = argparse.ArgumentParser(description="Turn a plain-text document (or an HTML document) into a print-ready PDF.")
+    parser.add_argument("essay", nargs="?", metavar="document", help="path to the document .txt (or .html) file")
+    parser.add_argument("output", nargs="?", help="where to save the PDF (default: next to the document)")
+    parser.add_argument("--check", action="store_true", help="only check the document for mistakes; do not make the PDF")
     parser.add_argument("--keep-html", action="store_true", help="also save the generated HTML (for debugging)")
-    parser.add_argument("--samples", action="store_true", help="make a PDF with the first page of the essay in four different looks")
+    parser.add_argument("--samples", action="store_true", help="make a PDF with the first page of the document in four different looks")
     parser.add_argument("--fonts", nargs="?", const="", metavar="WORD",
                         help="list the available fonts (2,000+ Google Fonts); add a word or a category to narrow it")
     parser.add_argument("--install-font", metavar="NAME", help="download a font now instead of on first use")
@@ -1234,7 +1296,7 @@ def main():
         print(f"'{args.install_font}' is ready." if css or fonts.find_system(args.install_font) else "Not installed.")
         return
     if not args.essay:
-        parser.error("give the path of the essay .txt file")
+        parser.error("give the path of the document .txt file")
     setup.ensure()
     if args.samples:
         from lib import samples

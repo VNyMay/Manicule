@@ -39,6 +39,7 @@ function checkBuild() {
 
 function checkOpen() {
   if (!checkOpenEssay()) return;
+  if (typeof modeHome === 'function') modeHome();
   checkBuild();
   if (typeof closeSettings === 'function' && S.settingsOpen) closeSettings();
   if (S.panel && typeof closePanel === 'function') closePanel();

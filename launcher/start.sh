@@ -152,7 +152,7 @@ wait_chrome() {
   PAGE="https://www.google.com/chrome/"
   COMMAND="$(chrome_command)"
   if [ -t 1 ] && [ -r /dev/tty ]; then
-    printf '\n\033[1;33mManicule needs Google Chrome to show and print your essays.\033[0m\n'
+    printf '\n\033[1;33mManicule needs Google Chrome to show and print your documents.\033[0m\n'
     if [ -n "$COMMAND" ]; then
       printf '\nThis command installs it (it asks for your password):\n\n  \033[1m%s\033[0m\n\n' "$COMMAND"
       printf 'Run it now? [Y/n] '

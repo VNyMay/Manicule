@@ -148,8 +148,10 @@
       const r = stage.getBoundingClientRect();
       const p = clamp((innerHeight - r.top) / (innerHeight * 0.75), 0, 1);
       const e = 1 - Math.pow(1 - p, 2);
-      s.target.rx = 12 * (1 - e);
       s.target.sc = 0.95 + 0.05 * e;
+      const fit = (root.clientWidth - 12) / stage.offsetWidth;
+      const cap = (Math.asin(clamp((fit / s.target.sc - 1) / (stage.offsetHeight * 0.0014), 0, 1)) * 180) / Math.PI;
+      s.target.rx = Math.min(12 * (1 - e), cap);
       s.target.ry = pointer * 2.2 * (1 - e * 0.5);
     };
     if (calm.matches) {
@@ -194,41 +196,49 @@
     });
   }
 
+  const lite = Boolean(navigator.connection && navigator.connection.saveData);
+
   function load(video) {
     if (video.dataset.loaded) return;
     video.dataset.loaded = "1";
-    const base = video.dataset.media;
-    [
-      ["mp4", "video/mp4"],
-      ["webm", "video/webm"],
-    ].forEach(([ext, type]) => {
-      const src = document.createElement("source");
-      src.src = `${base}.${ext}`;
-      src.type = type;
-      video.append(src);
-    });
+    video.preload = "auto";
     video.load();
   }
 
-  function play(video) {
-    if (calm.matches) return;
-    load(video);
+  function play(video, blocked) {
+    video.dataset.loaded = "1";
     const p = video.play();
-    if (p && p.catch) p.catch(() => {});
+    if (p && p.catch) p.catch((e) => blocked && e.name === "NotAllowedError" && blocked());
+  }
+
+  function control(button, name, toggle) {
+    const set = (playing) => {
+      button.dataset.state = playing ? "playing" : "paused";
+      button.setAttribute("aria-label", `${playing ? "Pause" : "Play"} the ${name}`);
+    };
+    button.hidden = false;
+    button.addEventListener("click", toggle);
+    return set;
   }
 
   function heroVideo() {
     const video = $("#heroVideo");
     if (!video) return;
-    if (calm.matches) {
-      video.controls = true;
-      return;
-    }
-    let seen = true;
+    let held = calm.matches || lite;
+    let seen = false;
+    const set = control($('.vctl[data-for="heroVideo"]'), "demo", () => {
+      held = !video.paused;
+      if (held) video.pause();
+      else play(video);
+    });
+    set(!held);
+    video.addEventListener("play", () => set(true));
+    video.addEventListener("pause", () => set(!held && !seen));
     const start = () => {
       const io = new IntersectionObserver((entries) => {
         seen = entries[0].isIntersecting;
-        if (seen) play(video);
+        if (held) return;
+        if (seen) play(video, () => set(false));
         else video.pause();
       });
       io.observe(video);
@@ -241,12 +251,14 @@
     const tabs = $$("#tourTabs .tab");
     if (!tabs.length) return;
     const glow = $(".tabs-glow");
+    const cap = $("#tourCap");
     const panels = tabs.map((t) => $(`#${t.getAttribute("aria-controls")}`));
     const videos = panels.map((p) => $("video", p));
     const wide = matchMedia("(max-width: 1080px)");
     let index = 0;
     let inView = false;
     let fallback = 0;
+    let held = calm.matches || lite;
 
     const placeGlow = () => {
       const t = tabs[index];
@@ -276,16 +288,29 @@
     const start = () => {
       const v = videos[index];
       clearTimeout(fallback);
-      if (!inView || calm.matches) return;
-      load(v);
+      if (!inView || held) return;
       const next = videos[(index + 1) % videos.length];
       v.addEventListener("playing", () => load(next), { once: true });
       play(v);
       progress();
       fallback = setTimeout(() => {
-        if (v.readyState < 2) advance();
+        if (v.readyState < 2 && !held) advance();
       }, 9000);
     };
+
+    const set = control($("#tourCtl"), "tour", () => {
+      const v = videos[index];
+      held = !v.paused;
+      if (held) {
+        clearTimeout(fallback);
+        v.pause();
+      } else {
+        if (v.ended) v.currentTime = 0;
+        start();
+      }
+      set(!held);
+    });
+    set(!held);
 
     const select = (i, user) => {
       if (i === index && !user) return;
@@ -302,16 +327,19 @@
         old.hidden = true;
         setTimeout(() => old.classList.remove("leaving"), 700);
         oldVideo.pause();
+        cap.textContent = $(".tab-text", tabs[i]).textContent;
+        cap.classList.remove("swap");
+        void cap.offsetWidth;
+        cap.classList.add("swap");
       }
       index = i;
       panels[i].hidden = false;
       const v = videos[i];
       if (v.readyState > 0) v.currentTime = 0;
       placeGlow();
-      if (wide.matches) {
-        const box = tabs[i].parentElement;
-        const left = tabs[i].offsetLeft - (box.clientWidth - tabs[i].offsetWidth) / 2;
-        box.scrollTo({ left, behavior: calm.matches ? "auto" : "smooth" });
+      if (user && !calm.matches) {
+        held = false;
+        set(true);
       }
       start();
     };
@@ -332,8 +360,9 @@
     });
 
     videos.forEach((v) => {
-      v.addEventListener("ended", advance);
-      if (calm.matches) v.controls = true;
+      v.addEventListener("ended", () => {
+        if (!held) advance();
+      });
     });
 
     const io = new IntersectionObserver(
@@ -356,7 +385,6 @@
         videos.forEach((v) => {
           if (v.dataset.poster) v.poster = v.dataset.poster;
         });
-        if (calm.matches) videos.forEach(load);
       },
       { rootMargin: "800px 0px" }
     );
@@ -366,6 +394,77 @@
     addEventListener("resize", placeGlow);
     wide.addEventListener("change", placeGlow);
     document.fonts && document.fonts.ready.then(placeGlow);
+  }
+
+  function contents() {
+    const button = $("#tocBtn");
+    const sheet = $("#toc");
+    const scrim = $("#tocScrim");
+    const bar = $("#nav");
+    if (!button || !sheet) return;
+    const wide = matchMedia("(min-width: 861px)");
+    const set = (open) => {
+      if (sheet.hidden === !open) return;
+      sheet.hidden = !open;
+      scrim.hidden = !open;
+      button.setAttribute("aria-expanded", open);
+      bar.classList.toggle("open", open);
+    };
+    button.addEventListener("click", (e) => {
+      set(sheet.hidden);
+      if (!sheet.hidden && e.detail === 0) $("a", sheet).focus();
+    });
+    scrim.addEventListener("click", () => set(false));
+    sheet.addEventListener("click", (e) => {
+      if (e.target.closest("a")) set(false);
+    });
+    addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || sheet.hidden) return;
+      set(false);
+      button.focus();
+    });
+    sheet.addEventListener("focusout", (e) => {
+      if (e.relatedTarget && !sheet.contains(e.relatedTarget) && e.relatedTarget !== button) set(false);
+    });
+    wide.addEventListener("change", () => set(false));
+  }
+
+  function press() {
+    const box = $("#press");
+    if (!box) return;
+    const run = () => {
+      box.classList.remove("run");
+      void box.offsetWidth;
+      box.classList.add("run");
+    };
+    const pages = $$(".fan img", box);
+    const ready = () => Promise.all(pages.map((img) => (img.decode ? img.decode().catch(() => {}) : null)));
+    const fetch = () => pages.forEach((img) => (img.loading = "eager"));
+    $("#pressBtn").addEventListener("click", run);
+    if (!("IntersectionObserver" in window)) {
+      fetch();
+      run();
+      return;
+    }
+    const near = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0].isIntersecting) return;
+        near.disconnect();
+        fetch();
+      },
+      { rootMargin: "900px 0px" }
+    );
+    near.observe(box);
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0].isIntersecting) return;
+        io.disconnect();
+        fetch();
+        ready().then(run);
+      },
+      { threshold: 0.45 }
+    );
+    io.observe(box);
   }
 
   function anchors() {
@@ -503,12 +602,15 @@
     });
   }
 
+  $$("video").forEach((v) => (v.controls = false));
   lights();
   nav();
   reveals();
   hero();
   heroVideo();
   tour();
+  contents();
+  press();
   anchors();
   faq();
   toasts();

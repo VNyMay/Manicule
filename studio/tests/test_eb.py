@@ -11,7 +11,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 STUDIO = HERE.parent
-FIXTURE = STUDIO / "sample" / "Demo Essay"
+FIXTURE = STUDIO / "tests" / "demo" / "Demo Essay"
 ESSAY_NAME = "Industrial Revolution Essay.txt"
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 CODE = re.compile(r"^EB-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$")

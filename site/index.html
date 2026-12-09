@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Manicule: write essays on real pages</title>
-<meta name="description" content="Manicule is a free app for Windows, Mac and Linux for writing essays on real pages and exporting print-ready PDFs. Citations, equations, tables and charts built in. No AI, no account, your essays stay on your computer.">
+<title>Manicule: just write, it formats itself</title>
+<meta name="description" content="Manicule is a free writing app for Windows, Mac and Linux. Write essays, reports, papers and documents on pages that look exactly as they print, and let the formatting take care of itself. Citations, equations, tables and charts built in. No AI, no account, your work stays on your computer.">
 <meta name="theme-color" content="#fbfaf7">
 <link rel="canonical" href="https://vnymay.github.io/Manicule/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -14,18 +14,19 @@
 <link rel="preload" href="fonts/fraunces-italic.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Manicule">
-<meta property="og:title" content="Manicule: write essays on real pages">
-<meta property="og:description" content="Write on real pages, cite as you go and export a print-ready PDF. No AI, no account. For Windows, Mac and Linux.">
+<meta property="og:title" content="Manicule: just write, it formats itself">
+<meta property="og:description" content="Essays, reports, papers and documents that format themselves. Cite as you go and export a print-ready PDF. No AI, no account. For Windows, Mac and Linux.">
 <meta property="og:url" content="https://vnymay.github.io/Manicule/">
 <meta property="og:image" content="https://vnymay.github.io/Manicule/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Manicule, the paper hand logo beside the app showing an essay on real pages">
+<meta property="og:image:alt" content="Manicule, the paper hand logo beside the app showing a document page">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Manicule: write essays on real pages">
-<meta name="twitter:description" content="Write on real pages, cite as you go and export a print-ready PDF. No AI, no account. For Windows, Mac and Linux.">
+<meta name="twitter:title" content="Manicule: just write, it formats itself">
+<meta name="twitter:description" content="Essays, reports, papers and documents that format themselves. Cite as you go and export a print-ready PDF. No AI, no account. For Windows, Mac and Linux.">
 <meta name="twitter:image" content="https://vnymay.github.io/Manicule/img/og.png">
-<meta name="twitter:image:alt" content="Manicule, the paper hand logo beside the app showing an essay on real pages">
+<meta name="twitter:image:alt" content="Manicule, the paper hand logo beside the app showing a document page">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Manicule","description":"A free writing app for essays, reports, papers and documents that handles the formatting, with print-ready PDF export.","url":"https://vnymay.github.io/Manicule/","image":"https://vnymay.github.io/Manicule/img/og.png","applicationCategory":"BusinessApplication","operatingSystem":"Windows, macOS, Linux","downloadUrl":"https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe","license":"https://github.com/VNyMay/Manicule/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <script>document.documentElement.classList.add("js")</script>
 <link rel="stylesheet" href="site.css">
 <script src="site.js" defer></script>
@@ -47,26 +48,42 @@
       <a href="#faq">FAQ</a>
       <span class="links-bar" aria-hidden="true"></span>
     </nav>
+    <button class="toc-btn" type="button" id="tocBtn" aria-expanded="false" aria-controls="toc">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h8M3 10h8M3 14.5h8"/><path class="dots" d="M14 5.5h.01M17 5.5h.01M14 10h.01M17 10h.01M14 14.5h.01M17 14.5h.01"/></svg>
+      <span>Contents</span>
+    </button>
     <a class="btn btn-small lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
       <span>Download</span>
     </a>
   </div>
+  <nav class="toc" id="toc" aria-label="Contents" hidden>
+    <p class="toc-title">Contents</p>
+    <ol>
+      <li><a href="#tour"><span class="sig" aria-hidden="true">&para;</span><span class="toc-t">The tour</span><i aria-hidden="true"></i><span class="toc-n" aria-hidden="true">1</span></a></li>
+      <li><a href="#features"><span class="sig" aria-hidden="true">&sect;</span><span class="toc-t">On the page</span><i aria-hidden="true"></i><span class="toc-n" aria-hidden="true">2</span></a></li>
+      <li><a href="#export"><span class="sig" aria-hidden="true">&gt;</span><span class="toc-t">Export</span><i aria-hidden="true"></i><span class="toc-n" aria-hidden="true">3</span></a></li>
+      <li><a href="#install"><span class="sig sig-star" aria-hidden="true">*</span><span class="toc-t">Install</span><i aria-hidden="true"></i><span class="toc-n" aria-hidden="true">4</span></a></li>
+      <li><a href="#privacy"><span class="sig" aria-hidden="true">&divide;</span><span class="toc-t">Privacy</span><i aria-hidden="true"></i><span class="toc-n" aria-hidden="true">5</span></a></li>
+      <li><a href="#faq"><span class="sig" aria-hidden="true">?</span><span class="toc-t">Questions</span><i aria-hidden="true"></i><span class="toc-n" aria-hidden="true">6</span></a></li>
+    </ol>
+  </nav>
 </header>
+<div class="toc-scrim" id="tocScrim" hidden></div>
 
 <main id="main">
 
 <section class="hero" id="top">
   <div class="wrap hero-copy">
-    <a class="pill-note rise" style="--d:0" href="https://github.com/VNyMay/Manicule/releases/tag/v3.1.0">
-      <span class="release-mark" aria-hidden="true">&gt;</span>
-      <span>New in 3.1 Diple</span>
+    <a class="pill-note rise" style="--d:0" href="https://github.com/VNyMay/Manicule/releases/tag/v3.2.0">
+      <span class="sig" aria-hidden="true">&divide;</span>
+      <span>New in 3.2 Obelus</span>
       <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
     </a>
     <h1 class="rise" style="--d:1">
       <img class="hero-hand" src="img/hand.webp" width="132" height="81" alt="" aria-hidden="true">
-      Write on <em class="mark mark-now">real pages.</em>
+      Just write. <em class="mark mark-now">It formats itself.</em>
     </h1>
-    <p class="lede rise" style="--d:2">Write essays on real pages and export print-ready PDFs. Cite as you go, add equations and charts, and hand it in looking finished.</p>
+    <p class="lede rise" style="--d:2">Essays, reports, papers and anything else you write. Cite as you go, add tables and charts, and export a PDF that looks finished.</p>
     <div class="cta rise" style="--d:3">
       <a class="btn btn-big lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
         <svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1zM9.2 2.1 19 .8v8.4H9.2zM1 10.4h7.2v7L1 16.4zM9.2 10.4H19v8.4l-9.8-1.3z"/></svg>
@@ -76,20 +93,30 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>
       </a>
     </div>
-    <p class="meta rise" style="--d:4">3.1 Diple · Windows, Mac and Linux</p>
+    <p class="meta rise" style="--d:4">3.2 Obelus · Windows, Mac and Linux</p>
     <a class="os-link rise" style="--d:5" href="#terminal">Mac or Linux? One command
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>
     </a>
   </div>
 
   <div class="wrap hero-stage rise" style="--d:6">
+    <div class="peek" aria-hidden="true">
+      <img src="img/page-3.webp" width="600" height="849" alt="">
+      <img src="img/page-2.webp" width="600" height="849" alt="">
+    </div>
     <div class="window tilt" id="heroWindow">
       <div class="screen">
-        <video id="heroVideo" class="lazy-video" muted loop playsinline preload="none" poster="media/hero.webp" width="1600" height="1000" aria-label="Manicule opening on Home, continuing an essay where it stopped and typing on the page" data-media="media/hero"></video>
+        <video id="heroVideo" muted loop playsinline controls preload="none" poster="media/hero.webp" width="1600" height="1000" aria-label="Manicule opening on Home, continuing a document where it stopped and typing on the page">
+          <source src="media/hero.mp4" type="video/mp4">
+          <source src="media/hero.webm" type="video/webm">
+        </video>
       </div>
       <span class="sheen" aria-hidden="true"></span>
+      <button class="vctl" type="button" data-for="heroVideo" aria-label="Pause the demo" hidden><i aria-hidden="true"></i></button>
     </div>
-    <p class="hand-note" aria-hidden="true">picks up where you stopped</p>
+    <p class="hand-note" aria-hidden="true">picks up where you stopped
+      <svg viewBox="0 0 56 46"><path pathLength="1" d="M47 3C46 19 37 31 12 38"/><path pathLength="1" d="M23 30 11 38l13 5"/></svg>
+    </p>
   </div>
 
   <ul class="promises wrap reveal" aria-label="Promises">
@@ -103,25 +130,25 @@
 <section class="tour" id="tour" aria-labelledby="tourTitle">
   <div class="wrap">
     <header class="head reveal">
-      <p class="kicker">The tour</p>
-      <h2 id="tourTitle">One essay, <em class="mark">four ways</em> to work on it.</h2>
+      <p class="kicker"><span class="sig" aria-hidden="true">&para;</span>The tour</p>
+      <h2 id="tourTitle">One document, <em class="mark">four ways</em> to work on it.</h2>
     </header>
 
     <div class="tour-grid">
       <div class="tabs reveal" role="tablist" aria-label="Modes" id="tourTabs">
         <button class="tab" role="tab" id="tab-write" aria-controls="panel-write" aria-selected="true" data-tab="write">
           <span class="tab-name">Write</span>
-          <span class="tab-text">Real pages, a floating toolbar and highlights in one click.</span>
+          <span class="tab-text">The page as it prints, a floating toolbar and highlights in one click.</span>
           <span class="tab-progress" aria-hidden="true"><i></i></span>
         </button>
         <button class="tab" role="tab" id="tab-think" aria-controls="panel-think" aria-selected="false" tabindex="-1" data-tab="think">
           <span class="tab-name">Think</span>
-          <span class="tab-text">An evidence board built from your essay. Claims, sources and quotes.</span>
+          <span class="tab-text">An evidence board built from what you wrote. Claims, sources and quotes.</span>
           <span class="tab-progress" aria-hidden="true"><i></i></span>
         </button>
         <button class="tab" role="tab" id="tab-shape" aria-controls="panel-shape" aria-selected="false" tabindex="-1" data-tab="shape">
           <span class="tab-name">Shape</span>
-          <span class="tab-text">Slides from your essay, made by rules. No AI. Pick a theme and export.</span>
+          <span class="tab-text">Slides from your document, made by rules. No AI. Pick a theme and export.</span>
           <span class="tab-progress" aria-hidden="true"><i></i></span>
         </button>
         <button class="tab" role="tab" id="tab-proof" aria-controls="panel-proof" aria-selected="false" tabindex="-1" data-tab="proof">
@@ -135,20 +162,35 @@
       <div class="window tour-window reveal">
         <div class="screen panels">
           <div class="panel on" role="tabpanel" id="panel-write" aria-labelledby="tab-write">
-            <video class="lazy-video" muted playsinline preload="none" data-poster="media/write.webp" width="1600" height="1000" aria-label="Selecting a sentence, highlighting it from the floating toolbar and adding a citation with @" data-media="media/write"></video>
+            <video muted playsinline preload="none" data-poster="media/write.webp" width="1600" height="1000" aria-label="Selecting a sentence, highlighting it from the floating toolbar and adding a citation with @">
+              <source src="media/write.mp4" type="video/mp4">
+              <source src="media/write.webm" type="video/webm">
+            </video>
+            <noscript><img src="media/write.webp" width="1600" height="1000" loading="lazy" alt="The Write view with a page of the document and the floating toolbar"></noscript>
           </div>
           <div class="panel" role="tabpanel" id="panel-think" aria-labelledby="tab-think" hidden>
-            <video class="lazy-video" muted playsinline preload="none" data-poster="media/think.webp" width="1600" height="1000" aria-label="The Think board laying out the thesis, a claim for each section and the sources, then adding a new claim" data-media="media/think"></video>
+            <video muted playsinline preload="none" data-poster="media/think.webp" width="1600" height="1000" aria-label="The Think board laying out the thesis, a claim for each section and the sources, then adding a new claim">
+              <source src="media/think.mp4" type="video/mp4">
+              <source src="media/think.webm" type="video/webm">
+            </video>
           </div>
           <div class="panel" role="tabpanel" id="panel-shape" aria-labelledby="tab-shape" hidden>
-            <video class="lazy-video" muted playsinline preload="none" data-poster="media/shape.webp" width="1600" height="1000" aria-label="Shape turning the essay into slides, moving through them and switching the theme" data-media="media/shape"></video>
+            <video muted playsinline preload="none" data-poster="media/shape.webp" width="1600" height="1000" aria-label="Shape turning the document into slides, moving through them and switching the theme">
+              <source src="media/shape.mp4" type="video/mp4">
+              <source src="media/shape.webm" type="video/webm">
+            </video>
           </div>
           <div class="panel" role="tabpanel" id="panel-proof" aria-labelledby="tab-proof" hidden>
-            <video class="lazy-video" muted playsinline preload="none" data-poster="media/proof.webp" width="1600" height="1000" aria-label="Proof showing sessions, words typed and pasted, then sealing a share file with a check code" data-media="media/proof"></video>
+            <video muted playsinline preload="none" data-poster="media/proof.webp" width="1600" height="1000" aria-label="Proof showing sessions, words typed and pasted, then sealing a share file with a check code">
+              <source src="media/proof.mp4" type="video/mp4">
+              <source src="media/proof.webm" type="video/webm">
+            </video>
           </div>
         </div>
         <span class="sheen" aria-hidden="true"></span>
+        <button class="vctl" type="button" id="tourCtl" aria-label="Pause the tour" hidden><i aria-hidden="true"></i></button>
       </div>
+      <p class="tour-cap" id="tourCap">The page as it prints, a floating toolbar and highlights in one click.</p>
     </div>
   </div>
 </section>
@@ -156,7 +198,7 @@
 <section class="features" id="features" aria-labelledby="featTitle">
   <div class="wrap">
     <header class="head reveal">
-      <p class="kicker">On the page</p>
+      <p class="kicker"><span class="sig" aria-hidden="true">&sect;</span>On the page</p>
       <h2 id="featTitle">The fiddly parts, <em class="mark">handled.</em></h2>
     </header>
 
@@ -167,7 +209,7 @@
           <p>Write. The layout follows, page by page, exactly as it will print.</p>
         </div>
         <figure class="shot shot-pages">
-          <img src="img/pages.webp" width="1200" height="760" loading="lazy" decoding="async" alt="Four pages of an exported essay: a cover, a contents page, a page with a figure and the references">
+          <img src="img/pages.webp" width="1200" height="760" loading="lazy" decoding="async" alt="Four exported pages: a cover, a contents page, a page with a figure and the references">
         </figure>
       </article>
 
@@ -184,15 +226,15 @@
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/templates.webp" width="800" height="500" loading="lazy" decoding="async" alt="The template gallery with the Extended Essay, TOK and CAS templates"></figure>
+        <figure class="shot"><img src="img/templates.webp" width="800" height="500" loading="lazy" decoding="async" alt="The template gallery with Blank, Essay, Report and Lab Report templates"></figure>
         <h3>Start from a template.</h3>
-        <p>Essays, reports, lab reports and every IB task, each with its own checklist.</p>
+        <p>Essays, reports, lab reports and more, each with its own checklist. Save your own too.</p>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/check.webp" width="800" height="500" loading="lazy" decoding="async" alt="The Check panel showing Ready to hand in, the word count against the limit and the criteria"></figure>
-        <h3>Check, then hand it in.</h3>
-        <p>Your word count against the limit, anything left to fix, and the criteria to tick off.</p>
+        <figure class="shot"><img src="img/check.webp" width="800" height="500" loading="lazy" decoding="async" alt="The Check panel showing the word count, the checks passed and a checklist to tick off"></figure>
+        <h3>Check before you send it.</h3>
+        <p>Your word count, anything left to fix, and a checklist to tick off.</p>
       </article>
 
       <div class="trio">
@@ -222,24 +264,24 @@
             <div class="an-swatches"><span style="--c:234 179 8"></span><span style="--c:34 160 107"></span><span style="--c:59 130 246"></span><span style="--c:232 69 124"></span><span style="--c:249 115 22"></span><span style="--c:139 92 246"></span></div>
           </figure>
           <h3><span class="new">New</span>Comments in six colours.</h3>
-          <p>Name what each colour means, reply, and keep every comment inside the essay.</p>
+          <p>Name what each colour means, reply, and keep every comment inside the document.</p>
         </article>
 
         <article class="card lit reveal">
           <figure class="shot art art-files" aria-hidden="true">
             <div class="af-panel">
-              <div class="af-bar"><span>Essays</span><svg viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span>History</span><kbd>Ctrl+O</kbd></div>
+              <div class="af-bar"><span>Manicule</span><svg viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg><span>Work</span><kbd>Ctrl+O</kbd></div>
               <div class="af-rows">
                 <span class="af-sel"></span>
-                <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Internal Assessment</b><em>3 essays</em></div>
-                <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Drafts</b><em>5 essays</em></div>
+                <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Reports</b><em>3 files</em></div>
+                <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Drafts</b><em>5 files</em></div>
                 <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>Steam and the city</b><em>Today</em></div>
-                <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>Railways and towns</b><em>Monday</em></div>
+                <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>Site visit report</b><em>Monday</em></div>
               </div>
             </div>
           </figure>
-          <h3><span class="new">New</span>Every essay, one press away.</h3>
-          <p>Press Ctrl+O to browse, open, rename and move your essays into folders.</p>
+          <h3><span class="new">New</span>Every document, one press away.</h3>
+          <p>Press Ctrl+O to browse, open, rename and move your documents into folders.</p>
         </article>
 
         <article class="card lit reveal">
@@ -266,14 +308,22 @@
 <section class="export" id="export" aria-labelledby="exportTitle">
   <div class="wrap export-in">
     <div class="export-copy reveal">
-      <p class="kicker">Export</p>
+      <p class="kicker"><span class="sig" aria-hidden="true">&gt;</span>Export</p>
       <h2 id="exportTitle">A PDF you can <em class="mark">print tonight.</em></h2>
       <p>One click makes a print-ready PDF with your cover, contents, figures and references in place. Need Word instead? Export a .docx.</p>
     </div>
-    <div class="fan reveal" aria-hidden="true">
-      <img src="img/page-2.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
-      <img src="img/page-1.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
-      <img src="img/page-3.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
+    <div class="press reveal" id="press">
+      <button class="btn btn-small lit press-btn" type="button" id="pressBtn" aria-label="Export PDF, play the demo again">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5M4.5 6.8 8 10.2l3.5-3.4M3 13.5h10"/></svg>
+        <span>Export PDF</span>
+      </button>
+      <span class="press-slot" aria-hidden="true"></span>
+      <div class="fan" aria-hidden="true">
+        <img src="img/page-2.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
+        <img src="img/page-1.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
+        <img src="img/page-3.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
+      </div>
+      <p class="press-done" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5 6.8 11.5 12.5 4.8"/></svg>8 pages, ready to print</p>
     </div>
   </div>
 </section>
@@ -281,7 +331,7 @@
 <section class="install" id="install" aria-labelledby="installTitle">
   <div class="wrap">
     <header class="head reveal">
-      <p class="kicker">Install</p>
+      <p class="kicker"><span class="sig sig-star" aria-hidden="true">*</span>Install</p>
       <h2 id="installTitle">Ready in <em class="mark">a minute.</em></h2>
     </header>
 
@@ -299,7 +349,7 @@
       <li class="step lit reveal">
         <span class="step-n">3</span>
         <h3>Write</h3>
-        <p>Manicule opens on Home. Pick a template or try the sample essay.</p>
+        <p>Manicule opens on Home. Pick a template or try the sample.</p>
       </li>
     </ol>
 
@@ -335,12 +385,8 @@
         <p>New versions appear inside the app. Press Update, then Restart.</p>
       </div>
       <div class="fact reveal">
-        <h3>Coming from Essay Builder?</h3>
-        <p>It updates to Manicule by itself. Your essays and settings come along.</p>
-      </div>
-      <div class="fact reveal">
         <h3>Uninstall</h3>
-        <p>Settings, Apps, Manicule, Uninstall. Your essays in Documents\Manicule stay put.</p>
+        <p>Settings, Apps, Manicule, Uninstall. Your files in Documents\Manicule stay put.</p>
       </div>
     </div>
 
@@ -353,27 +399,27 @@
 <section class="privacy" id="privacy" aria-labelledby="privacyTitle">
   <div class="wrap">
     <header class="head head-light reveal">
-      <p class="kicker">Privacy</p>
-      <h2 id="privacyTitle">Your essay is <em class="mark">yours.</em></h2>
+      <p class="kicker"><span class="sig" aria-hidden="true">&divide;</span>Privacy</p>
+      <h2 id="privacyTitle">Your writing is <em class="mark">yours.</em></h2>
     </header>
     <div class="vow">
       <div class="vow-item reveal">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="6" width="22" height="15" rx="2.5"/><path d="M11 26h10M16 21v5"/></svg>
+        <p class="strike" aria-hidden="true"><span>Servers</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M2 8C20 3 34 9 52 5s32 1 46-2"/></svg></p>
         <h3>On your computer</h3>
-        <p>Essays are plain files in Documents\Manicule. Nothing is uploaded.</p>
+        <p>Your documents are plain files in Documents\Manicule. Nothing is uploaded. For a backup, keep that folder in OneDrive, Google Drive or any cloud drive.</p>
       </div>
       <div class="vow-item reveal">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 9l14 14M23 9 9 23"/><circle cx="16" cy="16" r="11"/></svg>
+        <p class="strike" aria-hidden="true"><span>AI</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M2 8C20 3 34 9 52 5s32 1 46-2"/></svg></p>
         <h3>No AI, no API keys</h3>
         <p>Every word on the page is one you wrote. Slides are made by rules.</p>
       </div>
       <div class="vow-item reveal">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="12" r="5"/><path d="M7 27c1.8-5 5.2-7.2 9-7.2s7.2 2.2 9 7.2"/><path d="M5 5l22 22"/></svg>
+        <p class="strike" aria-hidden="true"><span>Sign-up</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M2 8C20 3 34 9 52 5s32 1 46-2"/></svg></p>
         <h3>No account</h3>
         <p>No sign-up, no email, no password. Open it and write.</p>
       </div>
       <div class="vow-item reveal">
-        <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 17l7 7L27 8"/></svg>
+        <p class="strike" aria-hidden="true"><span>Wi-Fi</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M2 8C20 3 34 9 52 5s32 1 46-2"/></svg></p>
         <h3>Works offline</h3>
         <p>Write, check and export without an internet connection.</p>
       </div>
@@ -384,16 +430,20 @@
 <section class="faq" id="faq" aria-labelledby="faqTitle">
   <div class="wrap faq-in">
     <header class="head reveal">
-      <p class="kicker">FAQ</p>
+      <p class="kicker"><span class="sig" aria-hidden="true">?</span>FAQ</p>
       <h2 id="faqTitle">Good questions.</h2>
     </header>
     <div class="qs">
       <details class="q reveal">
-        <summary>Is it only for IB students?</summary>
-        <div class="a"><p>No. It's for any essay, report or long piece of writing. IB students get templates and checklists for every task.</p></div>
+        <summary>Who is it for?</summary>
+        <div class="a"><p>Anyone who writes. Essays, reports, papers and documents, for school, university or work. Templates run from a blank page and a plain report to IB coursework.</p></div>
       </details>
       <details class="q reveal">
-        <summary>Where are my essays saved?</summary>
+        <summary>How is it different from Word or Google Docs?</summary>
+        <div class="a"><p>You write on the page exactly as it prints. References, contents and page numbers build themselves. There's no account, and it works offline.</p></div>
+      </details>
+      <details class="q reveal">
+        <summary>Where is my work saved?</summary>
         <div class="a"><p>In Documents\Manicule on your computer, as files you can copy and back up. Keep that folder in OneDrive or Google Drive for free backups.</p></div>
       </details>
       <details class="q reveal">
@@ -409,10 +459,6 @@
         <div class="a"><p>The installer isn't code-signed yet, so SmartScreen doesn't recognise it. Press More info, then Run anyway.</p></div>
       </details>
       <details class="q reveal">
-        <summary>I use Essay Builder. What happens?</summary>
-        <div class="a"><p>It updates to Manicule on its own. Your essays, settings and shared files come with you, and older .eb files still open.</p></div>
-      </details>
-      <details class="q reveal">
         <summary>Can I export to Word?</summary>
         <div class="a"><p>Yes. Export a PDF in one click, or choose Word document (.docx) from the Export menu.</p></div>
       </details>
@@ -423,12 +469,12 @@
 <section class="last" aria-labelledby="lastTitle">
   <div class="wrap last-in reveal">
     <img class="last-hand" src="img/hand.webp" width="132" height="81" loading="lazy" alt="" aria-hidden="true">
-    <h2 id="lastTitle">Start on a <em class="mark">real page.</em></h2>
+    <h2 id="lastTitle">Just <em class="mark">start writing.</em></h2>
     <a class="btn btn-big btn-paper lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
       <svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1zM9.2 2.1 19 .8v8.4H9.2zM1 10.4h7.2v7L1 16.4zM9.2 10.4H19v8.4l-9.8-1.3z"/></svg>
       <span>Download for Windows</span>
     </a>
-    <p class="meta">3.1 Diple · Windows, Mac and Linux</p>
+    <p class="meta">3.2 Obelus · Windows, Mac and Linux</p>
   </div>
 </section>
 
@@ -446,7 +492,12 @@
       <a href="https://github.com/VNyMay/Manicule/blob/main/LICENSE">MIT licence</a>
       <a href="https://github.com/VNyMay/Manicule/issues">Report a problem</a>
     </nav>
-    <p class="foot-mark"><span aria-hidden="true">☞</span> A manicule is the little pointing hand readers drew in the margins of books.</p>
+    <p class="foot-mark"><img src="img/hand.webp" width="33" height="20" alt="" aria-hidden="true">A manicule is the little pointing hand readers drew in the margins of books.</p>
+    <p class="foot-marks">Each release is named after a scribe's mark.
+      <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.0.0"><span class="sig" aria-hidden="true">&para;</span>3.0 Pilcrow</a>
+      <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.1.0"><span class="sig" aria-hidden="true">&gt;</span>3.1 Diple</a>
+      <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.2.0"><span class="sig" aria-hidden="true">&divide;</span>3.2 Obelus</a>
+    </p>
   </div>
 </footer>
 

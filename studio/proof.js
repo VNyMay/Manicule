@@ -40,7 +40,7 @@ function proofSealed(data) {
 }
 
 function proofStem() {
-  return String(S.path || S.name || 'Essay').split(/[\\/]/).pop().replace(/\.txt$/i, '');
+  return String(S.path || S.name || 'Document').split(/[\\/]/).pop().replace(/\.txt$/i, '');
 }
 
 function proofSources() {
@@ -290,6 +290,8 @@ function proofFew(data) {
 
 function proofPaint() {
   if (!PROOF.root || !PROOF.data) return;
+  pbDrop();
+  PROOF.root.classList.remove('pb-on');
   const data = PROOF.data;
   const chartCard = h(
     'div',
@@ -300,11 +302,16 @@ function proofPaint() {
       h('b', { text: 'How it grew' }),
       h(
         'div',
-        { class: 'pf-legend' },
-        h('span', {}, h('i', { class: 'words' }), 'Words'),
-        (data.marks || []).some((mark) => mark.cited) ? h('span', {}, h('i', { class: 'cited' }), 'Pasted, cited') : null,
-        (data.marks || []).some((mark) => !mark.cited) ? h('span', {}, h('i', { class: 'loose' }), 'Pasted') : null,
-        (data.milestones || []).length ? h('span', {}, h('i', { class: 'mile' }), 'Milestone') : null,
+        { class: 'pf-ch-side' },
+        h(
+          'div',
+          { class: 'pf-legend' },
+          h('span', {}, h('i', { class: 'words' }), 'Words'),
+          (data.marks || []).some((mark) => mark.cited) ? h('span', {}, h('i', { class: 'cited' }), 'Pasted, cited') : null,
+          (data.marks || []).some((mark) => !mark.cited) ? h('span', {}, h('i', { class: 'loose' }), 'Pasted') : null,
+          (data.milestones || []).length ? h('span', {}, h('i', { class: 'mile' }), 'Milestone') : null,
+        ),
+        (data.points || []).length > 1 ? h('button', { type: 'button', class: 'pill pb-go', title: 'Watch it being written', html: `${icon('pbPlay', 14)}<span>Playback</span>`, onclick: () => pbOpen() }) : null,
       ),
     ),
     proofFew(data) || h('div', { class: 'pf-plotbox' }),
@@ -328,8 +335,9 @@ async function proofLoad() {
 }
 
 function proofKeys(event) {
-  if (!PROOF.root || event.key !== 'Escape') return;
+  if (!PROOF.root) return;
   if (typeof CMD !== 'undefined' && CMD.open) return;
+  if (pbKeys(event) || event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation();
   proofLeave();
@@ -378,6 +386,7 @@ async function openProof(loaded = false) {
 function closeProof() {
   PROOF.seq += 1;
   if (!PROOF.root) return;
+  pbDrop();
   if (PROOF.watch) PROOF.watch.disconnect();
   PROOF.watch = null;
   PROOF.root.remove();

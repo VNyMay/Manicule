@@ -33,7 +33,7 @@ const FV = {
 };
 
 const FV_RECENT = 'recent:';
-const FV_OUTSIDE = 'Only your essays folder can be changed here';
+const FV_OUTSIDE = 'Only your Manicule folder can be changed here';
 const FV_PLACE_ICONS = { essays: 'essays', recent: 'clock', desktop: 'desktop', documents: 'documents', downloads: 'downloads' };
 const FV_INSERTS = { image: new Set(FP_GROUPS[0][1].filter((ext) => !['tif', 'tiff', 'ico'].includes(ext))), sheet: new Set(['csv', 'tsv', 'xlsx', 'xlsm']) };
 const FV_NEW_FOLDER = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.7l1.2 1.3h6.7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5.5M9.25 13.75h5.5"/></svg>';
@@ -93,7 +93,7 @@ function filesCommand() {
   const base = cmdItems;
   cmdItems = function () {
     const items = base.apply(this, arguments);
-    items.splice(Math.min(2, items.length), 0, { label: 'Files', group: 'Go', run: () => openFiles(), words: 'files go folders explorer browse organise organize move rename delete open essays library', icon: 'folder' });
+    items.splice(Math.min(2, items.length), 0, { label: 'Files', group: 'Go', run: () => openFiles(), words: 'files go folders explorer browse organise organize move rename delete open documents library', icon: 'folder' });
     return items;
   };
 }
@@ -545,7 +545,7 @@ function fvCard(item) {
   name.textContent = fvLabel(item);
   const meta = h('div', { class: 'fp-meta' });
   meta.textContent = item.dir ? fpDate(item.modified) : fvIsEssay(item) ? fpDate(item.modified) : item.w ? `${item.w} × ${item.h}` : fpSize(item.size);
-  const kind = h('div', { class: 'fp-kind', text: fvIsEssay(item) ? 'Essay' : fpKindLabel(item) });
+  const kind = h('div', { class: 'fp-kind', text: fvIsEssay(item) ? 'Document' : fpKindLabel(item) });
   const when = h('div', { class: 'fp-when', text: fpDate(item.modified) });
   const card = h('div', { class: `fp-card fv-card${item.dir ? ' is-dir' : ''}${fvIsEssay(item) ? ' is-essay' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' }, thumb, h('div', { class: 'fp-text' }, name, meta), kind, when);
   card.dataset.sign = fvSign(item);
@@ -692,7 +692,7 @@ function fvPreviewNow() {
       fpPaint(big, made, true);
     });
     if (fvIsEssay(item) && item.title && item.title !== fvLabel(item)) meta.push(fvLabel(item));
-    meta.push(fvIsEssay(item) ? 'Essay' : fpKindLabel(item), item.w ? `${item.w} × ${item.h}` : '', fvIsEssay(item) ? '' : fpSize(item.size), fpDate(item.modified));
+    meta.push(fvIsEssay(item) ? 'Document' : fpKindLabel(item), item.w ? `${item.w} × ${item.h}` : '', fvIsEssay(item) ? '' : fpSize(item.size), fpDate(item.modified));
   }
   ui.pmeta.replaceChildren(...meta.filter(Boolean).map((text) => h('span', { text })));
   ui.acts.replaceChildren(...fvActions(item, chosen));
@@ -977,7 +977,7 @@ async function fvTrash(items) {
   if (!items.length || !fvGuard(items)) return;
   const cards = FV.cards.filter((card) => items.some((item) => item.path === card.dataset.path));
   if (S.path && items.some((item) => fpSame(item.path, S.path) || fpInside(S.path, item.path))) {
-    fvNote('Close this essay before deleting it');
+    fvNote('Close this document before deleting it');
     return;
   }
   cards.forEach((card) => {
@@ -995,7 +995,7 @@ async function fvTrash(items) {
   await fvReload();
   await fvSynced();
   const tokens = answer.undo || [];
-  const text = items.length === 1 ? `${items[0].dir ? 'Folder' : fvIsEssay(items[0]) ? 'Essay' : 'File'} deleted` : `${items.length} items deleted`;
+  const text = items.length === 1 ? `${items[0].dir ? 'Folder' : fvIsEssay(items[0]) ? 'Document' : 'File'} deleted` : `${items.length} items deleted`;
   toast(text, false, tokens.length ? [{ label: 'Undo', run: () => fvUndo(tokens, items.map((item) => item.path)) }] : []);
 }
 

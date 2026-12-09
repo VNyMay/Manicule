@@ -238,7 +238,7 @@ function cvTools() {
     type: 'button',
     class: 'cv-tool',
     html: `${icon('swot', 18)}<span>Layouts</span>`,
-    onclick: () => showMenu(layouts, Object.keys(CV_PRESETS).map((key) => ({ value: key, label: { classic: 'IB standard', formal: 'Formal', modern: 'Modern', minimal: 'Minimal', banner: 'Banner', split: 'Split', image: 'Photo' }[key] })), '', (value) => {
+    onclick: () => showMenu(layouts, Object.keys(CV_PRESETS).map((key) => ({ value: key, label: { classic: COVER_LABELS[0].label, formal: 'Formal', modern: 'Modern', minimal: 'Minimal', banner: 'Banner', split: 'Split', image: 'Photo' }[key] })), '', (value) => {
       cvSnapshot();
       CV.boxes = cvKeepContent(CV_PRESETS[value](cvInk()));
       CV.sel = -1;

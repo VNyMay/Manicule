@@ -2,6 +2,7 @@ const FLOATBAR = {
   frame: 0,
   level: 0,
   keys: { bg: 'studio.highlight', color: 'studio.ink' },
+  own: { bg: 'studio.highlights', color: 'studio.inks' },
   first: { bg: '#fff3a3', color: '#b3261e' },
   names: {
     '#fff3a3': 'Yellow',
@@ -51,6 +52,37 @@ function floatbarRemember(key, value) {
   try {
     localStorage.setItem(FLOATBAR.keys[key], value);
   } catch (error) {}
+}
+
+function floatbarOwn(key) {
+  const known = key === 'bg' ? FLOW_MARKS : FLOW_COLORS;
+  try {
+    const list = JSON.parse(localStorage.getItem(FLOATBAR.own[key]) || '[]');
+    return Array.isArray(list) ? list.filter((item) => /^#[0-9a-f]{6}$/.test(item) && !known.includes(item)).slice(0, 5) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function floatbarOwnSave(key, list) {
+  try {
+    localStorage.setItem(FLOATBAR.own[key], JSON.stringify(list.slice(0, 5)));
+  } catch (error) {}
+}
+
+function floatbarCustom(anchor, key, now) {
+  flowPopClose();
+  const known = key === 'bg' ? FLOW_MARKS : FLOW_COLORS;
+  const had = floatbarOwn(key);
+  let live = '';
+  openColourPop(anchor, now || floatbarStored(key), (value) => {
+    const hex = String(value || '').toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(hex) || hex === live) return;
+    live = hex;
+    if (!known.includes(hex)) floatbarOwnSave(key, [hex, ...had.filter((item) => item !== hex)]);
+    floatbarRemember(key, hex);
+    floatbarSet(key, hex, true);
+  });
 }
 
 function floatbarSplit(key) {
@@ -153,7 +185,7 @@ function floatbarText(key) {
   return out;
 }
 
-function floatbarSet(key, value) {
+function floatbarSet(key, value, quiet = false) {
   const editor = FLOW.editor;
   if (!editor || !editor.isEditable) return;
   const { state } = editor;
@@ -187,7 +219,7 @@ function floatbarSet(key, value) {
     });
   }
   editor.view.dispatch(tr);
-  editor.commands.focus();
+  if (!quiet) editor.commands.focus();
   floatbarShow();
 }
 
@@ -227,7 +259,15 @@ function floatbarPalette(anchor, key) {
     });
     return button;
   };
-  box.append(dot('', 0), ...list.map((value, index) => dot(value, index + 1)));
+  const own = floatbarOwn(key);
+  if (now && !list.includes(now) && !own.includes(now) && /^#[0-9a-f]{6}$/.test(now)) own.unshift(now);
+  const add = h('button', { type: 'button', class: 'fdot add', title: 'Custom colour', html: icon('plus', 13) });
+  add.style.setProperty('--i', list.length + Math.min(5, own.length) + 1);
+  add.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    floatbarCustom(anchor, key, now);
+  });
+  box.append(dot('', 0), ...[...list, ...own.slice(0, 5)].map((value, index) => dot(value, index + 1)), add);
   flowPlacePop(box, anchor);
 }
 
@@ -269,7 +309,7 @@ function floatbarMore(anchor) {
     ...folded,
     { label: 'Align', icon: align, cls: 'sep-top', run: later(() => floatbarAlignMenu(anchor)) },
     { label: 'Text effects', icon: 'strike', run: later(() => flowFxMenu(anchor)) },
-    { label: 'Find in essay', icon: 'search', hint: 'Ctrl+F', cls: 'sep-top', run: () => flowFindOpen(false) },
+    { label: 'Find in document', icon: 'search', hint: 'Ctrl+F', cls: 'sep-top', run: () => flowFindOpen(false) },
     { label: 'Cover page', icon: 'cover', cls: 'sep-top', run: later(() => openCover()) },
     { label: 'Fonts, margins and page', icon: 'gear', run: later(() => openSettings('page')) },
     { label: 'App colours', icon: 'palette', run: later(() => document.getElementById('themeBtn').click()) },
@@ -368,7 +408,7 @@ function floatbarInit() {
   flowFindOpen = function () {
     const out = baseFind.apply(this, arguments);
     const input = document.querySelector('#ffind .ffind-in');
-    if (input) input.placeholder = 'Find in essay';
+    if (input) input.placeholder = 'Find in document';
     return out;
   };
   window.addEventListener('resize', () => typeof FLOW !== 'undefined' && FLOW.bar && flowFitBar(FLOW.bar));

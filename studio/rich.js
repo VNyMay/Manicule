@@ -28,6 +28,8 @@ function mathHtml(source) {
   }
 }
 
+const FMT_MARKED = 'border-radius:0.22em;-webkit-box-decoration-break:clone;box-decoration-break:clone';
+
 function fmtStyle(list) {
   const css = [];
   const decorations = [];
@@ -39,7 +41,7 @@ function fmtStyle(list) {
       else if (item.flag === 'sub') css.push('vertical-align:sub;font-size:0.75em');
       else if (item.flag === 'caps') css.push('text-transform:uppercase');
       else if (item.flag === 'smallcaps') css.push('font-variant:small-caps');
-      else if (item.flag === 'highlight') css.push('background-color:#fff3a3');
+      else if (item.flag === 'highlight') css.push(`background-color:#fff3a3;${FMT_MARKED}`);
       else if (item.flag === 'bold') css.push('font-weight:700');
       else if (item.flag === 'italic') css.push('font-style:italic');
       return;
@@ -48,7 +50,7 @@ function fmtStyle(list) {
     if (item.key === 'size') css.push(NAMED_SIZES[value] ? `font-size:${NAMED_SIZES[value]}` : /^[\d.]+$/.test(value) ? `font-size:calc(${value} * var(--pt))` : `font-size:${value}`);
     else if (item.key === 'font') css.push(`font-family:"${value.replace(/"/g, '')}",serif`);
     else if (item.key === 'color') css.push(`color:${value === 'accent' ? 'var(--green)' : value}`);
-    else if (item.key === 'bg' || item.key === 'highlight') css.push(`background-color:${value}`);
+    else if (item.key === 'bg' || item.key === 'highlight') css.push(`background-color:${value};${FMT_MARKED}`);
     else if (item.key === 'spacing') css.push(`letter-spacing:${/^[\d.]+$/.test(value) ? `${value}pt` : value}`);
     else if (item.key === 'weight') css.push(`font-weight:${value}`);
   });
@@ -67,6 +69,29 @@ function chip(kind, source, label) {
     else node.textContent = label;
   } else node.textContent = label;
   return node;
+}
+
+function wrappedAt(text, start) {
+  if (text[start] !== '[') return null;
+  let depth = 0;
+  for (let at = start; at < text.length; at += 1) {
+    const char = text[at];
+    if (char === '\\') at += 1;
+    else if (char === '\n') return null;
+    else if (char === '[') depth += 1;
+    else if (char === ']') {
+      depth -= 1;
+      if (depth) continue;
+      const tail = text.slice(at + 1);
+      const inner = text.slice(start + 1, at);
+      const styled = tail.match(/^\{([^{}]*)\}/);
+      if (styled) return { inner, attrs: styled[1], length: at + 1 + styled[0].length - start };
+      const linked = tail.match(/^\(([^)\s]+)\)/);
+      if (linked) return { inner, url: linked[1], length: at + 1 + linked[0].length - start };
+      return null;
+    }
+  }
+  return null;
 }
 
 function inlineNodes(text) {
@@ -109,23 +134,20 @@ function inlineNodes(text) {
       flush();
       frag.append(chip('cite', m[0], S.cites && S.cites[m[0]] ? S.cites[m[0]] : `(${m[1].replace(/^-?@/, '')})`));
       i += m[0].length;
-    } else if ((m = rest.match(/^\[([^\]]*)\]\{([^{}]*)\}/))) {
+    } else if ((m = wrappedAt(text, i))) {
       flush();
       const span = document.createElement('span');
-      span.className = 'fmt';
-      span.dataset.attrs = m[2];
-      span.style.cssText = fmtStyle(attrList(m[2]));
-      span.append(inlineNodes(m[1]));
+      if (m.url === undefined) {
+        span.className = 'fmt';
+        span.dataset.attrs = m.attrs;
+        span.style.cssText = fmtStyle(attrList(m.attrs));
+      } else {
+        span.className = 'rlink';
+        span.dataset.url = m.url;
+      }
+      span.append(inlineNodes(m.inner));
       frag.append(span);
-      i += m[0].length;
-    } else if ((m = rest.match(/^\[([^\]]*)\]\(([^)\s]+)\)/))) {
-      flush();
-      const link = document.createElement('span');
-      link.className = 'rlink';
-      link.dataset.url = m[2];
-      link.append(inlineNodes(m[1]));
-      frag.append(link);
-      i += m[0].length;
+      i += m.length;
     } else if ((m = rest.match(/^\*\*\*(.+?)\*\*\*/))) {
       flush();
       const strong = document.createElement('b');

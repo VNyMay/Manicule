@@ -60,8 +60,7 @@ jobs:
           $signed = Get-ChildItem installer/signed -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
           $names = gh release view $tag --json assets --jq ".assets[].name"
           if ($signed -or -not ($names -contains "Manicule-Setup.exe")) {
-            Copy-Item installer/dist/Manicule-Setup.exe installer/dist/EssayBuilder-Setup.exe -Force
-            gh release upload $tag installer/dist/Manicule-Setup.exe installer/dist/EssayBuilder-Setup.exe --clobber
+            gh release upload $tag installer/dist/Manicule-Setup.exe --clobber
           } else {
             Write-Host "Keeping the installer already attached to the release"
           }

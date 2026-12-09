@@ -397,10 +397,10 @@ function flowFitPages(typing = false) {
     }
     if (!el.isConnected || above.has(gap)) return;
     if (gap.kind === 'end') {
-      el.style.height = '0px';
       const top = at(el.getBoundingClientRect().top - sheetTop());
       const page = S.pages[gap.page] || S.pages[S.pages.length - 1];
-      el.style.height = `${Math.max(24, flowPageTop(gap.page) + page.h * scale * flowPageK(gap.page) - top)}px`;
+      const room = Math.max(24, flowPageTop(gap.page) + page.h * scale * flowPageK(gap.page) - top);
+      if (Math.abs(room - (parseFloat(el.style.height) || 0)) > 0.01) el.style.height = `${room}px`;
       return;
     }
     const target = flowGapTarget(gap);

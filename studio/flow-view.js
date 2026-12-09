@@ -125,15 +125,17 @@ function flowResume() {
       FLOW.resuming = false;
       return;
     }
-    if (getComputedStyle($('#scroll')).transform !== 'none') {
+    const shape = new DOMMatrix(getComputedStyle($('#scroll')).transform);
+    if (shape.b || shape.c || !(shape.d > 0)) {
       setTimeout(() => FLOW.resuming && place(), 120);
       return;
     }
+    if (shape.d !== 1) setTimeout(() => FLOW.resuming && place(), 120);
     try {
       FLOW.editor.chain().setTextSelection(Math.min(saved.pos, FLOW.editor.state.doc.content.size - 1)).focus(null, { scrollIntoView: false }).run();
       const scroll = $('#scroll');
       if (saved.y === null || saved.y === undefined) scroll.scrollTop = saved.top || 0;
-      else scroll.scrollTop += FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from).top - scroll.getBoundingClientRect().top - saved.y;
+      else scroll.scrollTop += (FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from).top - scroll.getBoundingClientRect().top) / shape.d - saved.y;
     } catch (error) {
       flowFocusStart();
     }
@@ -539,6 +541,7 @@ function flowHook() {
   };
   let sideTimer = 0;
   const sideChanged = () => {
+    if (FLOW.bar) flowFitBar(FLOW.bar);
     clearTimeout(sideTimer);
     sideTimer = setTimeout(() => {
       if (FLOW.on && S.zoom === 'fit') layout();
@@ -610,10 +613,13 @@ function flowHook() {
     add('Keyboard shortcuts', 'Help', flowShortcuts, 'keys hotkeys help', 'textIcon');
     if (typeof whatsNew === 'function') add("What's new", 'Help', () => whatsNew(true), 'update version release changes', 'sparkle');
     if (typeof helpOpen === 'function') add('Help', 'Help', helpOpen, 'questions faq how support guide f1', 'info');
-    if (open && typeof saveAsTemplate === 'function') add('Save as template', 'Essay', saveAsTemplate, 'reuse my own starter layout', 'copy');
+    if (open && typeof saveAsTemplate === 'function') add('Save as template', 'Document', saveAsTemplate, 'reuse my own starter layout', 'copy');
     if (open) {
       add('Find and replace', 'Edit', () => flowFindOpen(true), 'search replace swap ctrl h', 'search');
       add('Focus mode', 'View', () => flowFocusMode(), 'zen distraction free typewriter', 'eye');
+      add(`Effects: ${{ auto: 'Auto', full: 'Full', lite: 'Light' }[tierPick()]}`, 'View', () => tierCycle(), 'performance speed slow fast device laptop light lite full blur lag smooth battery', 'sparkle');
+      if (typeof quizCanConvert === 'function' && quizCanConvert()) add('Turn selection into questions', 'Edit', () => quizFromSelection(), 'quiz worksheet convert mcq multiple choice exam answers', 'quiz');
+      add(flowSmartOn() ? 'Turn off smart symbols' : 'Turn on smart symbols', 'Edit', () => flowSmartToggle(), 'auto correct substitution arrows dashes quotes fractions typography typing', 'textIcon');
       add(FLOW.on ? 'Print preview' : 'Back to writing', 'View', () => flowShow(!FLOW.on), 'pages view layout exact pdf image', 'page');
     }
     return items;

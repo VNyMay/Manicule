@@ -68,7 +68,7 @@ Root: HKA; Subkey: "Software\Classes\.manicule"; ValueType: string; ValueName: "
 Root: HKA; Subkey: "Software\Classes\.manicule\OpenWithProgids"; ValueType: string; ValueName: "Manicule.Essay"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.eb"; ValueType: string; ValueName: ""; ValueData: "Manicule.Essay"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\.eb\OpenWithProgids"; ValueType: string; ValueName: "Manicule.Essay"; ValueData: ""; Flags: uninsdeletevalue
-Root: HKA; Subkey: "Software\Classes\Manicule.Essay"; ValueType: string; ValueName: ""; ValueData: "Manicule essay"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Manicule.Essay"; ValueType: string; ValueName: ""; ValueData: "Manicule document"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Manicule.Essay\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\studio\icon.ico"
 Root: HKA; Subkey: "Software\Classes\Manicule.Essay\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\python\Manicule.exe"" ""{app}\Manicule.pyw"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\Applications\Manicule.exe\SupportedTypes"; ValueType: string; ValueName: ".manicule"; ValueData: ""; Flags: uninsdeletekey

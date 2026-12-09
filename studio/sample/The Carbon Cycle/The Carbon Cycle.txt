@@ -1,0 +1,196 @@
+title: The Carbon Cycle
+subject: Earth science
+subtitle: An abridged NASA Earth Observatory feature
+author: Holli Riebeek
+date: 16 June 2011
+cover-style: modern
+font: Cambria
+citations: apa
+contents: yes
+section-breaks: no
+---
+# Introduction
+
+Carbon is the backbone of life on Earth. We are made of carbon, we eat carbon, and our civilizations (our economies, our homes, our means of transport) are built on carbon. We need carbon, but that need is also entwined with one of the most serious problems facing us today: global climate change.[^edition]
+
+[^edition]: Abridged and lightly edited from the original article. See the note at the end for the source and for what was changed.
+
+Forged in the heart of aging stars, carbon is the fourth most abundant element in the Universe. Most of Earth's carbon, about 65,500 billion metric tons, is stored in rocks. The rest is in the ocean, atmosphere, plants, soil, and fossil fuels.
+
+Carbon flows between each reservoir in an exchange called the carbon cycle, which has slow and fast components (@fig:cycle). Any change in the cycle that shifts carbon out of one reservoir puts more carbon in the other reservoirs. Changes that put carbon gases into the atmosphere result in warmer temperatures on Earth.
+
+:::figure
+src: images/carbon-cycle.jpg
+caption: The fast carbon cycle: the movement of carbon between land, atmosphere, and oceans. Yellow numbers are natural fluxes, and red are human contributions in gigatons of carbon per year. White numbers indicate stored carbon.
+id: cycle
+width: large
+source: NASA Earth Observatory, adapted from U.S. DOE, Biological and Environmental Research Information System
+:::
+
+Over the long term, the carbon cycle seems to maintain a balance that prevents all of Earth's carbon from entering the atmosphere (as is the case on Venus) or from being stored entirely in rocks. This balance helps keep Earth's temperature relatively stable, like a thermostat.
+
+:::table
+src: data/reservoirs.csv
+caption: Carbon stored in each reservoir, in gigatons, as labelled in @fig:cycle.
+id: reservoirs
+align: l r
+source: NASA Earth Observatory
+:::
+
+# The slow carbon cycle
+
+Through a series of chemical reactions and tectonic activity, carbon takes between 100 and 200 million years to move between rocks, soil, ocean, and atmosphere in the slow carbon cycle.
+
+The movement of carbon from the atmosphere to the lithosphere (rocks) begins with rain. Atmospheric carbon combines with water to form a weak acid, carbonic acid, that falls to the surface in rain. The acid dissolves rocks, a process called chemical weathering, and releases calcium, magnesium, potassium, or sodium ions. Rivers carry the ions to the ocean.
+
+In the ocean, the calcium ions combine with bicarbonate ions to form calcium carbonate, the active ingredient in antacids and the chalky white substance that dries on your faucet if you live in an area with hard water. In the modern ocean, most of the calcium carbonate is made by shell-building (calcifying) organisms (such as corals) and plankton (like coccolithophores and foraminifera). After the organisms die, they sink to the seafloor. Over time, layers of shells and sediment are cemented together and turn to rock, storing the carbon in stone: limestone and its derivatives.
+
+The slow cycle returns carbon to the atmosphere through volcanoes. Earth's land and ocean surfaces sit on several moving crustal plates. When the plates collide, one sinks beneath the other, and the rock it carries melts under the extreme heat and pressure. The heated rock recombines into silicate minerals, releasing carbon dioxide.
+
+When volcanoes erupt, they vent the gas to the atmosphere and cover the land with fresh silicate rock to begin the cycle again. At present, volcanoes emit between 130 and 380 million metric tons of carbon dioxide per year. For comparison, humans emit about 30 billion tons of carbon dioxide per year (100 to 300 times more than volcanoes) by burning fossil fuels [@usgs2010].
+
+# The fast carbon cycle
+
+The time it takes carbon to move through the fast carbon cycle is measured in a lifespan. The fast carbon cycle is largely the movement of carbon through life forms on Earth, or the biosphere.
+
+Plants and phytoplankton are the main components of the fast carbon cycle. Phytoplankton (microscopic organisms in the ocean) and plants take carbon dioxide from the atmosphere by absorbing it into their cells. Using energy from the Sun, both plants and plankton combine carbon dioxide and water to form sugar and oxygen. The chemical reaction looks like this:
+
+$$\ce{CO2 + H2O + \text{energy} -> CH2O + O2}$$
+
+Four things can happen to move carbon from a plant and return it to the atmosphere, but all involve the same chemical reaction. Plants break down the sugar to get the energy they need to grow. Animals (including people) eat the plants or plankton, and break down the plant sugar to get energy. Plants and plankton die and decay (are eaten by bacteria) at the end of the growing season. Or fire consumes plants. In each case, oxygen combines with sugar to release water, carbon dioxide, and energy. The basic chemical reaction looks like this:
+
+$$\ce{CH2O + O2 -> CO2 + H2O + \text{energy}}$$
+
+In all four processes, the carbon dioxide released in the reaction usually ends up in the atmosphere. The fast carbon cycle is so tightly tied to plant life that the growing season can be seen by the way carbon dioxide fluctuates in the atmosphere. In the Northern Hemisphere winter, when few land plants are growing and many are decaying, atmospheric carbon dioxide concentrations climb. During the spring, when plants begin growing again, concentrations drop. It is as if the Earth is breathing.
+
+# Changes in the carbon cycle
+
+Left unperturbed, the fast and slow carbon cycles maintain a relatively steady concentration of carbon in the atmosphere, land, plants, and ocean. But when anything changes the amount of carbon in one reservoir, the effect ripples through the others.
+
+Today, changes in the carbon cycle are happening because of people. We perturb the carbon cycle by burning fossil fuels and clearing land.
+
+Without human interference, the carbon in fossil fuels would leak slowly into the atmosphere through volcanic activity over millions of years in the slow carbon cycle. By burning coal, oil, and natural gas, we accelerate the process, releasing vast amounts of carbon (carbon that took millions of years to accumulate) into the atmosphere every year. By doing so, we move the carbon from the slow cycle to the fast cycle. In 2009, humans released about 8.4 billion tons of carbon into the atmosphere by burning fossil fuel [@gcp2010].
+
+Since the beginning of the Industrial Revolution, when people first started burning fossil fuels, carbon dioxide concentrations in the atmosphere have risen from about 280 parts per million to 387 parts per million, a 39 percent increase. This means that for every million molecules in the atmosphere, 387 of them are now carbon dioxide, the highest concentration in two million years. Methane concentrations have risen from 715 parts per billion in 1750 to 1,774 parts per billion in 2005, the highest concentration in at least 650,000 years [@ipcc2007].
+
+# Effects of changing the carbon cycle
+
+All of this extra carbon needs to go somewhere. So far, land plants and the ocean have taken up about 55 percent of the extra carbon people have put into the atmosphere while about 45 percent has stayed in the atmosphere [@gcp2010]. Eventually, the land and oceans will take up most of the extra carbon dioxide, but as much as 20 percent may remain in the atmosphere for many thousands of years.
+
+The changes in the carbon cycle impact each reservoir. Excess carbon in the atmosphere warms the planet and helps plants on land grow more. Excess carbon in the ocean makes the water more acidic, putting marine life in danger.
+
+## Atmosphere
+
+It is significant that so much carbon dioxide stays in the atmosphere because carbon dioxide is the most important gas for controlling Earth's temperature. Carbon dioxide, methane, and halocarbons are greenhouse gases that absorb a wide range of energy, including infrared energy (heat) emitted by the Earth, and then re-emit it. The re-emitted energy travels out in all directions, but some returns to Earth, where it heats the surface.
+
+So while carbon dioxide contributes less to the overall greenhouse effect than water vapor, scientists have found that carbon dioxide is the gas that sets the temperature [@lacis2010]. Carbon dioxide controls the amount of water vapor in the atmosphere and thus the size of the greenhouse effect.
+
+Rising carbon dioxide concentrations are already causing the planet to heat up (@fig:maunaloa). At the same time that greenhouse gases have been increasing, average global temperatures have risen 0.8 degrees Celsius (1.4 degrees Fahrenheit) since 1880 [@hansen2010].
+
+:::chart
+type: line
+src: data/co2.csv
+x: Year
+y: Carbon dioxide (ppm)
+xmin: 1958
+xmax: 2011
+xlabel: Year
+ylabel: Carbon dioxide (parts per million)
+caption: Carbon dioxide in the atmosphere measured at Mauna Loa, Hawaii. Annual means, 1959 to 2010.
+id: maunaloa
+source: NOAA Global Monitoring Laboratory
+:::
+
+## Ocean
+
+About 30 percent of the carbon dioxide that people have put into the atmosphere has diffused into the ocean through the direct chemical exchange [@sabine2007]. Dissolving carbon dioxide in the ocean creates carbonic acid, which increases the acidity of the water. Or rather, a slightly alkaline ocean becomes a little less alkaline. Since 1750, the pH of the ocean's surface has dropped by 0.1, a 30 percent change in acidity.
+
+Ocean acidification affects marine organisms in two ways. First, carbonic acid reacts with carbonate ions in the water to form bicarbonate. However, those same carbonate ions are what shell-building animals like coral need to create calcium carbonate shells. With less carbonate available, the animals need to expend more energy to build their shells. As a result, the shells end up being thinner and more fragile [@doney2006].
+
+## Land
+
+Plants on land have taken up approximately 25 percent of the carbon dioxide that humans have put into the atmosphere. The amount of carbon that plants take up varies greatly from year to year, but in general, the world's plants have increased the amount of carbon dioxide they absorb since 1960. Only some of this increase occurred as a direct result of fossil fuel emissions.
+
+Current research estimates that permafrost in the Northern Hemisphere holds 1,672 billion tons (Petagrams) of organic carbon [@tarnocai2009]. If just 10 percent of this permafrost were to thaw, it could release enough extra carbon dioxide to the atmosphere to raise temperatures an additional 0.7 degrees Celsius (1.3 degrees Fahrenheit) by 2100.
+
+# Studying the carbon cycle
+
+Many of the questions scientists still need to answer about the carbon cycle revolve around how it is changing. The atmosphere now contains more carbon than at any time in at least two million years. Each reservoir of the cycle will change as this carbon makes its way through the cycle.
+
+Most of us, however, will observe changes in the carbon cycle in a more personal way. For us, the carbon cycle is the food we eat, the electricity in our homes, the gas in our cars, and the weather over our heads. We are a part of the carbon cycle, and so our decisions about how we live ripple across the cycle. Likewise, changes in the carbon cycle will impact the way we live. As each of us come to understand our role in the carbon cycle, the knowledge empowers us to control our personal impact and to understand the changes we are seeing in the world around us.
+
+# About this text {nonumber}
+
+This is an abridged and lightly edited version of *The Carbon Cycle* by Holli Riebeek, with design by Robert Simmon, published by NASA Earth Observatory on 16 June 2011. Whole paragraphs were cut for length and some punctuation was changed. The in-text citations were added for this edition and point to works in the article's own reference list. @tbl:reservoirs and @fig:maunaloa were made for this edition, the first from the numbers in @fig:cycle and the second from NOAA measurements. NASA and NOAA are credited as sources. Their material is free to reuse and its use here does not imply their endorsement.
+
+# References {nonumber}
+
+:::bibliography
+:::
+
+:::sources
+@usgs2010
+type: website
+author: {United States Geological Survey}
+year: 2010
+title: Volcanic gases and climate change overview
+
+@gcp2010
+type: report
+author: {Global Carbon Project}
+year: 2010
+title: Carbon budget 2009
+
+@ipcc2007
+type: chapter
+author: {Intergovernmental Panel on Climate Change}
+year: 2007
+title: Summary for policymakers
+book: Climate Change 2007: The Physical Science Basis
+publisher: Cambridge University Press
+
+@lacis2010
+type: article
+author: Lacis, A. A.; Schmidt, G. A.; Rind, D.; Ruedy, R. A.
+year: 2010
+title: Atmospheric CO2: Principal control governing Earth's temperature
+journal: Science
+volume: 330
+issue: 6002
+pages: 356-359
+
+@hansen2010
+type: article
+author: Hansen, J.; Ruedy, R.; Sato, M.; Lo, K.
+year: 2010
+title: Global surface temperature change
+journal: Reviews of Geophysics
+volume: 48
+pages: RG4004
+
+@sabine2007
+type: chapter
+author: Sabine, C. L.; Feely, R. A.
+year: 2007
+title: The oceanic sink for carbon dioxide
+book: Greenhouse Gas Sinks
+editor: Reay, D. S.; Hewitt, C. N.; Smith, K. A.; Grace, J.
+publisher: CAB International
+
+@doney2006
+type: article
+author: Doney, S. C.
+year: 2006
+title: The dangers of ocean acidification
+journal: Scientific American
+pages: 58-65
+
+@tarnocai2009
+type: article
+author: Tarnocai, C.; Canadell, J. G.; Schuur, E. A. G.; Kuhry, P.; Mazhitova, G.; Zimov, S.
+year: 2009
+title: Soil organic carbon pools in the northern circumpolar permafrost region
+journal: Global Biogeochemical Cycles
+volume: 23
+pages: GB2023
+:::

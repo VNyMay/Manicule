@@ -1,0 +1,43 @@
+title: Letter
+look: compact
+heading-numbers: no
+cover: no
+contents: no
+---
+
+:::text
+align: right
+---
+Your name \\
+Street address \\
+City and postcode \\
+Date
+:::
+
+:::spacer 8mm
+:::
+
+Recipient name \\
+Organisation \\
+Street address \\
+City and postcode
+
+:::spacer 6mm
+:::
+
+**Subject of the letter**
+
+Dear Name,
+
+Say why you are writing in the first sentence.
+
+Give the details the reader needs, one idea in each paragraph.
+
+Close with what you would like to happen next and how to reach you.
+
+Yours sincerely,
+
+:::spacer 12mm
+:::
+
+Your name

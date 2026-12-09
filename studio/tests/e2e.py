@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURE = Path(__file__).resolve().parents[1] / "sample" / "Demo Essay"
+FIXTURE = Path(__file__).resolve().parent / "demo" / "Demo Essay"
 ESSAY_NAME = "Industrial Revolution Essay.txt"
 VERSION = (ROOT / "studio" / "version.txt").read_text(encoding="utf-8").strip()
 APP_WINDOW_FLAGS = ["--enable-smooth-scrolling"]
@@ -240,7 +240,7 @@ class App:
         self.reset_essay()
         self.browser.go(self.url)
         where = "" if keep_where else "localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode');"
-        self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size'); {where}")
+        self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size'); {where}")
         self.browser.go(self.url)
         mine = f"(S.name === {json.dumps(ESSAY_NAME)} || (S.path || '').endsWith({json.dumps(ESSAY_NAME)})) && typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')"
         self.wait("document.readyState === 'complete' && typeof flowLoad === 'function' && typeof flowResume === 'function'", 20, "the app scripts to load")
@@ -1661,7 +1661,7 @@ def test_home_rename_delete_undo_and_search(app):
     app.js("CMD.input.value = 'draft two'; CMD.input.dispatchEvent(new Event('input'))")
     time.sleep(0.3)
     labels = app.js("CMD.shown.map((item) => item.group + ':' + item.label)")
-    check(any(label.startswith("Essays:") for label in labels), f"Home search actions should find essays by file name: {labels}")
+    check(any(label.startswith("Documents:") for label in labels), f"Home search actions should find documents by file name: {labels}")
     app.browser.key("Escape")
 
 
@@ -3182,20 +3182,67 @@ def test_text_size_shortcuts(app):
 
 def test_first_run_welcome(app):
     app.fresh()
-    app.js("localStorage.removeItem('studio.themed'); localStorage.removeItem('studio.welcomed')")
+    app.js("localStorage.removeItem('studio.themed'); localStorage.removeItem('studio.welcomed'); localStorage.removeItem('studio.who')")
     app.js("goHome()")
     time.sleep(1)
+    before = app.js("S.name || ''")
     app.js("pickTheme()")
     app.wait("!!document.getElementById('welcomeSheet')", 10, "the welcome")
     names = app.js("[...document.querySelectorAll('.welcome-choice b')].map((b) => b.textContent)")
-    check(names[:3] == ["Extended Essay", "TOK essay", "Internal Assessment"], f"welcome choices: {names}")
+    check(names == ["School", "IB Diploma", "University", "Teaching", "Work or personal"], f"the welcome should ask who you write for: {names}")
     check(app.js("!document.querySelector('.theme-pick')"), "the colour picker should not appear first")
-    app.js("document.querySelector('.welcome-link').click()")
-    app.wait("S.name === 'Industrial Revolution Essay.txt' && S.pages.length > 3", 60, "the sample essay to open")
-    check((app.essays / "Sample essay" / ESSAY_NAME).is_file(), "the sample should be copied into the essays folder")
-    app.js("goHome()")
-    time.sleep(1)
-    check(app.js("!(typeof TOUR !== 'undefined' && TOUR.root)"), "going home should end the tour")
+    app.js("document.querySelector('.welcome-choice[data-who=teaching]').click()")
+    app.wait("!document.querySelector('#welcomeSheet:not(.leaving)') && localStorage.getItem('studio.who') === 'teaching'", 10, "the choice to be kept")
+    time.sleep(0.6)
+    after = app.js("({ name: S.name || '', home: document.documentElement.classList.contains('home'), tiles: [...document.querySelectorAll('#startTiles .home-tile')].map((tile) => tile.textContent.trim()) })")
+    check(after["home"] and after["name"] == before, f"choosing who you are must not start an essay: {after}")
+    check("Worksheet" in after["tiles"] and not any(name in after["tiles"] for name in ("Extended Essay", "TOK Essay", "TOK Exhibition")), f"Home should offer starters for the choice: {after}")
+    app.js("localStorage.setItem('studio.who', 'ib'); whoRefresh(); 0")
+    time.sleep(0.4)
+    tiles = app.js("[...document.querySelectorAll('#startTiles .home-tile')].map((tile) => tile.textContent.trim())")
+    check("Extended Essay" in tiles, f"IB writers should get the IB starters: {tiles}")
+    app.js("localStorage.setItem('studio.welcomed', '1'); localStorage.removeItem('studio.who'); welcomeAsk(); 0")
+    app.wait("!!document.getElementById('welcomeSheet')", 10, "people who never chose to be asked once")
+    app.browser.key("Escape")
+    time.sleep(0.5)
+    app.js("localStorage.setItem('studio.who', 'ib'); whoRefresh(); 0")
+
+
+def test_ib_templates_show_only_when_wanted(app):
+    app.fresh()
+    home_open(app)
+    groups = "[...document.querySelectorAll('#gallery .g-section')].filter((section) => section.getClientRects().length).map((section) => section.dataset.group)"
+    app.js("localStorage.setItem('studio.who', 'school'); GALLERY.items = null; openGallery(); 0")
+    app.wait("document.querySelectorAll('#gallery .g-section').length >= 4", 10, "the gallery")
+    time.sleep(0.8)
+    shown = app.js(groups)
+    check(shown == ["General"], f"without IB chosen the gallery should show the general templates only: {shown}")
+    names = app.js("[...document.querySelectorAll('#gallery .g-section[data-group=General] .g-name')].map((name) => name.textContent)")
+    check(all(name in names for name in ("Blank", "Essay", "Report", "Research Paper", "Letter", "Worksheet")), f"the general templates: {names}")
+    app.js("document.querySelector('#gallery .g-more').click()")
+    time.sleep(0.8)
+    shown = app.js(groups)
+    check(shown == ["General", "Core", "Subjects", "Languages"], f"the IB switch should open the IB templates: {shown}")
+    app.js("document.querySelector('#gallery .g-more').click()")
+    time.sleep(0.6)
+    check(app.js(groups) == ["General"], "pressing the switch again should tuck the IB templates away")
+    app.js("const box = document.querySelector('#gallery .g-search'); box.value = 'tok'; box.dispatchEvent(new Event('input')); 0")
+    time.sleep(0.9)
+    found = app.js("[...document.querySelectorAll('#gallery .g-card')].filter((card) => card.getClientRects().length).map((card) => card.querySelector('.g-name').textContent)")
+    check("TOK Essay" in found, f"search should still find a tucked away template: {found}")
+    app.js("closeGallery(); 0")
+    time.sleep(0.6)
+    app.js("openGallery(); 0")
+    time.sleep(1.2)
+    check(app.js(groups) == ["General"], "the IB templates should be tucked away again next time")
+    app.js("closeGallery(); localStorage.setItem('studio.who', 'ib'); 0")
+    time.sleep(0.6)
+    app.js("openGallery(); 0")
+    time.sleep(1.2)
+    seen = app.js(f"({{ groups: {groups}, more: !!document.querySelector('#gallery .g-more').getClientRects().length }})")
+    check(seen["groups"][:3] == ["Core", "Subjects", "Languages"] and not seen["more"], f"IB writers should see the IB templates first with no switch: {seen}")
+    app.js("closeGallery(); 0")
+    time.sleep(0.5)
 
 
 def test_essays_folder_can_move(app):
@@ -3354,11 +3401,22 @@ def test_typed_powers_become_superscripts():
     check(not report.errors, f"no errors expected: {report.errors}")
 
 
+def test_guarded_lines_print_without_the_backslash():
+    from lib.parse import compile_text
+
+    marks = ["1. one", "2) two", ":::box", "%% note", "// note", "Table: cap", "- dash", "# hash", "> quote", "+ plus", "| pipe |"]
+    src = "title: T" + chr(10) + "---" + chr(10) + chr(10) + "".join(chr(92) + mark + chr(10) + chr(10) for mark in marks)
+    _, _, body, _, report = compile_text(Path("t.txt"), src)
+    check(chr(92) not in body, "a guarded line must print without its backslash")
+    check(all(f"<p>{mark.replace('>', '&gt;')}</p>" in body for mark in marks), f"every guarded line must stay a plain paragraph: {body[-600:]}")
+    check(not report.errors, f"no errors expected: {report.errors}")
+
+
 def test_word_count_ignores_citation_style():
     import build
     from lib.parse import compile_text
 
-    src = (ROOT / "studio" / "sample" / "Demo Essay" / "Industrial Revolution Essay.txt").read_text(encoding="utf-8")
+    src = (ROOT / "studio" / "tests" / "demo" / "Demo Essay" / "Industrial Revolution Essay.txt").read_text(encoding="utf-8")
     counts = set()
     for style in ("apa", "mla", "ieee", "chicago", "chicago-notes"):
         text = src.replace("---\n", f"citations: {style}\n---\n", 1)
@@ -3443,6 +3501,28 @@ def test_python_names_all_exist():
     check(not bad, "every name used in the Python code must exist:\n" + "\n".join(bad[:20]))
 
 
+def test_python_runs_on_older_versions():
+    import io
+    import tokenize
+
+    if not hasattr(tokenize, "FSTRING_START"):
+        return
+    bad = []
+    for folder in (ROOT / "studio", ROOT / "engine", ROOT / "engine" / "lib", ROOT / "engine" / "lib" / "kits"):
+        for path in sorted(folder.glob("*.py")):
+            open_quotes = []
+            for token in tokenize.generate_tokens(io.StringIO(path.read_text(encoding="utf-8")).readline):
+                if token.type == tokenize.FSTRING_END:
+                    open_quotes.pop()
+                    continue
+                inside = token.type not in (tokenize.FSTRING_MIDDLE, tokenize.NL, tokenize.NEWLINE)
+                if open_quotes and inside and (chr(92) in token.string or open_quotes[-1] in token.string or token.type == tokenize.COMMENT):
+                    bad.append(f"{path.relative_to(ROOT)}:{token.start[0]}: {token.string[:60]}")
+                if token.type == tokenize.FSTRING_START:
+                    open_quotes.append(token.string.lstrip("rRfFbBuU"))
+    check(not bad, "f-strings must also run on Python 3.10 and 3.11 (no backslash, comment or same quote inside the braces):" + chr(10) + chr(10).join(bad[:20]))
+
+
 def test_pdf_text_is_never_repeated():
     import importlib.util
 
@@ -3494,7 +3574,11 @@ def test_no_user_text_says_eb_or_essay_builder():
     old = re.compile(r"\.eb\b", re.I)
     found = []
     studio = ROOT / "studio"
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--others", "--ignored", "--exclude-standard", "studio"], capture_output=True, text=True)
+    own = {Path(line).name for line in listed.stdout.splitlines() if line.count("/") == 1}
     for file in sorted([*studio.glob("*.js"), *studio.glob("*.html"), *studio.glob("*.css"), *studio.glob("*.json"), *studio.glob("starters/*.txt")]):
+        if file.suffix == ".json" and file.name in own:
+            continue
         for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
             if old.search(line) and "pickFile(" not in line and "chooseFiles(" not in line:
                 found.append(f"{file.name}:{number} says .eb")
@@ -3511,6 +3595,67 @@ def test_no_user_text_says_eb_or_essay_builder():
             if ("Essay Builder" in text and text != "Essay Builder") or ("EssayBuilder" in text and not text.startswith("EssayBuilder-Setup")):
                 found.append(f"{file.name}:{node.lineno} says Essay Builder: {text[:60]!r}")
     check(not found, "user-facing text should say Manicule and .manicule:\n" + "\n".join(found))
+
+
+def test_no_user_text_says_essay_for_a_document():
+    import ast
+
+    word = re.compile(r"(?<![\w.#/-])essays?(?![\w/-]|\.\w)", re.I)
+    quoted = re.compile(r"""'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`""")
+    shown = re.compile(r">([^<>]+)<")
+    kept = (
+        "Essay Builder",
+        "Extended Essay",
+        "TOK Essay",
+        "English Essay",
+        "extended essay",
+        "english essay",
+        "tok essay",
+        "untitled essay",
+        "create blank essay",
+        "file browse essay",
+        "demo essay",
+        "History essays",
+        "Essays and reports",
+        "hl essay",
+        "Framework for the essay",
+        "Proofread the whole essay",
+        "look: essay",
+        "S.name || 'essay'",
+        "use.kind === 'essay'",
+    )
+    keys = {"essay", "essays"}
+    names = keys | {"Essay", "Essays", "Demo Essay"}
+
+    def generic(text, plain):
+        if text in plain:
+            return False
+        for phrase in kept:
+            text = text.replace(phrase, "")
+        return bool(word.search(text))
+
+    found = []
+    studio = ROOT / "studio"
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "--others", "--ignored", "--exclude-standard", "studio"], capture_output=True, text=True)
+    own = {Path(line).name for line in listed.stdout.splitlines() if line.count("/") == 1}
+    for file in sorted([*studio.glob("*.js"), *studio.glob("*.html"), *studio.glob("*.css"), *studio.glob("*.json")]):
+        if file.suffix == ".json" and file.name in own:
+            continue
+        text = file.read_text(encoding="utf-8")
+        pieces = [(match.start(), match.group()[1:-1]) for match in quoted.finditer(text)]
+        if file.suffix == ".html":
+            pieces += [(match.start(), match.group(1)) for match in shown.finditer(text)]
+        for at, piece in pieces:
+            if generic(piece, keys):
+                found.append(f"{file.name}:{text.count(chr(10), 0, at) + 1} {piece[:80]!r}")
+    sources = [ROOT / "Manicule.pyw", *studio.glob("*.py"), *(ROOT / "engine").glob("*.py"), *(ROOT / "engine" / "lib").glob("*.py")]
+    for file in sources:
+        tree = ast.parse(file.read_text(encoding="utf-8"))
+        notes = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in notes and generic(node.value, names):
+                found.append(f"{file.name}:{node.lineno} {node.value[:80]!r}")
+    check(not found, "the app calls the user's file a document, essay is only for essay templates and samples:\n" + "\n".join(found))
 
 
 def test_gallery_groups(app):
@@ -3571,8 +3716,8 @@ def test_proof_records_typing_and_pastes(app):
     )
     app.wait("api('/api/record').then((d) => d.pastes === 1)", 10, "the paste event")
     pasted = [event for event in record_lines(app) if event["kind"] == "paste"]
-    check(pasted[-1]["delta"] == len(text) and pasted[-1]["detail"] == {"chars": len(text)}, f"paste event: {pasted[-1]}")
-    check(text not in app.essay.with_name(f"{app.essay.stem}.record.jsonl").read_text(encoding="utf-8"), "the record must never hold essay text")
+    check(pasted[-1]["delta"] == len(text) and pasted[-1]["detail"]["chars"] == len(text), f"paste event: {pasted[-1]}")
+    check(any(text in op[2] for op in pasted[-1]["detail"]["ops"]), f"the record should keep pasted text so playback can show it: {pasted[-1]}")
     check(proof_summary(app)["typed"] == after["typed"], "pasted text must not count as typed")
 
 
@@ -3806,7 +3951,7 @@ def test_superscripts_survive_reloading(app):
     try:
         app.essay.write_text(text.replace("Early mechanised", "Area 5 cm[[2]{sup}]{sup}, H[2]{sub}O and [x]{sup color=red}. Early mechanised", 1), encoding="utf-8")
         app.browser.go(app.url)
-        app.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.view', 'write'); localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode')")
+        app.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.view', 'write'); localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode')")
         app.browser.go(app.url)
         app.wait("typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts")
         app.js(f"openPath({json.dumps(str(app.essay))})")
@@ -4718,7 +4863,7 @@ def test_toolbar_is_one_floating_pill(app):
     app.browser.click(*centre_of(app, "#fbar .fbtn.more"))
     app.wait("!!document.querySelector('.fmenu')", 5, "the More menu")
     labels = app.js("[...document.querySelectorAll('.fmenu .frow-main')].map((el) => el.textContent)")
-    for label in ["Undo", "Redo", "Align", "Text effects", "Find in essay", "Cover page", "Fonts, margins and page", "App colours"]:
+    for label in ["Undo", "Redo", "Align", "Text effects", "Find in document", "Cover page", "Fonts, margins and page", "App colours"]:
         check(label in labels, f"{label} should be in the More menu: {labels}")
     for label in ["Numbered list", "Comment", "Table", "Image", "Quote"]:
         check(label not in labels, f"{label} should not crowd the More menu at full width: {labels}")
@@ -4727,7 +4872,7 @@ def test_toolbar_is_one_floating_pill(app):
     app.js("FLOW.editor.commands.focus()")
     app.browser.key("f", 2)
     app.wait("document.activeElement && document.activeElement.classList.contains('ffind-in')", 5, "Ctrl+F to open find")
-    check(app.js("document.activeElement.placeholder") == "Find in essay", "find should read Find in essay")
+    check(app.js("document.activeElement.placeholder") == "Find in document", "find should read Find in document")
     app.js("flowFindClose()")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
@@ -5610,7 +5755,7 @@ def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
         time.sleep(0.15)
         mouse("mousePressed", spot["x"], spot["y"], True)
         time.sleep(0.4)
-        shrunk = app.js("(() => { const at = document.elementFromPoint(__edge.x, __edge.y); return !at || !__edge.el.contains(at); })()")
+        shrunk = app.js("(() => { const at = document.elementFromPoint(__edge.x, __edge.y); const r = __edge.el.getBoundingClientRect(); return !at || !__edge.el.contains(at) || __edge.x < r.left || __edge.x > r.right || __edge.y < r.top || __edge.y > r.bottom; })()")
         mouse("mouseReleased", spot["x"], spot["y"], False)
         time.sleep(0.3)
         got = app.js("[__edge.clicks, __edge.leaks]")
@@ -6003,8 +6148,22 @@ def test_home_show_all_leads_to_the_full_list(app):
     shown = app.js(
         "({ title: document.querySelector('#recentBox .recent-title').textContent, sort: !!document.getElementById('recentSort').getClientRects().length, select: !!document.getElementById('recentSelect').getClientRects().length, cards: document.querySelectorAll('#recent button.sheet').length, hero: !!document.getElementById('homeHero').getClientRects().length })"
     )
-    check(shown["title"] == "All essays" and shown["sort"] and shown["select"] and shown["cards"] >= 1 and not shown["hero"], f"Show all should open the full list: {shown}")
+    check(shown["title"] == "All documents" and shown["sort"] and shown["select"] and shown["cards"] >= 1 and not shown["hero"], f"Show all should open the full list: {shown}")
     app.js("S.showAll = false; showStart(S.startState); 0")
+
+
+def test_home_always_offers_to_open_a_file(app):
+    app.fresh()
+    home_open(app)
+    app.js("window.__homeState = S.startState; 0")
+    for count in (0, 1, 2, 6):
+        app.js(f"showStart({{ ...window.__homeState, recent: (window.__homeState.recent || []).slice(0, {count}) }}); 0")
+        time.sleep(0.7)
+        seen = app.js(
+            "({ had: (S.startState.recent || []).length, open: ['openEssay', 'homeOpen'].filter((id) => { const el = document.getElementById(id); return el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && parseFloat(getComputedStyle(el).opacity) > 0.5; }) })"
+        )
+        check(seen["open"], f"Home with {seen['had']} essays must show a way to open a file: {seen}")
+    app.js("showStart(window.__homeState); 0")
 
 
 def test_home_first_run_starts_something(app):
@@ -7518,6 +7677,7 @@ def snap_screens(app):
     app.js("modeSet('write')")
     time.sleep(0.8)
     home_open(app)
+    app.wait("![...document.querySelectorAll('#start button')].some((el) => el.getAnimations().some((a) => a instanceof CSSAnimation && a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity))", 10, "the home entrance to finish")
     found["home"] = snap_screen(app)
     app.js("openGallery()")
     time.sleep(1.2)
@@ -8563,6 +8723,7 @@ APP_TESTS = [
     test_at_finds_blocks_by_name,
     test_text_size_shortcuts,
     test_first_run_welcome,
+    test_ib_templates_show_only_when_wanted,
     test_essays_folder_can_move,
     test_gallery_groups,
     test_think_board_seeds_from_the_essay,
@@ -8618,6 +8779,7 @@ APP_TESTS = [
     test_home_hero_is_the_last_essay_with_where_you_stopped,
     test_home_continue_writing_opens_at_the_saved_place,
     test_home_show_all_leads_to_the_full_list,
+    test_home_always_offers_to_open_a_file,
     test_home_first_run_starts_something,
     test_no_browser_control_shows_anywhere,
     test_fields_set_the_same_values_and_events,
@@ -8644,7 +8806,7 @@ APP_TESTS = [
     test_block_panels_have_no_raw_fields_or_content_text,
     test_motion_is_the_same_at_every_refresh_rate,
 ]
-ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_no_user_text_says_eb_or_essay_builder, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_comments_never_print, test_callout_titles_print_and_old_boxes_stay, test_motion_never_counts_frames]
+ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_guarded_lines_print_without_the_backslash, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_python_runs_on_older_versions, test_no_user_text_says_eb_or_essay_builder, test_no_user_text_says_essay_for_a_document, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_comments_never_print, test_callout_titles_print_and_old_boxes_stay, test_motion_never_counts_frames]
 
 
 def files_open(app, how="key"):
@@ -8943,7 +9105,7 @@ def picker_only_files(app):
 def test_picker_never_hides_files_and_says_empty(app):
     app.fresh()
     folder = picker_only_files(app)
-    for setup in ("{ folder: true, title: 'Where your essays live', purpose: 'storage' }", "{ accept: '.txt', purpose: 'essay' }"):
+    for setup in ("{ folder: true, title: 'Where your documents live', purpose: 'storage' }", "{ accept: '.txt', purpose: 'essay' }"):
         purpose = "storage" if "folder" in setup else "essay"
         app.js(f"localStorage.setItem('studio.pick.{purpose}', {json.dumps(str(folder))}); chooseFiles({setup}); 0")
         app.wait("document.querySelectorAll('.fp-back .fp-pane .fp-card').length > 0", 15, f"the picker to list the files ({purpose})")
@@ -9018,6 +9180,1813 @@ ENGINE_TESTS += [
     test_long_footnote_at_a_page_break_stays_with_its_mark,
 ]
 APP_TESTS += [test_incomplete_source_is_marked_and_filled_in_place, test_long_footnote_at_a_page_break_lines_up_with_the_export]
+
+
+def work_folders(app):
+    return list(Path(tempfile.gettempdir()).glob(f"essay-studio-{app.server.pid}-*"))
+
+
+def test_drawing_recovers_when_its_work_folder_is_deleted(app):
+    app.fresh()
+    folders = work_folders(app)
+    check(len(folders) == 1, f"expected one work folder for the running app, found {folders}")
+    shutil.rmtree(folders[0], ignore_errors=True)
+    check(not folders[0].exists(), "the work folder should be gone for this test")
+    app.caret_to_paragraph("Newcomen")
+    app.browser.type(" The pages must keep drawing.")
+    app.settled()
+    state = app.js("[document.querySelector('#statusPill').className, document.querySelector('#statusPill .state').textContent, S.pages.length, S.issues.length]")
+    check(state[0].startswith("ok") and state[1].startswith("Saved") and state[2] > 0 and state[3] == 0, f"the app should heal and save as usual, got {state}")
+    check(folders[0].is_dir() and any(folders[0].iterdir()), "the work folder should be back with fresh pages")
+    check("The pages must keep drawing." in app.essay.read_text(encoding="utf-8"), "the typed text should be on disk")
+
+
+def test_failed_drawing_never_blames_the_essay_or_blocks_typing(app):
+    app.fresh()
+    app.js(
+        """(() => { const real = window.fetch; window.__drawFails = 2; window.fetch = function (url) {
+        if (String(url).includes('/api/render') && window.__drawFails > 0) { window.__drawFails -= 1; return Promise.resolve(new Response(JSON.stringify({ error: 'boom' }), { status: 500 })); }
+        return real.apply(this, arguments); }; })()"""
+    )
+    app.caret_to_paragraph("Newcomen")
+    app.browser.type(" First.")
+    app.wait("document.querySelector('#statusPill').className.startsWith('stalled')", 10, "the redrawing state")
+    said = app.js("[document.querySelector('#statusPill .state').textContent, S.issues.length, document.querySelector('#status').textContent]")
+    check(said[0] == "Saved, redrawing" and said[1] == 0 and "Fix" not in said[2], f"a drawing failure is not the essay's fault: {said}")
+    app.browser.type(" Second.")
+    check(app.js("FLOW.editor.state.doc.textContent.includes('First. Second.')"), "typing must keep working while pages are not drawing")
+    app.wait("document.querySelector('#statusPill').className.startsWith('ok') && !S.dirty", 30, "drawing to recover by itself")
+    app.settled()
+    check("First. Second." in app.essay.read_text(encoding="utf-8"), "the text typed during the failure should be saved")
+
+
+def test_stacked_styles_survive_reloading(app):
+    app.browser.go("about:blank")
+    app.reset_essay()
+    text = app.essay.read_text(encoding="utf-8")
+    try:
+        broken = "**[\\[Stacked Title]{font=Lora size=18}\\]{underline}** and [[[deep]{color=red}]{underline}]{underline} words. Early mechanised"
+        app.essay.write_text(text.replace("Early mechanised", broken, 1), encoding="utf-8")
+        app.browser.go(app.url)
+        app.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.view', 'write'); localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode')")
+        app.browser.go(app.url)
+        app.wait("typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts")
+        app.js(f"openPath({json.dumps(str(app.essay))})")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Stacked Title')", 20, "the essay to open")
+        app.settled()
+        shown = app.js("FLOW.editor.state.doc.textContent")
+        check("{" not in shown.split("Stacked Title")[1][:60] and "Stacked Title and deep words." in shown, f"style marks must never show as text: {shown.split('Stacked Title')[1][:60]!r}")
+        line = "(() => flowSerialize().source.split(String.fromCharCode(10)).find((l) => l.includes('Stacked Title')))()"
+        first = app.js(line)
+        check("**[[Stacked Title]{font=Lora size=18}]{underline}**" in first and "[[deep]{color=red}]{underline} words" in first, f"broken and doubled styles should be repaired on open: {first}")
+        app.js("flowLoad()")
+        app.js("flowLoad()")
+        check(app.js(line) == first, f"reloading must not change stacked styles: {first} -> {app.js(line)}")
+        select_words(app, "Historians agree", 10)
+        app.js("flowSetFmt('size', '18')")
+        app.js("FLOW.editor.chain().focus().toggleUnderline().toggleBold().run()")
+        made = app.js("(() => flowSerialize().source.split(String.fromCharCode(10)).find((l) => l.includes('agree')))()")
+        check(made.startswith("**[[Historians]{size=18}]{underline}** agree"), f"size, underline and bold together should save as nested styles: {made[:70]}")
+        app.js("flowLoad()")
+        again = app.js("(() => flowSerialize().source.split(String.fromCharCode(10)).find((l) => l.includes('agree')))()")
+        check(again == made, f"stacked styles should load back unchanged: {again[:70]}")
+        check(app.js("!/[\\]}]\\{[a-z]/.test(FLOW.editor.state.doc.textContent)"), "no style code should be visible after reloading")
+    finally:
+        app.reset_essay()
+
+
+def test_stacked_styles_print_cleanly():
+    from lib.inline import plain, render_inline
+
+    html = render_inline("**[[TOK Essay May 2027]{font=Lora size=18}]{underline}** and [[[deep]{italic}]{bold}]{underline}")
+    check("{" not in html and "]" not in html and "[" not in html, f"nested styles must not leave brackets in the PDF: {html}")
+    check(html.count("<span") == 5 and "text-decoration:underline" in html and "font-size:18pt" in html, f"every nested style should apply: {html}")
+    check(plain("[[[deep]{italic}]{bold}]{underline} word") == "deep word", "plain text should drop every nested style")
+    check(render_inline("see [a [link](https://example.org) here]{bold}").count("<a ") == 1, "a link inside a styled span should still be a link")
+
+
+def test_home_greeting_follows_the_clock(app):
+    app.fresh()
+    home_open(app)
+    app.js("window.__hello = homeGreeting; homeGreeting = () => 'Good evening.'; window.dispatchEvent(new Event('focus'))")
+    said = app.js("[document.getElementById('homeHello').textContent, document.getElementById('homeHello').getAttribute('aria-label')]")
+    app.js("homeGreeting = () => 'Good morning.'; document.dispatchEvent(new Event('visibilitychange'))")
+    later = app.js("document.getElementById('homeHello').textContent")
+    app.js("homeGreeting = window.__hello; homeHello()")
+    check(said == ["Good evening.", "Good evening."] and later == "Good morning.", f"the greeting should update while Home stays open: {said} then {later}")
+
+
+def test_proof_counts_words_from_the_text_on_screen(app):
+    app.fresh()
+    real = app.js("proofWords()")
+    stale = app.js("(() => { const keep = [S.words, S.wordsOf]; S.words = 0; S.wordsOf = null; const got = proofWords(); [S.words, S.wordsOf] = keep; return got; })()")
+    check(real > 100 and stale > 100, f"a stale or missing count must never be recorded as the essay's size: {real}, {stale}")
+    app.caret_to_paragraph("Newcomen")
+    app.browser.type(" Five more words right here.")
+    check(app.js("proofWords()") == real + 5, f"the count should follow typing before the pages redraw: {real} -> {app.js('proofWords()')}")
+
+
+def test_side_panels_never_sit_on_another_mode(app):
+    app.fresh()
+    state = "JSON.stringify([modeNow(), CHECK.open, Boolean(S.settingsOpen)])"
+    app.js("checkOpen()")
+    app.wait("CHECK.open")
+    for mode in ("think", "shape", "proof"):
+        app.js(f"modeSet('{mode}'); 0")
+        app.wait(f"modeNow() === '{mode}'")
+        check(app.js(state) == json.dumps([mode, False, False], separators=(",", ":")), f"Check must close when {mode} opens: {app.js(state)}")
+        app.js("checkOpen()")
+        app.wait("modeNow() === 'write' && CHECK.open")
+        app.js(f"modeSet('{mode}'); 0")
+        app.wait(f"modeNow() === '{mode}'")
+        app.js("openSettings('page')")
+        app.wait("modeNow() === 'write' && S.settingsOpen")
+    app.js("closeSettings()")
+    app.js("flowFocusMode(true)")
+    app.wait("['#dock', '#statusPill'].every((s) => getComputedStyle(document.querySelector(s)).opacity === '0')", 5)
+    app.js("flowFocusMode(false)")
+
+
+def test_caret_follow_never_pulls_the_view_away(app):
+    app.fresh()
+    moved = "(() => { const s = document.querySelector('#scroll'); const from = s.scrollTop; flowSpillFollow(); return new Promise((done) => setTimeout(() => done(Math.round(s.scrollTop - from)), 900)); })()"
+    app.js("FLOW.editor.chain().setTextSelection(FLOW.editor.state.doc.content.size - 2).focus(null, { scrollIntoView: false }).run(); document.querySelector('#scroll').scrollTop = 0; 0")
+    time.sleep(0.4)
+    check(app.js(moved) == 0, "a caret left far behind must not drag the view back to it")
+    near = "(() => { const s = document.querySelector('#scroll'); const box = s.getBoundingClientRect(); const page = FLOW.editor.view.dom.getBoundingClientRect(); for (let top = 300; top < 4000; top += 130) { s.scrollTop = top; for (let y = box.bottom - 30; y > box.bottom - 90; y -= 6) { const hit = FLOW.editor.view.posAtCoords({ left: page.left + page.width / 2, top: y }); if (!hit) continue; FLOW.editor.chain().setTextSelection(hit.pos).focus(null, { scrollIntoView: false }).run(); const at = FLOW.editor.view.coordsAtPos(hit.pos); if (FLOW.editor.state.selection.empty && at.bottom > box.bottom - 96 && at.top < box.bottom) return true; } } return false; })()"
+    check(app.js(near), "could not put the caret at the bottom edge")
+    time.sleep(0.3)
+    app.js("FLOW.resuming = true; 0")
+    held = app.js(moved)
+    app.js("FLOW.resuming = false; 0")
+    check(held == 0, f"the view must hold still while an essay is settling into its saved place: {held}")
+    check(app.js(moved) > 0, "a caret at the bottom edge should still be followed while writing")
+
+
+def test_text_and_highlight_take_custom_colours(app):
+    from lib.parse import compile_text
+
+    app.fresh()
+    app.js("localStorage.removeItem('studio.highlights'); localStorage.removeItem('studio.inks'); 0")
+    select_words(app, "Newcomen's engine was used", 9)
+    time.sleep(0.2)
+    for group, key, store, colour in ((".fmark", "bg", "studio.highlights", "#c8e1ff"), (".fink", "color", "studio.inks", "#0a7d5c")):
+        app.browser.click(*centre_of(app, f"#fbar {group} .fcaret"))
+        app.wait("!!document.querySelector('.fmenu.fpalette .fdot.add')", 5, "the custom colour button")
+        time.sleep(0.5)
+        app.browser.click(*centre_of(app, ".fmenu.fpalette .fdot.add"))
+        app.wait("!!document.querySelector('.cpop:not(.leaving) .cpop-hex')", 5, "the colour picker")
+        time.sleep(0.4)
+        app.browser.click(*centre_of(app, ".cpop:not(.leaving) .cpop-hex"))
+        app.js("document.querySelector('.cpop:not(.leaving) .cpop-hex').select(); 0")
+        app.browser.type(colour)
+        app.browser.key("Enter")
+        app.wait("!document.querySelector('.cpop:not(.leaving)')", 5, "the picker to close")
+        time.sleep(0.3)
+        seen = app.js(f"JSON.stringify([...new Set(floatbarText('{key}'))])")
+        check(seen == json.dumps([colour]), f"the custom colour should be on the selected words: {seen}")
+        check(app.js(f"localStorage.getItem('{store}')") == json.dumps([colour]), "the custom colour should be kept for next time")
+        app.browser.click(*centre_of(app, f"#fbar {group} .fcaret"))
+        dot = f".fmenu.fpalette .fdot.on[title='{colour}']"
+        app.wait(f"!!document.querySelector({json.dumps(dot)})", 5, "the custom colour in the palette")
+        app.browser.key("Escape")
+        time.sleep(0.4)
+    app.settled()
+    source = app.essay.read_text(encoding="utf-8")
+    check("bg=#c8e1ff" in source and "color=#0a7d5c" in source, "custom colours should be saved in the essay")
+    _, _, body, _, _ = compile_text(app.essay, source, True)
+    check("background-color:#c8e1ff" in body and "color:#0a7d5c" in body, "the PDF should print custom colours")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+ENGINE_TESTS += [test_stacked_styles_print_cleanly]
+APP_TESTS += [
+    test_drawing_recovers_when_its_work_folder_is_deleted,
+    test_failed_drawing_never_blames_the_essay_or_blocks_typing,
+    test_stacked_styles_survive_reloading,
+    test_home_greeting_follows_the_clock,
+    test_proof_counts_words_from_the_text_on_screen,
+    test_side_panels_never_sit_on_another_mode,
+    test_caret_follow_never_pulls_the_view_away,
+    test_text_and_highlight_take_custom_colours,
+]
+
+
+QUIZ_ESSAY = """title: T
+cover: no
+contents: no
+---
+
+:::quiz
+OPTIONS
+title: Unit test
+subtitle: Paper 1
+time: 45 minutes
+fields: Name, Date
+columns: 2
+---
+Read every question.
+- Use black ink.
+
+# Section A
+
+? Which planet is closest to the Sun? [1]
+( ) Venus
+(x) Mercury
+
+? Tick the gas giants. [2]
+[x] Jupiter
+[ ] Mars
+[x] Saturn
+
+? Explain why Mercury has no moons. [3]
+= The pull of the Sun would take them away.
+
+# Section B
+
+? A probe visits Mars.
+?? State **one** risk. [2]
+lines: 4
+?? The probe carries a drill.
++ Describe its purpose. [3]
+??? Sketch the drill.
+box: 6
+:::
+"""
+
+
+def test_questions_block_prints_worksheets_and_exams():
+    from lib.parse import compile_text
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "a.txt"
+
+        def printed(options="", clean=True):
+            src = QUIZ_ESSAY.replace("OPTIONS\n", options)
+            path.write_text(src, encoding="utf-8")
+            _, _, body, _, report = compile_text(path, src)
+            if clean:
+                check(not report.errors and not report.warnings, f"a questions block should build cleanly: {report.errors} {report.warnings}")
+            return body, report
+
+        body, _ = printed()
+        check('class="qa"' in body and 'class="qa-title">Unit test<' in body, "the worksheet and its title should print")
+        check('class="qa-max"><i></i><b>11</b>' in body, "the score box should total the marks of every question and part")
+        check(body.count("<em>") >= 2 and "<em>Name</em>" in body and "<em>Date</em>" in body, "each blank to fill in should print")
+        check('class="qa-intro"><p>Read every question.</p><ul><li>Use black ink.</li></ul>' in body, "instructions and their bullets should print")
+        check(body.count('class="qa-part"') == 2 and ">Section B<" in body, "section titles should print")
+        check(body.count('<li class="on">') == 3 and body.count('<li class="off">') == 2, "the right answers should be marked")
+        check(body.count('class="qa-picks many"') == 1, "tick boxes are for questions with several answers")
+        check("pull of the Sun" in body and 'class="qa-written"' in body, "the written answer should print in the answer key")
+        check('<div class="qa-lines"><i></i><i></i><i></i><i></i></div>' in body, "a part should get the lines it asks for")
+        check("<p>The probe carries a drill.</p><p>Describe its purpose.</p>" in body, "a question can have a second paragraph")
+        check('class="qa-box" style="--n:6"' in body, "an empty box should keep its height")
+        check(all(f'class="qa-n">{mark}<' in body for mark in ("1.", "2.", "3.", "4.", "a)", "b)", "i)")), "questions, parts and sub-parts should be numbered")
+        check("--qa-cols:2" in body, "options should follow the column count")
+
+        blank, _ = printed("show: blank\n")
+        check('<li class="on">' not in blank and "pull of the Sun" not in blank, "the student copy must not give the answers away")
+        check(blank.count('class="qa-lines"') == 2, "a written question should leave lines to write on")
+
+        exam, _ = printed("style: exam\nstart: 5\n")
+        check('class="qa exam"' in exam, "the exam style should print")
+        check(all(f'class="qa-n">{mark}<' in exam for mark in ("5.", "8.", "(a)", "(b)", "(i)")), "exam parts are lettered in brackets and numbering can start later")
+
+        _, report = printed("style: fancy\n", clean=False)
+        check(any("style must be" in item for item in report.errors), "a wrong style should be reported")
+
+        bare = "title: T\ncover: no\ncontents: no\n---\n\n:::quiz\n?\n( )\n( )\n\n?\n?? Part\n:::\n"
+        path.write_text(bare, encoding="utf-8")
+        _, _, body, _, report = compile_text(path, bare)
+        check(not report.errors and not report.warnings, f"an empty new question should build: {report.errors} {report.warnings}")
+        check(body.count('class="qa-let"') == 2 and 'class="qa-total"' not in body, "empty options still show their letters and no total prints without marks")
+        check('<span class="qa-n">2.</span><div class="qa-q d1">' in body, "a question with no text starts its first part on the same row")
+
+
+def test_questions_panel_builds_a_quiz(app):
+    from lib.parse import compile_text
+
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    app.js("insertTemplate(TEMPLATES.find((t) => t.id === 'quiz')); 0")
+    app.wait("!!document.querySelector('#panel .qz-card .qz-ask')", 10, "the questions panel")
+    time.sleep(0.5)
+
+    def press(selector):
+        app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{ block: 'center' }}); 0")
+        time.sleep(0.25)
+        app.browser.click(*centre_of(app, selector))
+        time.sleep(0.2)
+
+    def named(label):
+        return f"[...document.querySelectorAll('#panel button')].find((b) => b.textContent.trim() === {json.dumps(label)})"
+
+    check(app.js("document.querySelectorAll('#panel .qz-card').length") == 1, "a new block starts with one question")
+    check(app.js("document.querySelectorAll('#panel .qz-pick').length") == 4, "a new question starts with four options")
+    press("[data-q='0'] .qz-ask")
+    app.browser.type("Which planet is closest to the Sun?")
+    press("[data-q='0'] .qz-worth")
+    app.browser.type("1")
+    for index, word in enumerate(("Venus", "Mercury")):
+        press(f"[data-q='0'] .qz-picks > :nth-child({index + 1}) .qz-pick")
+        app.browser.type(word)
+    app.browser.key("Enter")
+    time.sleep(0.3)
+    check(app.js("document.activeElement === document.querySelector(\"[data-q='0'] .qz-picks > :nth-child(3) .qz-pick\")"), "Enter in an option should start the next one")
+    check(app.js("document.querySelectorAll(\"[data-q='0'] .qz-pick\").length") == 5, "Enter should add an option")
+    app.browser.key("Backspace")
+    time.sleep(0.3)
+    check(app.js("document.querySelectorAll(\"[data-q='0'] .qz-pick\").length") == 4, "Backspace in an empty option should remove it")
+    press("[data-q='0'] .qz-picks > :nth-child(2) .qz-on")
+    check(app.js("document.querySelectorAll(\"[data-q='0'] .qz-on.on\").length") == 1, "one answer should be marked right")
+    press("[data-q='0'] .qz-picks > :nth-child(1) .qz-on")
+    check(app.js("[...document.querySelectorAll(\"[data-q='0'] .qz-on\")].map((b) => b.classList.contains('on')).join()") == "true,false,false,false", "a one answer question keeps a single right answer")
+    press("[data-q='0'] .qz-picks > :nth-child(2) .qz-on")
+
+    app.js(f"{named('Question')}.click(); 0")
+    time.sleep(0.4)
+    check(app.js("document.activeElement === document.querySelector(\"[data-q='1'] .qz-ask\")"), "a new question should be ready to type in")
+    app.browser.type("A probe visits Mars.")
+    app.js(f"{named('Part')}.click(); 0")
+    time.sleep(0.4)
+    app.browser.type("State one risk.")
+    check(app.js("document.querySelector(\"[data-q='2']\").classList.contains('d1')"), "a part should sit under its question")
+    check(app.js("document.querySelector(\"[data-q='2'] .qz-mark\").textContent") == "(a)", "parts are lettered")
+    app.js(f"{named('Exam')}.click(); 0")
+    time.sleep(0.3)
+    press("#panel .line input[type=checkbox]")
+    app.settled()
+    source = app.essay.read_text(encoding="utf-8")
+    start = source.index(":::quiz")
+    block = source[start : source.index("\n:::", start)]
+    for line in ("style: exam", "show: blank", "? Which planet is closest to the Sun? [1]", "( ) Venus", "(x) Mercury", "? A probe visits Mars.", "?? State one risk."):
+        check(line in block.splitlines(), f"the essay should hold '{line}':\n{block}")
+    _, _, body, _, report = compile_text(app.essay, source, True)
+    check(not report.errors and 'class="qa exam"' in body and "Which planet" in body, f"the questions should print: {report.errors}")
+    stable = app.js("(() => { const lines = S.panel.model.body; return JSON.stringify(quizWrite(quizRead(lines))) === JSON.stringify(lines); })()")
+    check(stable, "reading the block back must not change it")
+    app.js("closePanel(); 0")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_typing_turns_marks_into_symbols(app):
+    from lib.parse import compile_text
+
+    app.fresh()
+    app.js("localStorage.removeItem('studio.smart'); 0")
+
+    def typed(text, keys=()):
+        app.caret_to_paragraph("Newcomen")
+        app.js("FLOW.editor.commands.splitBlock(); 0")
+        time.sleep(0.15)
+        app.browser.type(text)
+        for key in keys:
+            app.browser.key(key)
+        time.sleep(0.15)
+        return app.js("FLOW.editor.state.selection.$from.parent.textContent")
+
+    cases = (
+        ("a --> b", "a \u2192 b"),
+        ("a -> b", "a \u2192 b"),
+        ("a <-- b", "a \u2190 b"),
+        ("a <-> b", "a \u2194 b"),
+        ("wait -- what", "wait \u2014 what"),
+        ("x <= 3, y >= 2, z != 1", "x \u2264 3, y \u2265 2, z \u2260 1"),
+        ("A => B and A <=> B", "A \u21d2 B and A \u21d4 B"),
+        ("She said \"hello\" and it's 'fine'", "She said \u201chello\u201d and it\u2019s \u2018fine\u2019"),
+        ("add 1/2 cup, then 3/4 more.", "add \u00bd cup, then \u00be more."),
+        ("a 3 x 4 grid", "a 3 \u00d7 4 grid"),
+        ("and so on...", "and so on\u2026"),
+        ("Brand(tm) and (c) 2026", "Brand\u2122 and \u00a9 2026"),
+        ("French <<oui>>", "French \u00aboui\u00bb"),
+        ("5 +- 2", "5 \u00b1 2"),
+        ("parts (a) (b) (c) here", "parts (a) (b) (c) here"),
+        ("see https://my--site.com/a--b ok", "see https://my--site.com/a--b ok"),
+        ("on 1/2/2026 we met", "on 1/2/2026 we met"),
+        ("hex 0x1F stays", "hex 0x1F stays"),
+    )
+    for text, want in cases:
+        got = typed(text)
+        check(got == want, f"typing {text!r} should give {want!r}, not {got!r}")
+    check(typed("a --", ("Backspace",)) == "a --", "Backspace straight after a swap should give back what was typed")
+    app.caret_to_paragraph("Newcomen")
+    app.js("FLOW.editor.commands.splitBlock(); FLOW.editor.chain().focus().toggleCode().run(); 0")
+    app.browser.type("x --> y")
+    check(app.js("FLOW.editor.state.selection.$from.parent.textContent") == "x --> y", "code must stay exactly as typed")
+    app.js("FLOW.editor.chain().focus().toggleCode().run(); 0")
+    app.settled()
+    source = app.essay.read_text(encoding="utf-8")
+    check("a \u2192 b" in source and "\u201chello\u201d" in source, "the symbols should be saved in the essay")
+    _, _, body, _, report = compile_text(app.essay, source, True)
+    check(not report.errors and "a \u2192 b" in body, f"the symbols should print: {report.errors}")
+    check(app.js("flowSmartToggle()") is False, "the switch should turn smart symbols off")
+    check(typed("off --> \"x\"") == "off --> \"x\"", "nothing is swapped while smart symbols are off")
+    check(app.js("flowSmartToggle()") is True, "the switch should turn smart symbols back on")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+ENGINE_TESTS += [test_questions_block_prints_worksheets_and_exams]
+APP_TESTS += [test_questions_panel_builds_a_quiz, test_typing_turns_marks_into_symbols]
+
+
+def test_typed_questions_turn_into_a_questions_block(app):
+    app.fresh()
+    typed = [
+        "**Planets quiz**",
+        "",
+        "**[1. Which planet is closest to the Sun?]{bg=#d9f99d}**",
+        "",
+        "A. Venus",
+        "",
+        "[B. Mercury]{bg=#fff3a3}",
+        "",
+        "C. Mars",
+        "",
+        "**Which planets are gas giants?**",
+        "",
+        "[a) Jupiter]{bg=#fff3a3}",
+        "",
+        "b) Mars",
+        "",
+        "[c) Saturn]{bg=#fff3a3}",
+        "",
+        "3) Explain why Mercury has no moons. (3 marks)",
+    ]
+    app.caret_to_paragraph("Newcomen")
+    app.js(f"flowInsertBlocks({json.dumps(typed)}, 'para'); 0")
+    time.sleep(0.8)
+    check(not app.js("quizCanConvert()"), "one selected paragraph is not offered as questions")
+    picked = app.js(
+        """(() => { const ed = FLOW.editor; let a = null; let b = null;
+        ed.state.doc.forEach((n, p) => { if (a === null && n.textContent === 'Planets quiz') a = p + 1; if (n.textContent.includes('Explain why Mercury')) b = p + n.nodeSize - 2; });
+        ed.chain().focus().setTextSelection({ from: a, to: b }).run(); return quizCanConvert(); })()"""
+    )
+    check(picked, "several selected paragraphs should be offered as questions")
+    offered = app.js(
+        """(() => { const view = FLOW.editor.view; const at = view.coordsAtPos(view.state.selection.from + 3);
+        return ctxEditor({ clientX: at.left + 2, clientY: at.top + 4, target: view.dom }).filter(Boolean).map((item) => item.label).join('|'); })()"""
+    )
+    check("Turn into questions" in offered, f"the right-click menu should offer the conversion: {offered}")
+    before = app.js("FLOW.editor.state.doc.childCount")
+    check(app.js("quizFromSelection()"), "the selection should turn into questions")
+    app.wait("!!document.querySelector('#panel .qz-card')", 10, "the questions panel")
+    app.settled()
+    source = app.essay.read_text(encoding="utf-8")
+    start = source.index(":::quiz")
+    block = source[start : source.index("\n:::", start)].splitlines()
+    want = [
+        "title: Planets quiz",
+        "? Which planet is closest to the Sun?",
+        "( ) Venus",
+        "(x) Mercury",
+        "( ) Mars",
+        "? Which planets are gas giants?",
+        "[x] Jupiter",
+        "[ ] Mars",
+        "[x] Saturn",
+        "? Explain why Mercury has no moons. [3]",
+    ]
+    for line in want:
+        check(line in block, f"the questions block should hold '{line}': {block}")
+    check("Planets quiz**" not in source and "A. Venus" not in source, "the typed questions should be replaced, not copied")
+    app.js("FLOW.editor.commands.undo(); 0")
+    time.sleep(0.4)
+    check(app.js("FLOW.editor.state.doc.childCount") == before, "one undo should bring the typed questions back")
+    app.js("closePanel(); 0")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+APP_TESTS += [test_typed_questions_turn_into_a_questions_block]
+
+
+QUIZ_WORD_ESSAY = """title: T
+cover: no
+contents: no
+---
+
+:::quiz
+OPTIONS
+title: Tide tables
+subtitle: Unit 2
+time: 15 minutes
+fields: Name, Date
+columns: 2
+
+Read every question.
+
+# Part one
+
+? Which moon phase gives spring tides? [1]
+( ) Quarter moon
+(x) Full moon
+
+? Name the pull that raises tides. [2]
+= Gravity from the moon.
+
+# Part two
+
+? A harbour floods twice a day.
+?? Describe a neap tide. [3]
+lines: 3
+?? Sketch a tide curve. [4]
+box: 4
+:::
+"""
+
+
+def quiz_word_facts(folder, name, options):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    essay, target = folder / f"{name}.txt", folder / f"{name}.docx"
+    essay.write_text(QUIZ_WORD_ESSAY.replace("OPTIONS\n", options), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(ROOT / "engine" / "build.py"), str(essay), str(target)], capture_output=True, text=True, encoding="utf-8", timeout=600)
+    check(done.returncode == 0 and target.exists(), f"the {name} questions should export to Word: {done.stdout[-300:]}{done.stderr[-300:]}")
+
+    def said(box):
+        return "".join("\t" if piece.tag == qn("w:tab") else piece.text or "" for run in box.iter(qn("w:r")) for piece in run if piece.tag in (qn("w:t"), qn("w:tab")))
+
+    body = Document(str(target)).element.body
+    facts = {"lines": [], "ruled": [], "boxed": 0, "shaded": [], "bold": [], "right": [], "blanks": 0, "rows": [], "heights": []}
+    for paragraph in body.iter(qn("w:p")):
+        text = said(paragraph)
+        props = paragraph.find(qn("w:pPr"))
+        edge = props.find(f"{qn('w:pBdr')}/{qn('w:bottom')}") if props is not None else None
+        stops = props.findall(f"{qn('w:tabs')}/{qn('w:tab')}") if props is not None else []
+        facts["lines"].append(text)
+        facts["blanks"] += sum(stop.get(qn("w:leader")) == "underscore" for stop in stops)
+        if any(stop.get(qn("w:val")) == "right" for stop in stops):
+            facts["right"].append(text)
+        if edge is not None and not text.strip():
+            facts["ruled"].append(edge.get(qn("w:val")))
+            facts["boxed"] += any(parent.tag == qn("w:tc") for parent in paragraph.iterancestors())
+        for run in paragraph.iter(qn("w:r")):
+            look = run.find(qn("w:rPr"))
+            strong = look.find(qn("w:b")) if look is not None else None
+            if look is not None and look.find(qn("w:shd")) is not None:
+                facts["shaded"].append(said(run).strip())
+            if strong is not None and strong.get(qn("w:val")) != "0":
+                facts["bold"].append(said(run).strip())
+    for row in body.iter(qn("w:tr")):
+        tall = row.find(f"{qn('w:trPr')}/{qn('w:trHeight')}")
+        facts["rows"].append([said(cell) for cell in row.findall(qn("w:tc"))])
+        if tall is not None:
+            facts["heights"].append(int(tall.get(qn("w:val"))) / 20)
+    facts["text"] = "\n".join(facts["lines"])
+    return facts
+
+
+def test_word_export_keeps_questions_blocks():
+    folder = Path(tempfile.mkdtemp(prefix="eb-quiz-word-"))
+    try:
+        key = quiz_word_facts(folder, "key", "")
+        lines, text = key["lines"], key["text"]
+        check("Tide tables" in lines and "Unit 2 · 15 minutes" in lines, f"the header should keep its title, subtitle and time: {lines[:6]}")
+        check(any(row[-1] == "10" for row in key["rows"]), f"the score box should show the total marks: {key['rows']}")
+        check(key["blanks"] == 2 and any("Name" in line and "Date" in line for line in lines), "each blank to fill in should keep its label and a line to write on")
+        check("Read every question." in lines and "Part one" in lines and "Part two" in lines, "instructions and section titles should be kept")
+        asked = ["1.\tWhich moon phase gives spring tides?\t[1]", "2.\tName the pull that raises tides.\t[2]", "a)\tDescribe a neap tide.\t[3]", "b)\tSketch a tide curve.\t[4]"]
+        check(all(line in lines for line in asked) and "3.\tA harbour floods twice a day." in lines, f"questions and parts should keep their numbers, text and marks: {lines}")
+        check(all(line in key["right"] for line in asked), "marks should sit on a right tab stop")
+        check(["○\tA.\tQuarter moon", "◉\tB.\tFull moon"] in key["rows"], f"options should sit side by side with their letters: {key['rows']}")
+        check("Full moon" in key["shaded"] and "Quarter moon" not in key["shaded"], f"only the right answer should be highlighted: {key['shaded']}")
+        check("Gravity from the moon." in lines, "the model answer should be in the answer key")
+        check(key["ruled"] == ["single"] * 3 and not key["boxed"], f"three ruled lines were asked for: {key['ruled']}")
+        check(any(abs(height - 4 * 19 * 11 / 12) < 1 for height in key["heights"]), f"the empty box should keep its height: {key['heights']}")
+
+        blank = quiz_word_facts(folder, "blank", "show: blank\n")
+        check("Gravity from the moon." not in blank["text"], "the student copy must not give the model answer away")
+        check(not blank["shaded"] and "◉" not in blank["text"] and blank["text"].count("○") == 2, "the student copy must not mark the right option")
+        check(blank["ruled"] == ["single"] * 5, f"a hidden written answer should leave lines to write on: {blank['ruled']}")
+        check(all(line in blank["lines"] for line in asked) and "Part two" in blank["lines"], "the student copy should keep every question")
+
+        exam = quiz_word_facts(folder, "exam", "style: exam\n")
+        check(all(line in exam["lines"] for line in ("Tide tables", "Unit 2", "15 minutes", "Part one")), f"an exam should keep its header and sections: {exam['lines'][:8]}")
+        check("(a)\tDescribe a neap tide.\t[3]" in exam["lines"] and "A.\tQuarter moon" in exam["lines"], f"exam parts and options should be kept: {exam['lines']}")
+        check("Full moon" in exam["bold"] and "Quarter moon" not in exam["bold"] and not exam["shaded"], f"an exam marks the right option in bold: {exam['bold']}")
+        check(exam["ruled"] == ["dotted"] * 3 and exam["boxed"] == 3, f"exam answer lines should be dotted inside a box: {exam['ruled']}")
+        check("Gravity from the moon." in exam["lines"], "the exam mark scheme should keep the model answer")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+ENGINE_TESTS += [test_word_export_keeps_questions_blocks]
+
+
+WORD_SPACES = {
+    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+    "v": "urn:schemas-microsoft-com:vml",
+}
+WORD_STYLES = "".join(
+    f'<w:style w:type="{kind}" w:styleId="{ident}"><w:name w:val="{name}"/>{extra}</w:style>'
+    for kind, ident, name, extra in [
+        ("paragraph", "Normal", "Normal", ""),
+        ("paragraph", "Title", "Title", ""),
+        ("paragraph", "Subtitle", "Subtitle", ""),
+        ("paragraph", "Heading1", "heading 1", ""),
+        ("paragraph", "Heading2", "heading 2", ""),
+        ("paragraph", "Heading4", "heading 4", ""),
+        ("paragraph", "Caption", "caption", ""),
+        ("paragraph", "Quote", "Quote", ""),
+        ("paragraph", "ListBullet", "List Bullet", '<w:pPr><w:numPr><w:numId w:val="9"/></w:numPr></w:pPr>'),
+        ("paragraph", "Loud", "Loud", '<w:basedOn w:val="Normal"/><w:rPr><w:b/></w:rPr>'),
+        ("character", "Strong", "Strong", "<w:rPr><w:b/></w:rPr>"),
+    ]
+)
+WORD_PICTURE = '<w:r><w:drawing><wp:inline><wp:extent cx="2880000" cy="1440000"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><a:blip r:embed="rId7"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'
+
+
+def word_part(tag, inner):
+    spaces = " ".join(f'xmlns:{key}="{value}"' for key, value in WORD_SPACES.items())
+    return f"<w:{tag} {spaces}>{inner}</w:{tag}>"
+
+
+def word_run(text, props=""):
+    return f'<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>'
+
+
+def word_para(content="", props="", style=""):
+    look = f'<w:pStyle w:val="{style}"/>' if style else ""
+    inner = content if content.startswith("<") else word_run(content) if content else ""
+    return f"<w:p><w:pPr>{look}{props}</w:pPr>{inner}</w:p>"
+
+
+def word_item(text, num, level=0):
+    return word_para(text, f'<w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{num}"/></w:numPr>')
+
+
+def word_list(ident, *levels):
+    rows = "".join(f'<w:lvl w:ilvl="{at}"><w:start w:val="{start}"/><w:numFmt w:val="{fmt}"/><w:lvlText w:val="{text}"/></w:lvl>' for at, (fmt, text, start) in enumerate(levels))
+    return f'<w:abstractNum w:abstractNumId="{ident}">{rows}</w:abstractNum>'
+
+
+def word_num(ident, abstract, restart=0):
+    over = f'<w:lvlOverride w:ilvl="0"><w:startOverride w:val="{restart}"/></w:lvlOverride>' if restart else ""
+    return f'<w:num w:numId="{ident}"><w:abstractNumId w:val="{abstract}"/>{over}</w:num>'
+
+
+def word_cell(content, props=""):
+    inner = content if content.startswith(("<w:p>", "<w:tbl>")) else word_para(content)
+    return f"<w:tc><w:tcPr>{props}</w:tcPr>{inner}</w:tc>"
+
+
+def word_table(*rows):
+    return "<w:tbl>" + "".join(f"<w:tr><w:trPr>{'<w:tblHeader/>' if head else ''}</w:trPr>{''.join(cells)}</w:tr>" for head, cells in rows) + "</w:tbl>"
+
+
+def word_field(code, shown=""):
+    mark = '<w:r><w:fldChar w:fldCharType="{}"/></w:r>'
+    return mark.format("begin") + f'<w:r><w:instrText xml:space="preserve"> {code} </w:instrText></w:r>' + mark.format("separate") + shown + mark.format("end")
+
+
+def word_maths(inner, display=False):
+    return f"<m:oMathPara><m:oMath>{inner}</m:oMath></m:oMathPara>" if display else f"<m:oMath>{inner}</m:oMath>"
+
+
+def word_sign(text):
+    return f"<m:r><m:t>{text}</m:t></m:r>"
+
+
+def word_png():
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + b"\x20\x60\xa0" * 4 for _ in range(4))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def word_import(body, numbering="", links=None, parts=None):
+    from lib.docx_import import import_docx
+    from lib.parse import compile_text
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-word-import-"))
+    try:
+        rows = "".join(f'<Relationship Id="{key}" Target="{target}" TargetMode="{"External" if target.startswith("http") else "Internal"}"/>' for key, target in (links or {}).items())
+        files = {
+            "word/document.xml": word_part("document", f"<w:body>{body}</w:body>"),
+            "word/styles.xml": word_part("styles", WORD_STYLES),
+            "word/numbering.xml": word_part("numbering", numbering),
+            "word/_rels/document.xml.rels": f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rows}</Relationships>',
+            **(parts or {}),
+        }
+        source = folder / "in.docx"
+        with zipfile.ZipFile(source, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        target, warnings = import_docx(source, folder / "essay")
+        text = target.read_text(encoding="utf-8")
+        _, _, html, _, report = compile_text(target, text)
+        images = sorted(path.name for path in (folder / "essay" / "images").glob("*"))
+        return {"text": text, "warnings": warnings, "html": html, "errors": report.errors, "images": images}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_word_import_keeps_list_numbers_and_nesting():
+    numbering = (
+        word_list(1, ("decimal", "%1.", 1), ("lowerLetter", "%2.", 1), ("lowerRoman", "%3.", 1))
+        + word_list(2, ("bullet", "●", 1), ("bullet", "○", 1), ("bullet", "■", 1))
+        + word_list(3, ("decimal", "%1)", 5))
+        + word_list(4, ("upperLetter", "%1.", 1))
+        + word_list(5, ("decimal", "%1.", 1))
+        + word_num(1, 1)
+        + word_num(2, 1, 1)
+        + word_num(3, 2)
+        + word_num(4, 3)
+        + word_num(5, 4)
+        + word_num(6, 5)
+        + word_num(9, 2)
+        + '<w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="-"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>'
+        + word_num(7, 7)
+    )
+    pushed = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="7"/></w:numPr><w:ind w:left="1080"/>'
+    body = "".join(
+        [
+            word_item("Plan", 1),
+            word_item("Read the question", 1, 1),
+            word_item("Underline key words", 1, 2),
+            word_item("Outline", 1, 1),
+            word_item("Write", 1),
+            word_para("A note between the steps."),
+            word_item("Check", 1),
+            word_item("Fresh one", 2),
+            word_item("Fresh two", 2),
+            word_para("Mixed:"),
+            word_item("Causes", 6),
+            word_item("Economic", 3, 1),
+            word_item("Effects", 6),
+            word_para("Fives:"),
+            word_item("Five", 4),
+            word_item("Six", 4),
+            word_para("Letters:"),
+            word_item("Nucleus", 5),
+            word_item("Ribosome", 5),
+            word_para("Styled:"),
+            word_para("Styled bullet", style="ListBullet"),
+            word_item("Fruit", 3),
+            word_item("Citrus", 3, 1),
+            word_item("Lemon", 3, 2),
+            word_item("Number after bullets", 6),
+            word_para("Pushed in:"),
+            word_item("Outer bullet", 7),
+            word_para("Bullet pushed in with the indent button", pushed),
+        ]
+    )
+    got = word_import(body, numbering)
+    text = got["text"]
+    check(
+        "1. Plan\n  - a. Read the question\n    - i. Underline key words\n  - b. Outline\n2. Write\n\nA note between the steps.\n\n3. Check\n\n1. Fresh one\n2. Fresh two\n" in text,
+        f"numbers should count on after a paragraph and restart only where Word restarts: {text}",
+    )
+    check("1. Causes\n  - Economic\n2. Effects\n" in text, f"a bullet list nested in a numbered list should stay nested: {text}")
+    check("5. Five\n6. Six\n" in text, f"a list that starts at 5 should keep its numbers: {text}")
+    check("A. Nucleus\n\nB. Ribosome\n" in text, f"a lettered list should keep its letters: {text}")
+    check(
+        "- Styled bullet\n- Fruit\n  - Citrus\n    - Lemon\n\n3. Number after bullets\n" in text,
+        f"style lists and three bullet levels should be kept, and a numbered list after bullets is its own list: {text}",
+    )
+    check("- Outer bullet\n  - Bullet pushed in with the indent button\n" in text, f"a bullet nested only by its indent should stay nested: {text}")
+    check('start="3"' in got["html"] and 'start="5"' in got["html"], "the builder should print the kept start numbers")
+    check(not got["errors"], f"imported lists should build cleanly: {got['errors']}")
+
+
+def test_word_import_reads_google_docs_files():
+    plain = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:b w:val="0"/><w:color w:val="000000"/><w:sz w:val="22"/>'
+    numbering = (
+        word_list(1, ("bullet", "●", 1), ("bullet", "○", 1), ("bullet", "■", 1))
+        + word_list(2, ("decimal", "%1.", 1), ("lowerLetter", "%2.", 1))
+        + word_list(3, ("decimal", "%1.", 1))
+        + word_num(1, 1)
+        + word_num(2, 2)
+        + word_num(3, 3)
+    )
+    size = '<w:sz w:val="22"/>'
+    link = '<w:hyperlink r:id="rId5">' + word_run("Google Scholar", '<w:color w:val="1155cc"/><w:u w:val="single"/>' + size) + "</w:hyperlink>"
+    note = '<w:r><w:footnoteReference w:id="0"/></w:r>'
+    body = "".join(
+        [
+            word_item(word_run("Level one", plain), 1),
+            word_item(word_run("Level two", plain), 1, 1),
+            word_item(word_run("Level three", plain), 1, 2),
+            word_para(word_run("Between the lists.", plain)),
+            word_item(word_run("Numbered one", plain), 2),
+            word_item(word_run("Lettered a", plain), 2, 1),
+            word_item(word_run("Numbered two", plain), 2),
+            word_para(word_run("Again:", plain)),
+            word_item(word_run("Again one", plain), 3),
+            word_item(word_run("Again two", plain), 3),
+            word_para(
+                word_run("Read ", plain)
+                + link
+                + word_run(" for more, it is ", plain)
+                + word_run("not bold", plain)
+                + word_run(" but ", plain)
+                + word_run("bold", '<w:b w:val="1"/>' + size)
+                + word_run(" and ", plain)
+                + word_run("pale", '<w:shd w:fill="fce5cd" w:val="clear"/>' + size)
+                + word_run(".", plain)
+                + note
+            ),
+        ]
+    )
+    parts = {"word/footnotes.xml": word_part("footnotes", '<w:footnote w:id="0">' + word_para("A note from Google.") + "</w:footnote>")}
+    got = word_import(body, numbering, {"rId5": "https://scholar.google.com/"}, parts)
+    text = got["text"]
+    check("- Level one\n  - Level two\n    - Level three\n" in text, f"Google bullets should nest: {text}")
+    check("1. Numbered one\n  - a. Lettered a\n2. Numbered two\n" in text and "1. Again one\n2. Again two\n" in text, f"Google numbered lists should keep their numbers and each start at 1: {text}")
+    check(
+        "Read [Google Scholar](https://scholar.google.com/) for more, it is not bold but **bold** and [pale]{bg=#fce5cd}.[^1]" in text,
+        f"Google links, explicit off values and shading should come through cleanly: {text}",
+    )
+    check("[^1]: A note from Google." in text, f"a footnote numbered 0 should be kept: {text}")
+    check(not got["errors"], f"a Google Docs file should build cleanly: {got['errors']}")
+
+
+def test_word_import_keeps_text_formatting():
+    usual = '<w:color w:val="333333"/><w:sz w:val="22"/>'
+    looks = [
+        ("bold", "<w:b/>", "**bold**"),
+        ("italic", "<w:i/>", "*italic*"),
+        ("both", "<w:b/><w:i/>", "***both***"),
+        ("under", '<w:u w:val="single"/>', "[under]{underline}"),
+        ("gone", "<w:strike/>", "[gone]{strike}"),
+        ("red", '<w:color w:val="C00000"/>', "[red]{color=#c00000}"),
+        ("marked", '<w:highlight w:val="yellow"/>', "[marked]{highlight}"),
+        ("green", '<w:highlight w:val="green"/>', "[green]{bg=#00ff00}"),
+        ("shaded", '<w:shd w:val="clear" w:fill="FFE599"/>', "[shaded]{bg=#ffe599}"),
+        ("big", '<w:sz w:val="40"/>', "[big]{size=20}"),
+        ("capitals", "<w:smallCaps/>", "[capitals]{smallcaps}"),
+        ("strong", '<w:rStyle w:val="Strong"/>', "**strong**"),
+    ]
+    body = word_para(
+        word_run("This long ordinary sentence sets the usual size and colour of the essay: ", usual)
+        + "".join(word_run(text, props + usual) + word_run(", ", usual) for text, props, _ in looks)
+        + word_run("and the end.", usual)
+    )
+    body += word_para(
+        word_run("E = mc", usual)
+        + word_run("2", usual + '<w:vertAlign w:val="superscript"/>')
+        + word_run(" and H", usual)
+        + word_run("2", usual + '<w:vertAlign w:val="subscript"/>')
+        + word_run("O", usual)
+    )
+    body += word_para(word_run("A whole line in a bold style", usual), style="Loud")
+    got = word_import(body)
+    text = got["text"]
+    missing = [want for _, _, want in looks if want + ", " not in text]
+    check(not missing, f"these looks were lost or mangled: {missing} in {text}")
+    check("E = mc[2]{sup} and H[2]{sub}O" in text, f"superscript and subscript should be kept: {text}")
+    check("**A whole line in a bold style**" in text, f"bold that comes from the paragraph style should be kept: {text}")
+    check("333333" not in text and "size=11" not in text, f"the usual colour and size must not be marked on every run: {text}")
+    printed = [mark for mark in ("vertical-align:super", "vertical-align:sub", "color:#c00000", "font-variant:small-caps", "font-size:20pt") if mark in got["html"]]
+    check(len(printed) == 5 and not got["errors"], f"formatted text should build cleanly and print its looks: {printed} {got['errors']}")
+
+
+def test_word_import_keeps_titles_alignment_and_headings():
+    body = "".join(
+        [
+            word_para("The Rise of Steam", style="Title"),
+            word_para("A study of Manchester", style="Subtitle"),
+            word_para("Introduction", style="Heading1"),
+            word_para("Centred line", '<w:jc w:val="center"/>'),
+            word_para("Right line", '<w:jc w:val="right"/>'),
+            word_para("Indented line", '<w:ind w:left="850"/>'),
+            word_para("Deep heading", style="Heading4"),
+            word_para("Next section", style="Heading1"),
+            word_para("Body text."),
+        ]
+    )
+    got = word_import(body)
+    text = got["text"]
+    check("title: The Rise of Steam\nsubtitle: A study of Manchester\n" in text, f"the title and subtitle should fill the settings: {text}")
+    check(
+        ":::text\nalign: center\nstyle: bold\nsize: 20\n---\nThe Rise of Steam\n:::" in text and "---\nA study of Manchester\n:::" in text,
+        f"the title and subtitle should also stay on the page: {text}",
+    )
+    check(
+        ":::text\nalign: center\n---\nCentred line\n:::" in text and ":::text\nalign: right\n---\nRight line\n:::" in text, f"centred and right-aligned paragraphs should keep their alignment: {text}"
+    )
+    check(":::text\nindent: 15mm\n---\nIndented line\n:::" in text, f"an indented paragraph should keep its indent: {text}")
+    check("# Introduction" in text and "### Deep heading" in text, f"headings should keep their levels: {text}")
+    check("section-breaks: no" in text and "heading-numbers: no" in text, f"headings Word did not number or start on new pages must not gain numbers or page breaks: {text}")
+    check("The Rise of Steam" in got["html"] and not got["errors"], f"the title block should build cleanly: {got['errors']}")
+
+    typed = word_import(word_para("1. Introduction", style="Heading1") + word_para("Text.") + word_para("2. Method", style="Heading1"))["text"]
+    check("# 1. Introduction" in typed and "heading-numbers: no" in typed, f"headings typed with numbers must not be numbered twice: {typed}")
+    numbering = word_list(1, ("decimal", "%1", 1)) + word_num(1, 1)
+    numbered = word_import(word_para("Introduction", '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>', "Heading1") + word_para("Text."), numbering)["text"]
+    check("# Introduction" in numbered and "heading-numbers" not in numbered, f"headings Word numbers should stay numbered: {numbered}")
+
+
+def test_word_import_keeps_notes_and_their_links():
+    link = '<w:hyperlink r:id="rId1">' + word_run("the source") + "</w:hyperlink>"
+    parts = {
+        "word/footnotes.xml": word_part(
+            "footnotes",
+            '<w:footnote w:type="separator" w:id="-1">' + word_para("x") + '</w:footnote><w:footnote w:id="2">' + word_para(word_run("See ") + link + word_run(", p. 4.")) + "</w:footnote>",
+        ),
+        "word/_rels/footnotes.xml.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="https://example.org/source" TargetMode="External"/></Relationships>',
+        "word/endnotes.xml": word_part("endnotes", '<w:endnote w:id="1">' + word_para("The endnote.") + "</w:endnote>"),
+    }
+    body = word_para(word_run("A claim.") + '<w:r><w:footnoteReference w:id="2"/></w:r>') + word_para(word_run("Another.") + '<w:r><w:endnoteReference w:id="1"/></w:r>')
+    got = word_import(body, links={"rId1": "https://wrong.example/"}, parts=parts)
+    text = got["text"]
+    check("A claim.[^1]" in text and "Another.[^2]" in text, f"footnote and endnote marks should be kept in order: {text}")
+    check("[^1]: See [the source](https://example.org/source), p. 4." in text and "wrong.example" not in text, f"a link inside a footnote should keep its own address: {text}")
+    check("[^2]: The endnote." in text, f"endnotes should be kept: {text}")
+    check(not got["errors"], f"notes should build cleanly: {got['errors']}")
+
+
+def test_word_import_keeps_typed_marks_as_text():
+    typed = ["1) First", "2. Second", "- dash", "+ plus", "# hash", "&gt; quote", "| a | b |", "---", "```", ":::box", "%% percent", "// slashes"]
+    body = "".join(word_para(line) for line in typed) + word_para(word_run("Line one") + "<w:r><w:br/></w:r>" + word_run("- second line") + "<w:r><w:br/></w:r>" + word_run("3. third line"))
+    got = word_import(body)
+    html = got["html"]
+    check(not got["errors"], f"typed marks must never break the build: {got['errors']} in {got['text']}")
+    made = [tag for tag in ("<ol", "<ul", "<blockquote", "<table", "<h1", "<h2", "<pre", 'class="box') if tag in html]
+    check(not made, f"typed marks must stay ordinary text, but these were made: {made} from {got['text']}")
+    lost = [line for line in typed + ["- second line", "3. third line"] if line not in html]
+    check(not lost, f"typed lines were lost or changed: {lost} from {got['text']}")
+
+
+def test_word_import_keeps_table_structure():
+    bold = "<w:b/>"
+    right = '<w:jc w:val="right"/>'
+    merged = word_table(
+        (True, [word_cell("Group", '<w:gridSpan w:val="2"/>'), word_cell("Total")]),
+        (True, [word_cell("Low"), word_cell("High"), word_cell("Sum")]),
+        (False, [word_cell("North", '<w:vMerge w:val="restart"/>'), word_cell("1 | 2"), word_cell(word_para("30", right))]),
+        (False, [word_cell("", "<w:vMerge/>"), word_cell("3"), word_cell(word_para("40", right))]),
+    )
+    simple = word_table(
+        (False, [word_cell(word_para(word_run("Gas", bold))), word_cell(word_para(word_run("Share", bold)))]),
+        (False, [word_cell("Nitrogen"), word_cell(word_para("78%", '<w:jc w:val="center"/>'))]),
+    )
+    inner = word_table((False, [word_cell("In A"), word_cell("In B")]), (False, [word_cell("1"), word_cell("2")]))
+    body = "".join(
+        [
+            merged,
+            word_para("Table 2: Gases in air"),
+            simple,
+            word_table((False, [word_cell("Remember the units.")])),
+            word_table((False, [word_cell("Top cell")]), (False, [word_cell(word_para("First part") + word_para("Second part"))])),
+            word_table((False, [word_cell("Outer"), word_cell(word_para("Holder") + inner)]), (False, [word_cell("x"), word_cell("y")])),
+        ]
+    )
+    got = word_import(body)
+    text = got["text"]
+    check(
+        ":::table\nheader-rows: 2\n---\n| Group | << | Total |\n|---|---|--:|\n| Low | High | Sum |\n| North | 1 \\| 2 | 30 |\n| ^^ | 3 | 40 |\n:::" in text,
+        f"merged cells, two header rows, a typed bar and right alignment should be kept: {text}",
+    )
+    check("Table: Gases in air\n\n| Gas | Share |\n|---|:-:|\n| Nitrogen | 78% |" in text, f"a typed caption, a bold header and centred cells should be kept: {text}")
+    check(":::box\nRemember the units.\n:::" in text, f"a one-cell table is a box: {text}")
+    check("\n\nTop cell\n\nFirst part\n\nSecond part\n" in text and "| Top cell |" not in text, f"a one-column layout table should become its paragraphs: {text}")
+    check("| Outer | Holder |" in text and "| In A | In B |\n|---|---|\n| 1 | 2 |" in text, f"a table inside a cell must not be lost: {text}")
+    check('colspan="2"' in got["html"] and 'rowspan="2"' in got["html"] and not got["errors"], f"imported tables should build with their merges: {got['errors']}")
+
+
+def test_word_import_attaches_captions_to_pictures():
+    picture = word_para(WORD_PICTURE)
+    body = "".join(
+        [
+            picture,
+            word_para("Figure 1: The apparatus.", style="Caption"),
+            picture,
+            word_para("Figure 2. Typed by hand."),
+            word_para("Figure 3: Sits above.", style="Caption"),
+            picture,
+            picture,
+            word_para("Figure 4 shows the trend clearly."),
+            word_para(word_run("Before ") + WORD_PICTURE + word_run(" after.")),
+        ]
+    )
+    got = word_import(body, links={"rId7": "media/image1.png"}, parts={"word/media/image1.png": word_png()})
+    text = got["text"]
+    check(text.count(":::figure") == 5 and got["images"] == ["image1.png"], f"every picture should come in, saved once: {got['images']} {text}")
+    captions = [line for line in text.split("\n") if line.startswith("caption: ")]
+    check(captions == ["caption: The apparatus.", "caption: Typed by hand.", "caption: Sits above."], f"captions below, typed by hand and above should attach without their labels: {captions}")
+    check("\n\nFigure 4 shows the trend clearly.\n" in text, f"a sentence that only starts with a figure number is not a caption: {text}")
+    check("Before after." in text and "width: 50%" in text, f"a picture inside a sentence should leave clean text and keep its width: {text}")
+    check(got["html"].count("<img") == 5 and not got["errors"], f"imported pictures should build cleanly: {got['errors']}")
+
+
+def test_word_import_converts_equations():
+    minus = chr(0x2212)
+    power = "<m:sSup><m:e>{}</m:e><m:sup>{}</m:sup></m:sSup>"
+    root = '<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>' + power.format(word_sign("b"), word_sign("2")) + word_sign(minus + "4ac") + "</m:e></m:rad>"
+    formula = word_sign("x=") + "<m:f><m:num>" + word_sign(minus + "b±") + root + "</m:num><m:den>" + word_sign("2a") + "</m:den></m:f>"
+    limit = "<m:func><m:fName><m:limLow><m:e>" + word_sign("lim" + chr(0x2061)) + "</m:e><m:lim>" + word_sign("n→∞") + "</m:lim></m:limLow></m:fName><m:e>" + word_sign("a") + "</m:e></m:func>"
+    body = "".join(
+        [
+            word_para(word_run("The area is ") + word_maths(word_sign("A=π") + power.format(word_sign("r"), word_sign("2"))) + word_run(" for a circle.")),
+            word_para(word_maths(formula, True)),
+            word_para(word_run("A limit ") + word_maths(limit) + word_run(" here.")),
+            word_table((False, [word_cell(""), word_cell(word_para(word_maths(word_sign("F=ma"), True))), word_cell("(1)")])),
+        ]
+    )
+    got = word_import(body)
+    text = got["text"]
+    check("The area is $A=πr^{2}$ for a circle." in text, f"an inline equation should become maths: {text}")
+    check("\n\n$x=\\frac{-b±\\sqrt{b^{2}-4ac}}{2a}$\n" in text, f"a displayed equation should become maths on its own line: {text}")
+    check("A limit $\\lim_{n→∞} a$ here." in text, f"a limit should be written as a limit: {text}")
+    check("\n\n$$F=ma$$ {#eq-1}\n" in text and "|" not in text.split("---", 1)[1], f"an equation numbered with a layout table should become a numbered equation: {text}")
+    check(any("equation" in note for note in got["warnings"]), f"the import should ask for equations to be checked: {got['warnings']}")
+    check(not got["errors"] and "frac" in got["html"], f"imported equations should build cleanly: {got['errors']}")
+
+
+def test_word_import_reads_fields_headers_and_symbols():
+    box = "<w:txbxContent>" + word_para("Boxed words") + "</w:txbxContent>"
+    body = "".join(
+        [
+            word_para(word_field('TOC \\o "1-3"', word_run("Introduction 2") + "</w:p><w:p>" + word_run("Method 5"))),
+            word_para("Introduction", style="Heading1"),
+            word_para(word_run("Tick ") + '<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>' + word_run(" and alpha ") + '<w:r><w:sym w:font="Symbol" w:char="F061"/></w:r>' + word_run(".")),
+            word_para(word_run("See ") + word_field('HYPERLINK "https://example.org/field"', word_run("the field link")) + word_run(".")),
+            word_para(word_run("Shown") + word_run(" secret", "<w:vanish/>") + word_run(" text.")),
+            word_para(word_run("First line") + "<w:r><w:cr/></w:r>" + word_run("Second line")),
+            word_para('<w:ins w:id="1" w:author="a">' + word_run("Kept words") + '</w:ins><w:del w:id="2" w:author="a"><w:r><w:delText>removed words</w:delText></w:r></w:del>'),
+            word_para(
+                '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>' + box + "</w:drawing></mc:Choice><mc:Fallback><w:pict>" + box + "</w:pict></mc:Fallback></mc:AlternateContent></w:r>"
+            ),
+            word_para(word_run("Before the break") + '<w:r><w:br w:type="page"/></w:r>'),
+            word_para("After the break"),
+            '<w:sectPr><w:headerReference w:type="default" r:id="rId8"/></w:sectPr>',
+        ]
+    )
+    header = word_part("hdr", word_para(word_run("Okafor ") + '<w:fldSimple w:instr=" PAGE ">' + word_run("1") + "</w:fldSimple>", '<w:jc w:val="right"/>'))
+    got = word_import(body, links={"rId8": "header1.xml"}, parts={"word/header1.xml": header})
+    text = got["text"]
+    check("contents: yes" in text and "Introduction 2" not in text and "Method 5" not in text, f"a contents field should switch contents on and never leak its entries: {text}")
+    check("header: |  | Okafor {page}" in text and "page-numbers: no" in text, f"a running header with a page number should be kept: {text}")
+    check("Tick ✓ and alpha α." in text and not got["warnings"], f"symbol-font characters should be read: {text} {got['warnings']}")
+    check("See [the field link](https://example.org/field)." in text, f"a link stored as a field should be kept: {text}")
+    check("Shown text." in text and "secret" not in text, f"hidden text must stay hidden: {text}")
+    check("First line\\\\\nSecond line" in text, f"a line break should be kept: {text}")
+    check("Kept words" in text and "removed" not in text, f"tracked insertions stay and deletions go: {text}")
+    check(text.count("Boxed words") == 1, f"text box words should come in once: {text}")
+    check("Before the break\n\n:::pagebreak\n\nAfter the break" in text, f"a page break should be kept: {text}")
+    check(not got["errors"], f"the imported essay should build cleanly: {got['errors']}")
+
+
+def test_word_import_keeps_code_and_boxes():
+    from lib.parse import compile_text
+
+    mono = '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>'
+    edges = "<w:pBdr>" + "".join(f'<w:{side} w:val="single"/>' for side in ("top", "left", "bottom", "right")) + "</w:pBdr>"
+    counted = "<w:r><w:rPr>{}</w:rPr><w:tab/><w:t>{}</w:t><w:tab/></w:r>"
+    body = "".join(
+        [
+            word_para("An ordinary sentence in the usual font of the essay, long enough to set it."),
+            word_para(word_run("def area(r):", mono)),
+            word_para(word_run("    return 3.14 * r * r", mono)),
+            word_para(),
+            word_para(word_run("print(", mono) + word_run("area", mono + '<w:color w:val="1E66F5"/>') + word_run("(2))", mono)),
+            word_para(word_run("Call ") + word_run("area(2)", mono) + word_run(" to test.")),
+            word_para(counted.format(mono, 1) + word_run("x = 1", mono)),
+            word_para(counted.format(mono, 2) + word_run("y = 2", mono)),
+            word_para("Research question: why?", edges),
+            word_para("Second boxed line.", edges),
+            word_para("The end."),
+        ]
+    )
+    got = word_import(body)
+    text = got["text"]
+    check(
+        "\n\n```\ndef area(r):\n    return 3.14 * r * r\n\nprint(area(2))\n```\n\nCall `area(2)` to test.\n" in text,
+        f"code should come in as one block with its indents and blank lines, and inline code as code: {text}",
+    )
+    check("\n\n```\nx = 1\ny = 2\n```\n" in text, f"line numbers typed beside code should be dropped: {text}")
+    check(":::box\nResearch question: why?\n\nSecond boxed line.\n:::" in text, f"bordered paragraphs should become one box: {text}")
+    check("return 3.14" in got["html"] and not got["errors"], f"imported code should build cleanly: {got['errors']}")
+    _, _, html, _, report = compile_text(Path("t.txt"), "title: T\n---\n\n```\nx = 1\n```\n")
+    check("x = 1" in html and not report.errors, f"a code block with no language should build: {report.errors}")
+
+
+def test_word_import_reads_back_an_exported_essay():
+    from lib import docx_export
+    from lib.docx_import import import_docx
+    from lib.parse import compile_text
+
+    source = "title: Round trip\ncover: no\n---\n\n# Method\n\nUse `orbit` here.\n\n- One\n  - Inner\n\n1. First\n2. Second\n\n$$ F = m a $$ {#force}\n\n```python\nfor r in (1, 2):\n    print(r)\n```\n\n:::box\nKey question?\n:::\n\nTable: Counts\n\n| A | B |\n|---|---|\n| 1 | 2 |\n"
+    folder = Path(tempfile.mkdtemp(prefix="eb-word-round-"))
+    try:
+        essay = folder / "essay.txt"
+        essay.write_text(source, encoding="utf-8")
+        docx_export.export(essay, folder / "essay.docx")
+        target, _ = import_docx(folder / "essay.docx", folder / "back")
+        text = target.read_text(encoding="utf-8")
+        _, _, _, _, report = compile_text(target, text)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    wanted = [
+        "# Method",
+        "Use `orbit` here.",
+        "- One\n  - Inner\n\n1. First\n2. Second\n",
+        "$$F=ma$$ {#eq-1}",
+        "```python\nfor r in (1, 2):\n    print(r)\n```",
+        ":::box\nKey question?\n:::",
+        "Table: Counts\n\n| A | B |\n",
+        "| 1 | 2 |",
+    ]
+    lost = [part for part in wanted if part not in text]
+    check(not lost, f"an essay saved as Word should come back with its structure, but these were lost: {lost} in {text}")
+    check("heading-numbers" not in text and not report.errors, f"numbered headings should stay numbered and the essay should build: {report.errors} in {text}")
+
+
+ENGINE_TESTS += [
+    test_word_import_keeps_list_numbers_and_nesting,
+    test_word_import_reads_google_docs_files,
+    test_word_import_keeps_text_formatting,
+    test_word_import_keeps_titles_alignment_and_headings,
+    test_word_import_keeps_notes_and_their_links,
+    test_word_import_keeps_typed_marks_as_text,
+    test_word_import_keeps_table_structure,
+    test_word_import_attaches_captions_to_pictures,
+    test_word_import_converts_equations,
+    test_word_import_reads_fields_headers_and_symbols,
+    test_word_import_keeps_code_and_boxes,
+    test_word_import_reads_back_an_exported_essay,
+]
+
+
+
+FRONT_TITLE = "To What Extent Did the Introduction of Steam Power, Rather Than Cheap Coal, High Wages, New Institutions or the Cotton Trade Itself, Explain the Unprecedented Growth of Britain's Industrial Cities Between 1780 and 1850?"
+FRONT_TEXT = "A steam-driven mill needed coal and water for the boiler, but it no longer needed a waterfall, so owners could build beside an existing town."
+
+
+def front_build(folder, name, head, body):
+    essay, pdf = folder / f"{name}.txt", folder / f"{name}.pdf"
+    essay.write_text("\n".join([*head, "---", "", *body]) + "\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, str(ROOT / "engine" / "build.py"), str(essay), str(pdf)], capture_output=True, text=True, encoding="utf-8", timeout=300)
+    check(done.returncode == 0 and pdf.is_file(), f"{name} should build: {done.stdout[-300:]}{done.stderr[-300:]}")
+    return pdf
+
+
+def front_spans(page):
+    return [span for block in page.get_text("dict")["blocks"] for line in block.get("lines", []) for span in line["spans"] if span["text"].strip()]
+
+
+def contents_rows(page):
+    rows = {}
+    for span in front_spans(page):
+        rows.setdefault(round(span["origin"][1]), []).append(span)
+    found = []
+    for base in sorted(rows):
+        spans = sorted(rows[base], key=lambda span: span["bbox"][0])
+        dots = [span for span in spans if not span["text"].replace(".", "").strip()]
+        words = [span for span in spans if span not in dots]
+        number = words[-1] if len(words) > 1 and re.fullmatch(r"\d+", words[-1]["text"].strip()) else None
+        title = [span for span in words if span is not number and not re.fullmatch(r"[\d.]+", span["text"].strip())]
+        if title:
+            found.append({"base": base, "title": title, "dots": dots, "number": number, "text": " ".join(span["text"].strip() for span in title)})
+    return found
+
+
+def test_contents_page_matches_the_essay_and_lines_up():
+    import pymupdf
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-contents-"))
+    try:
+        body = []
+        for index in range(11):
+            body += [f"# Section number {index + 1}", "", FRONT_TEXT, ""]
+            for part in ("Evidence from the census", "Evidence from mill ledgers and the letters of the owners who kept them, written between 1790 and 1835", "Counter-arguments"):
+                body += [f"## {part}", "", FRONT_TEXT, ""]
+        accent = front_build(folder, "accent", ["title: Contents test", "cover: no", "section-breaks: no", "heading-style: accent", "accent: #a3262a"], body)
+        with pymupdf.open(accent) as doc:
+            width, margin = doc[0].rect.width, 25 * 72 / 25.4
+            first, second = contents_rows(doc[0])[1:], contents_rows(doc[1])
+            check(len(first) > 25 and second and second[-1]["number"], f"the long contents should run on to a second page: {len(first)} and {len(second)} rows")
+            listed = [row for row in first + second if row["number"]]
+            check(len(listed) == 44, f"all 44 headings should be listed with a page number, found {len(listed)}")
+            edges = {round(row["number"]["bbox"][2], 1) for row in listed}
+            check(max(edges) - min(edges) < 0.6 and abs(max(edges) - (width - margin)) < 1.5, f"page numbers should share one right edge at the margin: {sorted(edges)}")
+            ends = {round(row["dots"][-1]["bbox"][2]) for row in listed if row["dots"]}
+            check(len(ends) == 1, f"every dotted leader should stop at the same place: {sorted(ends)}")
+            for row in listed:
+                check(row["dots"] and row["dots"][0]["text"].count(".") >= 3, f"'{row['text']}' should have a dotted leader")
+                check(row["dots"][0]["bbox"][0] > row["title"][-1]["bbox"][2] + 2, f"the leader of '{row['text']}' should start after its last word")
+            sections = [row for row in listed if row["text"].startswith("Section number")]
+            parts = [row for row in listed if row not in sections]
+            check(all(row["title"][0]["color"] == 0xA3262A and row["title"][0]["flags"] & 16 for row in sections), "section lines should take the heading colour and weight")
+            check(all(row["title"][0]["color"] == 0x141414 and not row["title"][0]["flags"] & 16 for row in parts), "subsection lines should stay in the text colour and weight")
+            check(all(row["number"]["color"] == 0x141414 for row in listed), "page numbers should stay in the text colour")
+            wrapped = [row for row in first + second if row["text"].startswith("Evidence from mill ledgers")]
+            tails = [row for row in first + second if row["text"].endswith("1790 and 1835")]
+            check(len(wrapped) == len(tails) == 11, f"the long subsection title should wrap on to a second line: {len(wrapped)} and {len(tails)}")
+            check(all(not row["number"] and not row["dots"] for row in wrapped), "a wrapped title should carry its leader and page number on its last line only")
+            check(all(row["number"] and row["dots"] for row in tails), "the last line of a wrapped title should carry the leader and page number")
+            check(abs(wrapped[0]["title"][0]["bbox"][0] - tails[0]["title"][0]["bbox"][0]) < 0.5, "the second line of a wrapped title should hang under the first")
+            check(not first[-1]["text"].startswith("Section number"), f"a section line must not be left at the foot of the page without its subsections: {first[-1]['text']}")
+        plain = front_build(folder, "plain", ["title: Contents test", "look: document", "contents: yes"], body[:20])
+        with pymupdf.open(plain) as doc:
+            rows = [row for row in contents_rows(doc[0])[1:] if row["number"]]
+            margin = 25 * 72 / 25.4
+            check(len(rows) == 5, f"the short contents should list 5 headings, found {len(rows)}")
+            check(not any(span["flags"] & 16 for row in rows for span in row["title"]), "underlined headings are not bold, so their contents lines should not be bold")
+            check(abs(rows[0]["title"][0]["bbox"][0] - margin) < 1 and rows[1]["title"][0]["bbox"][0] > margin + 8, "without heading numbers, sections should sit on the margin and subsections step in")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_covers_hold_a_very_long_title_and_page_furniture_clears_the_text():
+    from concurrent.futures import ThreadPoolExecutor
+
+    import pymupdf
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-covers-"))
+    styles = ("classic", "formal", "modern", "minimal", "banner", "split", "image")
+    head = [f"title: {FRONT_TITLE}", "subject: History", "author: Jane Example", "school: Example International School", "session: May 2027", "contents: no"]
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            built = list(pool.map(lambda style: front_build(folder, style, [*head, f"cover-style: {style}"], ["# One", "", FRONT_TEXT]), styles))
+        for style, pdf in zip(styles, built):
+            with pymupdf.open(pdf) as doc:
+                check(len(doc) == 2, f"{style}: the cover should stay on one page, the PDF has {len(doc)}")
+                page = doc[0]
+                spans, text = front_spans(page), page.get_text()
+                width, height, margin = page.rect.width, page.rect.height, 25 * 72 / 25.4
+                outside = [span["text"] for span in spans if span["bbox"][0] < margin - 1 or span["bbox"][2] > width - margin + 1 or span["bbox"][1] < margin - 4 or span["bbox"][3] > height - margin + 4]
+                check(not outside, f"{style}: cover text should stay inside the margins: {outside}")
+                check(text.count("May 2027") == 1 and len(re.findall(r"(?i)word count", text)) == 1, f"{style}: the session and the word count should each print once: {text!r}")
+                big = max(span["size"] for span in spans)
+                title = [span for span in spans if span["size"] == big]
+                check("Steam Power" in " ".join(span["text"] for span in title) and 12 < big < 27, f"{style}: a very long title should be set smaller, got {big:.1f}pt")
+                fills = [item["rect"] for item in page.get_drawings() if item.get("fill") and item["fill"] != (1.0, 1.0, 1.0) and item["rect"].width > width * 0.3]
+                if style == "banner":
+                    check(fills and all(span["bbox"][3] <= max(rect.y1 for rect in fills) for span in title), f"{style}: the whole title should sit on the coloured band")
+                if style == "split":
+                    check(fills and all(span["bbox"][0] >= min(rect.x1 for rect in fills) for span in title), f"{style}: the title should sit clear of the coloured panel")
+                if style in ("classic", "formal"):
+                    off = [span["text"] for span in title if abs((span["bbox"][0] + span["bbox"][2]) / 2 - width / 2) > 3]
+                    check(not off, f"{style}: the title should be centred: {off}")
+        tight = front_build(
+            folder, "tight",
+            [f"title: {FRONT_TITLE}", "cover: no", "contents: no", "margins: 12", "header: {title} | | {section}"],
+            ["# A section with a long name that also needs room in the header", "", *[FRONT_TEXT + " " + FRONT_TEXT, ""] * 30],
+        )
+        with pymupdf.open(tight) as doc:
+            page = doc[1]
+            spans, margin = front_spans(page), 12 * 72 / 25.4
+            body = [span for span in spans if margin <= span["bbox"][1] and span["bbox"][3] <= page.rect.height - margin + 2]
+            header = sorted((span for span in spans if span["bbox"][3] < margin), key=lambda span: span["bbox"][0])
+            footer = [span for span in spans if span["bbox"][1] > page.rect.height - margin - 2 and re.fullmatch(r"\d+", span["text"].strip())]
+            check(len(header) >= 2 and header[0]["bbox"][2] + 8 < header[-1]["bbox"][0], f"a long title and a long section name must not run into each other in the header: {[span['text'] for span in header]}")
+            check(header[0]["text"].rstrip().endswith(("…", "...")), f"a header part that does not fit should be cut with an ellipsis: {header[0]['text']!r}")
+            check(footer and body and footer[0]["bbox"][1] > max(span["bbox"][3] for span in body) - 1, "with small margins the page number must sit below the last line of text")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+ENGINE_TESTS += [test_contents_page_matches_the_essay_and_lines_up, test_covers_hold_a_very_long_title_and_page_furniture_clears_the_text]
+
+
+PLAYBACK_LINES = (
+    "Twice a day the harbour at Whitby empties and fills again. ",
+    "The rhythm is older than the town. ",
+    "It comes from the moon, which pulls the near water towards it. ",
+    "A tide table is really a clock with two hands. ",
+)
+PLAYBACK_CITED = "Spring tides occur when the Sun, Moon and Earth are aligned. "
+PLAYBACK_PLAIN = "The range at neaps can be less than half the range at springs. "
+PLAYBACK_LAST = "For a harbour pilot the difference matters."
+PLAYBACK_ADDED = " and the abbey"
+
+
+class PlaybackPen:
+    def __init__(self, essay, start, old=False):
+        sys.path.insert(0, str(ROOT / "studio"))
+        import record
+
+        self.record, self.essay, self.now, self.old = record, Path(essay), start, old
+        self.text = "title: Why the sea keeps time\n---\n"
+        self.keep = record.CLOCK
+        record.CLOCK = lambda: self.now / 1000
+
+    def add(self, kind, detail=None, delta=0, wait=0):
+        self.now += wait
+        words = len(re.findall(r"[A-Za-z0-9']+", self.text.split("---\n", 1)[-1]))
+        return self.record.append(self.essay, {"kind": kind, "words": words, "delta": delta, "detail": detail})
+
+    def sum(self):
+        return self.record.crc(self.record.units(self.text))
+
+    def open(self):
+        return self.add("open", None if self.old else {"text": self.text}, 0, 1500)
+
+    def type(self, piece, wait=4000, rate=40):
+        at, span = len(self.text), len(piece) * rate
+        self.text += piece
+        return self.add("type", None if self.old else {"ops": [[at, 0, piece, span + 500, span]], "sum": self.sum()}, len(piece), span + wait)
+
+    def paste(self, piece, cite=None):
+        at = len(self.text)
+        self.text += piece
+        entry = self.add("paste", {"chars": len(piece)} if self.old else {"chars": len(piece), "ops": [[at, 0, piece, 40, 0, 1]], "sum": self.sum()}, len(piece), 3000)
+        if cite:
+            self.add("cite", {"ref": cite}, 0, 8000)
+        return entry
+
+    def done(self):
+        self.record.CLOCK = self.keep
+        return self.text
+
+
+def playback_seed(essay, old=False, rounds=1):
+    essay = Path(essay)
+    essay.parent.mkdir(parents=True, exist_ok=True)
+    pen = PlaybackPen(essay, int(time.time() * 1000) - 3 * 86400000, old)
+    try:
+        pen.open()
+        pen.type("# Why the sea keeps time\n\n")
+        for line in PLAYBACK_LINES[:2]:
+            pen.type(line)
+        pen.add("close", wait=2000)
+        pen.old = False
+        pen.now += 86400000
+        pen.open()
+        for _ in range(rounds):
+            for line in PLAYBACK_LINES[2:] + PLAYBACK_LINES[:2] * (rounds > 1):
+                pen.type(line, wait=4000 + 30000 * (rounds > 1))
+            pen.type("\n\n")
+        pen.paste(PLAYBACK_CITED, cite="pugh2014")
+        pen.type("That sentence hides a surprise. ")
+        pen.paste(PLAYBACK_PLAIN)
+        pen.type(PLAYBACK_LAST + "\n")
+        pen.add("close", wait=2000)
+    finally:
+        text = pen.done()
+    changed = text.replace("older than the town", "older than the town" + PLAYBACK_ADDED, 1)
+    essay.write_bytes(changed.encode("utf-8"))
+    return changed
+
+
+def playback_spot(app, selector, share=0.5):
+    box = app.js(f"(() => {{ const b = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }})()")
+    return box[0] + box[2] * share, box[1] + box[3] / 2
+
+
+def playback_mouse(app, kind, spot, held=0):
+    moved = kind == "mouseMoved"
+    app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": spot[0], "y": spot[1], "button": "none" if moved and not held else "left", "buttons": held, "clickCount": 0 if moved else 1})
+
+
+def playback_show(app, path, word="harbour"):
+    app.js(f"openPath({json.dumps(str(path))})")
+    app.wait(
+        f"(S.path || '').includes({json.dumps(Path(path).stem)}) && typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes({json.dumps(word)})",
+        20,
+        "the seeded essay to open",
+    )
+    time.sleep(1)
+    app.settled(60)
+    app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
+    app.js("window.__errors = []; openProof(); 0")
+    app.wait("!!document.querySelector('#proof .pb-go')", 10, "the Playback button")
+    time.sleep(0.8)
+    app.browser.click(*playback_spot(app, "#proof .pb-go"))
+    app.wait("typeof PB !== 'undefined' && !!PB.root && !!PB.doc && PB.playing", 10, "playback to open and start by itself")
+
+
+def playback_leave(app, folder):
+    try:
+        app.js(f"typeof pbClose === 'function' && pbClose(); typeof closeProof === 'function' && closeProof(); openPath({json.dumps(str(app.essay))}); 0")
+        app.wait(f"(S.path || '').endsWith({json.dumps(ESSAY_NAME)})", 15, "the demo essay to come back")
+        time.sleep(0.5)
+    except Exception:
+        pass
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def playback_rest(app):
+    app.wait("!PB.seek && !PB.scrub", 5, "the playhead to arrive")
+    time.sleep(0.35)
+
+
+def test_record_keeps_the_text_and_old_records_still_verify():
+    sys.path.insert(0, str(ROOT / "studio"))
+    import ebfile
+    import record
+
+    folder = Path(tempfile.mkdtemp(prefix="manicule-playback-"))
+    essay = folder / "Tides.txt"
+    target = record.path_for(essay)
+    pen = PlaybackPen(essay, 1_700_000_000_000, old=True)
+    try:
+        pen.open()
+        pen.type(PLAYBACK_LINES[0])
+        pen.paste(PLAYBACK_LINES[1])
+        pen.add("close", wait=2000)
+        before = target.read_bytes()
+        check(record.verify(target)["ok"] and record.story(essay) == {"steps": [], "from": None}, "a record written before text was kept should still verify and replay as a timeline only")
+        pen.old = False
+        pen.now += 86400000
+        base = pen.text
+        first = pen.add("open", {"text": base.replace("\n", "\r\n")})
+        check(target.read_bytes().startswith(before), "events already in the record must never be rewritten")
+        check(first["detail"] == {"base": base, "sum": pen.sum()}, f"the first open after the update should store the text once, with plain line ends: {str(first['detail'])[:200]}")
+        pen.type(PLAYBACK_LINES[2])
+        pen.paste(PLAYBACK_CITED, cite="pugh2014")
+        pen.paste(PLAYBACK_PLAIN)
+        pen.add("close", wait=2000)
+        pen.now += 86400000
+        wave = chr(0x1F30A)
+        spot = pen.text.index("empties") + len("empties ")
+        pen.text = pen.text.replace("empties", f"empties {wave} too", 1)
+        second = pen.add("open", {"text": pen.text})
+        check(
+            second["detail"] == {"ops": [[spot, 0, f"{wave} too ", 0, 0]], "sum": pen.sum(), "outside": True},
+            f"a change made outside the app should be kept as one marked splice: {second['detail']}",
+        )
+        story = record.story(essay)
+        check(
+            [step[5] for step in story["steps"]] == ["b", "t", "c", "p", "x"] and story["from"] == first["t"],
+            f"the replay should name typed, cited, pasted and unrecorded text: {[step[5] for step in story['steps']]}",
+        )
+        check(
+            story["steps"][0][4] == base and story["steps"][2][4] == PLAYBACK_CITED and story["steps"][1][1] == len(PLAYBACK_LINES[2]) * 40,
+            "the replay should carry the text and how long each run took",
+        )
+        check(bytes(record.final(record.events(record.read(target)))) == record.units(pen.text), "replaying the record should give the essay text")
+        check(target.read_text(encoding="utf-8").count(PLAYBACK_LINES[2].strip()) == 1, "typed text should be stored once")
+        essay.write_text(pen.text, encoding="utf-8")
+        ebfile.pack(essay, folder / "Tides.manicule")
+        sealed = record.events(record.read(target))[-1]["detail"]
+        check(set(sealed) == {"sealed", "sum"} and ebfile.verify(folder / "Tides.manicule")["ok"], f"sealing a record that already matches the essay should only add a checksum: {sealed}")
+        pen.add("type", {"ops": [[0, 0, "x", 10, 0]], "sum": 1}, 1, 5000)
+        check(record.final(record.events(record.read(target))) is None and record.story(essay)["steps"][-1][5] == "l", "a change that does not add up should stop the replay, not guess")
+        again = pen.add("open", {"text": pen.text}, 0, 5000)
+        check(again["detail"].get("base") == pen.text and record.story(essay)["steps"][-1][5] == "b", "the next open should start the text again")
+        check(record.verify(target)["ok"] and record.summary(essay)["pastes"] == 3, "the chain and the summary should stay valid through all of it")
+    finally:
+        pen.done()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_record_replays_what_was_typed(app):
+    sys.path.insert(0, str(ROOT / "studio"))
+    import record
+
+    app.fresh()
+    app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
+    starts = [event for event in record_lines(app) if isinstance(event["detail"], dict) and "base" in event["detail"]]
+    check(len(starts) == 1 and starts[0]["kind"] == "open", f"the first open should store the text the essay starts from, once: {[event['kind'] for event in starts]}")
+    first = starts[0]
+    opened = record.final(record_lines(app))
+    check(opened is not None and opened.decode("utf-16-le") == app.js("S.source"), "the record should hold the text the essay opened with")
+    app.caret_to_paragraph("Newcomen")
+    app.browser.type(" Steam engines changed where mills could stand.")
+    time.sleep(1.4)
+    app.browser.type(" Then moree")
+    app.browser.key("Backspace")
+    app.wait("!PR.dirty && !PR.idle", 15, "the typing to be sent")
+    text = "High wages and cheap coal made machines worth building."
+    app.js(
+        "(() => { const dt = new DataTransfer(); dt.setData('text/plain', "
+        + json.dumps(text)
+        + "); FLOW.editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()"
+    )
+    app.wait("api('/api/record').then((d) => d.pastes === 1)", 10, "the paste event")
+    app.js("proofFlush(); 0")
+    app.wait("!PR.dirty && !PR.ops.length && PR.chain.then(() => true)", 15, "everything to be sent")
+    lines = record_lines(app)
+    final = record.final(lines)
+    check(final is not None and final.decode("utf-16-le") == app.js("S.source"), "replaying the record should give exactly the text on the page")
+    story = app.js("api('/api/record_story')")
+    typed = [step for step in story["steps"] if step[5] == "t"]
+    pasted = [step for step in story["steps"] if step[5] == "p"]
+    check(story["steps"][0][5] == "b" and story["from"] == first["t"], f"the replay should start from the opening text: {story['steps'][0][5]}")
+    check(any("Steam engines changed" in step[4] and step[1] > 0 for step in typed), f"a typed sentence should be one timed run: {[step[4][:40] for step in typed]}")
+    check(any(step[3] == 1 and not step[4] for step in typed), f"a backspace should be kept as a removal: {[step[2:5] for step in typed]}")
+    check(all(len(step[4]) < 120 for step in typed), f"typing should be kept as small runs, never whole paragraphs: {[len(step[4]) for step in typed]}")
+    check(any(text in step[4] for step in pasted), f"the paste should replay as pasted text: {pasted}")
+    check(record.verify(app.essay.with_name(f"{app.essay.stem}.record.jsonl"))["ok"], "the record should still verify")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_playback_replays_the_essay(app):
+    app.fresh()
+    essay = app.essays / "Tides" / "Tides.txt"
+    text = playback_seed(essay)
+    try:
+        playback_show(app, essay)
+        look = app.js(
+            "({ rows: [...document.querySelectorAll('#proof .pb-moment .pb-row b')].map((b) => b.textContent), quotes: [...document.querySelectorAll('#proof .pb-moment .pb-quote')].map((b) => b.textContent),"
+            " page: !!document.querySelector('#proof .pb-sheet .flow-doc'), speed: PB.speed, total: PB.tape.total, parts: PB.axis.parts.length, bands: document.querySelectorAll('#proof .pb-rest .pb-band').length,"
+            " dots: document.querySelectorAll('#proof .pb-plot .pf-paste').length, cited: document.querySelectorAll('#proof .pb-plot .pf-paste.cited').length, lines: document.querySelectorAll('#proof .pb-rest .pb-line').length })"
+        )
+        check(look["rows"] == ["Pasted, cited", "Pasted", "Not recorded"], f"the side list should name each piece that was not typed: {look['rows']}")
+        check(
+            look["quotes"][0] == PLAYBACK_CITED.strip() and look["quotes"][1] == PLAYBACK_PLAIN.strip() and PLAYBACK_ADDED.strip() in look["quotes"][2],
+            f"the side list should show the text itself: {look['quotes']}",
+        )
+        check(look["page"] and look["speed"] == 0 and 5 < look["total"] <= 60.5, f"playback should open on a real page in one minute mode: {look}")
+        check(
+            look["parts"] >= 3 and look["bands"] == look["parts"] and look["lines"] >= 3 and look["dots"] == 2 and look["cited"] == 1,
+            f"the timeline should draw every session, the word curve and both pastes: {look}",
+        )
+        clock = app.js("new Promise((done) => { const a = [performance.now(), PB.u]; setTimeout(() => done([performance.now() - a[0], (PB.u - a[1]) * 1000]), 600); })")
+        check(clock[0] * 0.6 < clock[1] < clock[0] + 60, f"playback should follow the clock, not the frame count: {clock[1]:.0f}ms played in {clock[0]:.0f}ms")
+        app.browser.key(" ")
+        app.wait("!PB.playing", 5, "Space to pause")
+        held = app.js("new Promise((done) => { const a = PB.T; setTimeout(() => done(PB.T - a), 300); })")
+        check(held == 0, f"a paused playback should hold still, moved {held}")
+        app.browser.key(" ")
+        app.wait("PB.playing", 5, "Space to play again")
+        app.browser.key(" ")
+        app.wait("!PB.playing", 5, "Space to pause again")
+        near, far = playback_spot(app, "#proof .pb-track", 0.02), playback_spot(app, "#proof .pb-track", 0.995)
+        app.js("window.__pbx = []; window.__pbs = () => { if (!window.__pbx) return; window.__pbx.push(PB.x); requestAnimationFrame(window.__pbs); }; requestAnimationFrame(window.__pbs); 0")
+        playback_mouse(app, "mouseMoved", near)
+        playback_mouse(app, "mousePressed", near, 1)
+        time.sleep(0.6)
+        low = app.js("window.__pbx = []; PB.x")
+        playback_mouse(app, "mouseMoved", far, 1)
+        time.sleep(0.7)
+        trace = app.js("window.__pbx")
+        playback_mouse(app, "mouseReleased", far)
+        app.js("window.__pbx = null; 0")
+        between = {round(x, 4) for x in trace if low + 0.02 < x < 0.9}
+        check(low < 0.06 and trace[-1] > 0.94, f"dragging the timeline should move the playhead with the pointer: {low:.3f} to {trace[-1]:.3f}")
+        calm = app.js("modeCalm()")
+        check(calm or len(between) >= 2 and all(b >= a - 1e-9 for a, b in zip(trace, trace[1:])), f"the playhead should glide to the pointer, never jump: {[round(x, 3) for x in trace[:14]]}")
+        playback_rest(app)
+        end = app.js(
+            "(() => { const read = (name) => [...PB.doc.querySelectorAll('.pb-mark.pb-' + name)].map((m) => m.textContent).join(''); const at = PB.doc.querySelector('.pb-at').getBoundingClientRect(); const caret = PB.caretEl.getBoundingClientRect();"
+            " return { text: PB.doc.textContent, same: pbAt(PB.steps.length).text === S.source, cited: read('c'), pasted: read('p'), outside: read('x'), off: [caret.left - at.left, caret.top - at.top], tall: [caret.height, at.height], words: PB.countEl.firstChild.textContent, real: Number(S.words) }; })()"
+        )
+        check(end["same"] and PLAYBACK_LAST in end["text"], "the end of the replay should be the essay as it stands")
+        check(
+            end["cited"].strip() == PLAYBACK_CITED.strip() and end["pasted"].strip() == PLAYBACK_PLAIN.strip() and end["outside"].strip() == PLAYBACK_ADDED.strip(),
+            f"pasted and unrecorded text should stay marked on the page: {end}",
+        )
+        check(end["words"] == str(end["real"]), f"the counter should end on the word count of the essay: {end['words']} of {end['real']}")
+        check(
+            abs(end["off"][0]) < 2.5 and abs(end["off"][1]) < 2.5 and abs(end["tall"][0] - end["tall"][1]) < 2.5,
+            f"the caret should sit exactly where the text ends, whatever the interface size: {end['off']} {end['tall']}",
+        )
+        playback_mouse(app, "mouseMoved", far)
+        playback_mouse(app, "mousePressed", far, 1)
+        playback_mouse(app, "mouseMoved", near, 1)
+        time.sleep(0.7)
+        playback_mouse(app, "mouseReleased", near)
+        playback_rest(app)
+        check(app.js("PB.x < 0.06 && !PB.doc.textContent.includes('surprise')"), "dragging back should take the text back with it")
+        app.js("window.__pbx = []; requestAnimationFrame(window.__pbs); 0")
+        app.browser.click(*playback_spot(app, "#proof .pb-moment:nth-child(2)"))
+        time.sleep(0.2)
+        playback_rest(app)
+        trace = app.js("window.__pbx")
+        app.js("window.__pbx = null; 0")
+        jump = app.js(
+            "({ at: Math.abs(PB.T - PB.steps[PB.moments[1].index].end), on: [...PB.rows].map((row) => row.classList.contains('on')), flash: PB.doc.querySelectorAll('.pb-mark.pb-p.pb-flash').length,"
+            " mark: [...PB.doc.querySelectorAll('.pb-mark.pb-p')].map((m) => m.textContent).join(''), later: PB.doc.textContent.includes('difference matters'), x: PB.x, playing: PB.playing })"
+        )
+        check(jump["at"] < 1 and jump["on"] == [False, True, False] and jump["mark"].strip() == PLAYBACK_PLAIN.strip() and not jump["later"], f"a paste in the list should jump to its moment: {jump}")
+        between = {round(x, 4) for x in trace if 0.06 < x < jump["x"] - 0.02}
+        check(jump["flash"] == 1 and (calm or len(between) >= 3), f"the jump should travel there and flash the paste: {[round(x, 3) for x in trace[:14]]}, {jump['flash']} flashing")
+        app.browser.key("ArrowRight")
+        playback_rest(app)
+        ahead = app.js("[PB.T, PB.stops.includes(PB.T)]")
+        app.browser.key("ArrowLeft")
+        playback_rest(app)
+        back = app.js("Math.abs(PB.T - PB.steps[PB.moments[1].index].end)")
+        check(ahead[1] and ahead[0] > app.js("PB.steps[PB.moments[1].index].end") and back < 1, f"the arrow keys should step one change forward and back: {ahead} {back}")
+        app.browser.click(*playback_spot(app, "#proof .pb-speeds button[data-speed='4']"))
+        time.sleep(0.7)
+        speed = app.js(
+            "(() => { const on = document.querySelector('#proof .pb-speeds button.on'); return [PB.speed, on.dataset.speed, document.querySelector('#proof .pb-thumb').getBoundingClientRect().left - on.getBoundingClientRect().left, PB.tape.rate]; })()"
+        )
+        check(speed[0] == 4 and speed[1] == "4" and abs(speed[2]) < 3 and speed[3] == 4, f"choosing a speed should move the pill and the pace: {speed}")
+        app.browser.key("Escape")
+        app.wait("!PB.root && !document.querySelector('#proof .pb') && !document.querySelector('#proof .pb-side')", 5, "Escape to leave playback")
+        check(
+            app.js("(() => { const plot = document.querySelector('#proof .pf-plot'); return !!plot && plot.getBoundingClientRect().width > 100 && !plot.closest('[inert]'); })()"),
+            "leaving playback should bring the summary back",
+        )
+        app.browser.key("Escape")
+        time.sleep(0.4)
+        check(app.js("!document.querySelector('#proof')"), "a second Escape should close the Proof view")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+        check(text == essay.read_text(encoding="utf-8"), "watching a replay must never change the essay")
+    finally:
+        playback_leave(app, essay.parent)
+
+
+def test_playback_is_honest_about_old_records_and_fits_a_minute(app):
+    sys.path.insert(0, str(ROOT / "studio"))
+    import record
+
+    app.fresh()
+    essay = app.essays / "Tides" / "Older.txt"
+    playback_seed(essay, old=True, rounds=10)
+    before = record.path_for(essay).read_bytes()
+    try:
+        playback_show(app, essay)
+        check(record.path_for(essay).read_bytes().startswith(before) and record.verify(record.path_for(essay))["ok"], "an older record should be kept as it is and still verify")
+        tape = app.js(
+            "({ total: PB.tape.total, rate: PB.tape.rate, hop: Math.max(...PB.tape.segs.filter((seg) => seg.idle).map((seg) => seg.d)), days: (PB.axis.end - PB.axis.start) / 86400000, from: PB.from - PB.axis.start,"
+            " rows: [...document.querySelectorAll('#proof .pb-moment .pb-row b')].map((b) => b.textContent), lines: document.querySelectorAll('#proof .pb-rest .pb-line').length })"
+        )
+        check(
+            55 < tape["total"] < 61 and tape["rate"] > 1.5 and tape["hop"] <= 0.41 and tape["days"] > 2,
+            f"one minute mode should fit days of writing into about a minute and skip the idle time: {tape}",
+        )
+        check(tape["from"] > 3600000 and tape["rows"][0] == "Earlier text" and tape["lines"] >= 3, f"an older record should say where its text begins and still draw the whole timeline: {tape}")
+        app.browser.key(" ")
+        app.wait("!PB.playing", 5, "Space to pause")
+        app.browser.key("Home")
+        playback_rest(app)
+        start = app.js(
+            "({ unknown: PB.view.classList.contains('pb-unknown'), note: document.querySelector('#proof .pb-note').textContent, shown: getComputedStyle(document.querySelector('#proof .pb-note')).opacity, blocks: PB.doc.children.length, playing: PB.playing })"
+        )
+        check(
+            start["unknown"] and start["note"].startswith("Text recorded from ") and float(start["shown"]) > 0.5 and start["blocks"] == 0,
+            f"before the text was recorded the page should say so, not invent it: {start}",
+        )
+        app.browser.key("End")
+        playback_rest(app)
+        end = app.js(
+            "({ same: pbAt(PB.steps.length).text === S.source, old: PB.doc.querySelectorAll('.pb-old, .pb-mark.pb-b').length, last: PB.doc.textContent.includes('difference matters'), unknown: PB.view.classList.contains('pb-unknown'), x: PB.x })"
+        )
+        check(end["same"] and end["old"] > 0 and end["last"] and not end["unknown"] and end["x"] > 0.99, f"the replay should end on the essay, with the earlier text shown as earlier: {end}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        playback_leave(app, essay.parent)
+
+
+def test_playback_works_in_a_shared_file(app):
+    sys.path.insert(0, str(ROOT / "studio"))
+    import ebfile
+
+    app.fresh()
+    made = app.essays / "Tides" / "Tides.txt"
+    bundle = app.essays / "From a friend.manicule"
+    landed = app.essays / "From a friend"
+    text = playback_seed(made)
+    ebfile.pack(made, bundle)
+    shutil.rmtree(made.parent, ignore_errors=True)
+    try:
+        check(ebfile.verify(bundle)["ok"], f"the shared file should verify: {ebfile.verify(bundle)}")
+        playback_show(app, bundle)
+        check(app.js("S.source") == text and app.js("(S.path || '').includes('From a friend')"), "the shared file should open as its own essay")
+        seen = app.js(
+            "({ hows: [...new Set(PB.steps.map((step) => step.how))].sort().join(''), same: pbAt(PB.steps.length).text === S.source, rows: [...document.querySelectorAll('#proof .pb-moment .pb-row b')].map((b) => b.textContent),"
+            " typed: PB.steps.filter((step) => step.how === 't' && step.ins).length })"
+        )
+        check(seen["same"] and seen["hows"] == "bcptx" and seen["typed"] >= 8, f"a shared file should replay everything its writer did: {seen}")
+        check(seen["rows"] == ["Pasted, cited", "Pasted", "Not recorded"], f"a shared file should list what was not typed: {seen['rows']}")
+        app.browser.click(*playback_spot(app, "#proof .pb-moment:nth-child(1)"))
+        time.sleep(0.2)
+        playback_rest(app)
+        mark = app.js("[...PB.doc.querySelectorAll('.pb-mark.pb-c')].map((m) => m.textContent).join('')")
+        check(mark.strip() == PLAYBACK_CITED.strip(), f"the cited paste should show as cited: {mark!r}")
+        check(ebfile.verify(bundle)["ok"] and app.errors() == "[]", f"reviewing must not touch the shared file: {app.errors()}")
+    finally:
+        playback_leave(app, landed)
+        bundle.unlink(missing_ok=True)
+
+
+ENGINE_TESTS += [test_record_keeps_the_text_and_old_records_still_verify]
+APP_TESTS += [test_record_replays_what_was_typed, test_playback_replays_the_essay, test_playback_is_honest_about_old_records_and_fits_a_minute, test_playback_works_in_a_shared_file]
+
+
+def test_typing_does_no_wasted_work(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.4)
+    app.js(
+        "(() => { window.__waste = { zero: 0, bar: 0 }; const seen = new MutationObserver((list) => list.forEach((item) => { if (item.type === 'childList') window.__waste.bar += 1; else if (/height:\\s*0px/.test(String(item.oldValue))) window.__waste.zero += 1; }));"
+        " document.querySelectorAll('.pg-gap.end').forEach((gap) => seen.observe(gap, { attributes: true, attributeOldValue: true, attributeFilter: ['style'] }));"
+        " document.querySelectorAll('#fbar .fpick.style, #fbar .fpick.font').forEach((pick) => seen.observe(pick, { childList: true }));"
+        " window.__wasteSeen = seen; })()"
+    )
+    app.browser.send("Performance.enable")
+
+    def layouts():
+        return {item["name"]: item["value"] for item in app.browser.send("Performance.getMetrics")["metrics"]}["LayoutCount"]
+
+    before = layouts()
+    for char in "plain words":
+        app.browser.type(char)
+        time.sleep(0.12)
+    time.sleep(0.5)
+    spent = (layouts() - before) / 11
+    waste = app.js("(() => { window.__wasteSeen.disconnect(); return window.__waste; })()")
+    for _ in range(11):
+        app.browser.key("Backspace")
+    time.sleep(0.4)
+    check(waste["zero"] == 0, f"typing must not collapse the space at the end of the page to measure it: {waste}")
+    check(waste["bar"] == 0, f"typing must not rebuild toolbar labels that did not change: {waste}")
+    check(spent <= 4, f"typing should lay the page out a few times per key at most, got {spent:.1f}")
+
+
+def test_effects_follow_the_device(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.tier'); localStorage.removeItem('studio.tier.seen'); 0")
+    fake = "(cores, memory) => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => cores, configurable: true }); Object.defineProperty(navigator, 'deviceMemory', { get: () => memory, configurable: true }); return tierApply(); }"
+    seen = "({ level: TIER.level, lite: document.documentElement.classList.contains('lite'), blur: getComputedStyle(document.getElementById('fbar')).backdropFilter })"
+    check(app.js(f"({fake})(16, 8)") == "full", "a strong computer should get every effect")
+    strong = app.js(seen)
+    check(not strong["lite"], f"a strong computer should not be in the light mode: {strong}")
+    check(app.js(f"({fake})(2, 8)") == "lite" and app.js(f"({fake})(8, 2)") == "lite", "few cores or little memory should pick the light mode")
+    weak = app.js(seen)
+    check(weak["lite"] and weak["blur"] == "none", f"the light mode should drop the glass blur: {weak}")
+    app.js("tierSet('full'); 0")
+    check(app.js("TIER.level") == "full", "choosing Full should win over the guess")
+    app.js(f"tierSet('auto'); ({fake})(16, 8); localStorage.setItem('studio.tier.seen', 'lite'); tierApply(); 0")
+    check(app.js("TIER.level") == "lite", "a computer that was seen dropping frames should stay light")
+    app.js("tierSet('auto'); 0")
+    check(app.js("TIER.level") == "full" and app.js("localStorage.getItem('studio.tier.seen')") is None, "Auto should start again from the guess")
+    app.js("localStorage.removeItem('studio.tier'); localStorage.removeItem('studio.tier.seen'); tierApply(); 0")
+
+
+def test_footnotes_keep_the_links_in_the_pdf():
+    import build
+    import pymupdf
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-links-"))
+    try:
+        essay = folder / "links.txt"
+        lines = ["title: Links", "cover: no", "contents: yes", "---", "# Alpha", "", "First words with a note.[^one] See [the site](https://example.org/page).", "", "[^one]: The note text.", "", ":::pagebreak", ":::", "", "# Beta", "", "Second words.", "", "## Gamma", "", "Third words."]
+        essay.write_text(chr(10).join(lines) + chr(10), encoding="utf-8")
+        pdf = folder / "links.pdf"
+        build.build(str(essay), str(pdf))
+        with pymupdf.open(pdf) as doc:
+            first = next(number for number in range(len(doc)) if "Contents" in doc[number].get_text())
+            inner = [link for link in doc[first].get_links() if isinstance(link.get("page"), int) and link["page"] >= 0]
+            landed = {name: any(name in doc[link["page"]].get_text() and link["page"] != first for link in inner) for name in ("Alpha", "Beta", "Gamma")}
+            outside = [link.get("uri") for page in doc for link in page.get_links() if link.get("uri")]
+            notes = sum("The note text." in page.get_text() for page in doc)
+        check(len(inner) >= 3 and all(landed.values()), f"every contents line must stay a working link when the essay has footnotes: {len(inner)} links, {landed}")
+        check("https://example.org/page" in outside, f"web links must survive the footnote step: {outside}")
+        check(notes == 1, f"the footnote should print once, at the foot of its page: {notes}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_sample_is_the_carbon_cycle_and_builds_clean():
+    import contextlib
+    import io
+
+    import build
+    import pymupdf
+
+    source = ROOT / "studio" / "sample" / "The Carbon Cycle"
+    folder = Path(tempfile.mkdtemp(prefix="eb-sample-"))
+    try:
+        shutil.copytree(source, folder / "sample")
+        essay = folder / "sample" / "The Carbon Cycle.txt"
+        text = essay.read_text(encoding="utf-8")
+        check("Holli Riebeek" in text and "NASA Earth Observatory" in text and "About this text" in text, "the sample must credit its author and source")
+        check(chr(8212) not in text, "the sample must not use the long dash")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            build.build(str(essay), str(folder / "sample.pdf"))
+        check("warning" not in said.getvalue().lower() and "error" not in said.getvalue().lower(), f"the sample should build with nothing to fix: {said.getvalue()[-300:]}")
+        with pymupdf.open(folder / "sample.pdf") as doc:
+            first = next(number for number in range(len(doc)) if "Contents" in doc[number].get_text())
+            links = [link for link in doc[first].get_links() if isinstance(link.get("page"), int) and link["page"] > first]
+            pages = len(doc)
+        check(pages >= 8 and len(links) >= 9, f"the sample should be a full document with a working contents page: {pages} pages, {len(links)} links")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    check(not (ROOT / "studio" / "sample" / "Demo Essay").exists(), "the old demo must stay with the tests, not ship as the sample")
+
+
+def test_hidden_browser_rests_when_idle():
+    from lib import cdp
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-rest-"))
+    page = folder / "page.html"
+    page.write_text("<html><body><p>Rest</p></body></html>", encoding="utf-8")
+    kept = cdp.IDLE
+    try:
+        cdp.IDLE = 1
+        cdp.print_pdf(page, folder / "one.pdf")
+        check(cdp.SESSION.alive(), "the hidden browser should be running after a print")
+        end = time.time() + 40
+        while cdp.SESSION.alive() and time.time() < end:
+            time.sleep(0.5)
+        check(not cdp.SESSION.alive(), "the hidden browser should close itself when idle")
+        cdp.print_pdf(page, folder / "two.pdf")
+        check((folder / "two.pdf").stat().st_size > 500, "the next print should wake it again")
+    finally:
+        cdp.IDLE = kept
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+ENGINE_TESTS += [test_hidden_browser_rests_when_idle, test_footnotes_keep_the_links_in_the_pdf, test_sample_is_the_carbon_cycle_and_builds_clean]
+APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device]
 
 
 def main():

@@ -1028,7 +1028,7 @@ function notesReopen(id) {
   if (!note || !note.done || !FLOW.editor) return;
   const range = notesFind(FLOW.editor.state.doc, [note], false).get(id);
   if (!range) {
-    toast('That text is no longer in the essay');
+    toast('That text is no longer in the document');
     return;
   }
   notesSnap();
@@ -1397,7 +1397,7 @@ function notesListFill(box) {
       row.addEventListener('mousedown', (event) => {
         event.preventDefault();
         if (note.gone && !notesFind(FLOW.editor.state.doc, [note], false).size) {
-          toast('That text is no longer in the essay');
+          toast('That text is no longer in the document');
           return;
         }
         flowPopClose();

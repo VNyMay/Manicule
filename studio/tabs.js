@@ -370,7 +370,7 @@ function tabsDelete(index) {
   const end = tabsSubtreeEnd(model.chunks, index);
   if (!model.chunks[index]) return;
   if (end - index >= model.chunks.length) {
-    toast('An essay needs at least one tab');
+    toast('A document needs at least one tab');
     return;
   }
   const name = model.chunks[index].name;

@@ -645,7 +645,8 @@
   transition:
     border-color var(--fast) ease,
     color var(--fast) ease,
-    scale var(--fast) var(--ease);
+    scale var(--fast) var(--ease),
+    translate var(--mid) var(--ease);
 }
 
 #start .home-start .storage-line :is(.pill, .storage-link):hover {

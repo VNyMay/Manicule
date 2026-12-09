@@ -90,7 +90,7 @@ async function reportOpen() {
       'div',
       { class: 'keys-card storage-card' },
       h('div', { class: 'keys-head' }, h('span', { text: 'Report a problem' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: reportClose })),
-      h('p', { class: 'storage-lead', text: 'Tell us what went wrong and we will fix it. Your essay text is never included.' }),
+      h('p', { class: 'storage-lead', text: 'Tell us what went wrong and we will fix it. Your writing is never included.' }),
       words,
       h('details', { class: 'report-details' }, h('summary', { text: 'See exactly what is sent' }), preview),
       h('div', { class: 'storage-foot' }, copy, send),

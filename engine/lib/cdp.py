@@ -14,6 +14,26 @@ from .setup import browser, browser_flags
 from .temps import tidy
 
 TIMEOUT = 90
+
+
+def memory():
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(name, ctypes.c_ulonglong) for name in ("total", "free", "page", "page_free", "virtual", "virtual_free", "extended")]
+
+            status = Status()
+            status.size = ctypes.sizeof(Status)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+            return status.total
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, OSError, ValueError):
+        return 0
+
+
+IDLE = 45 if 0 < memory() < 9 * 1024**3 else 180
 JOB = {}
 
 
@@ -69,6 +89,8 @@ class Session:
         self.target = None
         self.events = []
         self.lock = threading.Lock()
+        self.used = 0
+        self.resting = False
 
     def alive(self):
         return self.process is not None and self.process.poll() is None and self.socket is not None
@@ -91,6 +113,11 @@ class Session:
                 "--disable-extensions",
                 "--disable-background-networking",
                 "--disable-component-update",
+                "--disable-breakpad",
+                "--disable-sync",
+                "--mute-audio",
+                "--renderer-process-limit=1",
+                "--disable-features=SpareRendererForSitePerProcess,Translate,OptimizationHints,MediaRouter,BackForwardCache",
                 "--allow-file-access-from-files",
                 *extra,
                 "about:blank",
@@ -194,6 +221,19 @@ SESSION = Session()
 atexit.register(SESSION.stop)
 
 
+def rest():
+    while True:
+        time.sleep(20)
+        idle = time.time() - SESSION.used >= IDLE
+        if not SESSION.alive() or not idle or not SESSION.lock.acquire(blocking=False):
+            continue
+        try:
+            if time.time() - SESSION.used >= IDLE:
+                SESSION.stop()
+        finally:
+            SESSION.lock.release()
+
+
 def print_pdf(page, pdf):
     with SESSION.lock:
         for attempt in range(2):
@@ -202,6 +242,10 @@ def print_pdf(page, pdf):
                     SESSION.stop()
                     SESSION.start()
                 SESSION.print_pdf(page.as_uri(), pdf)
+                SESSION.used = time.time()
+                if not SESSION.resting:
+                    SESSION.resting = True
+                    threading.Thread(target=rest, daemon=True).start()
                 return
             except Exception:
                 SESSION.stop()

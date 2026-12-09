@@ -725,6 +725,18 @@ html.kbd .flow-doc:not([tabindex='-1']):focus-visible {
   color: var(--deep);
 }
 
+.welcome-choice.on {
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  background: rgb(var(--accent-rgb) / 0.06);
+}
+
+.welcome-choice.on .welcome-choice-go,
+.welcome-choice.on:hover .welcome-choice-go {
+  rotate: 0deg;
+  translate: none;
+  color: var(--deep);
+}
+
 .welcome-foot {
   display: flex;
   justify-content: space-between;

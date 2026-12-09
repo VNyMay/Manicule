@@ -162,16 +162,16 @@ def render_inline(text, doc=None, where=""):
     if doc is not None and hasattr(doc, "add_cite"):
         text = INNER_CITE.sub(lambda match: keep(doc.add_cite(match.group(1), False, where)), text)
 
-    def link(match):
-        return keep(f'<a class="url" href="{attr(match.group(2))}">') + match.group(1) + keep("</a>")
-
-    text = re.sub(r"\[([^\]\x00]*(?:\x00\d+\x00[^\]\x00]*)*)\]\(([^)\s]+)\)", link, text)
-
-    def span(match):
+    def wrap(match):
+        if match.group(3) is not None:
+            return keep(f'<a class="url" href="{attr(match.group(3))}">') + match.group(1) + keep("</a>")
         css = style_css(match.group(2), doc, where)
         return keep(f'<span style="{css}">') + match.group(1) + keep("</span>")
 
-    text = re.sub(r"\[([^\]\x00]*(?:\x00\d+\x00[^\]\x00]*)*)\]\{([^{}]*)\}", span, text)
+    for _ in range(8):
+        text, found = WRAPPED.subn(wrap, text)
+        if not found:
+            break
 
     def cite(match):
         return keep(doc.add_cite(match.group(1), False, where))
@@ -221,6 +221,7 @@ ESCAPED = re.compile(r"\\([\\`*_$#\[\]{}()|~@<>!+.\-])")
 CODE = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)", re.S)
 DISPLAY_MATH = re.compile(r"\$\$(.+?)\$\$", re.S)
 INLINE_MATH = re.compile(r"\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)")
+WRAPPED = re.compile(r"\[([^\[\]\x00]*(?:\x00\d+\x00[^\[\]\x00]*)*)\](?:\{([^{}]*)\}|\(([^)\s]+)\))")
 LINKED = re.compile(r"\[([^\[\]]*)\]\([^()\s]+\)")
 STYLED = re.compile(r"\[([^\[\]]*)\]\{[^{}]*\}")
 TRAILING_ATTRS = re.compile(r"\s+\{[^{}]*\}\s*$")

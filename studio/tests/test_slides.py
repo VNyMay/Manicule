@@ -6,7 +6,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-DEMO = HERE.parent / "sample" / "Demo Essay"
+DEMO = HERE / "demo" / "Demo Essay"
 ESSAY = "Industrial Revolution Essay.txt"
 sys.path.insert(0, str(ROOT / "engine"))
 

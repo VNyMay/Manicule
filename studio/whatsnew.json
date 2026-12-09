@@ -1,38 +1,42 @@
 {
-  "version": "3.1.0",
-  "name": "Diple",
+  "version": "3.2.0",
+  "name": "Obelus",
   "items": [
     [
-      "Comments in colour",
-      "Six colours with meanings you name, replies, and a list of them all. They travel inside your essay."
+      "For everyone",
+      "Say what you write for and get starters that fit. New: Research Paper, Letter and Worksheet."
     ],
     [
-      "Files",
-      "Press Ctrl+O to browse, open, rename and organise your essays in folders."
+      "Questions",
+      "Build worksheets, quizzes and exam papers with marks, answer lines and an answer key."
     ],
     [
-      "Complete sources",
-      "Check warns when a source is missing a detail its style needs, and you fill it in on its card."
+      "Playback",
+      "Watch a document being written in Proof, with every paste marked."
     ],
     [
-      "Footnotes stay put",
-      "Every footnote prints on the same page as its number."
+      "Word files open properly",
+      "Lists, numbering, tables, equations, notes and colours come through."
     ],
     [
-      "Pages that flow",
-      "Press Enter at the end of a page and carry on at the top of the next."
+      "Covers and contents that match",
+      "The contents page follows your headings, and covers fit long titles."
     ],
     [
-      "A new colour picker",
-      "A smoother palette with an eyedropper and your recent colours."
+      "Symbols as you type",
+      "Type -> or 1/2 and get the real symbol. Pick any text or highlight colour."
     ],
     [
-      "Calmer menus and zoom",
-      "Menus grow from their buttons, and zoom lands without a wobble."
+      "Lighter on your computer",
+      "Less work on every key, and effects adjust to the machine."
     ],
     [
-      "Smoother and safer",
-      "Motion keeps pace with any screen, presses near an edge always count, and big boards always save."
+      "A real sample",
+      "The sample is now a NASA feature on the carbon cycle, set in Manicule."
+    ],
+    [
+      "Fixes",
+      "Contents links work in PDFs with footnotes, and Home always shows Open a file."
     ]
   ]
 }

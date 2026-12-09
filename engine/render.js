@@ -42,14 +42,17 @@ const labels = pages['@labels'];
 const pageOf = (id) => (pages[id] === undefined ? '00' : labels ? labels[pages[id] - 1] || '' : continuous ? pages[id] : pages[id] - start + 1);
 
 const toc = entries
-  .map((e) => {
-    const cls = e.level === '1' ? 'l1 b' : 'l2';
+  .map((e, i) => {
+    const next = entries[i + 1];
+    const kids = e.level === '1' && next && next.level !== '1';
+    const last = e.level !== '1' && (!next || next.level === '1') && i > 0 && entries[i - 1].level !== '1';
+    const cls = e.level === '1' ? `l1 b${kids ? ' has' : ''}` : `l2${last ? ' end' : ''}`;
     return `<a class="${cls}" href="#${e.id}"><span class="n">${e.num}</span>`
-      + `<span class="t">${e.title}${e.words === null ? '' : ` <span class="w">(${e.words.toLocaleString('en')} ${e.words === 1 ? 'word' : 'words'})</span>`}</span><span class="dots"></span>`
+      + `<span class="t">${e.title}${e.words === null ? '' : ` <span class="w">(${e.words.toLocaleString('en')} ${e.words === 1 ? 'word' : 'words'})</span>`}<span class="dots"></span></span>`
       + `<span class="pg">${pageOf(e.id)}</span></a>`;
   })
   .join('\n');
-html = html.replace('<!--TOC-->', `<nav class="toc">\n${toc}\n</nav>`);
+html = html.replace('<!--TOC-->', `<nav class="toc${entries.some((e) => e.num) ? '' : ' nonum'}">\n${toc}\n</nav>`);
 
 html = html.replace(/@PG:([\w-]+)@/g, (_, id) => pageOf(id));
 

@@ -23,6 +23,8 @@ studio/checks.json
 studio/update.json
 studio/exports.json
 studio/storage.json
+studio/picks.json
+studio/pickthumbs/
 studio/thumbs/
 studio/deleted/
 studio/updates/

@@ -103,7 +103,7 @@ function flowOutline() {
       h('span', { class: 'tabs-tools' }, h('button', { class: 'round', html: icon('plus', 15), title: 'Add tab', onclick: () => tabsAdd() }), h('button', { class: 'round', html: icon('close', 14), title: 'Close', onclick: toggleOutline })),
     ),
     tabsPanel(items.length ? list : null),
-    counted ? h('div', { class: 'ol-total', title: 'Words counted for the word limit: main text only, like the IB' }, h('span', { text: 'Counted words' }), h('span', { text: counted.toLocaleString() })) : '',
+    counted ? h('div', { class: 'ol-total', title: 'Words counted for the word limit: main text only' }, h('span', { text: 'Counted words' }), h('span', { text: counted.toLocaleString() })) : '',
   );
   if (total) list.title = '';
   flowOutlineActive();
@@ -201,7 +201,7 @@ const FLOW_SHORTCUTS = [
     ['Alt+PgDn / Alt+PgUp', 'Next / previous comment'], ['Tab / Shift+Tab', 'Indent list item'], ['Ctrl+Shift+L / E / R / J', 'Left / Centre / Right / Justify'], ['Alt+↑ / Alt+↓', 'Move paragraph or block'],
     ['# then space', 'Heading'], ['- then space', 'Bullet list'], ['1. then space', 'Numbered list'], ['> then space', 'Quote'],
   ]],
-  ['Essay', [
+  ['Document', [
     ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+K', 'Add a link'], ['Ctrl+Shift+K', 'Search actions'], ['Ctrl+Shift+P', 'Print preview'], ['Ctrl+Shift+F', 'Focus mode'],
     ['Ctrl+= / Ctrl+−', 'Zoom in / out'], ['Ctrl+/', 'Shortcuts'],
   ]],
@@ -306,7 +306,7 @@ function flowStats() {
   }
   const back = h('div', { id: 'statsSheet', class: 'keys-back' });
   const card = h('div', { class: 'keys-card stats-card' });
-  const head = h('div', { class: 'keys-head' }, h('span', { text: 'Essay statistics' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) }));
+  const head = h('div', { class: 'keys-head' }, h('span', { text: 'Document statistics' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) }));
   const tile = (value, label) => h('div', { class: 'stat-tile' }, h('b', { text: value }), h('span', { text: label }));
   const grade = data.ease >= 60 ? 'Easy' : data.ease >= 45 ? 'Standard' : data.ease >= 30 ? 'Academic' : 'Very dense';
   const tiles = h(
@@ -404,7 +404,7 @@ function flowTourVisual() {
 const FLOW_TOUR = [
   {
     title: 'This is Manicule',
-    text: 'You write straight onto the real pages. The cover, contents, page numbers and footnotes are done for you.',
+    text: 'You write straight onto the pages as they will print. The cover, contents, page numbers and footnotes are done for you.',
     centre: true,
   },
   {
@@ -456,10 +456,10 @@ const FLOW_TOUR = [
   },
   {
     title: 'Word count',
-    text: 'Counted the way the IB counts, against your word limit. Select text to count just that.',
+    text: 'Main text only, against your word limit. Select text to count just that.',
     points: [() => $('#statusPill .words') || $('#statusPill span:nth-child(2)')],
   },
-  { title: 'Write or preview', text: 'Preview shows your essay exactly as the PDF. Press Write to keep editing.', points: [() => $('.view-switch')] },
+  { title: 'Write or preview', text: 'Preview shows your document exactly as the PDF. Press Write to keep editing.', points: [() => $('.view-switch')] },
   { title: 'Hand it in', text: 'It saves by itself as you go. Export when you are ready.', points: [() => $('#export')] },
 ];
 
