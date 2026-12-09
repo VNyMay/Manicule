@@ -19,7 +19,7 @@ It is for anyone who writes: school, university, teaching, work. On first launch
 - **Check** your word count and anything left to fix, including sources missing details their style needs.
 - **Questions** for worksheets, quizzes and exam papers, with marks, answer lines and an answer key.
 - **Open Word files** and keep their headings, lists, tables, notes and equations.
-- **Think**, **Shape** and **Proof**: an evidence board, slides made by rules, and a record that shows you wrote it yourself.
+- **Think**, **Shape** and **Proof**: an evidence board, slides made by rules, and a writing record that helps show the work is yours.
 - **Export** a print-ready PDF, or a Word document.
 
 No AI, no account, and it works offline. Your writing stays on your computer. It adjusts its effects to the computer it runs on.
