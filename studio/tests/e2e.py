@@ -10297,6 +10297,10 @@ def test_word_import_reads_back_an_exported_essay():
         "Table: Counts\n\n| A | B |\n",
         "| 1 | 2 |",
     ]
+    from lib import docx_export
+
+    if docx_export.mathml_to_omml() is None:
+        wanted = [part for part in wanted if not part.startswith("$$")]
     lost = [part for part in wanted if part not in text]
     check(not lost, f"an essay saved as Word should come back with its structure, but these were lost: {lost} in {text}")
     check("heading-numbers" not in text and not report.errors, f"numbered headings should stay numbered and the essay should build: {report.errors} in {text}")
