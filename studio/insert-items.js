@@ -109,6 +109,7 @@ function insertRank(item, term) {
   const low = String(term || '').trim().toLowerCase();
   if (!low) return 0;
   const label = item.label.toLowerCase();
+  if (label === low) return -1;
   if (label.startsWith(low)) return 0;
   const words = low.split(/\s+/).filter(Boolean);
   const labelWords = label.split(/[^a-z0-9]+/).filter(Boolean);
@@ -421,7 +422,7 @@ const INSERT_FAMILIES = [
 ];
 const INSERT_SHORT = {
   'Pictures and media': 'Media',
-  'Tables and charts': 'Charts',
+  'Tables and charts': 'Tables, charts',
   'Planning and money': 'Planning',
   'Forms and worksheets': 'Worksheets',
   'Code and computing': 'Code',
@@ -508,8 +509,19 @@ function insertPlace() {
   palette.style.setProperty('--iv-h', `${frame.height / z}px`);
 }
 
+const INSERT_LAYOUT_BLOCKS = { gallery: '<rect x="5.6" y="7.4" width="12.8" height="10" rx="0.8"/>', side: '<rect x="13.4" y="6.6" width="5.6" height="10.8" rx="0.8"/>', drop: '<rect x="7" y="6.6" width="10" height="6.6" rx="0.8"/>' };
+
+function insertLayoutFace(button, layout) {
+  if (!button) return;
+  const label = (INSERT_LAYOUTS.find(([name]) => name === layout) || INSERT_LAYOUTS[0])[1];
+  const glyph = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><g fill="currentColor" stroke="none">${INSERT_LAYOUT_BLOCKS[layout] || INSERT_LAYOUT_BLOCKS.gallery}</g></svg>`;
+  button.innerHTML = `${glyph}<span>${label}</span>${icon('chevron', 13)}`;
+  button.setAttribute('aria-label', `Layout: ${label}`);
+}
+
 function insertApplyLayout(palette, layout) {
   palette.dataset.layout = layout;
+  insertLayoutFace(palette.querySelector('.iv-layout'), layout);
   INSERT_LAYOUTS.forEach(([name]) => palette.classList.toggle(`v-${name}`, name === layout));
   palette.querySelectorAll('.iv-fam').forEach((tab) => {
     tab.className = `${layout === 'gallery' ? 'list-row' : 'pill quiet small'} iv-fam${tab.classList.contains('on') ? ' on' : ''}`;
@@ -575,7 +587,8 @@ function insertSetLayout(layout) {
 function insertSnapBuild(palette) {
   const head = palette.querySelector('.palette-head');
   if (!head || head.querySelector('.iv-layout')) return;
-  const button = h('button', { type: 'button', class: 'round small square iv-layout', title: 'Layout', 'aria-label': 'Layout', 'aria-haspopup': 'true', 'aria-expanded': 'false', html: INSERT_LAYOUT_ICON });
+  const button = h('button', { type: 'button', class: 'pill soft small iv-layout', title: 'Layout', 'aria-haspopup': 'true', 'aria-expanded': 'false' });
+  insertLayoutFace(button, palette.dataset.layout || insertLayout());
   const snap = h('div', { class: 'fpop iv-snap', role: 'radiogroup', 'aria-label': 'Layout', hidden: true });
   INSERT_LAYOUTS.forEach(([name, label]) => {
     const mini = h('button', { type: 'button', class: 'round square iv-mini', role: 'radio', 'aria-label': label, title: label, 'data-layout': name, tabindex: '-1' }, h('span', { class: 'iv-board' }, h('i', { class: 'iv-hair iv-hair-bar' }), h('i', { class: 'iv-hair iv-hair-page' }), h('b', { class: 'iv-block' })));
@@ -869,6 +882,17 @@ function insertPaletteFill(force = false) {
   palette.append(main);
   const search = palette.querySelector('.palette-search');
   if (search) search.placeholder = 'Search';
+  if (search && !head.querySelector('.iv-clear')) {
+    const clear = h('button', { type: 'button', class: 'round small iv-clear', title: 'Clear', 'aria-label': 'Clear search', tabindex: '-1', hidden: true, html: icon('close', 14) });
+    clear.addEventListener('click', () => {
+      search.value = '';
+      search.dispatchEvent(new Event('input'));
+      search.focus();
+    });
+    search.addEventListener('input', () => (clear.hidden = !search.value));
+    search.after(clear);
+  }
+  if (search) head.querySelector('.iv-clear').hidden = !search.value;
   const nav = main.querySelector('.iv-fams');
   const scroll = main.querySelector('.iv-scroll');
   const parts = [];
@@ -909,19 +933,119 @@ function insertPaletteFill(force = false) {
   insertPaletteSpy();
 }
 
+const INSERT_AIM_REST = 220;
+const INSERT_AIM_SPAN = 140;
+
+function insertAiming(event, palette) {
+  const now = performance.now();
+  const trail = (INSERT_PAL.trail || []).filter((spot, index, all) => now - spot[2] < INSERT_AIM_SPAN || index === all.length - 1);
+  const from = trail[0];
+  trail.push([event.clientX, event.clientY, now]);
+  INSERT_PAL.trail = trail;
+  const peek = palette.querySelector('.iv-peek');
+  if (!from || !peek || !INSERT_PAL.active || !peek.firstChild) return false;
+  const box = peek.getBoundingClientRect();
+  if (!box.width || !box.height) return false;
+  const beside = box.left > from[0];
+  const slack = 48;
+  const a = beside ? [box.left, box.top - slack] : [box.left - slack, box.top];
+  const b = beside ? [box.left, box.bottom + slack] : [box.right + slack, box.top];
+  const ahead = beside ? event.clientX - from[0] : event.clientY - from[1];
+  if (ahead < 3) return false;
+  const side = (p, q, r) => (p[0] - r[0]) * (q[1] - r[1]) - (q[0] - r[0]) * (p[1] - r[1]);
+  const at = [event.clientX, event.clientY];
+  const one = side(at, from, a);
+  const two = side(at, a, b);
+  const three = side(at, b, from);
+  return !((one < 0 || two < 0 || three < 0) && (one > 0 || two > 0 || three > 0));
+}
+
+function insertBig(item, from = 0) {
+  if (!item || item.action || typeof openHelpView !== 'function') return;
+  const help = typeof HELP !== 'undefined' ? HELP[item.id] || HELP[item.kind] : null;
+  const old = document.querySelector('.help-view:not(.leaving)');
+  if (old) {
+    const shut = [...old.querySelectorAll('.help-actions button')].pop();
+    if (shut) shut.click();
+    old.remove();
+  }
+  openHelpView(item, help ? help[0] : '', help ? help[1] || '' : '');
+  const view = [...document.querySelectorAll('.help-view:not(.leaving)')].pop();
+  if (!view) return;
+  const cards = insertPaletteVisible().filter((card) => card.template && !card.template.action);
+  const at = cards.findIndex((card) => card.template === item);
+  const step = (dir) => {
+    const next = cards[at + dir];
+    if (!next) return;
+    insertPaletteActive(next, true);
+    insertBig(next.template, dir);
+  };
+  if (at >= 0 && cards.length > 1) {
+    [[-1, 'arrowLeft', 'Previous'], [1, 'arrow', 'Next']].forEach(([dir, glyph, label]) => {
+      const button = h('button', { type: 'button', class: `round large solid iv-step ${dir < 0 ? 'iv-step-l' : 'iv-step-r'}`, title: label, 'aria-label': label, html: icon(glyph, 20) });
+      button.disabled = !cards[at + dir];
+      button.addEventListener('click', () => step(dir));
+      view.append(button);
+    });
+  }
+  if (from) {
+    view.classList.add('iv-swap');
+    const card = view.querySelector('.help-view-card');
+    const calm = motionCalm() || document.documentElement.classList.contains('lite');
+    if (card && !calm) card.animate([{ opacity: 0.35, translate: `${from * 30}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }
+  INSERT_PAL.bigStep = step;
+  if (INSERT_PAL.bigKeys) return;
+  INSERT_PAL.bigKeys = (event) => {
+    const open = document.querySelector('.help-view:not(.leaving)');
+    if (!open) {
+      window.removeEventListener('keydown', INSERT_PAL.bigKeys, true);
+      INSERT_PAL.bigKeys = null;
+      return;
+    }
+    if (event.key === 'Escape' || event.key === 'Tab') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Enter') open.querySelector('.help-actions .pill.solid').click();
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') INSERT_PAL.bigStep(1);
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') INSERT_PAL.bigStep(-1);
+  };
+  window.addEventListener('keydown', INSERT_PAL.bigKeys, true);
+}
+
 function insertPaletteBind(palette, main) {
   const scroll = main.querySelector('.iv-scroll');
   const nav = main.querySelector('.iv-fams');
   scroll.addEventListener('pointermove', (event) => {
     const moved = !INSERT_PAL.at || Math.abs(event.clientX - INSERT_PAL.at[0]) + Math.abs(event.clientY - INSERT_PAL.at[1]) > 2;
     INSERT_PAL.at = [event.clientX, event.clientY];
-    const card = moved && event.target.closest && event.target.closest('.iv-card, .iv-chip');
-    if (card && card !== INSERT_PAL.active && !INSERT_PAL.drag) insertPaletteActive(card, false);
+    if (!moved) return;
+    const aiming = insertAiming(event, palette);
+    const card = event.target.closest && event.target.closest('.iv-card, .iv-chip');
+    clearTimeout(INSERT_PAL.aim);
+    if (!card || card === INSERT_PAL.active || INSERT_PAL.drag) return;
+    if (!aiming) return insertPaletteActive(card, false);
+    INSERT_PAL.aim = setTimeout(() => {
+      if (!INSERT_PAL.drag && card.isConnected && card.matches(':hover')) insertPaletteActive(card, false);
+    }, INSERT_AIM_REST);
+  });
+  scroll.addEventListener('pointerleave', () => {
+    clearTimeout(INSERT_PAL.aim);
+    INSERT_PAL.trail = [];
   });
   scroll.addEventListener('click', (event) => {
     const item = event.target.closest && event.target.closest('.iv-card, .iv-chip');
     if (!item || performance.now() - (INSERT_PAL.dropped || 0) < 300) return;
+    if (event.target.closest('.iv-zoom')) return insertBig(item.template);
     insertPalettePick(item);
+  });
+  scroll.addEventListener('contextmenu', (event) => {
+    const item = event.target.closest && event.target.closest('.iv-card');
+    if (!item) return;
+    event.preventDefault();
+    event.stopPropagation();
+    insertPaletteActive(item, false);
+    insertBig(item.template);
   });
   scroll.addEventListener('pointerdown', insertDragDown);
   scroll.addEventListener('scroll', () => {
@@ -1010,10 +1134,24 @@ function insertPaletteLand() {
   insertPaletteMark();
 }
 
+function insertTrim(scroll) {
+  const grid = scroll.querySelector('.iv-sec[data-family="For you"] .iv-grid[data-group="Suggested"]');
+  if (!grid) return;
+  const mark = `${scroll.clientWidth}|${grid.children.length}`;
+  if (INSERT_PAL.trimmed === mark && grid.isConnected && grid.dataset.trim === mark) return;
+  INSERT_PAL.trimmed = mark;
+  grid.dataset.trim = mark;
+  const cards = [...grid.children];
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+  const keep = cards.length <= cols ? cards.length : Math.floor(cards.length / cols) * cols;
+  cards.forEach((card, index) => (card.hidden = index >= keep));
+}
+
 function insertPaletteSpy() {
   const palette = document.getElementById('palette');
   const scroll = palette && palette.querySelector('.iv-scroll');
   if (!scroll || !scroll.clientHeight) return;
+  insertTrim(scroll);
   if (INSERT_PAL.target) return;
   if (INSERT_PAL.results) {
     palette.querySelectorAll('.iv-fam.on').forEach((tab) => tab.classList.remove('on'));
@@ -1056,7 +1194,7 @@ function insertPaletteVisible() {
   const palette = document.getElementById('palette');
   if (!palette) return [];
   const scope = INSERT_PAL.results ? palette.querySelector('.iv-results') : palette.querySelector('.iv-scroll');
-  return scope ? [...scope.querySelectorAll('.iv-card, .iv-chip')] : [];
+  return scope ? [...scope.querySelectorAll('.iv-card, .iv-chip')].filter((card) => !card.hidden) : [];
 }
 
 function insertPaletteActive(card, reveal = true) {
@@ -1067,6 +1205,11 @@ function insertPaletteActive(card, reveal = true) {
     return;
   }
   card.classList.add('on');
+  const sheet = card.classList.contains('iv-card') && !card.template.action ? card.querySelector('.iv-sheet') : null;
+  if (sheet) {
+    INSERT_PAL.bigger = INSERT_PAL.bigger || h('span', { class: 'iv-zoom', title: 'Bigger', html: icon('expand', 13) });
+    if (INSERT_PAL.bigger.parentNode !== sheet) sheet.append(INSERT_PAL.bigger);
+  }
   if (reveal) {
     const scroll = card.closest('.iv-scroll');
     if (scroll) {
@@ -1124,7 +1267,10 @@ function insertPaletteDetailNow(item) {
       sheet.append(h('span', { class: 'iv-look-icon', html: icon(item.icon || 'box', 30) }));
     }, { once: true });
     img.src = insertThumb(item);
-    sheet.append(img);
+    sheet.append(img, h('span', { class: 'iv-zoom', html: icon('expand', 14) }));
+    sheet.classList.add('zoomable');
+    sheet.title = 'Bigger';
+    sheet.addEventListener('click', () => insertBig(item));
   }
   const star = h('button', { type: 'button', class: `pill ghost small iv-starbtn${starred ? ' on' : ''}`, 'aria-pressed': String(starred), title: starred ? 'Starred' : 'Star', html: `<span class="iv-star-glyph">${starred ? '\u2605' : '\u2606'}</span><span>${starred ? 'Starred' : 'Star'}</span>` });
   flowPress(star, () => insertStarToggle(item));
@@ -1292,12 +1438,31 @@ function insertDragEnd() {
   if (palette) palette.classList.remove('iv-lifting');
 }
 
+const INSERT_FIRST = 18;
+const INSERT_POOL = new Map();
+
+function insertPooled(item, index) {
+  const key = insertKey(item);
+  let card = INSERT_POOL.get(key);
+  if (!card || card.template !== item) {
+    card = insertCard(item, index);
+    INSERT_POOL.set(key, card);
+    return card;
+  }
+  card.classList.remove('on');
+  card.classList.toggle('starred', insertRead(INSERT_STARS).includes(key));
+  card.hidden = false;
+  card.style.setProperty('--i', String(Math.min(index, 12)));
+  return card;
+}
+
 function insertPaletteSearch(value) {
   const palette = document.getElementById('palette');
   const scroll = palette && palette.querySelector('.iv-scroll');
   if (!scroll) return false;
   const term = String(value || '').trim();
   const box = scroll.querySelector('.iv-results');
+  cancelAnimationFrame(INSERT_PAL.more);
   const sections = [...scroll.querySelectorAll(':scope > .iv-sec:not(.iv-results)')];
   if (!term) {
     INSERT_PAL.results = false;
@@ -1329,8 +1494,13 @@ function insertPaletteSearch(value) {
   if (quick.length) parts.push(insertQuick(quick));
   if (cards.length) {
     const grid = h('div', { class: 'palette-grid iv-grid' });
-    cards.forEach((item, index) => grid.append(insertCard(item, index)));
+    cards.slice(0, INSERT_FIRST).forEach((item, index) => grid.append(insertPooled(item, index)));
     parts.push(grid);
+    if (cards.length > INSERT_FIRST) {
+      INSERT_PAL.more = requestAnimationFrame(() => {
+        if (grid.isConnected) cards.slice(INSERT_FIRST).forEach((item, index) => grid.append(insertPooled(item, INSERT_FIRST + index)));
+      });
+    }
   }
   box.replaceChildren(...parts);
   box.hidden = false;
@@ -1408,7 +1578,7 @@ function insertPaletteKeys(event) {
 }
 
 window.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
+  if (event.key !== 'Escape' || document.querySelector('.help-view:not(.leaving)')) return;
   const palette = document.getElementById('palette');
   if (!palette || palette.hidden || palette.classList.contains('leaving') || !palette.classList.contains('ins-vis')) return;
   const search = palette.querySelector('.palette-search');

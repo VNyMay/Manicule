@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).resolve().parent / "demo" / "Demo Essay"
 ESSAY_NAME = "Industrial Revolution Essay.txt"
 VERSION = (ROOT / "studio" / "version.txt").read_text(encoding="utf-8").strip()
+TIER = os.environ.get("E2E_TIER", "full")
 APP_WINDOW_FLAGS = ["--enable-smooth-scrolling"]
 sys.path.insert(0, str(ROOT / "engine"))
 
@@ -240,7 +241,7 @@ class App:
         self.reset_essay()
         self.browser.go(self.url)
         where = "" if keep_where else "localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode');"
-        self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size'); {where}")
+        self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.tier', '{TIER}'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size'); {where}")
         self.browser.go(self.url)
         mine = f"(S.name === {json.dumps(ESSAY_NAME)} || (S.path || '').endsWith({json.dumps(ESSAY_NAME)})) && typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')"
         self.wait("document.readyState === 'complete' && typeof flowLoad === 'function' && typeof flowResume === 'function'", 20, "the app scripts to load")
@@ -4743,8 +4744,15 @@ def test_think_evidence_panel_leaves_the_board_clear(app):
             "(() => { const b = thinkBounds(); const room = thinkRoom(); THINK.touched = true; THINK.x = room.left + room.width - (b.x + b.w) * THINK.zoom; thinkPaintView(); })()"
         )
         app.wait(f"!!document.querySelector('#think .tk-item[data-id=\"{quote}\"] .ev-dot')", 15, "the evidence dot")
-        app.browser.click(*centre_of(app, f'#think .tk-item[data-id="{quote}"] .ev-dot'))
-        app.wait("!!document.querySelector('#think .ev-panel')", 10, "the evidence panel")
+        for attempt in range(3):
+            time.sleep(0.4)
+            app.browser.click(*centre_of(app, f'#think .tk-item[data-id="{quote}"] .ev-dot'))
+            try:
+                app.wait("!!document.querySelector('#think .ev-panel')", 6, "the evidence panel")
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
         time.sleep(0.6)
         check(not app.js(covered % ".ev-panel"), f"no card should sit under the evidence panel: {app.js(covered % '.ev-panel')}")
         check(

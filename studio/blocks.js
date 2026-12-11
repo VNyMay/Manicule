@@ -412,7 +412,7 @@ const TEMPLATES = [
     group: 'Science', id: 'music', label: 'Music', icon: 'music', kind: 'music',
     lines: [':::music', 'caption: Music caption.', '---', 'X:1', 'M:4/4', 'L:1/4', 'K:C', 'CDEF|GABc|', ':::'],
   },
-  { group: 'Data', id: 'code', label: 'Code', icon: 'code', kind: 'code', lines: [':::code python', 'print("hello")', ':::'] },
+  { group: 'Code', id: 'code', label: 'Code', icon: 'code', kind: 'code', lines: [':::code python', 'print("hello")', ':::'] },
   { group: 'Diagrams', id: 'flow', label: 'Diagram', icon: 'diagram', kind: 'flow', lines: [':::flow', 'caption: Diagram caption.', '---', 'Start -> Step -> End', ':::'] },
   {
     group: 'Diagrams', id: 'timeline', label: 'Timeline', icon: 'timeline', kind: 'timeline',

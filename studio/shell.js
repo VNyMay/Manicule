@@ -110,7 +110,7 @@ function menuFit(node, limit = Infinity) {
 
 function menuKeys(event) {
   const palette = document.getElementById('palette');
-  if (event.key === 'Escape' && palette && !palette.hidden && !palette.classList.contains('leaving')) {
+  if (event.key === 'Escape' && palette && !palette.hidden && !palette.classList.contains('leaving') && !document.querySelector('.help-view:not(.leaving)')) {
     event.preventDefault();
     event.stopImmediatePropagation();
     conceal(palette);
@@ -394,6 +394,8 @@ function shellPalette() {
     const under = 8 - palette.getBoundingClientRect().left;
     if (under > 0) palette.style.left = `${parseFloat(palette.style.left) + under / scale}px`;
     palette.style.animation = '';
+    const cards = typeof insertTrim === 'function' ? palette.querySelector('.iv-scroll') : null;
+    if (cards) insertTrim(cards);
     if (grow !== false) menuGrow(palette, from, '.palette-grid:not(.ins-deep) button');
   };
   new MutationObserver(place).observe(palette, { attributes: true, attributeFilter: ['hidden'] });

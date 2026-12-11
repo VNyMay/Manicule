@@ -250,6 +250,63 @@ def test_generated_puzzles_are_valid():
             check({"+": a + b, "-": a - b, "x": a * b, "/": a // b}[op] == result and (op != "/" or a % b == 0), f"{a} {op} {b} = {result} is wrong")
 
 
+def test_word_search_takes_many_words_a_file_and_chosen_directions():
+    import time as clock
+
+    from lib.kits.forms_puzzles import WAYS, word_parts, word_search
+
+    check(word_parts("planet, comet;orbit") == ["planet", "comet", "orbit"], "commas and semicolons should split words")
+    check(word_parts("planet comet orbit galaxy") == ["planet", "comet", "orbit", "galaxy"], "a line of several words should split on spaces")
+    check(word_parts("ice cream") == ["ice cream"] and word_parts("hot dog, apple pie") == ["hot dog", "apple pie"], "a phrase on its own line or between commas should stay together")
+    hundred = [a + b + c for a in "BCDFG" for b in ("AR", "EN", "IL", "OT") for c in ("TER", "DOM", "LING", "MAST", "PIK")]
+    check(len(set(hundred)) == 100, "the test needs 100 different words")
+    began = clock.time()
+    made = word_search(hundred, 38, list(WAYS.values()), random.Random(4))
+    check(made is not None and made[0] <= 40, "100 words should fit a grid of 40 or less")
+    check(clock.time() - began < 20, f"100 words should be placed quickly, took {clock.time() - began:.1f}s")
+    side, grid, spots = made
+    for k, word in enumerate(hundred):
+        r, c, dr, dc = spots[k]
+        check("".join(grid[(r + dr * i, c + dc * i)] for i in range(len(word))) == word, f"the 100-word search is missing {word}")
+    for name, way in WAYS.items():
+        made = word_search(["PLANET", "COMET", "ORBIT", "MOON"], 10, [way], random.Random(2))
+        check(made is not None and all(spot[2:] == way for spot in made[2].values()), f"with only {name} switched on every word should run {name}")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        (Path(folder) / "words.txt").write_text("nebula quasar pulsar zenith\naurora, corona", encoding="utf-8")
+        src = "title: T\ncover: no\ncontents: no\n---\n\n:::wordsearch\nfile: words.txt\nleft: yes\nright: no\ndown: no\ndown-right: no\nup-right: no\n---\nice cream\n:::\n"
+        path = Path(folder) / "a.txt"
+        path.write_text(src, encoding="utf-8")
+        from lib.parse import compile_text
+
+        _, _, body, _, report = compile_text(path, src)
+        check(not report.errors, f"a word file beside the document should be read: {[e for e in report.errors][:3]}")
+        for word in ("nebula", "quasar", "pulsar", "zenith", "aurora", "corona", "ice cream"):
+            check(f"</i>{word}</span>" in body, f"{word} should be in the printed word list")
+        rows = re.findall(r'<text x="([\d.]+)" y="([\d.]+)">(\w)</text>', body)
+        lines = {}
+        for x, y, ch in rows:
+            lines.setdefault(y, []).append((float(x), ch))
+        strings = ["".join(ch for _, ch in sorted(cells)) for cells in lines.values()]
+        check(any("MAERCECI" in row for row in strings), "with only Backwards on, ice cream should read right to left in a row")
+    from lib.kits.forms_puzzles import SHAPES, shape_cells
+
+    for shape in SHAPES:
+        made = word_search(["PLANET", "COMET", "ORBIT", "GALAXY", "METEOR", "MOON", "STAR"], 14, list(WAYS.values()), random.Random(3), shape)
+        check(made is not None, f"a {shape} word search should fit seven words")
+        side, grid, spots = made
+        check(set(grid) == shape_cells(shape, side), f"every letter of a {shape} search should sit inside the shape")
+        check(shape == "square" or len(grid) < side * side * 0.9, f"a {shape} should leave the corners empty")
+    body, report = compile_src("title: T\ncover: no\n---\n\n:::wordsearch\nshape: heart\nmessage: well done\nanswers: yes\n---\nplanet, comet, orbit\n:::\n")
+    check(not report.errors and "fm-ws-msg" in body and '<path d="M' in body, f"a heart with a hidden message should print: {report.errors[:2]}")
+    check("".join(re.findall(r"<i>(\w)</i>", body)) == "WELLDONE", "with answers on, the hidden message should be filled in")
+    body, report = compile_src("title: T\ncover: no\n---\n\n:::wordsearch\nsize: 6\nmessage: " + "long " * 30 + "\n---\nplanet, comet\n:::\n")
+    check(any("squares are free" in str(error) for error in report.errors), "a message that cannot fit should be explained")
+    body, report = compile_src("title: T\ncover: no\n---\n\n:::wordsearch\ndirections: sideways\n---\nplanet, comet\n:::\n")
+    check(any("directions must be" in str(error) for error in report.errors), "an unknown direction should be explained")
+    body, report = compile_src("title: T\ncover: no\n---\n\n:::wordsearch\nfile: nowhere.txt\n---\nplanet, comet\n:::\n")
+    check(any("word file not found" in str(error) for error in report.errors), "a missing word file should be explained")
+
+
 def test_same_seed_prints_the_same_puzzle():
     for kind, body in (("crossword", "planet: a\ncomet: b\norbit: c\nmoon: d"), ("wordsearch", "planet, comet, orbit"), ("sudoku", ""), ("maze", ""), ("bingo", "a, b, c, d, e, f, g, h, i, j"), ("cloze", "The [sun], the [moon], the [stars] and the [sky]."), ("matching", "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\nf = 6")):
         size = "size: 3\n" if kind == "bingo" else ""
@@ -405,6 +462,7 @@ PLAIN = [
     test_every_block_starts_empty_without_problems,
     test_bad_options_are_plain_problems,
     test_generated_puzzles_are_valid,
+    test_word_search_takes_many_words_a_file_and_chosen_directions,
     test_same_seed_prints_the_same_puzzle,
     test_names_are_unique,
     test_text_follows_house_rules,

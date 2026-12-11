@@ -12,6 +12,7 @@ html.flow-mode #palette.ins-vis {
 
 #palette.ins-vis {
   --iv-min: 140px;
+  --iv-bed: color-mix(in srgb, rgb(var(--accent-rgb)) 9%, var(--surface));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -144,13 +145,18 @@ html.flow-mode #palette.ins-vis {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 6px 18px 2px;
-  background: var(--surface);
+  margin: 0 -12px;
+  padding: 0 16px 18px 14px;
+  background: var(--iv-bed);
   contain: layout paint;
 }
 
 .iv-sec {
   content-visibility: auto;
+}
+
+.iv-sec:not(.ins-deep) {
+  content-visibility: visible;
 }
 
 .iv-sec[hidden] {
@@ -162,20 +168,30 @@ html.flow-mode #palette.ins-vis {
   top: 0;
   z-index: 2;
   margin: 0;
-  padding: 10px 2px 6px;
-  background: var(--surface);
+  padding: 12px 2px 8px;
+  background: var(--iv-bed);
   color: var(--text);
   font-family: var(--f-ui);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   line-height: 1.2;
 }
 
 .iv-sub {
-  padding: 6px 2px 8px;
-  color: var(--muted);
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 2px 10px;
+  color: var(--text);
+  font-size: 13.5px;
   font-weight: 600;
+}
+
+.iv-sub::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgb(var(--accent-rgb) / 0.22);
 }
 
 #palette.ins-vis .iv-grid {
@@ -203,7 +219,7 @@ html.flow-mode #palette.ins-vis {
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
   animation: none;
@@ -224,15 +240,19 @@ html.flow-mode #palette.ins-vis {
   overflow: hidden;
   border-radius: 2px;
   background: #ffffff;
-  box-shadow: var(--page-shadow);
+  box-shadow:
+    0 0 0 1px rgb(var(--shadow) / 0.1),
+    var(--page-shadow);
   transition:
     translate 240ms var(--ease-spring),
     box-shadow 200ms ease;
 }
 
 #palette.ins-vis .iv-sheet img {
-  max-width: 100%;
-  max-height: 100%;
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 92%;
   object-fit: contain;
   opacity: 0;
   translate: 0 5px;
@@ -256,6 +276,53 @@ html.flow-mode #palette.ins-vis {
   box-shadow:
     0 0 0 1px rgb(var(--shadow) / 0.12),
     var(--lift-shadow);
+}
+
+.iv-card.on .iv-sheet {
+  box-shadow:
+    0 0 0 2px rgb(var(--accent-rgb)),
+    var(--lift-shadow);
+}
+
+#palette.ins-vis .iv-card[hidden] {
+  display: none;
+}
+
+#palette.ins-vis .palette-search {
+  padding-right: 38px;
+}
+
+#palette.ins-vis .iv-clear.round {
+  flex: none;
+  margin-left: -42px;
+  margin-right: 6px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+#palette.ins-vis .iv-clear.round:hover {
+  background: rgb(var(--accent-rgb) / 0.12);
+  color: var(--text);
+}
+
+#palette.ins-vis .iv-clear[hidden] {
+  display: none;
+}
+
+.iv-famwrap:has(.iv-edge-r.shown) .iv-fams {
+  mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent calc(100% - 30px));
+}
+
+.iv-famwrap:has(.iv-edge-l.shown) .iv-fams {
+  mask-image: linear-gradient(to left, #000 calc(100% - 64px), transparent calc(100% - 30px));
+}
+
+.iv-famwrap:has(.iv-edge-l.shown):has(.iv-edge-r.shown) .iv-fams {
+  mask-image: linear-gradient(to right, transparent 30px, #000 64px, #000 calc(100% - 64px), transparent calc(100% - 30px));
 }
 
 .iv-name {
@@ -355,6 +422,83 @@ html.flow-mode #palette.ins-vis {
   opacity: 1;
 }
 
+#palette.ins-vis .iv-layout.pill {
+  flex: none;
+  gap: 6px;
+  padding: 0 9px 0 10px;
+  white-space: nowrap;
+}
+
+#palette.ins-vis .iv-layout.pill svg:last-child {
+  opacity: 0.7;
+}
+
+.help-view .iv-step.round {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 2;
+}
+
+.help-view .iv-step-l {
+  left: 14px;
+}
+
+.help-view .iv-step-r {
+  right: 14px;
+}
+
+.help-view .iv-step[disabled] {
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+.help-view.iv-swap,
+.help-view.iv-swap > .help-view-card,
+.help-view.iv-swap > .help-view-card > * {
+  animation: none !important;
+}
+
+.iv-zoom {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgb(var(--accent-rgb));
+  color: #ffffff;
+  opacity: 0;
+  scale: 0.8;
+  transition:
+    opacity 140ms ease,
+    scale 200ms var(--ease-spring);
+}
+
+.iv-card:hover .iv-zoom,
+.iv-card.on .iv-zoom,
+.iv-look.zoomable:hover .iv-zoom {
+  opacity: 0.92;
+  scale: 1;
+}
+
+.iv-card .iv-zoom:hover,
+.iv-look.zoomable:hover .iv-zoom {
+  opacity: 1;
+}
+
+.iv-zoom svg {
+  color: #ffffff;
+  stroke: #ffffff;
+}
+
+.iv-look.zoomable {
+  cursor: zoom-in;
+}
+
 .iv-look-text {
   font: 400 15px/1.5 Cambria, Georgia, serif;
   color: #222222;
@@ -409,7 +553,7 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.ins-vis.v-drop {
-  --iv-min: 160px;
+  --iv-min: 130px;
 }
 
 #palette.v-drop .iv-peek {
@@ -422,9 +566,10 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.ins-vis.v-gallery {
-  --iv-min: 150px;
+  --iv-min: 128px;
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr) 292px;
+  gap: 0;
+  grid-template-columns: 164px minmax(0, 1fr) 268px;
   grid-template-rows: auto minmax(0, 1fr);
   padding: 14px 0 0;
 }
@@ -461,7 +606,7 @@ html.flow-mode #palette.ins-vis {
   min-height: 34px;
   padding: 6px 12px;
   background-color: transparent;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -482,6 +627,7 @@ html.flow-mode #palette.ins-vis {
 #palette.v-gallery .iv-scroll {
   grid-column: 2;
   grid-row: 2;
+  margin: 0;
   padding: 0 16px 18px;
 }
 

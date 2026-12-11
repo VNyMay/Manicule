@@ -398,6 +398,88 @@ def test_cards_show_the_cropped_thumbnail(app):
     check(len(shown) == 6 and not wrong, f"a card should show its own thumbnail file, not another picture: {wrong}")
 
 
+def test_heading_for_the_detail_keeps_the_card(app):
+    app.fresh()
+    app.js("flowAddMenu(document.querySelector('#fbar .fpick.addmenu')); 0")
+    app.wait("document.querySelectorAll('#palette .iv-card').length > 3", 10, "the Insert cards")
+    time.sleep(0.8)
+    spots = app.js(
+        """(() => { const box = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+            const scroll = document.querySelector('#palette .iv-scroll').getBoundingClientRect();
+            const cards = [...document.querySelectorAll('#palette .iv-card')].filter((c) => { const r = c.getBoundingClientRect(); return r.top > scroll.top + 40 && r.bottom < scroll.bottom; });
+            const first = cards[0]; const far = cards.find((c) => c !== first && c.getBoundingClientRect().left > first.getBoundingClientRect().right) || cards[1];
+            return { first: box(first), far: box(far), name: first.title, other: far.title }; })()"""
+    )
+    move = lambda x, y: app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+    title = lambda: app.js("(document.querySelector('#palette .iv-peek .iv-title') || {}).textContent || ''")
+    move(spots["first"][0] - 6, spots["first"][1] - 6)
+    move(*spots["first"])
+    app.wait(f"(document.querySelector('#palette .iv-peek .iv-title') || {{}}).textContent === {json.dumps(spots['name'])}", 5, "the detail of the first card")
+    time.sleep(0.4)
+    goal = app.js("(() => { const r = document.querySelector('#palette .iv-peek .iv-acts').lastElementChild.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    steps = 40
+    crossed = set()
+    for index in range(1, steps + 1):
+        x = spots["first"][0] + (goal[0] - spots["first"][0]) * index / steps
+        y = spots["first"][1] + (goal[1] - spots["first"][1]) * index / steps
+        move(x, y)
+        crossed.add(app.js(f"(() => {{ const c = document.elementFromPoint({x}, {y}); const card = c && c.closest('.iv-card, .iv-chip'); return card ? card.title : ''; }})()"))
+        time.sleep(0.012)
+    time.sleep(0.5)
+    check(title() == spots["name"], f"moving to the detail buttons should keep {spots['name']} shown, got {title()} after crossing {sorted(crossed - {''})}")
+    move(spots["far"][0] + 4, spots["far"][1] + 4)
+    move(*spots["far"])
+    time.sleep(0.6)
+    check(title() == spots["other"], f"resting on {spots['other']} should show it, got {title()}")
+    move(spots["first"][0] + 5, spots["first"][1])
+    move(*spots["first"])
+    time.sleep(0.12)
+    check(title() == spots["name"], f"moving away from the detail should switch at once, got {title()}")
+    app.js("conceal(document.getElementById('palette')); 0")
+
+
+def test_a_block_opens_bigger(app):
+    app.fresh()
+    app.js("flowAddMenu(document.querySelector('#fbar .fpick.addmenu')); 0")
+    app.wait("document.querySelectorAll('#palette .iv-card').length > 3", 10, "the Insert cards")
+    time.sleep(0.8)
+    words = app.js("FLOW.editor.state.doc.textContent.length")
+    open_view = "!!document.querySelector('.help-view:not(.leaving)')"
+    menu_open = "!document.getElementById('palette').hidden && !document.getElementById('palette').classList.contains('leaving')"
+    key = lambda name, code: [app.browser.send("Input.dispatchKeyEvent", {"type": kind, "key": name, "code": name, "windowsVirtualKeyCode": code}) for kind in ("keyDown", "keyUp")]
+    card = "(() => { const scroll = document.querySelector('#palette .iv-scroll').getBoundingClientRect(); return [...document.querySelectorAll('#palette .iv-card')].find((c) => { const r = c.getBoundingClientRect(); return r.top > scroll.top + 40 && r.bottom < scroll.bottom; }); })()"
+    spot = app.js(f"(() => {{ const r = {card}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 3]; }})()")
+    name = app.js(f"{card}.title")
+    for kind in ("mousePressed", "mouseReleased"):
+        app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": spot[0], "y": spot[1], "button": "right", "clickCount": 1})
+    app.wait(open_view, 5, "the bigger view after a right-click")
+    app.wait("(() => { const i = document.querySelector('.help-view img'); return !!i && i.complete && i.naturalWidth > 0; })()", 8, "the bigger picture to load")
+    shown = app.js("(() => { const i = document.querySelector('.help-view img'); const r = i.getBoundingClientRect(); return [document.querySelector('.help-view .help-title').textContent.trim(), Math.round(r.width), Math.round(r.height)]; })()")
+    check(shown[0] == name, f"the bigger view should show {name}, got {shown[0]}")
+    small = app.js(f"(() => {{ const r = {card}.querySelector('.iv-sheet').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }})()")
+    check(shown[1] > small[0] * 1.5 or shown[2] > small[1] * 1.5, f"the bigger view should be clearly bigger than the card: {shown[1:]} against {small}")
+    check(app.js(menu_open), "the Insert menu should stay open behind the bigger view")
+    key("Escape", 27)
+    app.wait(f"!({open_view})", 5, "Escape to close the bigger view")
+    check(app.js(menu_open), "Escape should close the bigger view first and leave the menu open")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0] - 4, "y": spot[1] - 4})
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0], "y": spot[1]})
+    time.sleep(0.5)
+    zoom = app.js(f"(() => {{ const r = {card}.querySelector('.iv-zoom').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, getComputedStyle({card}.querySelector('.iv-zoom')).opacity]; }})()")
+    check(float(zoom[2]) > 0.5, f"a card under the pointer should show its bigger button: opacity {zoom[2]}")
+    app.browser.click(zoom[0], zoom[1])
+    app.wait(open_view, 5, "the bigger view from the card's button")
+    check(app.js("FLOW.editor.state.doc.textContent.length") == words and app.js(menu_open), "the bigger button should not insert the block")
+    key("Escape", 27)
+    app.wait(f"!({open_view})", 5, "Escape to close the bigger view")
+    look = app.js("(() => { const r = document.querySelector('#palette .iv-look').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    app.browser.click(*look)
+    app.wait(open_view, 5, "the bigger view from the detail picture")
+    key("Enter", 13)
+    app.wait(f"!({open_view})", 5, "Enter to insert from the bigger view")
+    app.wait("document.getElementById('palette').hidden || document.getElementById('palette').classList.contains('leaving')", 5, "the menu to close after inserting")
+
+
 def test_real_catalogue_budgets(app):
     app.fresh()
     app.settled(60)
@@ -610,6 +692,8 @@ TESTS = [
     test_layout_fits_every_size,
     test_layout_flyout_switches_and_tells_the_truth,
     test_cards_show_the_cropped_thumbnail,
+    test_heading_for_the_detail_keeps_the_card,
+    test_a_block_opens_bigger,
 ]
 
 ONCE = [test_layout_flyout_switches_and_tells_the_truth, test_cards_show_the_cropped_thumbnail]

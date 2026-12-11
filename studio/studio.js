@@ -2244,7 +2244,8 @@ function bindTips() {
       if (!node.hasAttribute('aria-label') && !node.textContent.trim()) node.setAttribute('aria-label', node.dataset.tip);
       node.removeAttribute('title');
     }
-    if (!node.dataset.tip) {
+    const named = node.classList.contains('iv-card') && node.querySelector('.iv-label');
+    if (!node.dataset.tip || (named && named.scrollWidth <= named.clientWidth)) {
       hide();
       return;
     }
@@ -2602,13 +2603,13 @@ function openHelpView(template, what, how) {
     h(
       'div',
       { class: 'help-view-card' },
-      h('div', { class: 'help-view-sample' }, h('img', { src: `previews/${template.id}.webp`, alt: '', draggable: 'false' })),
+      h('div', { class: 'help-view-sample' }, h('img', { src: `previews/${template.id}.webp`, alt: '', draggable: 'false', onerror: (event) => (event.target.src.includes('/thumbs/') ? null : (event.target.src = `previews/thumbs/${template.id}.webp`)) })),
       h(
         'div',
         { class: 'help-view-side' },
         h('div', { class: 'help-title', html: `${icon(template.icon, 24)}<span>${template.label}</span>` }),
-        h('div', { class: 'help-tag', text: 'What it is' }),
-        h('p', { class: 'help-what', text: what }),
+        what ? h('div', { class: 'help-tag', text: 'What it is' }) : null,
+        what ? h('p', { class: 'help-what', text: what }) : null,
         how ? h('div', { class: 'help-tag', text: 'How to use it' }) : null,
         how ? h('p', { class: 'help-how', text: how }) : null,
         h(

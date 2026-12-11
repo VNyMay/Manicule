@@ -1,8 +1,10 @@
+import math
 import re
 import string
 from collections import deque
 
-from .forms import EXERCISE_KEYS, choose, mm, num, page_box, quiet, read, seeded, title_html, used, whole
+from ..util import resolve
+from .forms import EXERCISE_KEYS, choose, listed, mm, num, page_box, quiet, read, seeded, title_html, used, whole
 
 LETTERS = string.ascii_uppercase
 LEVELS = {
@@ -10,6 +12,20 @@ LEVELS = {
     "medium": [(0, 1), (1, 0), (1, 1), (-1, 1)],
     "hard": [(0, 1), (1, 0), (1, 1), (-1, 1), (0, -1), (-1, 0), (-1, -1), (1, -1)],
 }
+WAYS = {
+    "right": (0, 1),
+    "down": (1, 0),
+    "down-right": (1, 1),
+    "up-right": (-1, 1),
+    "left": (0, -1),
+    "up": (-1, 0),
+    "up-left": (-1, -1),
+    "down-left": (1, -1),
+}
+WORD_FILE_LIMIT = 200000
+SHAPES = ("square", "circle", "diamond", "heart")
+POINTED = ("diamond", "heart")
+MARKERS = ("#f6d94f", "#f3a6c3", "#a3d99b", "#9bcdf0", "#f6b673", "#c8b4f0")
 SUDOKU = {4: (2, 2), 6: (2, 3), 9: (3, 3)}
 CLUES = {4: {"easy": 8, "medium": 6, "hard": 5}, 6: {"easy": 18, "medium": 14, "hard": 11}, 9: {"easy": 38, "medium": 31, "hard": 25}}
 
@@ -134,23 +150,115 @@ def crossword_valid(letters, where, answers):
     return crossword_runs(letters) == wanted
 
 
-def word_search(words, size, directions, rng):
+def word_parts(text):
+    pieces = [part.strip() for part in re.split(r"[,;\t]+", text)]
+    if len(pieces) == 1 and len(text.split()) >= 4:
+        pieces = text.split()
+    return [part for part in pieces if part]
+
+
+def shape_outline(shape):
+    if shape == "circle":
+        return [(math.cos(k * math.pi / 180), math.sin(k * math.pi / 180)) for k in range(360)]
+    if shape == "diamond":
+        return [(0, -1), (1, 0), (0, 1), (-1, 0)]
+    if shape == "heart":
+        return heart_outline()
+    return [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+
+
+HEART_LOBE = (0.48, -0.44, 0.52)
+HEART_TIP = 1.22
+
+
+def heart_outline():
+    cx, cy, radius = HEART_LOBE
+    span = math.hypot(cx, HEART_TIP - cy)
+    touch = math.atan2(HEART_TIP - cy, -cx) - math.acos(radius / span)
+    start = math.atan2(-math.sqrt(radius * radius - cx * cx), -cx)
+    right = [(cx + radius * math.cos(start + (touch - start) * k / 90), cy + radius * math.sin(start + (touch - start) * k / 90)) for k in range(91)]
+    x0, y0 = right[-1]
+    length = math.hypot(x0, HEART_TIP - y0)
+    ux, uy = -x0 / length, (HEART_TIP - y0) / length
+    turn = math.radians(-6)
+    wx, wy = ux * math.cos(turn) - uy * math.sin(turn), ux * math.sin(turn) + uy * math.cos(turn)
+    x1, y1 = x0 + ux * length * 0.5, y0 + uy * length * 0.5
+    x2, y2 = -wx * length * 0.28, HEART_TIP - wy * length * 0.28
+    for k in range(1, 61):
+        s = k / 60
+        a, b, c, d = (1 - s) ** 3, 3 * s * (1 - s) ** 2, 3 * s * s * (1 - s), s ** 3
+        right.append((a * x0 + b * x1 + c * x2, a * y0 + b * y1 + c * y2 + d * HEART_TIP))
+    points = right + [(-x, y) for x, y in reversed(right[:-1])]
+    top = cy - radius
+    middle, half = (HEART_TIP + top) / 2, (HEART_TIP - top) / 2
+    return [(x, (y - middle) / half) for x, y in points]
+
+
+def inside(x, y, outline):
+    hit = False
+    for (x1, y1), (x2, y2) in zip(outline, outline[1:] + outline[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            hit = not hit
+    return hit
+
+
+def shape_cells(shape, side):
+    if shape == "square":
+        return {(r, c) for r in range(side) for c in range(side)}
+    outline = shape_outline(shape)
+    return {(r, c) for r in range(side) for c in range(side) if inside((c + 0.5) / side * 2 - 1, (r + 0.5) / side * 2 - 1, outline)}
+
+
+def tinted(colour, share=0.06):
+    found = re.fullmatch(r"#([0-9a-fA-F]{6})", colour.strip())
+    if not found:
+        return "#f2f4f7"
+    parts = [int(found.group(1)[i : i + 2], 16) for i in (0, 2, 4)]
+    return "#" + "".join(f"{round(255 + (part - 255) * share):02x}" for part in parts)
+
+
+def word_spots(word, side, directions, grid, rng, allowed=None):
+    spans = []
+    for dr, dc in directions:
+        rows = range(side) if dr == 0 else range(side - len(word) + 1) if dr > 0 else range(len(word) - 1, side)
+        cols = range(side) if dc == 0 else range(side - len(word) + 1) if dc > 0 else range(len(word) - 1, side)
+        if len(rows) and len(cols):
+            spans.append((dr, dc, rows, cols))
+    total = sum(len(rows) * len(cols) for _, _, rows, cols in spans)
+
+    def fits(r, c, dr, dc):
+        cells = [(r + dr * i, c + dc * i) for i in range(len(word))]
+        if allowed is not None and not all(cell in allowed for cell in cells):
+            return None
+        if all(grid.get(cell, ch) == ch for cell, ch in zip(cells, word)):
+            return (sum(1 for cell in cells if cell in grid), rng.random(), r, c, dr, dc)
+        return None
+
+    if total > 1200 and spans:
+        found = []
+        for _ in range(260):
+            dr, dc, rows, cols = rng.choice(spans)
+            spot = fits(rng.choice(rows), rng.choice(cols), dr, dc)
+            if spot:
+                found.append(spot)
+        if found:
+            return found
+    return [spot for dr, dc, rows, cols in spans for r in rows for c in cols for spot in [fits(r, c, dr, dc)] if spot]
+
+
+def word_search(words, size, directions, rng, shape="square"):
+    tries = 40 if len(words) <= 40 else 8
+    pointed = shape in POINTED
+    if pointed and size % 2 == 0:
+        size += 1
     for grow in range(12):
-        side = size + grow
-        for _ in range(40):
+        side = size + grow * (2 if pointed else 1)
+        allowed = None if shape == "square" else shape_cells(shape, side)
+        for _ in range(tries):
             grid, where = {}, {}
             for k in sorted(range(len(words)), key=lambda k: -len(words[k])):
                 word = words[k]
-                options = []
-                for dr, dc in directions:
-                    rows = range(side) if dr == 0 else range(side - len(word) + 1) if dr > 0 else range(len(word) - 1, side)
-                    cols = range(side) if dc == 0 else range(side - len(word) + 1) if dc > 0 else range(len(word) - 1, side)
-                    for r in rows:
-                        for c in cols:
-                            cells = [(r + dr * i, c + dc * i) for i in range(len(word))]
-                            if all(grid.get(cell, ch) == ch for cell, ch in zip(cells, word)):
-                                shared = sum(1 for cell in cells if cell in grid)
-                                options.append((shared, rng.random(), r, c, dr, dc))
+                options = word_spots(word, side, directions, grid, rng, allowed)
                 if not options:
                     break
                 options.sort(reverse=True)
@@ -163,7 +271,7 @@ def word_search(words, size, directions, rng):
                 pool = "".join(words) + LETTERS
                 for r in range(side):
                     for c in range(side):
-                        if (r, c) not in grid:
+                        if (r, c) not in grid and (allowed is None or (r, c) in allowed):
                             grid[(r, c)] = rng.choice(pool) if rng.random() < 0.3 else rng.choice(LETTERS)
                 return side, grid, where
     return None
@@ -346,60 +454,140 @@ class Kit:
         quiet(self, f'<div class="fm fm-cw">{top}<div class="fm-pz-board">{board}</div><div class="fm-cw-clues">{"".join(lists)}</div></div>')
 
     def dir_wordsearch(self, args, body, line):
-        keys = EXERCISE_KEYS | {"size", "level", "list"}
+        keys = EXERCISE_KEYS | {"size", "level", "list", "file", "directions", "shape", "message"} | set(WAYS)
         opts, rest = read(self, body, line, keys)
         answers_on = opts.flag("answers", False)
         level = choose(self, opts, "level", list(LEVELS), "medium", line)
+        ways = set(LEVELS[level])
+        named = opts.get("directions")
+        if named and named.strip():
+            picked = [part.strip().lower().replace(" ", "-") for part in re.split(r"[,;]+", named) if part.strip()]
+            wrong = [part for part in picked if part != "all" and part not in WAYS]
+            if wrong:
+                self.report.error(line.where, f"directions must be all, or any of {listed(WAYS)}, not '{wrong[0]}'")
+            else:
+                ways = set(WAYS.values()) if "all" in picked else {WAYS[part] for part in picked}
+        for name, way in WAYS.items():
+            if opts.get(name) is not None:
+                (ways.add if opts.flag(name, False) else ways.discard)(way)
+        if not ways:
+            self.report.error(line.where, "choose at least one direction for the words")
+            ways = set(LEVELS["easy"])
+        ways = [way for way in WAYS.values() if way in ways]
         listing = opts.flag("list", True)
         top = title_html(self, opts, line)
+        sources = [(ln.where, ln.text.strip()) for ln in used(rest)]
+        named_file = opts.get("file")
+        if named_file and named_file.strip():
+            path = resolve(named_file, self.bases)
+            if path is None:
+                self.report.error(line.where, f"word file not found: {named_file.strip()}")
+            elif path.stat().st_size > WORD_FILE_LIMIT:
+                self.report.error(line.where, f"{path.name} is too big for a word list")
+            else:
+                raw = path.read_bytes()
+                try:
+                    text = raw.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    text = raw.decode("cp1252", "replace")
+                sources += [(line.where, row.strip()) for row in text.splitlines() if row.strip()]
         shown, words = [], []
-        for ln in used(rest):
-            for part in re.split(r"\s*,\s*", ln.text.strip()):
+        for where_at, text in sources:
+            for part in word_parts(text):
                 word = letters_of(part)
                 if len(word) < 2:
-                    if part.strip():
-                        self.report.error(ln.where, f"'{part.strip()}' needs at least two letters")
+                    self.report.error(where_at, f"'{part}' needs at least two letters")
                     continue
                 if word not in words:
                     words.append(word)
-                    shown.append(part.strip())
+                    shown.append(part)
         longest = max((len(word) for word in words), default=0)
         total = sum(len(word) for word in words)
-        side = whole(self, opts, "size", max(10, longest + 2, int((total * 2.4) ** 0.5) + 1), 5, 30, line)
-        rng = seeded(opts, level, *words)
+        shape = choose(self, opts, "shape", list(SHAPES), "square", line)
+        secret = letters_of(opts.get("message") or "")
+        need = total * 2.4 + len(secret)
+        least = 10 if shape == "square" else 15
+        fit = next((n for n in range(least, 41) if len(shape_cells(shape, n)) >= need and n >= longest + 2 and (n % 2 or shape not in POINTED)), 39 if shape in POINTED else 40)
+        side = whole(self, opts, "size", fit, 5, 40, line)
+        rng = seeded(opts, level, shape, *[f"{dr},{dc}" for dr, dc in ways], *words)
         opts.finish(keys)
         if not words:
             return
         if longest > side:
             self.report.error(line.where, f"the longest word has {longest} letters; size must be at least {longest}")
             side = longest
-        made = word_search(words, side, LEVELS[level], rng)
+        made = word_search(words, side, ways, rng, shape)
         if made is None:
-            self.report.error(line.where, "these words do not fit; use a bigger size or fewer words")
+            self.report.error(line.where, "these words do not fit; use a bigger size, more directions or fewer words")
             return
         side, grid, where = made
-        if side > 30:
-            self.report.error(line.where, "these words need a grid bigger than 30; use fewer words")
+        if side > 40:
+            self.report.error(line.where, "these words need a grid bigger than 40; use more directions or fewer words")
             return
-        cell = min(7.5, page_box(self)[0] / side)
+        taken = {(r + dr * i, c + dc * i) for k, (r, c, dr, dc) in where.items() for i in range(len(words[k]))}
+        spare = sorted(cell for cell in grid if cell not in taken)
+        if secret and len(secret) > len(spare):
+            self.report.error(line.where, f"the message has {len(secret)} letters but only {len(spare)} squares are free; shorten it or use a bigger size")
+            secret = ""
+        for cell, letter in zip(spare, secret):
+            grid[cell] = letter
+        cell = min(8.0, (page_box(self)[0] - 4) / side)
         accent = self.cfg.get("accent") or "#1f4e79"
-        rings = []
+        edge = cell * 0.3
+        pad = cell * 0.55 if shape == "square" else edge + 0.7
+        full = side * cell + pad * 2
+        tint = tinted(accent)
+        at = lambda r, c: ((c + 0.5) * cell + pad, (r + 0.5) * cell + pad)
+        if shape == "square":
+            frame = f'<rect x="{num(pad * 0.3)}" y="{num(pad * 0.3)}" width="{num(full - pad * 0.6)}" height="{num(full - pad * 0.6)}" rx="{num(cell * 0.55)}" fill="{tint}" stroke="{accent}" stroke-width="0.5"/>'
+        else:
+            tiles = "".join(f"M{num(c * cell + pad)} {num(r * cell + pad)}h{num(cell)}v{num(cell)}h{num(-cell)}z" for r, c in sorted(grid))
+            frame = (
+                f'<path d="{tiles}" fill="{accent}" stroke="{accent}" stroke-width="{num(edge * 2 + 0.55)}" stroke-linejoin="round"/>'
+                f'<path d="{tiles}" fill="{tint}" stroke="{tint}" stroke-width="{num(edge * 2 - 0.55)}" stroke-linejoin="round"/>'
+            )
+        marks = []
         if answers_on:
-            for k, (r, c, dr, dc) in where.items():
+            for order, (k, (r, c, dr, dc)) in enumerate(sorted(where.items())):
                 end = len(words[k]) - 1
-                x1, y1 = (c + 0.5) * cell, (r + 0.5) * cell
-                x2, y2 = (c + dc * end + 0.5) * cell, (r + dr * end + 0.5) * cell
-                rings.append(f'<line x1="{num(x1)}" y1="{num(y1)}" x2="{num(x2)}" y2="{num(y2)}"/>')
-        glyphs = "".join(f'<text x="{num((c + 0.5) * cell)}" y="{num((r + 0.5) * cell + cell * 0.19)}">{grid[(r, c)]}</text>' for r in range(side) for c in range(side))
+                (x1, y1), (x2, y2) = at(r, c), at(r + dr * end, c + dc * end)
+                marks.append(f'<line x1="{num(x1)}" y1="{num(y1)}" x2="{num(x2)}" y2="{num(y2)}" stroke="{MARKERS[order % len(MARKERS)]}"/>')
+        glyphs = "".join(f'<text x="{num(at(r, c)[0])}" y="{num(at(r, c)[1] + cell * 0.2)}">{letter}</text>' for (r, c), letter in sorted(grid.items()))
         art = (
-            f'<g stroke="{accent}" stroke-opacity="0.22" stroke-width="{num(cell * 0.74)}" stroke-linecap="round">{"".join(rings)}</g>'
-            f'<g font-size="{num(cell * 0.52)}" text-anchor="middle" fill="#141414">{glyphs}</g>'
-            f'<rect x="0" y="0" width="{num(side * cell)}" height="{num(side * cell)}" fill="none" stroke="#141414" stroke-width="0.35"/>'
+            frame
+            + f'<g stroke-opacity="0.72" stroke-width="{num(cell * 0.7)}" stroke-linecap="round">{"".join(marks)}</g>'
+            + f'<g font-size="{num(cell * 0.56)}" font-weight="600" text-anchor="middle" fill="#141414">{glyphs}</g>'
         )
-        board = grid_svg(self, side * cell, side * cell, art)
-        names = "".join(f"<span>{self.inline(word, line)}</span>" for word in sorted(shown, key=str.casefold)) if listing else ""
-        bank = f'<div class="fm-ws-list">{names}</div>' if names else ""
-        quiet(self, f'<div class="fm fm-ws">{top}<div class="fm-pz-board">{board}</div>{bank}</div>')
+        board = grid_svg(self, full, full, art)
+        arrows = []
+        for name, (dr, dc) in WAYS.items():
+            on = (dr, dc) in ways
+            size_ = math.hypot(dr, dc)
+            ux, uy = dc / size_, dr / size_
+            if not on:
+                arrows.append(f'<circle cx="{num(15 + ux * 9)}" cy="{num(15 + uy * 9)}" r="0.9" fill="#c4c4be"/>')
+                continue
+            x1, y1, x2, y2 = 15 + ux * 5, 15 + uy * 5, 15 + ux * 13, 15 + uy * 13
+            hx, hy = x2 - ux * 3.4, y2 - uy * 3.4
+            head = f"M{num(hx - uy * 2.2)} {num(hy + ux * 2.2)}L{num(x2)} {num(y2)}L{num(hx + uy * 2.2)} {num(hy - ux * 2.2)}"
+            arrows.append(f'<path d="M{num(x1)} {num(y1)}L{num(x2)} {num(y2)}{head}" stroke="{accent}" stroke-width="1.7"/>')
+        rose = (
+            '<svg class="fm-ws-rose" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" width="12mm" height="12mm" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+            + "".join(arrows)
+            + f'<circle cx="15" cy="15" r="2.6" fill="{accent}"/></svg>'
+        )
+        count = f'<span class="fm-ws-count"><b>{len(words)}</b> {"word" if len(words) == 1 else "words"}</span>'
+        head = f'<div class="fm-ws-top">{top or "<span></span>"}<div class="fm-ws-meta">{count}{rose}</div></div>'
+        tick = '<i class="on"></i>' if answers_on else "<i></i>"
+        names = "".join(f"<span>{tick}{self.inline(word, line)}</span>" for word in sorted(shown, key=str.casefold)) if listing else ""
+        bank = f'<div class="fm-ws-list{" many" if len(shown) > 40 else ""}">{names}</div>' if names else ""
+        hidden = ""
+        if secret:
+            raw = (opts.get("message") or "").strip()
+            groups = [letters_of(part) for part in raw.split() if letters_of(part)]
+            blanks = "".join('<span class="fm-ws-word">' + "".join(f"<i>{letter if answers_on else ''}</i>" for letter in group) + "</span>" for group in groups)
+            hidden = f'<div class="fm-ws-msg"><span>The first {len(secret)} letters left over, read row by row, spell</span><div class="fm-ws-blanks">{blanks}</div></div>'
+        quiet(self, f'<div class="fm fm-ws">{head}<div class="fm-pz-board">{board}</div>{bank}{hidden}</div>')
 
     def dir_scramble(self, args, body, line):
         opts, rest = read(self, body, line, EXERCISE_KEYS)

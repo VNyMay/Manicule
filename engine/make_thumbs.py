@@ -16,9 +16,10 @@ MOST_UP = 1.6
 WIDEST = 1500
 STRIP = 1000
 TALLEST = 1125
+TALL = 1.45
 WHOLE = {"masthead", "letterhead", "quotation", "invoice", "receipt"}
 DRAWN = {"divider"}
-CLOSE = {"definition": 720, "sql": 700, "annotated": 760, "codecompare": 700}
+CLOSE = {"code": 640, "pseudocode": 700, "definition": 720, "sql": 700, "annotated": 760, "codecompare": 700}
 INK = (34, 34, 34)
 SOFT = (150, 150, 146)
 FAINT = (205, 205, 200)
@@ -172,7 +173,8 @@ def cut(ink, box, whole=False, close=0):
     tallest = TALLEST
     if tall < wide * 0.55 and not whole:
         limit_w = int(min(WIDEST, max(STRIP, tall * 1.9)))
-    if not whole and wordy(ink[top:bottom, left:right]):
+    texty = not whole and wordy(ink[top:bottom, left:right])
+    if texty:
         limit_w = min(limit_w, STRIP)
         tallest = int(STRIP * 0.8)
     if close:
@@ -184,7 +186,7 @@ def cut(ink, box, whole=False, close=0):
         if edge:
             top, bottom = captionless(ink, left, top, right, bottom, far_left, far_right)
             tall = bottom - top
-    limit_h = min(tallest, max(wide, 1))
+    limit_h = min(tallest, max(wide if texty or close else int(wide * TALL), 1))
     if tall > limit_h:
         rows = ink[top:bottom, left:right].sum(axis=1)
         at, clean = gap(rows, int(limit_h * 0.6), limit_h)
