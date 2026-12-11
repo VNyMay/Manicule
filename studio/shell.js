@@ -1,3 +1,11 @@
+Object.assign(ICON_SET, {
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  keyboard: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/>',
+  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  news: '<path d="M15 18h-5"/><path d="M18 14h-8"/><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/>',
+  signpost: '<path d="M12 13v8"/><path d="M12 3v3"/><path d="M18 6a2 2 0 0 1 1.387.56l2.307 2.22a1 1 0 0 1 0 1.44l-2.307 2.22A2 2 0 0 1 18 13H6a2 2 0 0 1-1.387-.56l-2.306-2.22a1 1 0 0 1 0-1.44l2.306-2.22A2 2 0 0 1 6 6z"/>',
+});
+
 function menuMotion(node, pick = '.frow', list = false) {
   if (!node || node.menuMotion) return;
   node.menuMotion = true;
@@ -70,7 +78,14 @@ function listHover() {
   }));
 }
 
-new MutationObserver(() => {
+const LIST_BOXES = LIST_HOVER.map(([box]) => box).join(', ');
+
+function listHoverNeeded(records) {
+  return records.some((record) => [...record.addedNodes].some((node) => node.nodeType === 1 && !node.closest('.ProseMirror') && (node.matches(LIST_BOXES) || node.querySelector(LIST_BOXES) || node.closest(LIST_BOXES))));
+}
+
+new MutationObserver((records) => {
+  if (!listHoverNeeded(records)) return;
   clearTimeout(listHover.timer);
   listHover.timer = setTimeout(listHover, 30);
 }).observe(document.documentElement, { childList: true, subtree: true });
@@ -146,41 +161,40 @@ function shellToggled(anchor) {
 function shellDesign() {
   const check = document.getElementById('checkBtn');
   if (!check || document.getElementById('designBtn')) return;
-  const button = h('button', { id: 'designBtn', class: 'pill soft', type: 'button', title: 'Cover, fonts, margins and page', html: `${icon('palette', 17)}<span>Design</span>${icon('chevron', 14)}` });
+  const button = h('button', { id: 'designBtn', class: 'pill soft', type: 'button', title: 'Cover, fonts, margins and page', 'aria-haspopup': 'menu', html: `${icon('palette', 17)}<span>Design</span>${icon('chevron', 14)}` });
   check.before(button);
   const later = (run) => () => setTimeout(run, 0);
   button.addEventListener('mousedown', (event) => {
     event.preventDefault();
     if (shellToggled(button)) return;
     flowMenu(button, [
-      { label: 'Cover page', icon: 'cover', hint: 'Title, name, school', run: later(() => openCover()) },
-      { label: 'Fonts, margins and page', icon: 'gear', hint: 'Whole document', run: later(() => openSettings('page')) },
-      { label: 'App colours', icon: 'palette', hint: 'Only on this computer', cls: 'sep-top', run: later(() => $('#themeBtn').click()) },
+      { label: 'Cover page', icon: 'cover', run: later(() => openCover()) },
+      { label: 'Fonts, margins and page', icon: 'gear', run: later(() => openSettings('page')) },
+      { label: 'App colours', icon: 'palette', cls: 'sep-top', run: later(() => openColours(button)) },
     ]);
   });
 }
 
 function shellDock() {
   const dock = document.getElementById('dock');
-  if (!dock || document.getElementById('writeBtn')) return;
-  const back = h('button', { id: 'writeBtn', class: 'pill solid', type: 'button', title: 'Back to writing (Esc)', html: `${icon('arrowLeft', 16)}<span>Back to writing</span>` });
-  back.addEventListener('click', () => flowShow(true));
+  if (!dock || dock.querySelector('.view-switch')) return;
   const thumb = h('span', { class: 'view-thumb' });
   const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Write and edit your document', html: `${icon('paragraph', 15)}<span>Write</span>` });
   const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'See the exact PDF pages (Ctrl+Shift+P)', html: `${icon('page', 15)}<span>Preview</span>` });
   const toggle = h('div', { class: 'view-switch', role: 'group', 'aria-label': 'View' }, thumb, write, look);
-  const hint = h('span', { class: 'preview-hint', text: 'Double-click to edit' });
   write.addEventListener('click', () => !FLOW.on && flowShow(true));
   look.addEventListener('click', () => FLOW.on && flowShow(false));
   const paint = () => {
     const on = document.documentElement.classList.contains('flow-mode') ? write : look;
     write.classList.toggle('on', on === write);
     look.classList.toggle('on', on === look);
+    write.setAttribute('aria-pressed', String(on === write));
+    look.setAttribute('aria-pressed', String(on === look));
     if (!on.offsetWidth) return;
     thumb.style.width = `${on.offsetWidth}px`;
     thumb.style.transform = `translateX(${on.offsetLeft}px)`;
   };
-  dock.prepend(hint, back, toggle);
+  dock.prepend(toggle);
   document.addEventListener('keydown', (event) => {
     if (FLOW.on || !FLOW.editor || !S.name || document.documentElement.classList.contains('home')) return;
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
@@ -319,7 +333,6 @@ function shellFitTween() {
 }
 
 function shellPopToggle() {
-  const baseOutside = flowPopOutside;
   document.addEventListener(
     'mousedown',
     (event) => {
@@ -330,14 +343,20 @@ function shellPopToggle() {
     },
     true,
   );
-  return baseOutside;
+}
+
+function shellMenuRoles(node) {
+  if (!node.hasAttribute('role')) node.setAttribute('role', 'menu');
+  node.querySelectorAll('.frow:not([role])').forEach((row) => row.setAttribute('role', 'menuitem'));
 }
 
 function shellMenus() {
   new MutationObserver((records) => {
     records.forEach((record) =>
       record.addedNodes.forEach((node) => {
-        if (node.nodeType === 1 && node.classList.contains('fmenu')) menuMotion(node);
+        if (node.nodeType !== 1 || !node.classList.contains('fmenu')) return;
+        menuMotion(node);
+        if (node.querySelector('.frow')) shellMenuRoles(node);
       }),
     );
   }).observe(document.body, { childList: true });
@@ -375,9 +394,18 @@ function shellPalette() {
     const under = 8 - palette.getBoundingClientRect().left;
     if (under > 0) palette.style.left = `${parseFloat(palette.style.left) + under / scale}px`;
     palette.style.animation = '';
-    if (grow !== false) menuGrow(palette, from, '.palette-grid button');
+    if (grow !== false) menuGrow(palette, from, '.palette-grid:not(.ins-deep) button');
   };
   new MutationObserver(place).observe(palette, { attributes: true, attributeFilter: ['hidden'] });
+  let dropped = null;
+  new MutationObserver(() => {
+    const open = !palette.hidden && !palette.classList.contains('leaving');
+    const from = open ? (FLOW.paletteAnchor && FLOW.paletteAnchor.isConnected ? FLOW.paletteAnchor : document.querySelector('#fbar .fpick.addmenu')) : null;
+    if (from === dropped) return;
+    popState(dropped, false);
+    popState(from, true);
+    dropped = from;
+  }).observe(palette, { attributes: true, attributeFilter: ['hidden', 'class'] });
   new MutationObserver(() => {
     if (!palette.hidden || FLOW.betweenAt == null) return;
     const at = FLOW.betweenAt;
@@ -579,7 +607,7 @@ function glide(list, itemSelector, activeClass) {
 
 function shellGlide() {
   const scan = (root) => {
-    if (!root.querySelectorAll) return;
+    if (!root.querySelectorAll || (root.closest && root.closest('.ProseMirror'))) return;
     GLIDE_LISTS.forEach(([listSelector, item, active]) => {
       if (root.matches && root.matches(listSelector)) glide(root, item, active);
       root.querySelectorAll(listSelector).forEach((list) => glide(list, item, active));
@@ -644,7 +672,30 @@ function shellPinch() {
   );
 }
 
+function shellFiles() {
+  const files = document.getElementById('filesBtn');
+  const home = document.getElementById('homeBtn');
+  if (files && home && home.nextElementSibling !== files) home.after(files);
+}
+
+function shellFocus() {
+  if (typeof flowFocusMode !== 'function') return;
+  const base = flowFocusMode;
+  flowFocusMode = function () {
+    const root = document.documentElement;
+    const was = root.classList.contains('focus-mode');
+    const result = base.apply(this, arguments);
+    if (was !== root.classList.contains('focus-mode') && !motionCalm()) {
+      clearTimeout(shellFocus.timer);
+      shellFocus.timer = setTimeout(() => root.classList.contains('focus-mode') && flowFocusPaint(), 480);
+    }
+    return result;
+  };
+}
+
 function shellInit() {
+  shellFiles();
+  shellFocus();
   shellPinch();
   shellSizeKeys();
   shellGlide();

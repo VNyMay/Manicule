@@ -6,6 +6,7 @@ const WHO_CHOICES = [
   { id: 'work', icon: 'file', name: 'Work or personal', note: 'Letters and documents' },
 ];
 const WHO_FIRST = { school: ['essay', 'report', 'lab-report'], university: ['research-paper', 'report', 'essay'], teaching: ['worksheet', 'report', 'essay'], work: ['letter', 'report', 'essay'] };
+const WHO_ANY = ['essay', 'report', 'letter', 'research-paper'];
 const WHO_IB_GROUPS = ['Core', 'Subjects', 'Languages'];
 
 function whoAmI() {
@@ -33,7 +34,7 @@ function whoStarters(items) {
     const order = ['Core', 'Subjects', 'General', 'Languages'];
     return [...usable].sort((a, b) => order.indexOf(a.group || 'General') - order.indexOf(b.group || 'General'));
   }
-  const first = WHO_FIRST[whoAmI()] || WHO_FIRST.school;
+  const first = WHO_FIRST[whoAmI()] || WHO_ANY;
   const rank = (item) => (first.includes(item.id) ? first.indexOf(item.id) : first.length);
   return usable.filter((item) => !WHO_IB_GROUPS.includes(item.group)).sort((a, b) => rank(a) - rank(b));
 }
@@ -49,17 +50,17 @@ function welcomeSheet() {
   if (document.getElementById('welcomeSheet')) return;
   const mine = whoAmI();
   const choices = WHO_CHOICES.map((item, index) => {
+    const on = item.id === mine;
     const card = h(
       'button',
-      { type: 'button', class: `welcome-choice${item.id === mine ? ' on' : ''}`, 'data-who': item.id, style: `--i:${index}` },
-      h('span', { class: 'welcome-choice-icon', html: icon(item.icon, 24) }),
+      { type: 'button', class: `welcome-choice list-row${on ? ' on' : ''}`, role: 'radio', 'aria-checked': String(on), 'data-who': item.id, style: `--i:${index}` },
       h('span', { class: 'welcome-choice-main' }, h('b', { text: item.name }), h('span', { text: item.note })),
-      h('span', { class: 'welcome-choice-go', html: icon(item.id === mine ? 'check' : 'chevron', 16) }),
+      on ? h('span', { class: 'welcome-choice-go', html: icon('check', 16) }) : null,
     );
     card.addEventListener('click', () => welcomeClose(() => whoSet(item.id)));
     return card;
   });
-  const colours = h('button', { type: 'button', class: 'welcome-link quiet', text: 'Choose colours' });
+  const colours = h('button', { type: 'button', class: 'welcome-link pill quiet small', text: 'Choose colours' });
   colours.addEventListener('click', () =>
     welcomeClose(() => {
       localStorage.removeItem('studio.themed');
@@ -74,7 +75,7 @@ function welcomeSheet() {
       { class: 'keys-card welcome-card' },
       h('div', { class: 'welcome-head' }, h('img', { class: 'welcome-logo', src: 'brand-mark.png', alt: '' }), h('div', {}, h('div', { class: 'welcome-title', text: 'Welcome to Manicule' }), h('div', { class: 'welcome-sub', text: 'Just write. It formats itself.' }))),
       h('div', { class: 'welcome-ask', text: 'I write for' }),
-      h('div', { class: 'welcome-choices' }, ...choices),
+      h('div', { class: 'welcome-choices', role: 'radiogroup', 'aria-label': 'I write for' }, ...choices),
       h('div', { class: 'welcome-foot' }, colours),
     ),
   );

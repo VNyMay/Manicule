@@ -1,0 +1,22 @@
+figure.ms-tbl .ms-note { margin-top: 5pt; text-align: center; font-size: var(--tbl); }
+figure.ms-tbl .ms-key { margin-top: 2pt; text-align: center; font-size: 0.86em; color: #6b6b6b; }
+figure.ms-tbl .ms-exp { color: #6b6b6b; }
+.ms-hyp { width: 86%; margin: 10pt auto; border-top: 1.3pt solid var(--rule); border-bottom: 1.3pt solid var(--rule); break-inside: avoid; }
+.ms-hyp table { width: 100%; border-collapse: collapse; font-size: var(--tbl); line-height: 1.3; }
+.ms-hyp th { width: 1%; padding: 2.6pt 14pt 2.6pt 6pt; text-align: left; font-weight: 700; white-space: nowrap; vertical-align: baseline; }
+.ms-hyp td { padding: 2.6pt 6pt 2.6pt 0; vertical-align: baseline; }
+.ms-work { width: max-content; max-width: 100%; margin: 8pt auto; break-inside: avoid; }
+.ms-work table { border-collapse: collapse; }
+.ms-work td { padding: 1.5pt 0; vertical-align: baseline; }
+.ms-work .ms-wn { padding-right: 12pt; color: var(--mute); font-size: 0.9em; }
+.ms-work .ms-wl { text-align: right; }
+.ms-work .ms-wr { text-align: left; padding-left: 0.28em; }
+.ms-work .ms-wy { padding-left: 24pt; color: var(--mute); font-size: 0.92em; }
+.ms-work .katex-display, .ms-formulas .katex-display { margin: 0; text-align: inherit; }
+.ms-work .katex-display > .katex, .ms-formulas .katex-display > .katex { text-align: inherit; }
+.ms-formulas { margin: 8pt 0 10pt; border-top: 0.8pt solid var(--rule); }
+.ms-formulas .ms-f { display: grid; grid-template-columns: 36% 1fr; align-items: center; column-gap: 14pt; padding: 5pt 4pt; border-bottom: 0.5pt solid var(--hair); break-inside: avoid; }
+.ms-formulas.two { display: grid; grid-template-columns: 1fr 1fr; column-gap: 20pt; }
+.ms-formulas.two .ms-f { grid-template-columns: 1fr; row-gap: 3pt; }
+.ms-formulas .ms-fn { font-size: 0.92em; }
+.eq.ms-sol { margin-top: -2pt; }

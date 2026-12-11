@@ -86,7 +86,7 @@ function movePages(from, to) {
   S.arrivePage = first;
   unpickPage();
   restoreSource(writeGroups(head, texts));
-  toast('Moved. Ctrl+Z brings it back.');
+  toast('Moved. Ctrl+Z brings it back.', 'ok');
 }
 
 function duplicatePages(index) {
@@ -107,7 +107,7 @@ function duplicatePages(index) {
   unpickPage();
   S.arrivePage = groups[index].last + 1;
   restoreSource(writeGroups(head, texts));
-  toast('Page duplicated');
+  toast('Page duplicated', 'ok');
 }
 
 function pageTools(pageIndex, groups) {

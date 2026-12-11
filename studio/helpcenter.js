@@ -8,10 +8,10 @@ const HELP_QUESTIONS = [
   ['How do tabs work?', 'Open Document tabs with the button at the top left and press + to add a tab. Each tab is its own page for notes, extracts or a part of your document. Use the ⋮ menu to rename it, add a subtab, pick an emoji or choose Print this tab. Tabs that are not printed never go in your PDF or word count. Drag a tab to move it, or drop it on another tab to make it a subtab.'],
   ['How do I add a footnote?', 'Press Add in the toolbar and choose Footnote, or type /footnote. Footnotes do not count toward your words.'],
   ['Can I get an older version back?', 'Click Saved at the bottom left. Every version is kept and you can restore any of them.'],
-  ['How do I hand in a Word file?', 'Use the arrow next to Export PDF and pick Word document.'],
-  ['Is what I see what I hand in?', 'Yes. The pages you write on are the pages of your PDF, with the same breaks, page numbers and footnotes. They settle a moment after you stop typing.'],
+  ['How do I save a Word file?', 'Use the arrow next to Export PDF and pick Word document.'],
+  ['Is what I see what prints?', 'Yes. The pages you write on are the pages of your PDF, with the same breaks, page numbers and footnotes. They settle a moment after you stop typing.'],
   ['Is my work saved?', 'Yes, as you type. Nothing is lost if the app closes.'],
-  ['How do I change the citation style (APA, MLA, Harvard, Chicago, IEEE)?', 'Open Design, Fonts, margins and page, and pick the Citation style. Every citation and the reference list change at once. Chicago footnotes turns every citation into a numbered footnote, the style most History essays use.'],
+  ['How do I change the citation style (APA, MLA, Harvard, Chicago, IEEE)?', 'Open Design, Fonts, margins and page, and pick the Citation style. Every citation and the reference list change at once. Chicago footnotes turns every citation into a numbered footnote.'],
   ['How do I leave an appendix or a section out of the word count?', 'Start the heading with Appendix and it is left out automatically, like References. For any other section, open the heading text style menu and untick Counts toward the word limit.'],
   ['How do I add an appendix?', 'Add a heading at the end that starts with Appendix, for example Appendix A: Raw data. It is not numbered and not counted.'],
   ['How do I refer to a figure or table?', 'Type @ and pick the figure or table. The number updates by itself when things move.'],
@@ -44,7 +44,7 @@ function helpOpen() {
   const open = Boolean(S.name) && !document.documentElement.classList.contains('home');
   const action = (iconName, label, run, show = true) => {
     if (!show) return null;
-    const button = h('button', { type: 'button', class: 'help-act', html: `${icon(iconName, 18)}<span>${label}</span>` });
+    const button = h('button', { type: 'button', class: 'help-act list-row', html: `${icon(iconName, 17)}<span>${label}</span>` });
     button.addEventListener('click', () => {
       helpClose();
       run();
@@ -55,7 +55,7 @@ function helpOpen() {
     'div',
     { class: 'help-acts' },
     ...[
-      action('sparkle', 'Take the tour', () => startTour(true), open),
+      action('route', 'Take the tour', () => startTour(true), open),
       action('textIcon', 'Keyboard shortcuts', () => flowShortcuts(), typeof flowShortcuts === 'function'),
       action('box', 'What each block does', () => {
         reveal($('#palette'));
@@ -100,10 +100,9 @@ function helpOpen() {
   const back = h('div', { id: 'helpSheet', class: 'keys-back' });
   const card = h(
     'div',
-    { class: 'keys-card help-card' },
+    { class: 'keys-card help-sheet' },
     h('div', { class: 'keys-head' }, h('span', { text: 'Help' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: helpClose })),
     actions,
-    h('div', { class: 'keys-title help-title', text: 'Questions' }),
     search,
     list,
   );
@@ -144,7 +143,7 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('DOMContentLoaded', () => {
   const search = document.getElementById('searchBtn');
   if (!search || document.getElementById('helpBtn')) return;
-  const button = h('button', { id: 'helpBtn', class: 'round', type: 'button', title: 'Help (F1)', html: '<b class="help-q-mark">?</b>' });
+  const button = h('button', { id: 'helpBtn', class: 'round', type: 'button', title: 'Help (F1)', html: icon('help', 18) });
   button.addEventListener('click', helpOpen);
   search.after(button);
 });

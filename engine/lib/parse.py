@@ -19,7 +19,7 @@ from .tables import (
     read_delimited, read_file, sort_rows,
 )
 from .util import (
-    MM_PX, OPTION, PAPERS, Options, Report, css_length, length_px, parse_range, resolve, slug, split_attrs, suggest,
+    MM_PX, OPTION, Options, Report, css_length, paper_size, length_px, parse_range, resolve, slug, split_attrs, suggest,
 )
 
 LANGUAGES = {
@@ -46,7 +46,7 @@ SETTINGS = {
     "cover-box", "category", "cover-image", "cover-logo", "cover-color", "cover-text", "cover-align", "math-input", "citations", "sources", "embed-project",
     "notes", "comments", "header", "footer", "header-on-first", "footer-on-first", "page-number-format", "watermark",
     "heading-color", "heading-align", "heading-case", "h2-size", "h3-size",
-    "contents-title", "contents-depth", "contents-numbers", "contents-dots", "contents-words", "heading-words",
+    "contents-title", "contents-depth", "contents-numbers", "contents-dots", "contents-words", "heading-words", "orientation",
 }
 # A look is a bundle of settings. Anything the essay sets itself wins over the look.
 LOOKS = {
@@ -92,8 +92,8 @@ TABLE_STYLES = {"classic", "grid", "striped", "minimal"}
 SCIENCE_KEYS = {"src", "smiles", "width", "caption", "id", "source", "align", "wrap", "color", "stereo"}
 SAMPLE_CAPTIONS = {f"{word} caption." for word in ("figure", "table", "chart", "map", "molecule", "music", "diagram", "timeline", "mind map", "swot")}
 STARTER_KEYS = {"caption", "id", "width", "align", "wrap", "source", "type", "x", "y", "xlabel", "ylabel", "gap", "cols", "place", "style"}
-EMPTY_HIDDEN = {"table", "chart", "landscape", "glossary", "checklist", "steps", "columns", "abstract", "swot", "timeline", "fsm", "seq", "pseudocode", "code"}
-NO_BODY = {"pagebreak", "blank", "numbering", "spacer", "wc-start", "wc-end", "list-of-figures", "list-of-tables", "contents"}
+EMPTY_HIDDEN = {"table", "chart", "landscape", "glossary", "checklist", "steps", "columns", "abstract", "swot", "timeline", "fsm", "seq", "pseudocode", "code", "figures"}
+NO_BODY = {"pagebreak", "blank", "numbering", "spacer", "wc-start", "wc-end", "list-of-figures", "list-of-tables", "contents", "landscape-start", "landscape-end"}
 DIRECTIVES = (
     {"figure", "figures", "table", "code", "run", "eq-pair", "box", "question", "note", "proof", "text", "chart",
      "diagram", "flow", "mindmap", "tree", "timeline", "grid", "swot", "references", "map", "music", "molecule", "design", "overlay"}
@@ -185,6 +185,10 @@ class Compiler(*KITS):
         self.numbered_h1 = False
         self.wc_started = self.wc_ended = self.manual_wc = False
         self.wc_paused = False
+        self.contents_here = False
+        self.land_on = False
+        self.placed = set()
+        self.lists_placed = set()
         self.cover_lines = []
         self.cover_boxes = []
         self.notes_reset()
@@ -527,7 +531,7 @@ class Compiler(*KITS):
             if not self.wc_started and not self.manual_wc:
                 self.emit("<!--WC-START-->")
                 self.wc_started = True
-            self.emit('<section class="sec">')
+            self.emit(f'<section class="{self.sec_class()}">')
             self.section_open = True
             # text above the first heading (e.g. a title block) shares its page with that heading
             self.implicit_front = not self.seen_heading
@@ -745,17 +749,25 @@ class Compiler(*KITS):
             return
         self.emit(f'<section class="cover cv cv-free"{paint}>{wash}{"".join(parts)}</section>')
 
-    def contents(self):
-        if self.cfg["contents"].lower() in {"no", "off", "false"}:
+    def contents(self, placed=False):
+        if not placed and (self.contents_here or self.cfg["contents"].lower() in {"no", "off", "false"}):
+            return
+        if "contents" in self.ids:
             return
         lists = ""
-        if self.cfg.get("list-of-figures", "no").lower() in {"yes", "on", "true"}:
+        if self.cfg.get("list-of-figures", "no").lower() in {"yes", "on", "true"} and "list-of-figures" not in self.placed:
             lists += '<div class="lo-title">List of Figures</div><!--LOF-->'
-        if self.cfg.get("list-of-tables", "no").lower() in {"yes", "on", "true"}:
+        if self.cfg.get("list-of-tables", "no").lower() in {"yes", "on", "true"} and "list-of-tables" not in self.placed:
             lists += '<div class="lo-title">List of Tables</div><!--LOT-->'
         heading = escape(self.cfg.get("contents-title", "").strip() or "Contents")
-        self.emit(f'<section class="sec"><h1 id="contents">{heading}</h1><!--TOC-->{lists}</section>')
         self.ids.add("contents")
+        if not placed:
+            self.emit(f'<section class="sec"><h1 id="contents">{heading}</h1><!--TOC-->{lists}</section>')
+            return
+        self.close_section()
+        self.implicit_front = False
+        for chunk in ("<!--WC-SKIP-->", f'<section class="{self.sec_class()}">', f'<h1 id="contents">{heading}</h1>', f"<!--TOC-->{lists}", "</section>", "<!--/WC-SKIP-->"):
+            self.emit(chunk)
 
     def close_section(self):
         if self.section_open:
@@ -848,7 +860,7 @@ class Compiler(*KITS):
             if appendix:  # numbering restarts in each appendix: Table B1, Figure B1, ...
                 for kind in ("fig", "tbl", "code"):
                     self.counters[kind] = 0
-            self.emit(f'<section class="sec{flow}">')
+            self.emit(f'<section class="{self.sec_class(flow)}">')
             self.section_open, self.role = True, role
             self.numbered_h1 = (
                 role == "body" and self.cfg["heading-numbers"].lower() not in {"no", "off", "false"}
@@ -1069,6 +1081,7 @@ class Compiler(*KITS):
         handler(args, body, line)
         if len(self.report.errors) == saved[5] and name not in EMPTY_HIDDEN:
             return
+        real = self.option_errors(body, self.report.errors[saved[5] :])
         del self.out[saved[0] :]
         del self.jobs[saved[1] :]
         del self.report.errors[saved[5] :]
@@ -1078,7 +1091,26 @@ class Compiler(*KITS):
         for key, size in saved[3].items():
             del self.lists[key][size:]
         del getattr(self, "unnamed", [])[saved[4] :]
-        self.report.warn(line.where, f"{name} is empty")
+        if real:
+            self.report.errors.extend(real)
+        else:
+            self.report.warn(line.where, f"{name} is empty")
+
+    @staticmethod
+    def option_errors(body, errors):
+        words = set()
+        for ln in body:
+            match = OPTION.match(ln.text.strip())
+            if match and match.group(2).strip():
+                words.add(match.group(1).lower().replace("_", "-"))
+                if len(match.group(2).strip()) > 1:
+                    words.add(match.group(2).strip().lower())
+        found = []
+        for error in errors:
+            said = error.split(": ", 1)[-1].lower()
+            if any(re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", said) for word in words):
+                found.append(error)
+        return found
 
     @staticmethod
     def sample_caption(text):
@@ -1141,6 +1173,21 @@ class Compiler(*KITS):
         size = css_length(args or "10mm", self.report, line.where) or "10mm"
         self.emit(f'<div style="height:{size}"></div>')
 
+    def sec_class(self, extra=""):
+        return f"sec{extra}{' land' if self.land_on else ''}"
+
+    def dir_landscape_start(self, args, body, line):
+        if self.land_on:
+            self.report.warn(line.where, "landscape pages are already on here")
+        self.close_section()
+        self.land_on = True
+
+    def dir_landscape_end(self, args, body, line):
+        if not self.land_on:
+            self.report.warn(line.where, "there are no landscape pages to end here")
+        self.close_section()
+        self.land_on = False
+
     def dir_wc_start(self, args, body, line):
         self.manual_wc = True
         self.close_section()
@@ -1153,13 +1200,26 @@ class Compiler(*KITS):
         self.wc_ended = True
 
     def dir_contents(self, args, body, line):
-        pass
+        if "contents" in self.ids:
+            self.report.warn(line.where, "the contents page is already placed earlier; this one was skipped")
+            return
+        self.contents(placed=True)
+
+    def placed_list(self, name, title, slot, line):
+        if name in self.lists_placed:
+            self.report.warn(line.where, f"the {title.lower()} is already placed earlier; this one was skipped")
+            return
+        self.lists_placed.add(name)
+        self.close_section()
+        self.implicit_front = False
+        for chunk in ("<!--WC-SKIP-->", f'<section class="{self.sec_class(" lists " + name)}">', f'<h1 id="{name}" class="notoc">{title}</h1>', slot, "</section>", "<!--/WC-SKIP-->"):
+            self.emit(chunk)
 
     def dir_list_of_figures(self, args, body, line):
-        self.cfg["list-of-figures"] = "yes"
+        self.placed_list("list-of-figures", "List of Figures", "<!--LOF-->", line)
 
     def dir_list_of_tables(self, args, body, line):
-        self.cfg["list-of-tables"] = "yes"
+        self.placed_list("list-of-tables", "List of Tables", "<!--LOT-->", line)
 
     def callout(self, name, args, body, line):
         self.ensure_section(line)
@@ -1305,7 +1365,7 @@ class Compiler(*KITS):
         return path
 
     def text_width_px(self):
-        paper = PAPERS.get(self.cfg["paper"].lower(), PAPERS["a4"])
+        paper = paper_size(self.cfg)
         return (paper[0] - 2 * float(self.cfg["margins"])) * MM_PX
 
     def check_resolution(self, path, shown_px, line):
@@ -2162,6 +2222,8 @@ class Compiler(*KITS):
             self.report.warn(self.path.name, "no title: add 'title:' to the settings at the top")
 
         self.load_source_file()
+        self.placed = {found.group(1) for found in (re.fullmatch(r":::\s*(contents|list-of-figures|list-of-tables)(\s.*)?", ln.text.strip()) for ln in lines) if found}
+        self.contents_here = "contents" in self.placed
         self.cover()
         self.contents()
         self.emit_top(self.parse_blocks(lines))

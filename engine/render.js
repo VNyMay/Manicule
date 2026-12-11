@@ -5,6 +5,21 @@ require('katex/dist/contrib/mhchem.js');
 
 const { pathToFileURL } = require('url');
 
+function pageRuns(list) {
+  const seen = [...new Set(list.split(',').map((item) => item.trim()).filter((item) => item && item !== '00'))];
+  if (!seen.length) return list.trim() ? '00' : '';
+  if (!seen.every((item) => /^\d+$/.test(item))) return seen.join(', ');
+  const numbers = seen.map(Number).sort((a, b) => a - b);
+  const out = [];
+  for (let i = 0; i < numbers.length; i += 1) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j += 1;
+    out.push(j - i >= 2 ? `${numbers[i]}\u2013${numbers[j]}` : numbers.slice(i, j + 1).join(', '));
+    i = j;
+  }
+  return out.join(', ');
+}
+
 function renderFile(input, output, mode, pagesFile) {
 let html = fs.readFileSync(input, 'utf8');
 const pages = (mode === 'final' || mode === 'both') && fs.existsSync(pagesFile)
@@ -55,6 +70,7 @@ const toc = entries
 html = html.replace('<!--TOC-->', `<nav class="toc${entries.some((e) => e.num) ? '' : ' nonum'}">\n${toc}\n</nav>`);
 
 html = html.replace(/@PG:([\w-]+)@/g, (_, id) => pageOf(id));
+html = html.replace(/<span class="ixp">([^<]*)<\/span>/g, (_, list) => `<span class="ixp">${pageRuns(list)}</span>`);
 
 if (mode === 'probe' || mode === 'both') {
   html = html.replace(/<span class="pn" id="((?:pn|ov)-[\w-]+)"><\/span>/g, (tag, id) => `<span class="pn" id="${id}"><span class="probe">@@${id}@@</span></span>`);

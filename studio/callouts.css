@@ -278,7 +278,7 @@
   user-select: none;
 }
 
-.fc-v:hover > .fb-bar,
+.flow-doc.ProseMirror-focused .fc-v.has-caret > .fb-bar,
 .fc-v.picking > .fb-bar {
   opacity: 1;
   translate: 0 0;
@@ -359,7 +359,7 @@
   border-radius: 10px;
   background: transparent;
   color: var(--muted);
-  font: 500 11.5px/1 system-ui, sans-serif;
+  font: 500 11.5px/1 var(--f-ui);
   cursor: pointer;
 }
 

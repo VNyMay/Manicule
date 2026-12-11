@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="booting">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Manicule</title>
+<script>
+addEventListener('error', (event) => {
+  const node = event.target;
+  if (!node || !node.tagName || !/^(SCRIPT|LINK)$/.test(node.tagName)) return;
+  const url = node.src || node.href || '';
+  const tried = (sessionStorage.getItem('studio.retried') || '').split('\n').filter(Boolean);
+  if (!url || tried.includes(url)) return;
+  sessionStorage.setItem('studio.retried', [...tried, url].join('\n'));
+  location.reload();
+}, true);
+</script>
 <link rel="icon" type="image/png" href="brand-mark.png">
 <link rel="stylesheet" href="studio.css">
 <link rel="stylesheet" href="kits.css">
@@ -47,24 +58,24 @@
 <link rel="stylesheet" href="files.css">
 <link rel="stylesheet" href="quiz.css">
 <link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="buttons.css">
+<link rel="stylesheet" href="insert.css">
 <link rel="stylesheet" href="lite.css">
 </head>
 <body>
 <header id="bar">
   <button id="outlineBtn" class="round" title="Document tabs"></button>
   <button id="searchBtn" class="round" title="Search actions (Ctrl+Shift+K)" aria-label="Search actions"></button>
-  <button id="homeBtn" class="brand" title="All documents"><span class="home-arrow"></span><img class="logo" src="brand-mark.png" alt=""><span class="word">Manicule</span></button>
+  <button id="homeBtn" class="brand pill quiet" title="All documents"><span class="home-arrow"></span><img class="logo" src="brand-mark.png" alt=""><span class="word">Manicule</span></button>
   <input id="title" type="text" spellcheck="false" title="Title"><span id="fileTag" hidden></span>
   <div class="right">
     <span id="status"></span>
-    <button id="issues" class="pill soft" title="Issues" hidden></button>
     <button id="coverBtn" class="pill soft" title="Cover"></button>
     <button id="themeBtn" class="pill soft" title="Appearance"></button>
-    <button id="settingsBtn" class="pill soft" title="Settings"></button>
     <button id="checkBtn" class="pill soft" title="Check before submitting"></button>
     <div id="exportGroup" class="split">
-      <button id="export" class="pill solid" title="Export PDF"></button>
-      <button id="exportMore" class="pill solid" title="Export as" aria-haspopup="menu"></button>
+      <button id="export" class="pill cta" title="Export PDF"></button>
+      <button id="exportMore" class="pill cta" title="Export as" aria-haspopup="menu"></button>
     </div>
     <div id="winctl" hidden>
       <button id="wMin" class="wbtn" title="Minimise"></button>
@@ -80,10 +91,10 @@
 <div id="statusbar" aria-hidden="true"></div>
 <div id="dock">
   <button id="insertBtn" class="pill solid" title="Insert"></button>
-  <button id="pageBtn" class="round" title="New page (Ctrl+Shift+Enter)"></button>
+  <button id="pageBtn" class="round" title="New page (Ctrl+Enter)"></button>
   <span class="sep"></span>
-  <button id="zoomOut" class="round" title="Zoom out (Ctrl and -)"></button>
-  <button id="zoomIn" class="round" title="Zoom in (Ctrl and +)"></button>
+  <button id="zoomOut" class="round" title="Zoom out (Ctrl+-)"></button>
+  <button id="zoomIn" class="round" title="Zoom in (Ctrl+=)"></button>
   <span id="zoomHolder"></span>
 </div>
 <div id="statusPill" hidden></div>
@@ -91,22 +102,19 @@
 <aside id="panel" hidden></aside>
 <div id="tip" hidden></div>
 <div id="palette" hidden></div>
-<div id="issueList" hidden></div>
 <div id="toast" hidden></div>
 <section id="start" hidden>
   <div class="hero">
     <h1 id="homeHello" class="home-hello"></h1>
     <div id="homeHero" class="home-hero" hidden></div>
     <div id="recentBox" hidden>
-      <div class="recent-head"><div class="recent-title">Recent</div><input type="search" id="recentSearch" class="recent-search" placeholder="Search documents" spellcheck="false" autocomplete="off"><button type="button" id="homeAll" class="home-all-link"></button><button type="button" id="recentSort" class="pill ghost small"></button><button type="button" id="recentView" class="round"></button><button type="button" id="recentSelect" class="pill ghost small">Select</button></div>
+      <div class="recent-head on-mat"><div class="recent-title">Recent</div><input type="search" id="recentSearch" class="recent-search" placeholder="Search documents" spellcheck="false" autocomplete="off"><button type="button" id="homeAll" class="home-all-link pill quiet small"></button><button type="button" id="recentSort" class="pill ghost small"></button><button type="button" id="recentView" class="round"></button><button type="button" id="recentSelect" class="pill ghost small">Select</button></div>
       <div id="recentBar" class="recent-bar" hidden></div>
-      <div id="recent"></div>
+      <div id="recent" class="on-mat"></div>
     </div>
-    <div class="home-start">
-      <div class="recent-title">Start something</div>
-      <div id="startTiles" class="tiles"></div>
-      <button type="button" id="homeSample" class="home-sample" hidden>Open the sample</button>
-      <div id="homeKeep" hidden><button id="newEssay" class="home-tile"></button><button id="openEssay" class="home-tile"></button></div>
+    <div class="home-start on-mat">
+      <div class="recent-title">New</div>
+      <div id="startTiles" class="tiles"><button type="button" id="newEssay" class="home-tile more pill quiet"></button><button type="button" id="openEssay" class="home-tile more pill quiet"></button></div>
     </div>
   </div>
 </section>
@@ -158,12 +166,15 @@
 <script src="flow-nodes.js"></script>
 <script src="callouts.js"></script>
 <script src="comments.js"></script>
+<script src="spell.js"></script>
+<script src="flow-spell.js"></script>
 <script src="flow-plugins.js"></script>
 <script src="flow-smart.js"></script>
 <script src="flow-blocks.js"></script>
 <script src="flow-toolbar.js"></script>
 <script src="flow-cite.js"></script>
 <script src="flow-insert.js"></script>
+<script src="insert-items.js"></script>
 <script src="flow-pages.js"></script>
 <script src="flow-spill.js"></script>
 <script src="flow-writing.js"></script>

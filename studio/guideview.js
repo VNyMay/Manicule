@@ -100,7 +100,7 @@ function openGuide(id) {
                   ...guide.links.map(([label, url]) =>
                     h('button', {
                       type: 'button',
-                      class: 'guide-link',
+                      class: 'guide-link list-row',
                       title: url,
                       html: `${icon('link', 15)}<span></span>`,
                       onclick: () => openLink(url),
@@ -137,7 +137,7 @@ function panelHelpButton(kind) {
   if (!template || (!guideFor(template.id) && !HELP[template.id])) return null;
   return h('button', {
     type: 'button',
-    class: 'round panel-help labelled',
+    class: 'pill quiet small panel-help labelled',
     title: 'Open the guide for this block',
     html: `${icon('info', 15)}<span>Help</span>`,
     onclick: () => {

@@ -132,7 +132,7 @@ function flowMoveSection(item, target) {
   };
   requestAnimationFrame(place);
   [400, 1500, 3500].forEach((wait) => setTimeout(place, wait));
-  toast('Section moved. Ctrl+Z to undo');
+  toast('Section moved', false, [{ label: 'Undo', run: () => FLOW.editor.chain().focus().undo().run() }]);
 }
 
 function flowOutlineActive() {
@@ -140,17 +140,22 @@ function flowOutlineActive() {
   if (!FLOW.on || box.hidden) return;
   const rows = [...box.querySelectorAll('.flow-outline .ol')];
   if (!rows.length) return;
-  const items = flowSections();
+  const doc = FLOW.editor.state.doc;
+  if (FLOW.activeDoc !== doc) {
+    FLOW.activeDoc = doc;
+    FLOW.activeOffsets = [];
+    doc.forEach((node, offset) => node.type.name === 'heading' && FLOW.activeOffsets.push(offset));
+  }
   const top = $('#scroll').getBoundingClientRect().top + 120;
   let active = 0;
   const caret = FLOW.editor.state.selection.from;
   const typing = FLOW.editor.view.hasFocus() && Date.now() - (FLOW.scrolledAt || 0) > 400;
-  items.forEach((item, index) => {
+  FLOW.activeOffsets.forEach((offset, index) => {
     if (typing) {
-      if (item.offset < caret) active = index;
+      if (offset < caret) active = index;
       return;
     }
-    const dom = FLOW.editor.view.nodeDOM(item.offset);
+    const dom = FLOW.editor.view.nodeDOM(offset);
     if (dom && dom.getBoundingClientRect().top <= top) active = index;
   });
   rows.forEach((row, index) => row.classList.toggle('now', index === active));
@@ -188,7 +193,7 @@ function flowFocusPaint() {
   const scroll = $('#scroll');
   const box = scroll.getBoundingClientRect();
   const want = box.top + box.height * 0.42;
-  if (Math.abs(at.top - want) > 60) scroll.scrollBy({ top: at.top - want, behavior: 'smooth' });
+  if (Math.abs(at.top - want) > 60) scroll.scrollBy({ top: at.top - want, behavior: motionCalm() ? 'auto' : 'smooth' });
 }
 
 const FLOW_SHORTCUTS = [
@@ -404,25 +409,25 @@ function flowTourVisual() {
 const FLOW_TOUR = [
   {
     title: 'This is Manicule',
-    text: 'You write straight onto the pages as they will print. The cover, contents, page numbers and footnotes are done for you.',
+    text: 'You write on the pages as they will print.',
     centre: true,
   },
   {
     title: 'Just type',
-    text: 'Click anywhere and write. Enter starts a new paragraph, and the toolbar styles your text.',
+    text: 'Click anywhere and write.',
     show: () => flowFocusStart(),
     points: [() => $('#fbar .fpick.style'), () => $('#fbar [data-cmd="bold"]')],
   },
   {
     title: 'Insert anything',
-    text: 'Press Add, or type / on an empty line. Charts, tables, maps, equations and many more.',
+    text: 'Press Add, or type / on an empty line.',
     show: () => reveal($('#palette')),
     hide: () => conceal($('#palette')),
     points: [() => $('#fbar .fpick.addmenu'), () => $('#palette')],
   },
   {
     title: 'Cite and refer',
-    text: 'Press Add and choose Citation, or type @ to cite a source or point to a figure. Numbers and references update by themselves.',
+    text: 'Type @ to cite a source or point to a figure.',
     points: [() => $('#fbar .fpick.addmenu')],
   },
   {
@@ -442,7 +447,7 @@ const FLOW_TOUR = [
   },
   {
     title: 'Your outline',
-    text: 'Jump to any section, see its word count, and drag sections to reorder them.',
+    text: 'Jump to a section or drag it to reorder.',
     show: () => {
       TOUR.outlineWas = localStorage.getItem('studio.outline');
       localStorage.setItem('studio.outline', '1');
@@ -456,11 +461,11 @@ const FLOW_TOUR = [
   },
   {
     title: 'Word count',
-    text: 'Main text only, against your word limit. Select text to count just that.',
+    text: 'Main text only. Select text to count just that.',
     points: [() => $('#statusPill .words') || $('#statusPill span:nth-child(2)')],
   },
-  { title: 'Write or preview', text: 'Preview shows your document exactly as the PDF. Press Write to keep editing.', points: [() => $('.view-switch')] },
-  { title: 'Hand it in', text: 'It saves by itself as you go. Export when you are ready.', points: [() => $('#export')] },
+  { title: 'Write or preview', text: 'Preview shows the exact PDF.', points: [() => $('.view-switch')] },
+  { title: 'Export', text: 'It saves as you go. Export when ready.', points: [() => $('#export')] },
 ];
 
 function flowDuckSoon() {

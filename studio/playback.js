@@ -81,7 +81,7 @@ function pbFind(list, value, read) {
 }
 
 function pbAxis(data, points, steps) {
-  const starts = (data.sessions || []).map((item) => item.start);
+  const starts = [...(data.spans || (data.sessions || []).map((item) => item.start))];
   if (!starts.length) starts.push(points.length ? points[0][0] : 0);
   const parts = starts.map((start) => ({ start, end: start, points: [] }));
   const owner = (t) => Math.max(0, pbFind(starts, t + PB_SLACK, (start) => start) - 1);
@@ -549,6 +549,8 @@ function pbWhen(T) {
     PB.drawn.when = label;
     PB.whenEl.textContent = label;
   }
+  PB.track.setAttribute('aria-valuenow', String(Math.round(PB.x * 100)));
+  PB.track.setAttribute('aria-valuetext', `${label}, ${proofCount(pbWords(T), 'word')}`);
   const session = parts.length > 1 ? `Session ${index + 1} of ${parts.length}` : '';
   if (session !== PB.drawn.session) {
     PB.drawn.session = session;
@@ -598,7 +600,19 @@ function pbDraw(now, dt) {
   }
 }
 
+function pbResting(now) {
+  const caret = !PB.caretTo || (PB.caret && Math.abs(PB.caret.x - PB.caretTo.x) < 0.05 && Math.abs(PB.caret.y - PB.caretTo.y) < 0.05);
+  return !PB.playing && !PB.seek && !PB.scrub && !PB.measure && caret && PB.sy === PB.syTo && now - PB.movedAt > 700 && now > PB.free;
+}
+
+function pbWake() {
+  if (!PB.root || PB.raf) return;
+  PB.last = performance.now();
+  PB.raf = requestAnimationFrame(pbFrame);
+}
+
 function pbFrame(now) {
+  PB.raf = 0;
   if (!PB.root) return;
   const dt = pbClamp(now - PB.last, 0, 120);
   PB.last = now;
@@ -626,7 +640,7 @@ function pbFrame(now) {
     if (PB.u >= PB.tape.total) pbPlay(false);
   }
   pbDraw(now, dt);
-  PB.raf = requestAnimationFrame(pbFrame);
+  if (!pbResting(now)) PB.raf = requestAnimationFrame(pbFrame);
 }
 
 function pbSeek(T, dur = 420, flash) {
@@ -634,6 +648,7 @@ function pbSeek(T, dur = 420, flash) {
   PB.scrub = null;
   PB.free = 0;
   PB.seek = { from: PB.x, to: PB.axis.x(exact), exact, at: performance.now(), dur: modeCalm() ? 1 : dur, flash };
+  pbWake();
 }
 
 function pbPlay(on) {
@@ -643,6 +658,8 @@ function pbPlay(on) {
   PB.free = 0;
   PB.root.classList.toggle('playing', PB.playing);
   PB.playEl.title = PB.playing ? 'Pause (Space)' : 'Play (Space)';
+  PB.playEl.setAttribute('aria-label', PB.playing ? 'Pause' : 'Play');
+  pbWake();
 }
 
 function pbStep(way) {
@@ -657,6 +674,7 @@ function pbSpeed(speed) {
   PB.tape = pbTape(speed);
   PB.u = PB.tape.u(PB.T);
   pbSpeedPaint();
+  pbWake();
 }
 
 function pbSpeedPaint() {
@@ -675,7 +693,7 @@ function pbShare(event) {
 function pbTip(share) {
   const T = PB.axis.t(share);
   PB.tipEl.replaceChildren(h('b', { text: proofCount(pbWords(T), 'word') }), h('span', { text: `${proofDay(T)}, ${proofTime(T)}` }));
-  PB.tipEl.hidden = false;
+  PB.tipEl.classList.add('on');
   const px = PB.pad + share * (PB.wide - PB.pad * 2);
   PB.tipEl.style.left = `${pbClamp(px, 64, PB.wide - 64)}px`;
   PB.ghostEl.style.transform = `translate3d(${px.toFixed(1)}px,0,0)`;
@@ -692,6 +710,7 @@ function pbTrackBind() {
     PB.scrub = { to: pbShare(event) };
     track.classList.add('scrubbing');
     pbTip(PB.scrub.to);
+    pbWake();
   });
   track.addEventListener('pointermove', (event) => {
     const share = pbShare(event);
@@ -705,12 +724,13 @@ function pbTrackBind() {
     PB.scrub = null;
     PB.seek = { from: PB.x, to, exact: PB.axis.t(to), at: performance.now(), dur: 140 };
     track.classList.remove('scrubbing');
+    pbWake();
   };
   track.addEventListener('pointerup', lift);
   track.addEventListener('pointercancel', lift);
   track.addEventListener('pointerleave', () => {
     track.classList.remove('hover');
-    PB.tipEl.hidden = true;
+    PB.tipEl.classList.remove('on');
   });
 }
 
@@ -776,6 +796,7 @@ function pbLayout() {
   pbTrackDraw();
   pbSpeedPaint();
   PB.measure = true;
+  pbWake();
 }
 
 function pbRow(moment, index) {
@@ -785,7 +806,7 @@ function pbRow(moment, index) {
   const days = new Set(PB.axis.parts.map((part) => new Date(part.start).toDateString())).size > 1;
   return h(
     'button',
-    { type: 'button', class: `pb-moment pb-${moment.how} next`, 'data-step': moment.index, style: `--i:${Math.min(index, 12)}`, onclick: () => pbSeek(step.end, 520, moment.index) },
+    { type: 'button', class: `list-row pb-moment pb-${moment.how} next`, 'data-step': moment.index, style: `--i:${Math.min(index, 12)}`, onclick: () => pbSeek(step.end, 520, moment.index) },
     h('span', { class: 'pb-row' }, h('b', { text: PB_NAMES[moment.how] }), h('small', { text: days ? `${proofDay(step.t)}, ${proofTime(step.t)}` : proofTime(step.t) })),
     said ? h('span', { class: 'pb-quote', text: said.slice(0, 240) }) : null,
     h('em', { text: size }),
@@ -797,7 +818,7 @@ function pbMount() {
     h('button', { type: 'button', 'data-speed': speed, title: speed ? `${speed}× speed` : 'Watch in a minute', html: speed ? `<span>${speed}×</span>` : `${icon('clock', 14)}<span>1 min</span>`, onclick: () => pbSpeed(speed) }),
   );
   PB.speedEl = h('div', { class: 'pb-speeds' }, h('i', { class: 'pb-thumb' }), ...speeds);
-  PB.playEl = h('button', { type: 'button', class: 'pb-play', title: 'Play (Space)', html: `${icon('pbPlay', 20)}${icon('pbPause', 20)}`, onclick: () => pbPlay(!PB.playing) });
+  PB.playEl = h('button', { type: 'button', class: 'round large solid pb-play', title: 'Play (Space)', 'aria-label': 'Play', html: `${icon('pbPlay', 20)}${icon('pbPause', 20)}`, onclick: () => pbPlay(!PB.playing) });
   PB.countEl = h('div', { class: 'pb-count' }, h('b', { text: '0' }), h('span', { text: 'words' }));
   PB.sessionEl = h('small', { hidden: true });
   PB.whenEl = h('span');
@@ -806,8 +827,8 @@ function pbMount() {
   PB.svgEl.setAttribute('preserveAspectRatio', 'none');
   PB.headEl = h('i', { class: 'pb-playhead' });
   PB.ghostEl = h('i', { class: 'pb-ghost' });
-  PB.tipEl = h('div', { class: 'pf-tip', hidden: true });
-  PB.track = h('div', { class: 'pb-track' }, PB.svgEl, PB.ghostEl, PB.headEl, PB.tipEl);
+  PB.tipEl = h('div', { class: 'pf-tip', 'aria-hidden': 'true' });
+  PB.track = h('div', { class: 'pb-track', tabindex: '0', role: 'slider', 'aria-label': 'Playback position', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, PB.svgEl, PB.ghostEl, PB.headEl, PB.tipEl);
   PB.doc = h('div', { class: 'flow-doc pb-doc' });
   PB.caretEl = h('i', { class: 'pb-caret' });
   const none = PB.from === null ? 'Text not recorded' : `Text recorded from ${proofShort(PB.from)}, ${proofTime(PB.from)}`;
@@ -834,22 +855,17 @@ function pbMount() {
   PB.side = h(
     'aside',
     { class: 'pf-share pb-side' },
-    h('div', { class: 'pf-head' }, h('h3', { text: 'Not typed' }), PB.rows.length ? h('span', { class: 'pb-total', text: String(PB.rows.length) }) : null, h('button', { type: 'button', class: 'round pf-close', title: 'Back (Esc)', html: icon('close', 16), onclick: () => pbClose() })),
+    h('div', { class: 'pf-head' }, h('h3', {}, 'Not typed', PB.rows.length ? h('span', { class: 'pb-total', text: String(PB.rows.length) }) : null), h('button', { type: 'button', class: 'round pf-close', title: 'Back (Esc)', html: icon('close', 16), onclick: () => pbClose() })),
     PB.listEl,
   );
   PB.root = h('section', { class: 'pb pb-enter' }, PB.view, deck);
-  [PB.root, PB.side].forEach((node) =>
-    node.addEventListener('click', (event) => {
-      const button = event.target.closest('button');
-      if (button) button.blur();
-    }),
-  );
   PB.view.addEventListener(
     'wheel',
     (event) => {
       event.preventDefault();
       PB.syTo = pbClamp(PB.syTo + event.deltaY / (PB.zoom || 1), 0, Math.max(0, (PB.sheetH || 0) + 64 - (PB.viewH || 0)));
       PB.free = performance.now() + 2600;
+      pbWake();
     },
     { passive: false },
   );
@@ -882,13 +898,18 @@ function pbSwap(show) {
   });
 }
 
-async function pbOpen() {
+async function pbOpen(at) {
   if (PB.root || PB.busy || !PROOF.root || !PROOF.data) return;
   PB.busy = true;
   const story = await api('/api/record_story').catch(() => null);
   PB.busy = false;
   if (!story || !PROOF.root || PB.root) return;
   pbBuild(story, PROOF.data);
+  if (Number.isFinite(at)) {
+    PB.T = pbClamp(at, PB.axis.start, PB.axis.end);
+    PB.x = PB.axis.x(PB.T);
+    PB.u = PB.tape.u(PB.T);
+  }
   pbMount();
   pbSwap(false);
   PROOF.root.classList.add('pb-on');
@@ -907,18 +928,19 @@ async function pbOpen() {
   PB.watch = new ResizeObserver(() => pbLayout());
   PB.watch.observe(PB.view);
   PB.watch.observe(PB.track);
-  PB.last = performance.now();
-  PB.raf = requestAnimationFrame(pbFrame);
+  PB.raf = 0;
+  pbWake();
   clearTimeout(PB.timer);
   PB.timer = setTimeout(() => {
     if (!PB.root) return;
     PB.root.classList.remove('pb-enter');
-    if (!PB.seek && !PB.scrub && PB.T <= PB.axis.start) pbPlay(true);
+    if (!PB.seek && !PB.scrub && PB.T < PB.axis.end - 1) pbPlay(true);
   }, 620);
 }
 
 function pbDrop() {
   cancelAnimationFrame(PB.raf);
+  PB.raf = 0;
   clearTimeout(PB.timer);
   if (PB.watch) PB.watch.disconnect();
   PB.watch = null;
@@ -956,6 +978,8 @@ function pbClose() {
 
 function pbKeys(event) {
   if (!PB.root || event.ctrlKey || event.metaKey || event.altKey) return false;
+  const focus = document.activeElement;
+  if ((event.key === ' ' || event.key === 'Enter') && focus && focus.matches('button, a, input, select, textarea')) return false;
   const runs = {
     ' ': () => pbPlay(!PB.playing),
     ArrowLeft: () => pbStep(-1),
@@ -968,7 +992,6 @@ function pbKeys(event) {
   if (!run) return false;
   event.preventDefault();
   event.stopPropagation();
-  if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
   if (!event.repeat || event.key.startsWith('Arrow')) run();
   return true;
 }

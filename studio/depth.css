@@ -7,54 +7,14 @@ body {
   color: var(--text);
 }
 
-#scroll,
-#start,
-.cvs-stage {
-  background-color: var(--mat);
-  background-image:
-    radial-gradient(120% 90% at 50% 0%, transparent 55%, rgb(var(--shadow) / 0.14) 100%),
-    radial-gradient(1100px 520px at 28% -8%, rgb(255 255 255 / 0.32), transparent 62%),
-    linear-gradient(var(--mat-major) 1px, transparent 1px),
-    linear-gradient(90deg, var(--mat-major) 1px, transparent 1px),
-    linear-gradient(var(--mat-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
-  background-position: 0 0, 0 0, -1px -1px, -1px -1px, -1px -1px, -1px -1px;
-  background-attachment: fixed, fixed, local, local, local, local;
-}
-
-#start {
-  background-attachment: fixed, fixed, scroll, scroll, scroll, scroll;
-}
-
-#scroll::before,
-#start::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background-image: var(--grain);
-  opacity: var(--grain-a, 0.07);
-  mix-blend-mode: multiply;
-  z-index: 0;
-}
-
 #pages,
 #start .hero {
   position: relative;
   z-index: 1;
 }
 
-#bar,
 #panel,
-#dock,
-#statusPill,
-.menu,
 #palette,
-#appearance,
-#outline,
-#issueList,
-.cmd-box,
 .chip-pop {
   background-color: var(--surface);
   background-image: linear-gradient(180deg, var(--surface-hi), transparent 46px);
@@ -66,33 +26,16 @@ body {
     0 28px 56px -28px rgb(var(--shadow) / 0.42);
 }
 
-#bar {
-  border-width: 0 0 1px;
-  box-shadow: inset 0 -1px 0 var(--hi-line), 0 8px 22px -14px rgb(var(--shadow) / 0.35);
+.menu,
+#appearance,
+#outline,
+.cmd-box {
+  background-color: var(--surface);
+  background-image: none;
+  border: 0;
+  box-shadow: 0 0 0 1px var(--edge), var(--float-shadow);
 }
 
-#dock,
-#statusPill {
-  box-shadow:
-    inset 0 1px 0 var(--hi-line),
-    0 1px 1px rgb(var(--shadow) / 0.08),
-    0 14px 30px -12px rgb(var(--shadow) / 0.4);
-}
-
-.pill.soft {
-  background: linear-gradient(180deg, var(--surface), var(--panel));
-  border: 1px solid var(--edge);
-  box-shadow: inset 0 1px 0 var(--hi-line), 0 1px 2px rgb(var(--shadow) / 0.08);
-  color: var(--text);
-}
-
-.pill.soft:hover {
-  background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--panel) 80%, var(--line)));
-  box-shadow: inset 0 1px 0 var(--hi-line), 0 4px 10px -4px rgb(var(--shadow) / 0.22);
-  translate: 0 -1px;
-}
-
-.pill.ghost,
 .drop,
 .field input,
 .stepper,
@@ -315,25 +258,11 @@ body {
   width: 380px;
 }
 
-#start::before {
-  position: absolute;
-}
-
-[data-theme='ocean'] .hero-brand .word::before {
-  background: rgb(238 205 86);
-  opacity: 1;
-}
-
 [data-theme='ink'] .hero-brand .word::before {
   background: rgb(255 126 158 / 0.6);
 }
 
-#bar,
 #panel,
-.menu,
-#palette,
-#appearance,
-#outline,
-.cmd-box {
+#palette {
   background-image: linear-gradient(180deg, var(--surface-hi), transparent 46px), var(--grain-faint);
 }

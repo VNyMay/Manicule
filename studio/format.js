@@ -90,16 +90,25 @@ function wrapMarks(ta, mark) {
   commitField(ta, `${text.slice(0, start)}${mark}${text.slice(start, end)}${mark}${text.slice(end)}`, 0, 0, start + size, end + size);
 }
 
-function insideMath(text, at) {
+function mathOpenAt(text, at) {
   const lineStart = text.lastIndexOf('\n', at - 1) + 1;
-  const before = text.slice(lineStart, at).replace(/\\\$/g, '');
+  const lineEnd = text.indexOf('\n', at);
+  const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd).replace(/\\[\s\S]/g, '##');
+  const spot = at - lineStart;
+  let before = line.slice(0, spot);
+  for (const span of line.matchAll(/\$(?=[^\s$])[^$]+?(?<=\S)\$(?!\d)/g)) {
+    const end = span.index + span[0].length;
+    if (span.index < spot && spot < end) return true;
+    if (end <= spot) before = before.slice(0, span.index) + '#'.repeat(span[0].length) + before.slice(end);
+  }
+  before = before.replace(/(^|[\s([{"'\u2018\u201c\u2013\u2014/-])\$(?=\d)/g, '$1#');
   return ((before.match(/\$/g) || []).length % 2) === 1;
 }
 
 function insertMath(ta, snippet) {
   const text = ta.value;
   const [start, end] = [ta.selectionStart, ta.selectionEnd];
-  if (insideMath(text, start)) {
+  if (mathOpenAt(text, start)) {
     return commitField(ta, text.slice(0, start) + snippet + text.slice(end), 0, 0, start + snippet.length, start + snippet.length);
   }
   const body = text.slice(start, end) || snippet;

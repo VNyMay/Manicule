@@ -446,7 +446,7 @@ function dataGrid(lines, onChange) {
     for (let c = 0; c < width; c += 1) {
       table.append(h('button', {
         type: 'button',
-        class: 'cut',
+        class: 'round small danger cut',
         html: icon('close', 11),
         title: 'Remove column',
         disabled: width < 2,
@@ -471,7 +471,7 @@ function dataGrid(lines, onChange) {
       });
       table.append(h('button', {
         type: 'button',
-        class: 'cut',
+        class: 'round small danger cut',
         html: icon('close', 11),
         title: 'Remove row',
         disabled: grid.rows.length < 2,
@@ -510,6 +510,7 @@ function tagPicker(value, choices, onChange, label = 'Add place') {
     box.append(
       h('span', { class: 'tag' }, h('span', { text: item.charAt(0).toUpperCase() + item.slice(1) }), h('button', {
         type: 'button',
+        class: 'round small danger',
         html: icon('close', 11),
         title: 'Remove',
         onclick: () => {
@@ -619,7 +620,7 @@ function layoutSection(model, kind, range) {
   refreshLayout();
   chips = h('div', { class: 'chips' }, WIDTH_CHIPS.map((value) => h('button', {
     type: 'button',
-    class: 'chip',
+    class: 'pill soft small chip',
     'data-value': value,
     text: `${value}%`,
     title: `${value}%`,

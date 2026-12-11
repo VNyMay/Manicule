@@ -1,42 +1,42 @@
 {
-  "version": "3.2.1",
-  "name": "Obelus",
+  "version": "4.0.0",
+  "name": "Dinkus",
   "items": [
     [
-      "For everyone",
-      "Say what you write for and get starters that fit. New: Research Paper, Letter and Worksheet."
+      "A new look",
+      "Every screen redrawn around the page, with one style of button throughout."
     ],
     [
-      "Questions",
-      "Build worksheets, quizzes and exam papers with marks, answer lines and an answer key."
+      "Over 400 things to insert",
+      "Charts, diagrams, maths, science, planning, worksheets, code and more, all drawn for print."
     ],
     [
-      "Playback",
-      "Watch a document being written in Proof, with every paste marked."
+      "A new Insert menu",
+      "Gallery, side sheet or dropdown. Pick the layout from the corner of the menu, then search, star and drag."
     ],
     [
-      "Word files open properly",
-      "Lists, numbering, tables, equations, notes and colours come through."
+      "Spelling",
+      "British or American spelling, with suggestions when you right-click a word."
     ],
     [
-      "Covers and contents that match",
-      "The contents page follows your headings, and covers fit long titles."
+      "Sideways pages",
+      "Turn part of a document landscape for wide tables and figures."
     ],
     [
-      "Symbols as you type",
-      "Type -> or 1/2 and get the real symbol. Pick any text or highlight colour."
+      "Free pictures",
+      "Search for free pictures and add them with their credit."
     ],
     [
-      "Lighter on your computer",
-      "Less work on every key, and effects adjust to the machine."
+      "Timestamps",
+      "Proof can add an independent time stamp to your writing record. Switch it off in Settings."
     ],
     [
-      "A real sample",
-      "The sample is now a NASA feature on the carbon cycle, set in Manicule."
+      "Better Word files",
+      "Text blocks and tables stay real text when you export to Word."
     ],
     [
       "Fixes",
-      "Contents links work in PDFs with footnotes, and Home always shows Open a file."
+      "Arrow keys leave a table, long menus fit small screens, and the caret stays in view."
     ]
   ]
 }

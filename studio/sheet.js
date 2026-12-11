@@ -1,5 +1,7 @@
 const SHEET = { root: null, grid: null, range: null, anchor: null, picked: new Set(), active: null, timer: 0 };
 
+if (typeof ICON_SET !== 'undefined' && !ICON_SET.eraser) ICON_SET.eraser = '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /> <path d="M22 21H7" /> <path d="m5 11 9 9" />';
+
 function sheetMode(range) {
   if (!range || !S.panel || S.panel.range !== range || rowGet(S.panel.model, 'src')) return null;
   if (['table', 'pipetable'].includes(range.kind)) return 'over';
@@ -329,7 +331,8 @@ function sheetKeys(event) {
 
 function sheetBar(mode) {
   const tool = (html, title, action, extra = '') => {
-    const button = h('button', { type: 'button', class: `fmt-btn ${extra}`.trim(), html, title });
+    const shape = /\b(shape|sheet-grid)\b/.test(extra) ? 'pill quiet small' : 'round small square';
+    const button = h('button', { type: 'button', class: `${shape} fmt-btn ${extra}`.trim(), html, title, 'aria-label': title });
     button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('click', action);
     return button;
@@ -350,15 +353,15 @@ function sheetBar(mode) {
     if (event.target.tagName !== 'INPUT') event.preventDefault();
   }));
   const shape = [
-    tool('<span class="shape">+ Row ↑</span>', 'Insert row above', () => changeShape('rowAbove')),
-    tool('<span class="shape">+ Row ↓</span>', 'Insert row below', () => changeShape('rowBelow')),
-    tool('<span class="shape">+ Col ←</span>', 'Insert column left', () => changeShape('colLeft')),
-    tool('<span class="shape">+ Col →</span>', 'Insert column right', () => changeShape('colRight')),
+    tool('<span>Row above</span>', 'Insert row above', () => changeShape('rowAbove'), 'shape'),
+    tool('<span>Row below</span>', 'Insert row below', () => changeShape('rowBelow'), 'shape'),
+    tool('<span>Column left</span>', 'Insert column left', () => changeShape('colLeft'), 'shape'),
+    tool('<span>Column right</span>', 'Insert column right', () => changeShape('colRight'), 'shape'),
     sep(),
-    tool('<span class="shape">− Row</span>', 'Delete rows', () => changeShape('delRows'), 'danger'),
-    tool('<span class="shape">− Col</span>', 'Delete columns', () => changeShape('delCols'), 'danger'),
+    tool('<span>Delete rows</span>', 'Delete rows', () => changeShape('delRows'), 'shape danger'),
+    tool('<span>Delete columns</span>', 'Delete columns', () => changeShape('delCols'), 'shape danger'),
   ];
-  const grid = tool('<span class="shape">Rows &amp; columns</span><span class="shape-chev">▾</span>', 'Add or delete rows and columns, merge cells', () => showMenu(grid, [
+  const grid = tool(`<span>Rows and columns</span>${icon('chevron', 14)}`, 'Add or delete rows and columns, merge cells', () => showMenu(grid, [
     { value: 'rowAbove', label: 'Insert row above' },
     { value: 'rowBelow', label: 'Insert row below' },
     { value: 'colLeft', label: 'Insert column left' },
@@ -371,7 +374,7 @@ function sheetBar(mode) {
     if (value === 'merge') mergeCells();
     else if (value === 'unmerge') unmergeCells();
     else changeShape(value);
-  }));
+  }), 'sheet-grid');
   if (mode === 'below') return h('div', { class: 'fmtbar sheet-bar' }, h('span', { class: 'sheet-name', text: 'Chart data' }), sep(), ...shape);
   return h(
     'div',
@@ -390,9 +393,8 @@ function sheetBar(mode) {
     tool(icon('alignCenter', 16), 'Centre column', () => alignColumns('center')),
     tool(icon('alignRight', 16), 'Align column right', () => alignColumns('right')),
     sep(),
-    sep(),
     grid,
-    tool(icon('close', 14), 'Clear formatting', () => restyle({ key: 'size', value: '', clear: true })),
+    tool(icon('eraser', 16), 'Clear formatting', () => restyle({ key: 'size', value: '', clear: true })),
   );
 }
 

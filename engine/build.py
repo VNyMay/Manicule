@@ -22,10 +22,20 @@ KATEX_FONT = MODULES / "katex" / "dist" / "fonts" / "KaTeX_Main-Regular.ttf"
 MONO = MODULES / "@fontsource" / "jetbrains-mono" / "files"
 RELATION = re.compile(r"=|\\(?:lt|gt|geq|leq|neq|approx|in|to)\b")
 PAPERS = {"a4": (210, 297), "a5": (148, 210), "letter": (215.9, 279.4), "legal": (215.9, 355.6)}
+
+
+def paper_size(cfg):
+    width, height = PAPERS.get(str(cfg.get("paper", "a4")).strip().lower(), PAPERS["a4"])
+    if str(cfg.get("orientation", "")).strip().lower() == "landscape":
+        return height, width
+    return width, height
+
+
 BAND = re.compile(r'<div class="fnb" data-b="(\d+)" data-n="([\d ]+)"( data-tail)?></div>')
 NOTE_PAGES = re.compile(r'<section class="fnm">[\s\S]*?</section>')
 WORD_RX = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|[^\W_][\w\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed’'.\-]*")
 NOTE_KEY = re.compile(r"FN\d+")
+FRONT_KEYS = {"contents", "list-of-figures", "list-of-tables"}
 BAND_BLUE, NOTE_BLUE = 254 / 255, 253 / 255
 BAND_GAP = 6.0
 OFF = {"no", "off", "false"}
@@ -81,7 +91,7 @@ HEADING_TAG = re.compile(r"<h([1-3])\b([^>]*)>([\s\S]*?)</h\1>")
 
 
 def section_words(src):
-    found = [match for match in HEADING_TAG.finditer(src) if re.search(r'\sid="(?!contents")[^"]+"', match.group(2))]
+    found = [match for match in HEADING_TAG.finditer(src) if re.search(r'\sid="(?!contents"|list-of-figures"|list-of-tables")[^"]+"', match.group(2))]
     stop_all = src.find("</body>")
     stop_all = len(src) if stop_all < 0 else stop_all
     out = []
@@ -188,7 +198,7 @@ def settings_css(cfg, font):
         except ValueError:
             return float(default)
 
-    paper = PAPERS.get(cfg.get("paper", "a4").lower(), PAPERS["a4"])
+    paper = paper_size(cfg)
     margin = number("margins", 25)
     # The design is drawn for 12 pt text and scales as a whole with `font-size` (11 by default), so headings,
     # captions, tables, code and spacing keep their proportions. Sizes given explicitly (caption-size, ...) are final pt.
@@ -631,6 +641,9 @@ PAGE_MEMO = {}
 
 
 def paginate(src, work, page, raw, cfg, probe=True, memo=None):
+    from lib.halos import settle
+
+    src = settle(src)
     expanded, pages_file = work / "essay.html", work / "pages.json"
     bands = band_list(src)
     text, pages = src, {}
@@ -690,7 +703,7 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
 def section_list(src, pages):
     found = []
     for match in re.finditer(r'<h1 id="([^"]+)"[^>]*>([\s\S]*?)</h1>', src):
-        if match.group(1) in pages and match.group(1) != "contents":
+        if match.group(1) in pages and match.group(1) not in FRONT_KEYS:
             text = re.sub(r'<span class="num"[^>]*>[^<]*</span>|<[^>]+>', "", match.group(2))
             found.append((pages[match.group(1)] - 1, html.unescape(text).strip()))
     return sorted(found)
@@ -780,7 +793,7 @@ def plan_labels(plan):
 def body_start(pages):
     body = [
         number for key, number in pages.items()
-        if key != "contents" and not key.startswith(("fig-", "tbl-", "@")) and not re.fullmatch(r"B\d+", key)
+        if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-", "@")) and not re.fullmatch(r"B\d+", key)
     ]
     return min(body) - 1 if body else 0
 
@@ -901,7 +914,7 @@ def date_text(cfg):
 
 def number_pages(
     pdf, output, first, font_file, title, numbered=True, continuous=False, cover=True,
-    cfg=None, sections=(), fast=False, rules=None,
+    cfg=None, sections=(), fast=False, rules=None, marks=None,
 ):
     import pymupdf
 
@@ -936,9 +949,14 @@ def number_pages(
             if numbered and not footer:
                 shown = fill_tokens(pattern, {"n": plan[i]["text"], "pages": values["pages"]})
                 stamp(page, shown, "centre", bottom, margin, font, font_file, 10.5, (0.27, 0.27, 0.27))
-        if cfg.get("watermark", "").strip():
-            for page in doc:
-                watermark(page, cfg["watermark"].strip(), font, font_file)
+        stamps = sorted((marks[key] - 1, text) for key, text in json.loads(cfg.get("@watermarks") or "{}").items() if marks and key in marks)
+        for index, page in enumerate(doc):
+            text = cfg.get("watermark", "").strip()
+            for start, own in stamps:
+                if start <= index:
+                    text = own
+            if text:
+                watermark(page, text, font, font_file)
         doc.set_page_labels(plan_labels(plan))
         doc.set_metadata({"title": title, "author": "", "creator": "", "producer": ""})
         if fast:
@@ -1023,7 +1041,7 @@ def build(essay, output=None, check=False, keep=False):
         pages, raw = paginate(src, work, page, raw, cfg)
         if keep:
             shutil.copy(page, essay.with_name(f"{essay.stem}.built.html"))
-        body = [number for key, number in pages.items() if key != "contents" and not key.startswith(("fig-", "tbl-"))]
+        body = [number for key, number in pages.items() if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-"))]
         first = min(body) - 1 if body else 0
         font_file = KATEX_FONT if latex else (fonts.find_system(font) or KATEX_FONT)
         numbered = cfg.get("page-numbers", "yes").lower() not in OFF
@@ -1031,7 +1049,7 @@ def build(essay, output=None, check=False, keep=False):
         has_cover = cfg.get("cover", "yes").lower() not in OFF
         count = number_pages(
             raw, output, first, font_file, title, numbered, continuous, has_cover,
-            cfg, section_list(src, pages), rules=numbering_rules(pages),
+            cfg, section_list(src, pages), rules=numbering_rules(pages), marks=pages,
         )
         stamp_overlays(src, pages, output, work)
         if essay.suffix.lower() not in {".html", ".htm"} and cfg.get("embed-project", "yes").lower() not in OFF:
@@ -1251,7 +1269,7 @@ def studio_build(essay, source, output):
             cfg = compiler.cfg
             pages, raw = paginate(src, work, printable, raw, cfg, needs_pages, str(essay))
             pages = {k: v for k, v in pages.items() if not re.fullmatch(r"B\d+", k)}
-            body_pages = [n for key, n in pages.items() if key != "contents" and not key.startswith(("fig-", "tbl-"))]
+            body_pages = [n for key, n in pages.items() if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-"))]
             has_cover = cfg.get("cover", "yes").lower() not in OFF
             first = (min(body_pages) - 1 if body_pages else 0) if needs_pages else (1 if has_cover else 0)
             font_file = KATEX_FONT if latex else (fonts.find_system(font) or KATEX_FONT)
@@ -1259,7 +1277,7 @@ def studio_build(essay, source, output):
             continuous = cfg.get("page-numbering", "body").lower() == "continuous"
             count = number_pages(
                 raw, output, first, font_file, title, numbered, continuous, has_cover,
-                cfg, section_list(src, pages), True, rules=numbering_rules(pages),
+                cfg, section_list(src, pages), True, rules=numbering_rules(pages), marks=pages,
             )
             sizes, regions = studio_regions(output, margin_of(cfg))
         finally:

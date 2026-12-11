@@ -6,10 +6,24 @@ const FLOW_STYLES = [
   { value: 'quote', label: 'Quote' },
 ];
 
+function flowPress(node, run) {
+  node.addEventListener('mousedown', (event) => {
+    if (event.button) return;
+    event.preventDefault();
+    run(event);
+  });
+  node.addEventListener('click', (event) => {
+    if (event.detail || event.pointerType === 'mouse' || event.pointerType === 'pen' || event.pointerType === 'touch') return;
+    event.preventDefault();
+    run(event);
+  });
+  return node;
+}
+
 function flowToolbar() {
   const bar = h('div', { id: 'fbar', hidden: true });
   const btn = (name, title, run, extra = '') => {
-    const b = h('button', { type: 'button', class: `fbtn ${extra}`, html: icon(name, 17), title });
+    const b = h('button', { type: 'button', class: `fbtn round small square ${extra}`, html: icon(name, 17), title });
     b.addEventListener('mousedown', (event) => {
       event.preventDefault();
       run(b);
@@ -18,7 +32,7 @@ function flowToolbar() {
     return b;
   };
   const sep = () => h('span', { class: 'fsep' });
-  const style = h('button', { type: 'button', class: 'fpick style', title: 'Text style' });
+  const style = h('button', { type: 'button', class: 'fpick style pill small', title: 'Text style' });
   style.addEventListener('mousedown', (event) => {
     event.preventDefault();
     const items = FLOW_STYLES.map((item) => ({ label: item.label, cls: `st-${item.value}`, on: flowBlockType() === item.value, run: () => flowSetBlock(item.value) }));
@@ -29,7 +43,7 @@ function flowToolbar() {
   });
   const size = numberBox({
     className: 'fpick size',
-    title: 'Size: type any number, or use the arrow',
+    title: 'Font size',
     choices: [{ value: '', label: 'Default' }, ...FLOW_SIZES],
     min: 4,
     max: 200,
@@ -38,13 +52,13 @@ function flowToolbar() {
   });
   size.addEventListener('mousedown', () => flowPopClose());
   size.addEventListener('numbox-done', () => FLOW.editor && FLOW.editor.commands.focus());
-  const font = h('button', { type: 'button', class: 'fpick font', title: 'Font' });
+  const font = h('button', { type: 'button', class: 'fpick font pill small', title: 'Font' });
   font.addEventListener('mousedown', (event) => {
     event.preventDefault();
     flowFontMenu(font);
   });
   const chain = (fn) => () => fn(FLOW.editor.chain().focus()).run();
-  const fx = h('button', { type: 'button', class: 'fbtn fx', title: 'More text styles: colour, highlight, strikethrough, superscript', html: '<span class="fx-a">Aa</span><span class="fx-bar"></span>' });
+  const fx = h('button', { type: 'button', class: 'fbtn fx round small square', title: 'More text styles: colour, highlight, strikethrough, superscript', html: '<span class="fx-a">Aa</span><span class="fx-bar"></span>' });
   fx.dataset.cmd = 'fx';
   fx.addEventListener('mousedown', (event) => {
     event.preventDefault();
@@ -56,7 +70,7 @@ function flowToolbar() {
     ['right', 'alignRight', 'Right', 'Ctrl+Shift+R'],
     ['justify', 'alignJustify', 'Justify', 'Ctrl+Shift+J'],
   ].map(([value, name, label, keys]) => ({ label, icon: name, hint: keys, on: flowCurrentAlign() === value, run: () => flowAlign(value) }))), 'align');
-  const add = h('button', { type: 'button', class: 'fpick addmenu', title: 'Add anything: maths, citation, footnote, table, chart, image...', html: `${icon('plus', 16)}<span>Add</span>${icon('chevron', 14)}` });
+  const add = h('button', { type: 'button', class: 'fpick addmenu pill solid small', title: 'Insert', html: `${icon('plus', 16)}<span>Insert</span>` });
   add.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'ArrowDown') return;
     event.preventDefault();
@@ -121,9 +135,8 @@ function flowFxMenu(anchor) {
   const editor = FLOW.editor;
   const box = h('div', { class: 'fmenu fxmenu' });
   const toggle = (name, label, active, run) => {
-    const b = h('button', { type: 'button', class: `fx-toggle${active ? ' on' : ''}`, html: `${icon(name, 16)}<span>${label}</span>` });
-    b.addEventListener('mousedown', (event) => {
-      event.preventDefault();
+    const b = h('button', { type: 'button', class: `fx-toggle pill soft small${active ? ' on' : ''}`, html: `${icon(name, 16)}<span>${label}</span>` });
+    flowPress(b, () => {
       run();
       flowPopClose();
       flowPaintBar();
@@ -133,8 +146,7 @@ function flowFxMenu(anchor) {
   const swatches = (key, list) => {
     const row = h('div', { class: 'fx-swatches' });
     const none = h('button', { type: 'button', class: 'swatch none', title: 'None' });
-    none.addEventListener('mousedown', (event) => {
-      event.preventDefault();
+    flowPress(none, () => {
       flowPopClose();
       flowSetFmt(key, '');
       if (key === 'bg') flowSetFmt('highlight', '');
@@ -143,8 +155,7 @@ function flowFxMenu(anchor) {
     [...list, ...(typeof floatbarOwn === 'function' ? floatbarOwn(key) : [])].forEach((value) => {
       const swatch = h('button', { type: 'button', class: 'swatch', title: value });
       swatch.style.background = value;
-      swatch.addEventListener('mousedown', (event) => {
-        event.preventDefault();
+      flowPress(swatch, () => {
         flowPopClose();
         flowSetFmt(key, value);
       });
@@ -292,6 +303,7 @@ function flowPlacePop(node, anchor) {
   FLOW.pop = node;
   FLOW.popAnchor = anchor;
   anchor.classList && anchor.classList.add('popped');
+  popState(anchor, true);
   reveal(node);
   if (typeof menuMotion === 'function') menuMotion(node);
   menuGrow(node, anchor, MENU_ROWS, !node.classList.contains('fpalette'));
@@ -308,6 +320,7 @@ function flowPopClose() {
   if (typeof CSS !== 'undefined' && CSS.highlights) CSS.highlights.delete('flow-pick');
   document.removeEventListener('mousedown', flowPopOutside, true);
   if (FLOW.popAnchor && FLOW.popAnchor.classList) FLOW.popAnchor.classList.remove('popped');
+  popState(FLOW.popAnchor, false);
   FLOW.popAnchor = null;
   if (FLOW.pop) {
     const node = FLOW.pop;
@@ -328,8 +341,7 @@ function flowColorMenu(anchor, key) {
   const list = key === 'color' ? FLOW_COLORS : FLOW_MARKS;
   const box = h('div', { class: 'fmenu swatches' });
   const none = h('button', { type: 'button', class: 'swatch none', title: key === 'color' ? 'Default' : 'None' });
-  none.addEventListener('mousedown', (event) => {
-    event.preventDefault();
+  flowPress(none, () => {
     flowPopClose();
     flowSetFmt(key, '');
     if (key === 'bg') flowSetFmt('highlight', '');
@@ -338,8 +350,7 @@ function flowColorMenu(anchor, key) {
   list.forEach((value) => {
     const swatch = h('button', { type: 'button', class: 'swatch', title: value });
     swatch.style.background = value;
-    swatch.addEventListener('mousedown', (event) => {
-      event.preventDefault();
+    flowPress(swatch, () => {
       flowPopClose();
       flowSetFmt(key, value);
     });
@@ -385,16 +396,12 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
   };
   input.addEventListener('keydown', keys);
   const row = h('div', { class: 'fpop-row' }, input);
-  const ok = h('button', { type: 'button', class: 'fpop-ok', html: icon('check', 16), title: 'Done' });
-  ok.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    done();
-  });
+  const ok = h('button', { type: 'button', class: 'fpop-ok round solid', html: icon('check', 16), title: 'Done' });
+  flowPress(ok, done);
   row.append(ok);
   if (onRemove) {
-    const drop = h('button', { type: 'button', class: 'fpop-ok drop', html: icon('trash', 15), title: 'Remove' });
-    drop.addEventListener('mousedown', (event) => {
-      event.preventDefault();
+    const drop = h('button', { type: 'button', class: 'fpop-ok drop round danger', html: icon('trash', 15), title: 'Remove' });
+    flowPress(drop, () => {
       flowPopClose();
       onRemove();
     });
@@ -538,6 +545,12 @@ function flowPickList(anchor, items, { empty, onPick, onRemove = null, extra = n
     }));
     FLOW.pickTerm = input.value.trim();
     if (!shown.length) list.append(h('div', { class: 'fempty', text: items.length && term ? 'Nothing matches' : empty }));
+    const on = list.children[index];
+    if (on && on.classList.contains('frow') && list.scrollHeight > list.clientHeight) {
+      const top = on.offsetTop - list.offsetTop;
+      if (top < list.scrollTop) list.scrollTop = top;
+      else if (top + on.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + on.offsetHeight - list.clientHeight;
+    }
   };
   input.addEventListener('input', () => {
     index = 0;
@@ -569,9 +582,8 @@ function flowPickList(anchor, items, { empty, onPick, onRemove = null, extra = n
     const foot = h('div', { class: 'fpop-foot' });
     if (extra) foot.append(extra);
     if (onRemove) {
-      const drop = h('button', { type: 'button', class: 'pill ghost small', text: 'Remove' });
-      drop.addEventListener('mousedown', (event) => {
-        event.preventDefault();
+      const drop = h('button', { type: 'button', class: 'pill ghost small danger', text: 'Remove' });
+      flowPress(drop, () => {
         flowPopClose();
         onRemove();
       });
@@ -591,8 +603,7 @@ function flowCitePop(anchor, existing = null) {
   let extra = null;
   if (typeof openSourceLookup === 'function') {
     extra = h('button', { type: 'button', class: 'pill ghost small', html: `${icon('plus', 14)}<span>Add source</span>` });
-    extra.addEventListener('mousedown', (event) => {
-      event.preventDefault();
+    flowPress(extra, () => {
       flowPopClose();
       FLOW.keep = existing ? { from: existing.pos, to: existing.pos + 1 } : { from, to };
       const typed = String(FLOW.pickTerm || '').trim();

@@ -18,7 +18,7 @@ const FEEL_ITEMS = [
   '#modeSwitch .tk-mode',
   '#statusbar .pill',
   '#statusbar .round',
-  '#statusPill span[title]',
+  '#statusPill > button',
   '#dock .view-opt',
   '#dock .drop',
   '#dock button',
@@ -48,18 +48,16 @@ const FEEL_ITEMS = [
   '#shape .sh-format',
   '#shape .sh-go',
   '#shape .sh-seg button',
-  '#proof .pf-card',
-  '#proof .pf-big',
-  '#proof .pf-chip',
-  '#proof .pf-stat',
+  '#proof .pill',
+  '#proof .round',
+  '#proof .pf-row',
+  '#proof .pb-moment',
   '#gallery .g-close',
   '.fp-sheet :is(.fp-card:not(.renaming), .fp-place, .fp-crumb, .fp-nav, .pill)',
   '.stat-tile',
   '.stat-chip',
   '.news-item',
   '.hv-chip',
-  '.cvs .cvtool',
-  '.cvt',
   '#panel .card',
   '.page-tool',
   '.page-add',
@@ -71,7 +69,7 @@ const FEEL_LISTS = '.fmenu, .menu-list, .fpop-list, .cmd-list, .fpick-rows, .out
 
 const FEEL_EDGE = { list: null, vy: 0, movedAt: 0, zoneAt: 0, dwellRow: null, speed: 0, last: 0, raf: 0 };
 
-const FEEL_TILT = { '#think .tk-card': [2.5, 2], '#proof .pf-card': [2, 1.6] };
+const FEEL_TILT = { '#think .tk-card': [2.5, 2] };
 
 const FEEL_QUIET = '#pages, .ProseMirror, [contenteditable="true"], [contenteditable="plaintext-only"], input, textarea, select, .tk-editing';
 
@@ -172,7 +170,10 @@ function feelPlace(light, fresh = false) {
     return;
   }
   const { rect, scale } = feelScale(target);
-  light.el.style.clipPath = feelClip(target, rect);
+  if (fresh || FEEL.reclip || !light.clipped) {
+    light.el.style.clipPath = feelClip(target, rect);
+    light.clipped = true;
+  }
   const style = light.el.style;
   if (fresh) {
     style.borderRadius = feelRadius(target, scale);
@@ -219,7 +220,13 @@ function feelFrame() {
   Object.values(FEEL.lights)
     .flat()
     .forEach((light) => light.target && feelPlace(light));
+  FEEL.reclip = false;
   feelTilt(calm || FEEL.pressed ? null : item);
+}
+
+function feelReclip() {
+  FEEL.reclip = true;
+  feelQueue();
 }
 
 function feelQueue() {
@@ -296,7 +303,7 @@ function feelWatch(records) {
       if (node.matches('.menu, .fmenu, .fpop, .cmd-back')) requestAnimationFrame(() => feelFades(node));
     }),
   );
-  if (FEEL.item || FEEL.panel) feelQueue();
+  if (FEEL.item || FEEL.panel) feelReclip();
 }
 
 function feelFades(root) {
@@ -739,7 +746,7 @@ function feelPlaces() {
 function feelScrolled(event) {
   const list = event.target;
   if (list && list.nodeType === 1 && list.matches(FEEL_LISTS)) feelFade(list);
-  feelQueue();
+  feelReclip();
 }
 
 function feelInit() {
@@ -751,9 +758,10 @@ function feelInit() {
   window.addEventListener('scroll', feelScrolled, { passive: true, capture: true });
   window.addEventListener('wheel', (event) => feelStop(event.target.closest && event.target.closest(FEEL_LISTS)), { passive: true, capture: true });
   window.addEventListener('keydown', feelKey, { passive: true, capture: true });
-  window.addEventListener('wheel', feelQueue, { passive: true });
+  window.addEventListener('wheel', feelReclip, { passive: true });
+  window.addEventListener('resize', feelReclip, { passive: true });
   new MutationObserver(feelWatch).observe(document.body, { childList: true });
-  new MutationObserver((records) => (FEEL.item || FEEL.panel) && records.some((record) => record.target !== FEEL.tilted && !record.target.classList.contains('feel-light') && !record.target.classList.contains('menu-hl')) && feelQueue()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] });
+  new MutationObserver((records) => (FEEL.item || FEEL.panel) && records.some((record) => record.target !== FEEL.tilted && !record.target.classList.contains('feel-light') && !record.target.classList.contains('menu-hl')) && feelReclip()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', feelInit);

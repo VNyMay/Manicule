@@ -117,7 +117,7 @@ function moreSection(body, model, kind, shown) {
   content.hidden = !moreOpen;
   const head = h('button', {
     type: 'button',
-    class: `more-head${moreOpen ? ' open' : ''}`,
+    class: `list-row more-head${moreOpen ? ' open' : ''}`,
     html: `<span>More options</span>${icon('chevron', 16)}`,
     onclick: () => {
       moreOpen = !moreOpen;
@@ -235,7 +235,7 @@ function yPicker(model, header, xcol) {
     const on = picked.length ? picked.includes(name) : true;
     box.append(h('button', {
       type: 'button',
-      class: `chip${on ? ' on' : ''}`,
+      class: `pill soft small chip${on ? ' on' : ''}`,
       text: name,
       onclick: () => {
         let next = picked.length ? picked.slice() : names.slice();
@@ -320,7 +320,7 @@ function chartPanel(model, body, range) {
           row.value = value;
           commitPanel(700);
         }, 'sin(x)'),
-        h('button', { type: 'button', class: 'mini', html: icon('close', 13), title: 'Remove formula', onclick: () => {
+        h('button', { type: 'button', class: 'round small danger', html: icon('close', 13), title: 'Remove formula', onclick: () => {
           model.rows.splice(model.rows.indexOf(row), 1);
           commitPanel(250);
           renderPanel();
@@ -638,7 +638,7 @@ function layerFields(layer, ctx) {
             stops[index] = value;
             write();
           }, 'Place'),
-          h('button', { type: 'button', class: 'mini', html: icon('close', 13), title: 'Remove stop', disabled: stops.length < 3, onclick: () => {
+          h('button', { type: 'button', class: 'round small danger', html: icon('close', 13), title: 'Remove stop', disabled: stops.length < 3, onclick: () => {
             stops.splice(index, 1);
             write();
             again();
@@ -787,7 +787,7 @@ function layerCard(model, row, index) {
         again();
       },
     }),
-    h('button', { type: 'button', class: 'mini', html: icon('trash', 14), title: 'Remove layer', onclick: () => {
+    h('button', { type: 'button', class: 'round small danger', html: icon('trash', 14), title: 'Remove layer', onclick: () => {
       model.rows.splice(model.rows.indexOf(row), 1);
       commitPanel(250);
       again();

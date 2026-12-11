@@ -1,8 +1,6 @@
-const SRC = { root: null, view: null, onInsert: null, here: null, timer: 0, seq: 0, draft: null, pressed: 0, saving: false };
+const SRC = { root: null, view: null, onInsert: null, timer: 0, seq: 0, draft: null, pressed: 0, saving: false };
 
 const SRC_LIST = { open: null, fresh: '', grow: false, text: false, rid: null, filled: null };
-
-const SRC_MARK = '';
 
 const SRC_TYPES = [
   ['website', 'Website'],
@@ -267,20 +265,6 @@ function srcPanelSync() {
   renderPanel();
 }
 
-function sourceHere() {
-  const edit = S.edit;
-  if (!edit || !edit.rich || edit.cover || edit.prose || edit.list || typeof currentRange !== 'function' || typeof bodyMd !== 'function') return null;
-  const range = currentRange();
-  if (!range || !edit.ta.contains(range.endContainer)) return null;
-  const at = range.cloneRange();
-  at.collapse(false);
-  const mark = document.createTextNode(SRC_MARK);
-  at.insertNode(mark);
-  const text = `${edit.prefix}${bodyMd(edit.ta)}${edit.tail}`;
-  mark.remove();
-  return text.includes(SRC_MARK) ? { range: edit.range, text } : null;
-}
-
 function sourceTarget() {
   if (typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && typeof flowPutChip === 'function') {
     const { from, to } = FLOW.editor.state.selection;
@@ -293,22 +277,7 @@ function sourceTarget() {
       },
     };
   }
-  return { here: sourceHere() };
-}
-
-function srcSquash(text) {
-  return String(text).replace(/\s+/g, ' ').trim();
-}
-
-function citeAt(here, cite) {
-  if (!here) return false;
-  const plain = here.text.replace(SRC_MARK, '');
-  if (srcSquash(linesOf(here.range).join('\n')) !== srcSquash(plain)) return false;
-  const [before, after] = here.text.split(SRC_MARK);
-  const gap = before && !/[\s([{]$/.test(before) ? ' ' : '';
-  setRangeLines(here.range, `${before}${gap}${cite}${after}`.split('\n'));
-  schedule(120);
-  return true;
+  return {};
 }
 
 function srcEditing() {
@@ -492,7 +461,7 @@ function srcEntryWrite(body, item, fields) {
 }
 
 function srcAnimate(el, frames, options) {
-  if (!el || typeof el.animate !== 'function') return { finished: Promise.resolve(), cancel() {} };
+  if (!el || typeof el.animate !== 'function' || (typeof motionCalm === 'function' && motionCalm())) return { finished: Promise.resolve(), cancel() {} };
   return el.animate(frames, { easing: SRC_EASE, ...options });
 }
 
@@ -520,7 +489,7 @@ function srcDateInput(value, onInput, { year = false, label = '' } = {}) {
     input.addEventListener('input', () => onInput(input.value.trim()));
     return input;
   }
-  const input = h('input', { type: 'date', 'aria-label': label, 'data-year': 'always' });
+  const input = h('input', { type: 'date', 'aria-label': label, 'data-year': 'always', 'data-quick': 'past' });
   input.value = /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : '';
   input.classList.toggle('empty', !input.value);
   input.addEventListener('input', () => {
@@ -540,7 +509,7 @@ function srcPeopleView(st, slot, label, changed) {
   };
   const row = (person) => {
     const node = h('div', { class: 'srcf-person' });
-    const kind = h('button', { type: 'button', class: 'srcf-kind', tabindex: '-1' });
+    const kind = h('button', { type: 'button', class: 'round small srcf-kind', tabindex: '-1' });
     const paint = () => {
       const which = kindIcon(person);
       if (kind.dataset.kind === which) return;
@@ -572,7 +541,7 @@ function srcPeopleView(st, slot, label, changed) {
         drop(person, node, true);
       }
     });
-    const cut = h('button', { type: 'button', class: 'srcf-cut', tabindex: '-1', title: 'Remove', html: icon('close', 13), onclick: () => drop(person, node, false) });
+    const cut = h('button', { type: 'button', class: 'round small danger srcf-cut', tabindex: '-1', title: 'Remove', html: icon('close', 13), onclick: () => drop(person, node, false) });
     node.append(kind, input, cut);
     paint();
     return node;
@@ -609,7 +578,7 @@ function srcPeopleView(st, slot, label, changed) {
     node.querySelector('input').focus();
   };
   st.people[slot].forEach((person) => list.append(row(person)));
-  const more = h('button', { type: 'button', class: 'srcf-more', html: `${icon('plus', 13)}<span>${slot === 'editor' ? 'Editor' : label === 'Channel' ? 'Channel' : 'Author'}</span>`, onclick: () => add() });
+  const more = h('button', { type: 'button', class: 'pill quiet small srcf-more', html: `${icon('plus', 13)}<span>${slot === 'editor' ? 'Editor' : label === 'Channel' ? 'Channel' : 'Author'}</span>`, onclick: () => add() });
   box.append(h('label', { text: label }), list, more);
   return box;
 }
@@ -762,11 +731,21 @@ function srcPreviewBox() {
 async function srcFromPaste(text) {
   const query = String(text || '').trim();
   if (!query) return { error: 'Nothing to paste' };
+  if (navigator.onLine === false) return { error: 'You are offline' };
   try {
     return await api('/api/source_paste', { text: query.slice(0, 4000) });
   } catch (error) {
-    return { error: 'No connection' };
+    return { error: navigator.onLine === false ? 'You are offline' : 'No connection' };
   }
+}
+
+function srcByHand(text) {
+  const query = String(text || '').replace(/\s+/g, ' ').trim();
+  const doi = query.match(/\b10\.\d{4,9}\/\S+/);
+  if (doi) return { type: 'article', doi: doi[0].replace(/[.,;]$/, '') };
+  if (/^(https?:\/\/|www\.)\S+$/i.test(query)) return { type: 'website', url: /^www\./i.test(query) ? `https://${query}` : query };
+  if (/^(isbn[:\s]*)?[\d\s-]{10,17}[\dx]?$/i.test(query)) return { type: 'book' };
+  return { type: 'website', title: query.slice(0, 200) };
 }
 
 function srcPasteBar({ onFound, onStatus, placeholder = 'Paste a link, DOI or ISBN' }) {
@@ -777,17 +756,29 @@ function srcPasteBar({ onFound, onStatus, placeholder = 'Paste a link, DOI or IS
     if (busy || !String(text || '').trim()) return;
     busy = true;
     bar.classList.add('busy');
-    onStatus('');
+    bar.setAttribute('aria-busy', 'true');
+    onStatus('Looking up', { tone: 'busy' });
     const answer = await srcFromPaste(text);
     busy = false;
     bar.classList.remove('busy');
+    bar.removeAttribute('aria-busy');
     if (!bar.isConnected) return;
     if (!answer || answer.error || !answer.source) {
-      onStatus((answer && answer.error) || 'Not found');
+      onStatus((answer && answer.error) || 'Nothing found', {
+        action: {
+          label: 'Fill in by hand',
+          run: () => {
+            input.value = '';
+            onStatus('');
+            onFound(srcByHand(text));
+          },
+        },
+      });
       srcAnimate(bar, [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }], { duration: 360, easing: 'ease-out' });
       return;
     }
     input.value = '';
+    onStatus('');
     onFound(answer.source);
   };
   input.addEventListener('paste', (event) => {
@@ -807,15 +798,20 @@ function srcPasteBar({ onFound, onStatus, placeholder = 'Paste a link, DOI or IS
 }
 
 function srcStatusLine() {
-  const node = h('div', { class: 'srcs-status', hidden: 'hidden' });
-  const set = (text) => {
+  const node = h('div', { class: 'srcs-status', hidden: 'hidden', role: 'status' });
+  let seq = 0;
+  const set = (text, { tone = 'error', action = null } = {}) => {
+    const mine = ++seq;
     if (!text) {
-      if (!node.hidden) srcAnimate(node, [{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).finished.then(() => (node.hidden = true), () => {});
+      if (!node.hidden) srcAnimate(node, [{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).finished.then(() => mine === seq && (node.hidden = true), () => {});
       return;
     }
-    node.textContent = text;
+    const was = node.hidden ? '' : node.dataset.tone;
+    node.dataset.tone = tone;
+    node.replaceChildren(h('span', { class: 'srcs-status-text', text }));
+    if (action) node.append(h('button', { type: 'button', class: 'pill quiet small srcs-hand', text: action.label, onclick: action.run }));
     node.hidden = false;
-    srcAnimate(node, [{ opacity: 0, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'none' }], { duration: 220 });
+    if (was !== tone) srcAnimate(node, [{ opacity: 0, transform: 'translateY(-3px)' }, { opacity: 1, transform: 'none' }], { duration: 220 });
   };
   return { node, set };
 }
@@ -830,10 +826,10 @@ function srcFound(found) {
 function srcPanelFor(model) {
   const items = srcParse(model.body);
   const holder = h('div', { class: 'sec srcs' });
-  const count = h('span', { class: 'srcs-count', text: items.length ? String(items.length) : '' });
+  const count = h('span', { class: 'srcs-count', text: srcCountText(items.length) });
   const toggle = h('button', {
     type: 'button',
-    class: `rw-mode${SRC_LIST.text ? ' on' : ''}`,
+    class: `pill ghost small rw-mode${SRC_LIST.text ? ' on' : ''}`,
     title: SRC_LIST.text ? 'Edit as a list' : 'Edit as text',
     html: `${icon(SRC_LIST.text ? 'list' : 'code', 14)}<span>${SRC_LIST.text ? 'List' : 'Text'}</span>`,
     onclick: () => {
@@ -846,7 +842,7 @@ function srcPanelFor(model) {
       if (fresh && body) srcAnimate(fresh, [{ opacity: 0.4, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260 });
     },
   });
-  holder.append(h('div', { class: 'rw-head' }, h('div', { class: 'group-title' }, 'Your sources ', count), toggle));
+  holder.append(h('div', { class: 'rw-head' }, h('div', { class: 'group-title' }, count), toggle));
   if (SRC_LIST.text) {
     holder.append(bodyArea(model, { label: '', placeholder: '', mono: true, rows: 14 }));
     return holder;
@@ -889,7 +885,7 @@ function srcPanelFor(model) {
       if (card && grow) {
         const height = card.offsetHeight;
         card.style.overflow = 'hidden';
-        srcAnimate(card, [{ height: '0px', marginBottom: '0px' }, { height: `${height}px`, marginBottom: '8px' }], { duration: 380 }).finished.then(() => (card.style.overflow = ''), () => {});
+        srcAnimate(card, [{ height: '0px', opacity: 0 }, { height: `${height}px`, opacity: 1 }], { duration: 380 }).finished.then(() => (card.style.overflow = ''), () => {});
       }
       srcFlash(card, grow ? 120 : 0);
     });
@@ -900,6 +896,11 @@ function srcPanelFor(model) {
     requestAnimationFrame(() => srcGapLanded(list.querySelector(`.srcs-card[data-key="${CSS.escape(key)}"]`), height));
   }
   return holder;
+}
+
+function srcCountText(count) {
+  if (!count) return '';
+  return count === 1 ? '1 source' : `${count} sources`;
 }
 
 function srcFlash(card, delay = 0) {
@@ -965,7 +966,6 @@ function srcCardFace(fields) {
   const who = srcWho(fields.author || '');
   const where = inlinePlain(fields.container || fields.publisher || fields.school || '');
   return [
-    h('span', { class: 'srcs-type', html: icon(srcIconOf(fields.type), 17) }),
     h(
       'span',
       { class: 'srcs-main' },
@@ -980,8 +980,8 @@ function srcCardFace(fields) {
 function srcCard(model, item, list) {
   const fields = srcFieldsOf(item);
   const card = h('div', { class: 'srcs-card', 'data-key': item.key });
-  const face = h('div', { class: 'srcs-face', role: 'button', tabindex: '0', 'aria-label': 'Open' }, ...srcCardFace(fields));
-  const cut = h('button', { type: 'button', class: 'srcs-cut', title: 'Delete', html: icon('trash', 15) });
+  const face = h('div', { class: 'srcs-face', role: 'button', tabindex: '0', 'aria-label': `Open ${inlinePlain(fields.title) || 'source'}` }, ...srcCardFace(fields));
+  const cut = h('button', { type: 'button', class: 'round small danger srcs-cut', title: 'Delete', 'aria-label': 'Delete source', html: icon('trash', 15) });
   card.srcItem = item;
   card.append(face, srcGapView(item, card) || '', cut);
   const open = () => openSourcePeek(item.key, card);
@@ -1010,7 +1010,7 @@ function srcGapView(item, card) {
   const gaps = srcGapsOf(item.key);
   if (!gaps.length) return null;
   const box = h('div', { class: 'srcs-gap', 'data-gap': gaps.map((gap) => gap.label).join('|') });
-  const mark = h('button', { type: 'button', class: 'srcs-gap-mark', 'aria-expanded': 'false', html: '<i></i><span></span>' });
+  const mark = h('button', { type: 'button', class: 'pill soft warn small srcs-gap-mark', 'aria-expanded': 'false', html: '<span></span>' });
   mark.querySelector('span').textContent = srcGapText(gaps);
   mark.addEventListener('click', () => srcGapToggle(item, card, box, mark));
   box.append(mark);
@@ -1131,9 +1131,11 @@ function srcGapsSync() {
 }
 
 function srcDelete(model, key, card, list) {
-  const entry = srcParse(model.body).find((one) => one.key === key);
+  const parsed = srcParse(model.body);
+  const slot = parsed.findIndex((one) => one.key === key);
+  const entry = parsed[slot];
   if (!entry) return;
-  const before = model.body.slice();
+  const kept = model.body.slice(entry.from, entry.to);
   let from = entry.from;
   let to = entry.to;
   if (to < model.body.length && !model.body[to].trim()) to += 1;
@@ -1145,14 +1147,14 @@ function srcDelete(model, key, card, list) {
   card.style.pointerEvents = 'none';
   card.classList.add('leaving');
   srcAnimate(card, [
-    { height: `${height}px`, opacity: 1, transform: 'none', marginBottom: '8px' },
-    { height: `${height}px`, opacity: 0, transform: 'translateX(18px) scale(0.97)', marginBottom: '8px', offset: 0.45 },
-    { height: '0px', opacity: 0, transform: 'translateX(18px) scale(0.97)', marginBottom: '0px', paddingTop: '0px', paddingBottom: '0px' },
+    { height: `${height}px`, opacity: 1, transform: 'none' },
+    { height: `${height}px`, opacity: 0, transform: 'translateX(18px)', offset: 0.45 },
+    { height: '0px', opacity: 0, transform: 'translateX(18px)', paddingTop: '0px', paddingBottom: '0px' },
   ], { duration: 420 }).finished.then(() => {
     card.remove();
     const count = document.querySelector('#panel .srcs-count');
     const left = list.querySelectorAll('.srcs-card').length;
-    if (count) count.textContent = left ? String(left) : '';
+    if (count) count.textContent = srcCountText(left);
     if (!left && !list.querySelector('.srcs-empty')) {
       const empty = h('div', { class: 'srcs-empty', text: 'No sources yet' });
       list.append(empty);
@@ -1163,17 +1165,45 @@ function srcDelete(model, key, card, list) {
   toast(cited ? 'Source deleted. It is still cited in your document.' : 'Source deleted', false, [
     {
       label: 'Undo',
-      run: () => {
-        if (!S.panel || S.panel.model !== model) return;
-        model.body = before;
-        commitPanel(0);
-        if (typeof commitHistory === 'function') commitHistory();
-        SRC_LIST.fresh = key;
-        SRC_LIST.grow = true;
-        renderPanel();
-      },
+      run: () => srcRestore(key, kept, slot),
     },
   ]);
+}
+
+function srcInto(body, lines, slot) {
+  const items = srcParse(body);
+  let at = slot < items.length ? items[Math.max(0, slot)].from : body.length;
+  while (slot >= items.length && at > 0 && !body[at - 1].trim()) at -= 1;
+  const out = [...(at > 0 && body[at - 1].trim() ? [''] : []), ...lines, ...(at < body.length && body[at].trim() ? [''] : [])];
+  body.splice(at, 0, ...out);
+  return { at, count: out.length };
+}
+
+function srcRestore(key, kept, slot) {
+  if (srcFind(key)) return;
+  const panel = S.panel && S.panel.range && S.panel.range.kind === 'sources' && !S.panel.model.rows.some((row) => ['file', 'src', 'path'].includes(row.key)) ? S.panel : null;
+  if (panel) {
+    srcInto(panel.model.body, kept, slot);
+    commitPanel(0);
+    if (typeof commitHistory === 'function') commitHistory();
+    SRC_LIST.fresh = key;
+    SRC_LIST.grow = true;
+    renderPanel();
+    return;
+  }
+  const block = srcBlocks().filter((one) => !one.file).pop();
+  if (!block) {
+    addSource({ ...srcFieldsOf(srcParse(kept)[0]), key });
+    return;
+  }
+  const all = lines();
+  const body = all.slice(block.open + 1, block.close);
+  const { at, count } = srcInto(body, kept, slot);
+  all.splice(block.open + 1, block.close - block.open - 1, ...body);
+  S.source = all.join('\n');
+  srcShift(block.open + 1 + at, count);
+  if (typeof commitHistory === 'function') commitHistory();
+  schedule(150);
 }
 
 function srcPress(cite) {
@@ -1207,14 +1237,18 @@ async function srcSave(cite) {
   const fields = SRC.view.read();
   if (!srcClean(fields.title)) return;
   const onInsert = SRC.onInsert;
-  const here = SRC.here;
+  const root = SRC.root;
+  const button = root && (root.querySelector(`.src-foot .pill.${cite ? 'solid' : 'ghost'}[data-save]`) || root.querySelector('.src-foot .pill.solid[data-save]'));
   SRC.saving = true;
+  if (button) button.classList.add('busy');
   const shown = await srcPreview(fields).catch(() => null);
   SRC.saving = false;
+  if (button) button.classList.remove('busy');
+  if (!root || SRC.root !== root) return;
   const editing = srcEditing();
   closeSourceLookup(true);
   SRC.draft = null;
-  const { key, existed, replaced } = addSource(fields, here && here.range);
+  const { key, existed, replaced } = addSource(fields);
   if (!S.sources || !S.sources[key]) {
     const who = srcWho(fields.author).split(' ').pop() || String(fields.title || key).split(/\s+/).slice(0, 3).join(' ');
     S.sources = { ...(S.sources || {}), [key]: `${who} ${srcYear(fields)}`.trim() };
@@ -1229,7 +1263,7 @@ async function srcSave(cite) {
     } else if (editing && S.edit) {
       insertInlineChip('cite', source, label);
       cited = true;
-    } else cited = citeAt(here, source);
+    }
   }
   if (!cite && editing && S.edit && typeof restoreSelection === 'function') restoreSelection();
   toast(existed ? 'Already in your sources' : replaced ? 'Source added. The example source from the template is gone.' : cited ? `Cited ${label}` : 'Source added');
@@ -1258,11 +1292,10 @@ function openSourceLookup(options = {}) {
   }
   if (typeof closeMenu === 'function') closeMenu();
   SRC.onInsert = typeof options.onInsert === 'function' ? options.onInsert : null;
-  SRC.here = srcEditing() ? null : options.here || null;
   let start = { type: options.type && SRC_FORMS[options.type] ? options.type : 'website' };
   if (SRC.draft && !options.author && !options.type) start = { ...SRC.draft };
   if (options.author) start.author = String(options.author).trim();
-  const canCite = Boolean(SRC.onInsert || srcEditing() || SRC.here);
+  const canCite = Boolean(SRC.onInsert || srcEditing());
   const foot = h('div', { class: 'src-foot' });
   if (canCite) {
     foot.append(
@@ -1305,7 +1338,7 @@ function openSourceLookup(options = {}) {
   const box = h(
     'div',
     { class: 'src-box', role: 'dialog', 'aria-label': 'Add source' },
-    h('div', { class: 'src-head' }, h('span', { class: 'src-icon', html: icon('sources', 18) }), h('div', { class: 'src-title', text: 'Add source' }), h('button', { type: 'button', class: 'round src-close', title: 'Close', html: icon('close', 16), onclick: () => closeSourceLookup() })),
+    h('div', { class: 'src-head' }, h('div', { class: 'src-title', text: 'Add source' }), h('button', { type: 'button', class: 'round src-close', title: 'Close', html: icon('close', 16), onclick: () => closeSourceLookup() })),
     h('div', { class: 'src-search' }, paste.bar),
     status.node,
     h('div', { class: 'src-body' }, formSlot, preview.box),
@@ -1693,12 +1726,13 @@ function srcViewChip(paper, scroll, key, info) {
   document.addEventListener('selectionchange', watch);
   document.addEventListener('mouseup', watch, true);
   document.addEventListener('keyup', watch, true);
-  const tick = setInterval(() => {
-    if (paper.isConnected) {
-      joined = true;
-      place();
-    } else if (joined) clearInterval(tick);
-  }, 250);
+  if (typeof ResizeObserver === 'function') {
+    const sized = new ResizeObserver(() => {
+      if (paper.isConnected) place();
+      else sized.disconnect();
+    });
+    sized.observe(paper);
+  }
   scroll.addEventListener('scroll', () => place(), { passive: true });
   paper.append(pill);
   return pill;
@@ -1752,7 +1786,7 @@ function srcViewUsesToggle(button) {
   const list = h('div', { class: 'sview-uses', role: 'menu' });
   if (uses.length)
     uses.forEach((use) => {
-      const row = h('button', { type: 'button', class: 'sview-use', html: `${icon(use.kind === 'essay' ? 'page' : 'tkThink', 15)}<span></span>`, onclick: () => srcPeekGo(use) });
+      const row = h('button', { type: 'button', class: 'list-row sview-use', html: `${icon(use.kind === 'essay' ? 'page' : 'tkThink', 15)}<span></span>`, onclick: () => srcPeekGo(use) });
       row.querySelector('span').textContent = use.label;
       list.append(row);
     });
@@ -1850,7 +1884,7 @@ function openSourcePeek(key, from = null) {
     srcViewUsesSync();
   });
   const sheet = h('section', { class: 'sview', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Source', tabindex: '-1', 'data-key': key });
-  const details = h('button', { type: 'button', class: 'sview-tool', 'data-tool': 'details', html: `${icon('srcDetails', 15)}<span>Details</span>` });
+  const details = h('button', { type: 'button', class: 'pill quiet sview-tool', 'data-tool': 'details', html: `${icon('srcDetails', 15)}<span>Details</span>` });
   details.addEventListener('click', () => {
     const open = !sheet.classList.contains('details');
     sheet.classList.toggle('details', open);
@@ -1858,9 +1892,9 @@ function openSourcePeek(key, from = null) {
     side.inert = !open;
     if (open) srcRise([...side.querySelector('.sview-side-in').children], 40);
   });
-  const used = h('button', { type: 'button', class: 'sview-tool', 'data-tool': 'uses', html: `${icon('pin', 15)}<span>Used in</span><b class="sview-count"></b>` });
+  const used = h('button', { type: 'button', class: 'pill quiet sview-tool', 'data-tool': 'uses', html: `${icon('pin', 15)}<span>Used in</span><b class="sview-count"></b>` });
   used.addEventListener('click', () => srcViewUsesToggle(used));
-  const browser = url ? h('button', { type: 'button', class: 'sview-tool', 'data-tool': 'browser', title: url, html: `${icon('srcOpen', 15)}<span>Open in browser</span>`, onclick: () => srcViewOpen(url) }) : null;
+  const browser = url ? h('button', { type: 'button', class: 'pill quiet sview-tool', 'data-tool': 'browser', title: url, html: `${icon('srcOpen', 15)}<span>Open in browser</span>`, onclick: () => srcViewOpen(url) }) : null;
   const close = h('button', { type: 'button', class: 'round sview-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 17), onclick: () => closeSourcePeek() });
   const bar = h('header', { class: 'sview-bar' }, h('span', { class: 'sview-kind', html: icon(srcIconOf(fields.type), 17) }), name, h('div', { class: 'sview-tools' }, used, details, browser, close));
   sheet.append(bar, h('div', { class: 'sview-main' }, scroll, side));
@@ -1885,7 +1919,7 @@ function openSourcePeek(key, from = null) {
       waiting = null;
       if (seq === PEEK.seq) srcViewSwap(paper, [srcViewSkeleton()]);
     }, 90);
-    const reply = S.path ? await api('/api/source_view', { path: S.path, fields: raw, refresh }).catch(() => ({ error: 'No connection' })) : { error: 'Open a document first' };
+    const reply = S.path ? await api('/api/source_view', { path: S.path, fields: raw, refresh }).catch(() => ({ error: navigator.onLine === false ? 'You are offline' : 'No connection' })) : { error: 'Open a document first' };
     if (seq !== PEEK.seq) return;
     if (waiting) clearTimeout(waiting);
     paper.dataset.cached = reply && reply.cached ? '1' : '0';

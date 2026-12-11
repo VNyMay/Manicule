@@ -118,16 +118,16 @@ function calloutView(node, getPos) {
   const head = h('div', { class: 'fcall-head', contenteditable: 'false' });
   const words = calloutSlot('Keywords', 'Keywords');
   const foot = h('div', { class: 'fcall-foot', contenteditable: 'false' }, h('b', { text: 'Keywords:' }), h('span', { text: ' ' }), words);
-  const kindBtn = h('button', { type: 'button', tabindex: '-1', class: 'fb-btn fb-kind', html: icon('palette', 15), title: 'Kind' });
+  const kindBtn = h('button', { type: 'button', tabindex: '-1', class: 'fb-btn fb-kind round small square', html: icon('palette', 15), title: 'Kind' });
   const bar = h(
     'div',
     { class: 'fb-bar', contenteditable: 'false' },
     h('span', { class: 'fb-grip', html: icon('grip', 15), title: 'Drag to move' }),
     kindBtn,
-    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn', html: icon('up', 15), title: 'Move up', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), -1)) }),
-    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn', html: icon('down', 15), title: 'Move down', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), 1)) }),
-    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn', html: icon('copy', 15), title: 'Duplicate', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
-    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn danger', html: icon('trash', 15), title: 'Delete', onmousedown: (event) => flowBtn(event, () => flowDelete(getPos())) }),
+    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('up', 15), title: 'Move up', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), -1)) }),
+    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('down', 15), title: 'Move down', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), 1)) }),
+    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('copy', 15), title: 'Duplicate', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
+    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square danger', html: icon('trash', 15), title: 'Delete', onmousedown: (event) => flowBtn(event, () => flowDelete(getPos())) }),
   );
   bar.querySelector('.fb-grip').addEventListener('pointerdown', (event) => {
     FLOW.handlePos = getPos();
@@ -166,7 +166,7 @@ function calloutView(node, getPos) {
     const kind = preview || current.attrs.kind;
     const text = calloutTitleOf(current.attrs);
     const keywords = calloutHeadGet(current.attrs.head, 'keywords') || '';
-    dom.className = `fcall fc-v fcall-${kind}${preview ? ' previewing' : ''}`;
+    dom.className = `fcall fc-v fcall-${kind}${preview ? ' previewing' : ''}${dom.classList.contains('has-caret') ? ' has-caret' : ''}`;
     dom.dataset.kind = kind;
     const lead = CALLOUT_LEAD.has(kind);
     const kick = CALLOUT_KICK.has(kind);

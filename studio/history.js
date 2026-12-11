@@ -1,6 +1,6 @@
-const HIST = { root: null, items: [], picked: null, mode: 'changes', unfold: {}, texts: {}, naming: false, renaming: null, menu: null, seq: 0, shown: null, turning: false, again: false, rush: false, turns: 0 };
+const HIST = { root: null, items: [], picked: null, mode: 'changes', unfold: {}, texts: {}, naming: false, renaming: null, menu: null, seq: 0, shown: null, turning: false, again: false, rush: false, turns: 0, saving: false };
 
-const HIST_SUGGEST = ['Sent to supervisor', 'Before feedback', 'First draft', 'Final draft'];
+const HIST_SUGGEST = ['Sent for review', 'Before edits', 'First draft', 'Final draft'];
 const HIST_GROUP = 15 * 60;
 
 function histWordsOf(text) {
@@ -216,12 +216,13 @@ function histDiffCard(mark, spans) {
   if (mark.card && mark.card.isConnected) return;
   const card = h('div', { class: 'hv-diff' }, histSnippet(spans));
   mark.card = card;
+  if (typeof docFont === 'function') card.style.fontFamily = docFont();
   scroller.append(card);
-  card.classList.toggle('long', card.scrollHeight > card.clientHeight + 2);
   const box = mark.getBoundingClientRect();
   const host = scroller.getBoundingClientRect();
   const width = Math.min(380, host.width - 32);
   card.style.width = `${width}px`;
+  card.classList.toggle('long', card.scrollHeight > card.clientHeight + 2);
   const left = Math.min(host.width - width - 16, Math.max(16, box.right - host.left + 14));
   const room = box.right - host.left + 14 + width < host.width - 8;
   card.style.left = `${room ? left : Math.max(16, box.left - host.left + (box.width - width) / 2)}px`;
@@ -364,7 +365,7 @@ function histRow(item, group, child) {
     const open = Boolean(HIST.unfold[key]);
     row.append(h('button', {
       type: 'button',
-      class: `hv-fold${open ? ' open' : ''}`,
+      class: `pill quiet small hv-fold${open ? ' open' : ''}`,
       title: open ? 'Hide saves' : 'Show saves',
       html: `<span>${group.items.length}</span>${icon('chevron', 14)}`,
       onclick: () => {
@@ -373,7 +374,7 @@ function histRow(item, group, child) {
       },
     }));
   }
-  row.append(h('button', { type: 'button', class: 'round hv-more', title: 'More', html: icon('more', 16), onclick: (event) => histMenu(item, event.currentTarget) }));
+  row.append(h('button', { type: 'button', class: 'round small hv-more', title: 'More', html: icon('more', 16), onclick: (event) => histMenu(item, event.currentTarget) }));
   return row;
 }
 
@@ -381,7 +382,7 @@ function histMenu(item, anchor) {
   histCloseMenu();
   const key = item.name || 'current';
   const menu = h('div', { class: 'hv-menu' });
-  const add = (label, run, danger) => menu.append(h('button', { type: 'button', class: danger ? 'bad' : '', text: label, onclick: () => {
+  const add = (label, run) => menu.append(h('button', { type: 'button', class: 'list-row', text: label, onclick: () => {
     histCloseMenu();
     run();
   } }));
@@ -436,7 +437,7 @@ function histNamer() {
       histDraw();
     }
   });
-  const chips = h('div', { class: 'hv-chips' }, HIST_SUGGEST.map((label) => h('button', { type: 'button', class: 'hv-chip', text: label, onclick: () => {
+  const chips = h('div', { class: 'hv-chips' }, HIST_SUGGEST.map((label) => h('button', { type: 'button', class: 'pill soft small hv-chip', text: label, onclick: () => {
     input.value = label;
     input.focus();
   } })));
@@ -456,29 +457,49 @@ function histNamer() {
   return box;
 }
 
-async function histNameCurrent(label) {
-  if (typeof saveNow === 'function') await saveNow();
-  const answer = await api('/api/version_name', { label, current: S.source });
-  if (answer.error) {
-    toast(answer.error, true);
-    return;
+async function histNaming(run) {
+  if (HIST.saving) return null;
+  HIST.saving = true;
+  const button = HIST.root && HIST.root.querySelector('.hv-namer .pill.solid');
+  if (button) button.classList.add('busy');
+  try {
+    return await run();
+  } catch (error) {
+    toast('The name could not be saved', true);
+    return null;
+  } finally {
+    HIST.saving = false;
+    if (button) button.classList.remove('busy');
   }
-  HIST.naming = false;
-  await histLoad(answer.versions);
-  histDraw();
-  histShow();
-  toast('Version named');
 }
 
-async function histSaveName(item, label) {
-  const answer = await api('/api/version_name', { name: item.name, label });
-  if (answer.error) {
-    toast(answer.error, true);
-    return;
-  }
-  await histLoad(answer.versions);
-  histDraw();
-  histShow();
+function histNameCurrent(label) {
+  return histNaming(async () => {
+    if (typeof saveNow === 'function') await saveNow();
+    const answer = await api('/api/version_name', { label, current: S.source });
+    if (answer.error) {
+      toast(answer.error, true);
+      return;
+    }
+    HIST.naming = false;
+    await histLoad(answer.versions);
+    histDraw();
+    histShow();
+    toast('Version named');
+  });
+}
+
+function histSaveName(item, label) {
+  return histNaming(async () => {
+    const answer = await api('/api/version_name', { name: item.name, label });
+    if (answer.error) {
+      toast(answer.error, true);
+      return;
+    }
+    await histLoad(answer.versions);
+    histDraw();
+    histShow();
+  });
 }
 
 function histDraw() {
@@ -667,17 +688,12 @@ async function histShow() {
   const title = h('div', { class: 'hv-title' }, h('b', { text: item.label || (current ? 'Current version' : histWhen(item)) }), h('span', { text: item.label || current ? histWhen(item) : `${Number(item.words || 0).toLocaleString()} words` }));
   const bar = h('div', { class: 'hv-bar' }, title);
   if (!current) {
-    const toggle = h('div', { class: 'hv-toggle' });
-    [['changes', 'Changes since'], ['plain', 'This version']].forEach(([mode, label]) => toggle.append(h('button', {
-      type: 'button',
-      class: HIST.mode === mode ? 'on' : '',
-      text: label,
-      onclick: () => {
-        if (HIST.mode === mode) return;
-        HIST.mode = mode;
-        histShow();
-      },
-    })));
+    const toggle = segmented([{ value: 'changes', label: 'Changes since' }, { value: 'plain', label: 'This version' }], HIST.mode, (mode) => {
+      if (HIST.mode === mode) return;
+      HIST.mode = mode;
+      histShow();
+    });
+    toggle.classList.add('hv-toggle');
     bar.append(toggle);
     if (changes) {
       const added = histCount(segments, '+');

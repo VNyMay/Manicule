@@ -26,7 +26,7 @@ from lxml import html as lhtml
 
 from . import fonts
 from .labels import latex_to_text
-from .util import PAPERS
+from .util import paper_size
 
 ENGINE = Path(__file__).resolve().parent.parent
 DECLS = nsdecls("w", "r", "m")
@@ -39,6 +39,12 @@ MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\$([^$]+?)\$")
 MARK = re.compile(r"@@B(\d+)@@")
 LABEL = re.compile(r"^\s*(Figure|Table|Listing)\s+([A-Z]?)(\d+)\s*(:?)\s*$")
 OFF = {"no", "off", "false", "none"}
+TEXT_TAGS = {
+    "div", "span", "p", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr", "th", "td",
+    "colgroup", "col", "caption", "b", "strong", "i", "em", "u", "s", "sub", "sup", "br", "a", "small", "code", "dl", "dt", "dd",
+    "blockquote", "figcaption", "mark", "abbr", "q", "cite", "time", "i",
+}
+DRAWN = {"fm-st", "fm-sb", "fm-cb", "fm-ar", "fm-cg", "fm-cn", "fm-cards", "fm-fc", "hm-scansion", "hm-chordsheet", "pub-ig", "pl-tt", "pl-cal", "km-post", "km-portrait"}
 INK, MUTE, RULE, HAIR, SOFT = "141414", "5D5D58", "141414", "CFCFC8", "F4F4F0"
 SKIP_MATH = {"pre", "code", "svg", "style", "script", "template"}
 CODE_COLORS = {
@@ -440,7 +446,7 @@ class Writer:
         self.fs = self.number("font-size", 11)
         self.z = max(0.5, min(2.0, self.fs / 12))
         self.lh = self.number("line-spacing", 1.8)
-        paper = PAPERS.get(self.cfg.get("paper", "a4").strip().lower(), PAPERS["a4"])
+        paper = paper_size(self.cfg)
         self.paper = paper
         self.margin_mm = self.number("margins", 25)
         self.margin = self.margin_mm * 72 / 25.4
@@ -577,6 +583,13 @@ class Writer:
                 self.bookmarks[ident] = name
                 if local(el) == "figure":
                     self.anchor_marks[ident] = self.mark_in(el)
+                elif ident.startswith("pn-"):
+                    for holder in el.iterancestors():
+                        mark = next((span for span in holder if is_tag(span) and "mk" in classes(span)), None)
+                        found = MARK.search(mark.text or "") if mark is not None else None
+                        if found:
+                            self.anchor_marks[ident] = int(found.group(1))
+                            break
         self.heading_plan(root)
 
     def heading_plan(self, root):
@@ -1168,6 +1181,8 @@ class Writer:
             return
         elif name == "section" and el.find("h1[@id='contents']") is not None:
             self.contents(el)
+        elif name == "section" and "lists" in cls:
+            self.list_page(el)
         elif name == "section":
             self.section(el)
         else:
@@ -1191,8 +1206,21 @@ class Writer:
             self.page_break()
         elif self.emitted and not self.at_top:
             self.pending_space = (20 if self.cfg.get("heading-style", "").strip().lower() == "accent" else 24) * self.z
+        self.land_switch("land" in classes(el))
         for child in el:
             self.block(child, depth=0)
+
+    def land_switch(self, want):
+        if want == getattr(self, "land_now", False) or self.target is not None:
+            return
+        self.land_now = want
+        wide, tall = (self.page_h, self.page_w) if want else (self.page_w, self.page_h)
+        if not self.emitted or (self.at_top and not self.pending_break):
+            orient = ' w:orient="landscape"' if want else ""
+            put(self.sect, node(f'<w:pgSz w:w="{twips(wide)}" w:h="{twips(tall)}"{orient}/>'), ORDERS["sectPr"])
+            self.text_w = wide - 2 * self.margin
+            return
+        self.section_break(landscape=want)
 
     def section_break(self, restart=False, landscape=None, cols=None, continuous=False):
         continuous = continuous and not self.pending_break
@@ -1597,6 +1625,8 @@ class Writer:
             self.pending_space = 16 * z
         elif "qa" in cls:
             self.quiz(el)
+        elif {"hr", "sig", "pq", "epi", "verse", "form", "memo", "letter", "nocount", "pdfs"} & cls:
+            self.document_part(el, cls)
         elif "notes" in cls:
             self.endnotes(el)
         elif "bibwrap" in cls:
@@ -1644,12 +1674,186 @@ class Writer:
         elif look.get("height") and not len(el) and not (el.text or "").strip():
             height = points(look["height"], self.fs, self.body_h) or 12
             self.para(line=max(1, height), rule="exact", after=0)
+        elif mark is not None and self.regions.get(mark) and self.plain_block(el):
+            self.text_block(el)
         elif mark is not None and self.regions.get(mark):
             self.picture(mark)
         elif self.has_blocks(el):
             self.children(el)
         elif "".join(el.itertext()).strip():
             self.inline_para(el)
+
+    def plain_block(self, el):
+        if not "".join(el.itertext()).strip():
+            return False
+        nodes = [node_el for node_el in el.iter() if is_tag(node_el)]
+        if classes(el) & DRAWN or any(not is_tag(node_el) and "@" in str(node_el.text or "") for node_el in el.iter()):
+            return False
+        if any(local(node_el) not in TEXT_TAGS or re.search(r"background|border|transform|position|clip-path|grid-", node_el.get("style") or "") for node_el in nodes):
+            return False
+        if any(local(node_el) == "i" and not "".join(node_el.itertext()).strip() for node_el in nodes):
+            return False
+        leaves = [node_el for node_el in nodes if local(node_el) in ("div", "td", "th", "span") and not any(is_tag(kid) for kid in node_el) and "mk" not in classes(node_el)]
+        empty = [leaf for leaf in leaves if not "".join(leaf.itertext()).strip()]
+        return not (len(leaves) > 6 and len(empty) > 0.6 * len(leaves))
+
+    def text_block(self, el):
+        for mark in [span for span in el.iter("span") if "mk" in classes(span)]:
+            self.drop(mark)
+        first = self.first_body_page()
+        if first is None:
+            first = 0 if self.cfg.get("cover", "yes").strip().lower() in OFF else 1
+
+        def page(match):
+            found = self.anchor_page(match.group(2), first)
+            return f"{match.group(1)}{found}" if found else ""
+
+        for node_el in el.iter():
+            for part in ("text", "tail"):
+                value = getattr(node_el, part)
+                if value and "@PG:" in value:
+                    setattr(node_el, part, re.sub(r"(,?\s*)@PG:([\w-]+)@", page, value))
+        for span in list(el.iter("span")):
+            parent = span.getparent()
+            if parent is None or not (classes(span) or local(parent) == "div"):
+                continue
+            previous = span.getprevious()
+            before = (previous.tail if previous is not None else parent.text) or ""
+            if (previous is not None or before.strip()) and not before[-1:].isspace() and not (span.text or "")[:1].isspace():
+                if previous is not None:
+                    previous.tail = before + " "
+                else:
+                    parent.text = before + " "
+            if span.tail and not span.tail[:1].isspace():
+                span.tail = " " + span.tail
+        self.children(el)
+        self.pending_space = 12 * self.z
+
+    def document_part(self, el, cls):
+        z, fs = self.z, self.fs
+        find = lambda node_el, name: [child for child in node_el.iter() if is_tag(child) and name in classes(child)]
+        if "nocount" in cls:
+            self.children(el)
+        elif "pdfs" in cls:
+            for index, sheet in enumerate(find(el, "pdfp")):
+                if index:
+                    self.page_break()
+                image = sheet.find("img")
+                if image is not None:
+                    self.image_file(image, sheet, "center", after=6 * z)
+        elif "hr" in cls:
+            if "hr-stars" in cls:
+                paragraph = self.para(jc="center", before=10 * z, after=12 * z)
+                paragraph.append(make_run("*\u2003*\u2003*", self.fmt()))
+            else:
+                cut = self.text_w * 0.39 if "hr-short" in cls else 0
+                tone = INK if "hr-short" in cls else "8F8F88"
+                self.para(borders={"bottom": (0.6, tone, 1)}, left=cut, right=cut, before=8 * z, after=14 * z, line=2, rule="exact")
+        elif "sig" in cls:
+            for cell in find(el, "sg"):
+                self.para(borders={"bottom": (0.7, INK, 1)}, right=self.text_w * 0.45, before=34 * z, after=3 * z, line=2, rule="exact", keep_next=True)
+                for part, look in (("sg-name", {}), ("sg-role", {"color": MUTE, "size": fs * 0.9})):
+                    for item in find(cell, part):
+                        paragraph = self.para(after=0, jc="left", keep_next=True)
+                        self.inline(item, paragraph, self.fmt(**look))
+                        self.finish(paragraph)
+                if find(cell, "sg-when"):
+                    paragraph = self.para(before=10 * z, after=0, jc="left", tabs=[("left", self.text_w * 0.4, "underscore")])
+                    paragraph.append(make_run("Date\t", self.fmt(color=MUTE)))
+            self.pending_space = 14 * z
+        elif "pq" in cls or "epi" in cls:
+            pull = "pq" in cls
+            decor = {"borders": {"top": (1.6, self.accent, 8), "bottom": (0.6, HAIR, 8)}, "jc": "center" if "pq-center" in cls else "left"} if pull else {"left": self.text_w * 0.42, "jc": "left"}
+            with self.panel(decor, {"italic": True, "size": fs * (1.3 if pull else 0.94)}):
+                for text in find(el, "qt-text"):
+                    self.children(text)
+                for credit in find(el, "qt-by"):
+                    paragraph = self.para(before=4 * z, jc="right" if not pull else None)
+                    self.inline(credit, paragraph, self.fmt(italic=False, smallcaps=True, size=fs * 0.86, color=MUTE))
+                    self.finish(paragraph)
+            self.pending_space = 14 * z
+        elif "verse" in cls:
+            left = fs * 2.4
+            for title in find(el, "vt"):
+                self.inline_para(title, keep_next=True, left=left, after=6 * z, jc="left")
+            for stanza in find(el, "vs"):
+                rows = find(stanza, "vl")
+                for index, row in enumerate(rows):
+                    look = css(row)
+                    shift = points(look.get("--in", "0em"), fs) or 0
+                    number = row.find("span[@class='vn']")
+                    label = (number.text or "").strip() if number is not None else ""
+                    if number is not None:
+                        self.drop(number)
+                    paragraph = self.para(left=left + shift + fs * 2, hanging=fs * 2, after=10 * z if index == len(rows) - 1 else 0, jc="left", keep_lines=True, keep_next=index < len(rows) - 1, tabs=[("right", self.text_w, "none")] if label else None)
+                    self.inline(row, paragraph, self.fmt())
+                    if label:
+                        paragraph.append(make_run(f"\t{label}", self.fmt(size=fs * 0.76, color=MUTE)))
+                    self.finish(paragraph)
+            for credit in find(el, "vby"):
+                paragraph = self.para(jc="right", after=14 * z)
+                self.inline(credit, paragraph, self.fmt(italic=True, color=MUTE))
+                self.finish(paragraph)
+        elif "form" in cls:
+            full = [("right", self.text_w, "underscore")]
+            for row in el:
+                if not is_tag(row):
+                    continue
+                kind = classes(row)
+                if "pair" in kind:
+                    halves = find(row, "fh")
+                    gap = self.text_w / 2
+                    paragraph = self.para(before=8 * z, after=4 * z, jc="left", tabs=[("right", gap - 14, "underscore"), ("left", gap + 14, "none"), ("right", self.text_w, "underscore")])
+                    for index, half in enumerate(halves):
+                        for label in find(half, "fl"):
+                            self.inline(label, paragraph, self.fmt())
+                        paragraph.append(make_run("\t\t" if index == 0 else "\t", self.fmt()))
+                elif "fr" in kind:
+                    paragraph = self.para(before=8 * z, after=4 * z, jc="left", tabs=full)
+                    for label in find(row, "fl"):
+                        self.inline(label, paragraph, self.fmt())
+                    paragraph.append(make_run(" \t", self.fmt()))
+                elif "ft" in kind:
+                    paragraph = self.para(before=4 * z, after=4 * z, jc="left")
+                    paragraph.append(make_run("\u2610 ", self.fmt()))
+                    for label in find(row, "fl"):
+                        self.inline(label, paragraph, self.fmt())
+                elif "fa" in kind:
+                    for label in find(row, "fl"):
+                        self.inline_para(label, before=8 * z, after=0, jc="left", keep_next=True)
+                    for _ in find(row, "fx"):
+                        paragraph = self.para(before=10 * z, after=0, tabs=full)
+                        paragraph.append(make_run("\t", self.fmt()))
+            self.pending_space = 12 * z
+        elif "memo" in cls:
+            for title in find(el, "mm-title"):
+                paragraph = self.para(after=10 * z, jc="left", keep_next=True)
+                self.inline(title, paragraph, self.fmt(bold=True, size=fs * 1.9))
+                self.finish(paragraph)
+            rows = find(el, "mm-row")
+            for index, row in enumerate(rows):
+                last = index == len(rows) - 1
+                paragraph = self.para(after=10 * z if last else 2 * z, jc="left", tabs=[("left", fs * 6.6, "none")], borders={"bottom": (1.3, RULE, 10)} if last else None)
+                for key in find(row, "mm-key"):
+                    self.inline(key, paragraph, self.fmt(bold=True, caps=True, size=fs * 0.8, color=MUTE, tracking=fs * 0.06))
+                paragraph.append(make_run("\t", self.fmt()))
+                for value in find(row, "mm-value"):
+                    self.inline(value, paragraph, self.fmt(bold=True if "mm-subject" in classes(row) else None))
+                self.finish(paragraph)
+            self.pending_space = 16 * z
+        elif "letter" in cls:
+            classic = "lt-classic" in cls
+            for part in el:
+                if not is_tag(part):
+                    continue
+                kind = classes(part)
+                if "mk" in kind:
+                    continue
+                right = classic and ({"lt-from", "lt-date"} & kind)
+                lines = [child for child in part if is_tag(child)] or [part]
+                for index, item in enumerate(lines):
+                    self.inline_para(item, after=14 * z if index == len(lines) - 1 else 0, jc="right" if right else "left", keep_next=True)
+            self.pending_space = 4 * z
 
     def frame(self, fill, left=None):
         edge = fill or "FFFFFF"
@@ -3125,6 +3329,7 @@ class Writer:
     def contents(self, el):
         z = self.z
         self.page_break()
+        self.land_switch("land" in classes(el))
         heading = el.find("h1")
         paragraph = self.para(style="TOCHeading")
         self.inline(heading, paragraph, self.fmt(), numbers=False)
@@ -3158,17 +3363,32 @@ class Writer:
                 self.inline(title, paragraph, self.fmt(), numbers=False)
                 self.finish(paragraph)
                 kind = "Table" if "Table" in "".join(title.itertext()) else "Figure"
-                rows = []
-                for link in child.iter("a"):
-                    number = link.find("span[@class='n']")
-                    text = link.find("span[@class='t']")
-                    label = "".join(number.itertext()).strip() if number is not None else ""
-                    words = re.sub(r"\s+", " ", "".join(text.itertext())).strip() if text is not None else ""
-                    target = (link.get("href") or "#")[1:]
-                    page = self.anchor_page(target, first)
-                    rows.append(("TableofFigures", f"{label}: {words}" if words else label, page))
-                self.field_block(f'TOC \\h \\z \\c "{kind}"', rows)
+                self.field_block(f'TOC \\h \\z \\c "{kind}"', self.list_rows(child, first))
                 title = None
+
+    def list_rows(self, nav, first):
+        rows = []
+        for link in nav.iter("a"):
+            number = link.find("span[@class='n']")
+            text = link.find("span[@class='t']")
+            label = "".join(number.itertext()).strip() if number is not None else ""
+            words = re.sub(r"\s+", " ", "".join(text.itertext())).strip() if text is not None else ""
+            target = (link.get("href") or "#")[1:]
+            page = self.anchor_page(target, first)
+            rows.append(("TableofFigures", f"{label}: {words}" if words else label, page))
+        return rows
+
+    def list_page(self, el):
+        self.page_break()
+        self.land_switch("land" in classes(el))
+        heading = el.find("h1")
+        paragraph = self.para(style="TOCHeading")
+        if heading is not None:
+            self.inline(heading, paragraph, self.fmt(), numbers=False)
+        self.finish(paragraph)
+        kind = "Table" if "list-of-tables" in classes(el) else "Figure"
+        nav = el.find(".//nav")
+        self.field_block(f'TOC \\h \\z \\c "{kind}"', self.list_rows(nav, self.first_body_page()) if nav is not None else [])
 
     def first_body_page(self):
         continuous = self.cfg.get("page-numbering", "body").strip().lower() == "continuous"

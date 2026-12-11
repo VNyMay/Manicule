@@ -105,6 +105,7 @@ function closeColourPop() {
   if (!colourPop) return;
   const { node, anchor, outside, keys, finish } = colourPop;
   colourPop = null;
+  popState(anchor, false);
   document.removeEventListener('pointerdown', outside, true);
   document.removeEventListener('keydown', keys, true);
   const inside = node.contains(document.activeElement);
@@ -131,7 +132,9 @@ function colourPlace(node, anchor) {
 }
 
 function openColourPop(anchor, value, onPick) {
+  const again = colourPop && colourPop.anchor === anchor;
   closeColourPop();
+  if (again) return;
   if (typeof closeMenu === 'function') closeMenu();
   const start = colourParse(value);
   let current = start;
@@ -372,7 +375,7 @@ function openColourPop(anchor, value, onPick) {
   });
   const row = h('div', { class: 'cpop-row' }, chip, field);
   if (window.EyeDropper) {
-    const drop = h('button', { type: 'button', class: 'cpop-drop', title: 'Pick a colour from the screen', html: icon('pipette', 16) });
+    const drop = h('button', { type: 'button', class: 'round small cpop-drop', title: 'Pick a colour from the screen', html: icon('pipette', 16) });
     drop.addEventListener('click', async () => {
       if (drop.classList.contains('picking')) return;
       drop.classList.add('picking');
@@ -450,6 +453,7 @@ function openColourPop(anchor, value, onPick) {
       if (current && current !== start) rememberColour(current);
     },
   };
+  popState(anchor, true);
   setTimeout(() => {
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', keys, true);
@@ -494,7 +498,7 @@ function colourButton(value, onPick, allowAuto = true) {
   }));
   box.append(swatch, text);
   if (allowAuto) {
-    box.append(h('button', { type: 'button', class: 'colour-reset', title: 'Automatic', html: icon('close', 13), onclick: () => {
+    box.append(h('button', { type: 'button', class: 'round small colour-reset', title: 'Automatic', html: icon('close', 13), onclick: () => {
       value = '';
       paint();
       onPick('');
@@ -517,6 +521,7 @@ function previewFont(family) {
 async function loadFonts() {
   if (fontData) return fontData;
   const answer = await api('/api/fonts');
+  if (!answer || answer.error || (!(answer.system || []).length && !(answer.google || []).length)) throw new Error('No fonts');
   const system = (answer.system || []).map((family) => ({ family, group: 'pc', category: 'On this PC' }));
   const google = (answer.google || []).map(([family, category]) => ({ family, group: 'google', category: category || 'other' }));
   const seen = new Set(system.map((item) => item.family.toLowerCase()));
@@ -526,8 +531,9 @@ async function loadFonts() {
 
 function closeFontPop() {
   if (!fontPop) return;
-  const { node, outside, keys } = fontPop;
+  const { node, anchor, outside, keys } = fontPop;
   fontPop = null;
+  popState(anchor, false);
   document.removeEventListener('pointerdown', outside, true);
   document.removeEventListener('keydown', keys, true);
   node.classList.add('leaving');
@@ -535,7 +541,9 @@ function closeFontPop() {
 }
 
 async function openFontPop(anchor, value, onPick, options = {}) {
+  const again = fontPop && fontPop.anchor === anchor;
   closeFontPop();
+  if (again) return;
   closeColourPop();
   if (typeof closeMenu === 'function') closeMenu();
   const node = h('div', { class: 'fpop' });
@@ -566,6 +574,12 @@ async function openFontPop(anchor, value, onPick, options = {}) {
   const choose = (family) => {
     closeFontPop();
     onPick(family);
+  };
+  const rows = () => [...list.querySelectorAll('.fpop-item')];
+  const hot = () => list.querySelector('.fpop-item.active');
+  const aim = (row) => {
+    rows().forEach((item) => item.classList.toggle('active', item === row));
+    if (row) row.scrollIntoView({ block: 'nearest' });
   };
   let matches = [];
   let shown = 0;
@@ -604,12 +618,13 @@ async function openFontPop(anchor, value, onPick, options = {}) {
     list.replaceChildren();
     list.scrollTop = 0;
     shown = 0;
+    list.dataset.keyed = '';
     if (options.empty && !term) list.append(h('button', { type: 'button', class: `fpop-item${!value ? ' on' : ''}`, html: `<span class="fpop-name">${options.empty}</span>`, onclick: () => choose('') }));
     if (!matches.length) list.append(h('div', { class: 'fpop-empty', text: 'No fonts found' }));
     more();
   };
   groups.forEach(([key, label]) => {
-    const chip = h('button', { type: 'button', class: `fpop-chip${key === group ? ' on' : ''}`, text: label, onclick: () => {
+    const chip = h('button', { type: 'button', class: `pill soft small fpop-chip${key === group ? ' on' : ''}`, text: label, onclick: () => {
       group = key;
       chips.querySelectorAll('.fpop-chip').forEach((item) => item.classList.toggle('on', item === chip));
       fill();
@@ -621,7 +636,21 @@ async function openFontPop(anchor, value, onPick, options = {}) {
   });
   search.addEventListener('input', fill);
   search.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && matches[0]) choose(matches[0].family);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const all = rows();
+      if (!all.length) return;
+      const at = all.indexOf(hot());
+      const next = at < 0 ? (event.key === 'ArrowDown' ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
+      if (next >= all.length - 4) more();
+      list.dataset.keyed = '1';
+      aim(rows()[next]);
+      return;
+    }
+    if (event.key !== 'Enter') return;
+    const row = list.dataset.keyed ? hot() : null;
+    if (row) row.click();
+    else if (matches[0]) choose(matches[0].family);
   });
   const outside = (event) => {
     if (!node.contains(event.target) && !anchor.contains(event.target)) closeFontPop();
@@ -632,7 +661,8 @@ async function openFontPop(anchor, value, onPick, options = {}) {
       closeFontPop();
     }
   };
-  fontPop = { node, outside, keys };
+  fontPop = { node, anchor, outside, keys };
+  popState(anchor, true);
   setTimeout(() => {
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', keys, true);
@@ -641,7 +671,9 @@ async function openFontPop(anchor, value, onPick, options = {}) {
   try {
     await loadFonts();
   } catch {
-    fontData = { all: [], googleSet: new Set() };
+    fontData = null;
+    if (fontPop && fontPop.node === node) list.replaceChildren(h('div', { class: 'fpop-empty', text: 'Fonts could not load' }));
+    return;
   }
   if (fontPop && fontPop.node === node) {
     search.placeholder = `Search ${fontData.all.length.toLocaleString()} fonts`;

@@ -26,7 +26,7 @@
   height: 36px;
   padding: 3px;
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--nf-face);
   box-shadow: var(--nf-sunk);
   vertical-align: middle;
@@ -70,7 +70,7 @@
 .nf-num .nf-well > input.nf-in,
 .nf-roll {
   grid-area: 1 / 1;
-  font: 600 15px/1 var(--f-display, Georgia, serif);
+  font: 600 14.5px/1 var(--f-ui);
   font-variant-numeric: tabular-nums lining-nums;
   letter-spacing: 0.01em;
 }
@@ -151,54 +151,16 @@
   top: 0;
 }
 
-.nf-step {
-  flex: none;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border-radius: 9px;
-  color: var(--muted);
-  background: transparent;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    box-shadow 200ms var(--ease),
-    translate 260ms var(--ease-spring),
-    scale 140ms var(--ease),
-    opacity 160ms ease;
-}
-
-.nf-step:hover:not(:disabled) {
-  color: var(--green);
-  background: var(--surface);
-  translate: 0 -1px;
-  box-shadow:
-    inset 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9)),
-    0 0 0 1px rgb(var(--shadow) / 0.06),
-    0 4px 10px -4px rgb(var(--shadow) / 0.32);
-}
-
-.nf-step:active:not(:disabled),
-.nf-step.pressed:not(:disabled) {
-  translate: 0 0;
-  scale: 0.88;
-  background: var(--panel);
-  box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.16);
-  transition-duration: 60ms;
-}
-
-.nf-step:disabled {
-  opacity: 0.3;
-  cursor: default;
+.nf-num .nf-step.pressed:not(:disabled) {
+  background-color: var(--b-bg-press);
+  scale: 0.92;
 }
 
 .nf-num.compact {
   width: 100%;
   height: 32px;
   padding: 0 4px;
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 .nf-num.compact .nf-well > input.nf-in,
@@ -231,7 +193,7 @@ html.nf-drag-x * {
   height: 36px;
   padding: 0 11px 0 13px;
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--nf-face);
   box-shadow: var(--nf-sunk);
   color: var(--text);
@@ -296,7 +258,8 @@ html.nf-drag-x * {
 }
 
 .nf-date-line span {
-  font: 600 15px/1 var(--f-display, Georgia, serif);
+  font: 600 14.5px/1 var(--f-ui);
+  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
@@ -317,8 +280,6 @@ html.nf-drag-x * {
 .nf-date:hover .nf-date-icon,
 .nf-date.open .nf-date-icon {
   color: var(--green);
-  rotate: -8deg;
-  scale: 1.08;
 }
 
 .nf-cal {
@@ -326,15 +287,9 @@ html.nf-drag-x * {
   z-index: 130;
   width: 300px;
   padding: 14px 14px 12px;
-  border: 1px solid var(--edge);
-  border-radius: 18px;
+  border-radius: 14px;
   background-color: var(--surface);
-  background-image: linear-gradient(180deg, var(--surface-hi, rgb(255 255 255 / 0.9)), transparent 46px), var(--grain-faint, none);
-  box-shadow:
-    inset 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9)),
-    0 1px 1px rgb(var(--shadow) / 0.07),
-    0 10px 20px -8px rgb(var(--shadow) / 0.22),
-    0 34px 64px -28px rgb(var(--shadow) / 0.5);
+  box-shadow: var(--float-shadow, var(--lift-shadow));
   color: var(--text);
   user-select: none;
 }
@@ -397,44 +352,12 @@ html.nf-drag-x * {
   gap: 2px;
 }
 
-.nf-cal-nav {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  color: var(--muted);
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    box-shadow 200ms var(--ease),
-    translate 260ms var(--ease-spring),
-    scale 140ms var(--ease);
-}
-
 .nf-cal-nav.prev svg {
   rotate: 90deg;
 }
 
 .nf-cal-nav.next svg {
   rotate: -90deg;
-}
-
-.nf-cal-nav:hover {
-  color: var(--green);
-  background: var(--surface);
-  translate: 0 -1px;
-  box-shadow:
-    inset 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9)),
-    0 0 0 1px rgb(var(--shadow) / 0.07),
-    0 5px 12px -5px rgb(var(--shadow) / 0.35);
-}
-
-.nf-cal-nav:active {
-  translate: 0 0;
-  scale: 0.88;
-  box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.16);
-  transition-duration: 60ms;
 }
 
 .nf-cal-week {
@@ -637,69 +560,27 @@ html.nf-drag-x * {
   gap: 6px;
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px dashed var(--line);
+  border-top: 1px solid var(--line);
 }
 
-.nf-cal-quick {
+.nf-cal-foot .nf-cal-quick {
   height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--edge);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
+  padding: 0 10px;
   font-size: 12.5px;
-  font-weight: 600;
-  box-shadow: inset 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9)), 0 1px 2px rgb(var(--shadow) / 0.07);
-  transition:
-    color 140ms ease,
-    border-color 140ms ease,
-    box-shadow 220ms var(--ease),
-    translate 280ms var(--ease-spring),
-    scale 140ms var(--ease),
-    opacity 140ms ease;
-}
-
-.nf-cal-quick:hover:not(:disabled) {
-  translate: 0 -1px;
-  color: var(--green);
-  border-color: rgb(var(--accent-rgb) / 0.3);
-  box-shadow: inset 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9)), 0 5px 12px -5px rgb(var(--shadow) / 0.35);
-}
-
-.nf-cal-quick:active:not(:disabled) {
-  translate: 0 0;
-  scale: 0.95;
-  transition-duration: 60ms;
-}
-
-.nf-cal-quick:disabled,
-.nf-cal-clear:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 
 .nf-cal-gap {
   flex: 1;
 }
 
-.nf-cal-clear {
+.nf-cal-foot .nf-cal-clear {
   height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
-  font: 700 18px/1 var(--f-hand, cursive);
-  color: var(--muted);
-  transition: color 140ms ease, translate 260ms var(--ease-spring), scale 140ms var(--ease), opacity 140ms ease;
+  padding: 0 10px;
+  font-size: 12.5px;
 }
 
-.nf-cal-clear:hover:not(:disabled) {
-  color: var(--danger);
-  translate: 0 -1px;
-  rotate: -2deg;
-}
-
-.nf-cal-clear:active:not(:disabled) {
-  translate: 0 0;
-  scale: 0.92;
+.nf-cal-foot .nf-cal-clear:hover:not(:disabled) {
+  --b-ink-hover: var(--danger);
 }
 
 .nf-range {
@@ -1048,7 +929,7 @@ textarea.nf-ta {
 
 textarea.nf-ta.nf-boxed {
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 8px;
   background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface) 90%, var(--panel)));
   box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.07), 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9));
 }

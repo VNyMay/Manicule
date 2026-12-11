@@ -67,23 +67,46 @@ function swipeRects(root, range) {
   return out;
 }
 
-function swipeLines(rects, pad = 1.5) {
+function swipeLines(rects, pad = 1.5, whole = null) {
   const lines = [];
   rects.sort((a, b) => a.t - b.t || a.l - b.l).forEach((rect) => {
     const tall = rect.b - rect.t;
     const line = lines.find((item) => Math.min(item.b, rect.b) - Math.max(item.t, rect.t) > Math.min(tall, item.b - item.t) * 0.5);
     if (!line) {
-      lines.push({ ...rect });
+      lines.push({ ...rect, parts: [[rect.l, rect.r]] });
       return;
     }
     line.l = Math.min(line.l, rect.l);
     line.r = Math.max(line.r, rect.r);
+    line.parts.push([rect.l, rect.r]);
     if (tall > line.b - line.t) {
       line.t = rect.t;
       line.b = rect.b;
     }
   });
-  return lines.map((line) => ({ ...line, l: line.l - pad, r: line.r + pad, h: line.b - line.t }));
+  let all = null;
+  const covered = (line, l, r) => {
+    if (!whole) return false;
+    all = all || whole();
+    return all.some((rect) => Math.min(rect.b, line.b) - Math.max(rect.t, line.t) > (line.b - line.t) * 0.5 && Math.min(rect.r, r) - Math.max(rect.l, l) > 0.5);
+  };
+  const out = [];
+  lines.forEach(({ parts, ...line }) => {
+    const spans = [];
+    parts.sort((a, b) => a[0] - b[0]).forEach(([l, r]) => {
+      const last = spans[spans.length - 1];
+      if (last && (l - last[1] < 1 || !covered(line, last[1], l))) last[1] = Math.max(last[1], r);
+      else spans.push([l, r]);
+    });
+    spans.forEach(([l, r]) => out.push({ ...line, l: l - pad, r: r + pad, h: line.b - line.t }));
+  });
+  return out;
+}
+
+function swipeWhole(el, origin, block, rtl) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return swipeRects(el, range).map((rect) => swipeLocal(rect, origin, block, rtl));
 }
 
 function swipeEdge(line, forward) {
@@ -229,21 +252,84 @@ function swipeShape(boxes) {
   return `${d}Z`;
 }
 
+const CARET = { el: null, layer: null, frame: 0, blink: 0, x: null, y: null };
+
+function caretMount(host) {
+  const layer = h('div', { class: 'flow-caret-layer', 'aria-hidden': 'true' });
+  const el = h('div', { class: 'flow-caret' });
+  layer.append(el);
+  host.after(layer);
+  Object.assign(CARET, { el, layer });
+  ['compositionstart', 'compositionend'].forEach((name) => FLOW.editor.view.dom.addEventListener(name, () => caretSoon()));
+}
+
+function caretSoon() {
+  if (!CARET.el || CARET.frame) return;
+  CARET.frame = requestAnimationFrame(() => {
+    CARET.frame = 0;
+    caretPaint();
+  });
+}
+
+function caretHide() {
+  clearTimeout(CARET.blink);
+  CARET.el.classList.remove('on', 'blink');
+  if (FLOW.sheet) FLOW.sheet.classList.remove('own-caret');
+  CARET.x = null;
+}
+
+function caretPaint() {
+  const view = FLOW.editor && FLOW.editor.view;
+  const sel = view && view.state.selection;
+  const lite = document.documentElement.classList.contains('lite');
+  if (!FLOW.on || lite || !view.hasFocus() || !document.hasFocus() || view.composing || !sel.empty || !(sel instanceof TT.TextSelection)) return caretHide();
+  const origin = swipeOrigin(CARET.layer);
+  let at = null;
+  try {
+    at = view.coordsAtPos(sel.head);
+  } catch (error) {
+    at = null;
+  }
+  if (!origin || !at || !(at.bottom > at.top)) return caretHide();
+  const marks = view.state.storedMarks || sel.$head.marks();
+  const has = (name) => marks.some((mark) => mark.type.name === name);
+  const fmt = marks.find((mark) => mark.type.name === 'fmt');
+  const ink = fmt ? (attrList(fmt.attrs.attrs).find((item) => item.key === 'color') || {}).value : '';
+  const x = (at.left - origin.x) / origin.k;
+  const y = (at.top - origin.y) / origin.k;
+  const el = CARET.el;
+  const far = CARET.x === null || Math.abs(y - CARET.y) > 200 || swipeStill();
+  el.style.transitionDuration = far ? '0ms' : '';
+  el.style.height = `${(at.bottom - at.top) / origin.k}px`;
+  el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${has('italic') ? ' skewX(-11deg)' : ''}`;
+  el.style.background = ink || '';
+  el.classList.toggle('bold', has('bold'));
+  el.classList.remove('blink');
+  el.classList.add('on');
+  clearTimeout(CARET.blink);
+  CARET.blink = setTimeout(() => el.classList.add('blink'), 520);
+  FLOW.sheet.classList.add('own-caret');
+  CARET.x = x;
+  CARET.y = y;
+}
+
 function swipeFlowMount(host) {
   const layer = h('div', { class: 'flow-ink' });
   host.before(layer);
   SWIPE.flow = swipeMake(layer);
+  caretMount(host);
   const view = FLOW.editor.view;
   view.dom.addEventListener('focus', () => swipeFlowSoon());
   view.dom.addEventListener('blur', () => swipeFlowSoon());
   window.addEventListener('focus', () => swipeFlowSoon());
   window.addEventListener('blur', () => swipeFlowSoon());
   new ResizeObserver(() => swipeFlowSoon()).observe(host);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => swipeFlowSoon());
   const scroll = document.getElementById('scroll');
   if (scroll) {
     scroll.addEventListener('scroll', () => {
       const ink = SWIPE.flow;
-      if (ink.lines.length && Math.abs(scroll.scrollTop - ink.top) > scroll.clientHeight / 2) swipeFlowSoon();
+      if ((ink.lines.length || !FLOW.editor.state.selection.empty) && Math.abs(scroll.scrollTop - ink.top) > scroll.clientHeight / 2) swipeFlowSoon();
     }, { passive: true });
   }
 }
@@ -251,6 +337,7 @@ function swipeFlowMount(host) {
 function swipeFlowSoon(moved = false) {
   const ink = SWIPE.flow;
   if (!ink || !FLOW.editor) return;
+  caretSoon();
   if (moved) ink.moved = true;
   if (ink.queued) return;
   if (FLOW.editor.state.selection.empty && !ink.lines.length && !ink.svg.classList.contains('on')) {
@@ -316,9 +403,9 @@ function swipeFlowGoals(view, sel) {
         rects = [];
       }
     }
-    const lines = swipeLines(rects.map((rect) => swipeLocal(rect, origin, pos, rtl)));
+    const lines = swipeLines(rects.map((rect) => swipeLocal(rect, origin, pos, rtl)), 1.5, () => swipeWhole(el, origin, pos, rtl));
     if (to > end) {
-      const last = lines.reduce((best, line) => (!best || line.t > best.t ? line : best), null);
+      const last = lines.reduce((best, line) => (!best || line.t > best.t + 0.5 || (line.t > best.t - 0.5 && (rtl ? line.l < best.l : line.r > best.r)) ? line : best), null);
       if (last) {
         if (rtl) last.l -= last.h * 0.32;
         else last.r += last.h * 0.32;
@@ -396,7 +483,8 @@ function swipeCardPaint() {
   const ink = SWIPE.card;
   const origin = swipeOrigin(layer);
   if (!origin) return;
-  const lines = swipeLines(swipeRects(text, sel.getRangeAt(0)).map((rect) => swipeLocal(rect, origin, 0, getComputedStyle(text).direction === 'rtl')));
+  const rtl = getComputedStyle(text).direction === 'rtl';
+  const lines = swipeLines(swipeRects(text, sel.getRangeAt(0)).map((rect) => swipeLocal(rect, origin, 0, rtl)), 1.5, () => swipeWhole(text, origin, 0, rtl));
   if (!lines.length) return swipeHide(ink);
   const same = sel.anchorNode === sel.focusNode;
   const forward = same ? sel.anchorOffset <= sel.focusOffset : !(sel.anchorNode.compareDocumentPosition(sel.focusNode) & Node.DOCUMENT_POSITION_PRECEDING);
@@ -408,3 +496,4 @@ function swipeCardPaint() {
 }
 
 document.addEventListener('selectionchange', swipeCardSoon);
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => swipeCardSoon());

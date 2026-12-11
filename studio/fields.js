@@ -98,8 +98,8 @@ function fieldsNumber(input) {
   const box = h('span', { class: `nf-num${compact ? ' compact' : ''}`, 'data-nf-ui': 'number' });
   const well = h('span', { class: 'nf-well' });
   const roll = h('span', { class: 'nf-roll', 'aria-hidden': 'true' });
-  const less = compact ? null : h('button', { type: 'button', class: 'nf-step nf-less', tabindex: '-1', 'aria-label': 'Less', html: icon('minus', 14) });
-  const more = compact ? null : h('button', { type: 'button', class: 'nf-step nf-more', tabindex: '-1', 'aria-label': 'More', html: icon('plus', 14) });
+  const less = compact ? null : h('button', { type: 'button', class: 'round small nf-step nf-less', tabindex: '-1', 'aria-label': 'Less', html: icon('minus', 14) });
+  const more = compact ? null : h('button', { type: 'button', class: 'round small nf-step nf-more', tabindex: '-1', 'aria-label': 'More', html: icon('plus', 14) });
   input.parentNode.insertBefore(box, input);
   well.append(input, roll);
   box.append(...[less, well, more].filter(Boolean));
@@ -449,8 +449,8 @@ function fieldsCalOpen(input, button) {
   const cal = { input, button, level: 'days', view: new Date(start.getFullYear(), start.getMonth(), 1), focus: start, above: false };
   const node = h('div', { class: 'nf-cal', role: 'dialog', 'aria-label': fieldsLabel(input) || 'Date', 'data-nf-ui': 'calendar' });
   const title = h('button', { type: 'button', class: 'nf-cal-title' });
-  const prev = h('button', { type: 'button', class: 'nf-cal-nav prev', html: icon('chevron', 16) });
-  const next = h('button', { type: 'button', class: 'nf-cal-nav next', html: icon('chevron', 16) });
+  const prev = h('button', { type: 'button', class: 'round small nf-cal-nav prev', html: icon('chevron', 16) });
+  const next = h('button', { type: 'button', class: 'round small nf-cal-nav next', html: icon('chevron', 16) });
   const head = h('div', { class: 'nf-cal-head' }, title, h('span', { class: 'nf-cal-navs' }, prev, next));
   const pages = h('div', { class: 'nf-cal-pages' });
   const allowed = (date) => (!min || date >= min) && (!max || date <= max);
@@ -483,10 +483,10 @@ function fieldsCalOpen(input, button) {
     if (cell) cell.classList.add('on', 'fresh');
     setTimeout(() => FIELDS.cal === cal && fieldsCalClose(), fieldsCalm() ? 0 : 240);
   };
-  const quick = (label, date) => h('button', { type: 'button', class: 'nf-cal-quick', text: label, disabled: !allowed(date), onclick: () => choose(date) });
+  const quick = (label, date) => h('button', { type: 'button', class: 'pill quiet small nf-cal-quick', text: label, disabled: !allowed(date), onclick: () => choose(date) });
   const clear = h('button', {
     type: 'button',
-    class: 'nf-cal-clear',
+    class: 'pill quiet small nf-cal-clear',
     text: 'Clear',
     disabled: !picked,
     onclick: () => {
@@ -497,7 +497,9 @@ function fieldsCalOpen(input, button) {
       fieldsCalClose();
     },
   });
-  const foot = h('div', { class: 'nf-cal-foot' }, quick('In a week', fieldsShift(today, 7)), quick('In a month', fieldsShift(today, 0, 1)), h('span', { class: 'nf-cal-gap' }), clear);
+  const past = input.dataset.quick === 'past';
+  const quicks = past ? [quick('Today', today), quick('Yesterday', fieldsShift(today, -1))] : [quick('In a week', fieldsShift(today, 7)), quick('In a month', fieldsShift(today, 0, 1))];
+  const foot = h('div', { class: 'nf-cal-foot' }, ...quicks, h('span', { class: 'nf-cal-gap' }), clear);
   const buildDays = () => {
     const year = cal.view.getFullYear();
     const month = cal.view.getMonth();

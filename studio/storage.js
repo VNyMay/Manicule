@@ -1,14 +1,12 @@
 const STORE = { info: null };
 
-const STORE_ICONS = { onedrive: 'cloud', gdrive: 'cloud', dropbox: 'cloud', icloud: 'cloud', local: 'laptop', other: 'folder' };
-
 async function storageLine() {
   const hero = document.querySelector('#start .hero');
   if (!hero) return;
   let line = document.getElementById('storageLine');
   if (!line) {
     line = h('div', { id: 'storageLine', class: 'storage-line' });
-    hero.querySelector('.tiles').after(line);
+    hero.querySelector('.home-start').append(line);
   }
   const info = await api('/api/storage').catch(() => null);
   if (!info || info.error) {
@@ -19,14 +17,21 @@ async function storageLine() {
   const best = info.options.find((item) => item.kind !== 'local');
   line.hidden = false;
   line.className = `storage-line ${info.cloud ? 'safe' : best ? 'nudge' : 'plain'}`;
-  const text = info.cloud ? `Your documents are backed up in <b>${info.service}</b>` : 'Your documents are saved only on this computer';
+  const text = info.cloud ? `Backed up in <b>${info.service}</b>` : 'Saved only on this computer';
   line.replaceChildren(
     h('span', { class: 'storage-icon', html: icon(info.cloud ? 'cloud' : 'laptop', 16) }),
     h('span', { class: 'storage-text', html: text }),
     !info.cloud && best
-      ? h('button', { type: 'button', class: 'pill solid small', text: `Back up with ${best.name}`, onclick: () => storageSheet(best.path) })
-      : h('button', { type: 'button', class: 'storage-link', text: 'Change', onclick: () => storageSheet() }),
+      ? h('button', { type: 'button', class: 'storage-link pill quiet small', text: `Back up with ${best.name}`, onclick: () => storageSheet(best.path) })
+      : h('button', { type: 'button', class: 'storage-link pill quiet small', text: 'Change', onclick: () => storageSheet() }),
   );
+}
+
+function storageShort(path) {
+  const parts = String(path).split(/[\\/]/).filter(Boolean);
+  if (parts.length <= 4) return path;
+  const slash = String(path).includes('\\') ? '\\' : '/';
+  return [parts[0], '\u2026', ...parts.slice(-2)].join(slash);
 }
 
 function storageClose() {
@@ -44,62 +49,79 @@ function storageSheet(preferred) {
   const move = h('input', { type: 'checkbox', checked: true });
   const moveRow = h('label', { class: 'storage-move' }, move, h('span', { text: `Move my ${info.count} ${info.count === 1 ? 'document' : 'documents'} there too` }));
   const go = h('button', { type: 'button', class: 'pill solid', text: 'Use this folder' });
+  const mark = () => {
+    list.querySelectorAll('.storage-option[data-path]').forEach((row) => {
+      const on = row.dataset.path === picked;
+      row.classList.toggle('on', on);
+      row.setAttribute('aria-checked', String(on));
+    });
+    const same = picked === info.current;
+    moveRow.hidden = same || !info.count;
+    go.disabled = same;
+  };
   const paint = () => {
     list.replaceChildren(
       ...options.map((item) => {
         const row = h(
           'button',
-          { type: 'button', class: `storage-option${item.path === picked ? ' on' : ''}` },
-          h('span', { class: 'storage-option-icon', html: icon(STORE_ICONS[item.kind] || 'folder', 20) }),
-          h('span', { class: 'storage-option-main' }, h('b', { text: item.name }), h('span', { text: item.path })),
-          h('span', { class: 'storage-option-tag', text: item.path === info.current ? 'Now' : item.kind === 'local' ? 'No backup' : 'Backed up' }),
+          { type: 'button', class: 'storage-option list-row', role: 'radio', 'aria-checked': 'false', 'data-kind': item.kind, 'data-path': item.path },
+          h('span', { class: 'storage-dot' }),
+          h('span', { class: 'storage-option-main' }, h('b', { text: item.name }), h('span', { text: storageShort(item.path), title: item.path })),
+          h('span', { class: 'storage-option-tag', text: item.path === info.current ? 'Current' : item.kind === 'local' ? 'No backup' : 'Backed up' }),
         );
         row.addEventListener('click', () => {
           picked = item.path;
-          paint();
+          mark();
         });
         return row;
       }),
     );
     if (typeof chooseFiles === 'function') {
-      const other = h('button', { type: 'button', class: 'storage-option other' }, h('span', { class: 'storage-option-icon', html: icon('folder', 20) }), h('span', { class: 'storage-option-main' }, h('b', { text: 'Choose another folder…' }), h('span', { text: 'Any folder, for example a USB stick' })));
+      const other = h('button', { type: 'button', class: 'storage-option list-row other' }, h('span', { class: 'storage-dot' }), h('span', { class: 'storage-option-main' }, h('b', { text: 'Choose another folder…' })), h('span', { class: 'storage-option-tag', html: icon('folder', 16) }));
       other.addEventListener('click', async () => {
         const [chosen] = (await chooseFiles({ folder: true, title: 'Where your documents live', purpose: 'storage' })) || [];
         const folder = chosen && chosen.path;
         if (!folder) return;
-        options.push({ kind: 'other', name: folder.split(/[\\/]/).pop() || folder, path: folder, exists: true });
+        if (!options.some((item) => item.path === folder)) options.push({ kind: 'other', name: folder.split(/[\\/]/).pop() || folder, path: folder, exists: true });
         picked = folder;
         paint();
       });
       list.append(other);
     }
-    const same = picked === info.current;
-    moveRow.hidden = same || !info.count;
-    go.disabled = same;
+    mark();
   };
   go.addEventListener('click', async () => {
-    go.disabled = true;
-    go.textContent = 'Moving…';
+    if (go.classList.contains('busy')) return;
+    go.classList.add('busy');
     const answer = await api('/api/storage_set', { path: picked, move: !moveRow.hidden && move.checked }).catch((error) => ({ error: String(error) }));
+    go.classList.remove('busy');
     if (answer.error) {
-      toast(answer.error, true);
-      go.disabled = false;
-      go.textContent = 'Use this folder';
+      toast(answer.error.replace(/^\w+: /, ''), true);
       return;
     }
     storageClose();
     STORE.info = answer;
-    toast(answer.cloud ? `Your documents are now backed up in ${answer.service}` : 'Your documents are now saved in the new folder');
-    const state = await (await fetch('/api/state')).json();
-    if (!state.open) showStart(state);
+    toast(answer.cloud ? `Backed up in ${answer.service}` : 'Saved in the new folder');
+    storageLine();
+    const state = await fetch('/api/state').then((reply) => reply.json()).catch(() => null);
+    if (state && !state.open) showStart(state);
   });
   paint();
   const back = h('div', { id: 'storageSheet', class: 'keys-back' });
+  list.setAttribute('role', 'radiogroup');
+  list.setAttribute('aria-label', 'Where your documents are saved');
+  list.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const rows = [...list.querySelectorAll('.storage-option')];
+    const at = rows.indexOf(document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    rows[(at + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus();
+  });
   const card = h(
     'div',
     { class: 'keys-card storage-card' },
     h('div', { class: 'keys-head' }, h('span', { text: 'Where your documents are saved' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: storageClose })),
-    h('p', { class: 'storage-lead', text: 'A backed-up folder keeps them safe.' }),
     list,
     moveRow,
     h('div', { class: 'storage-foot' }, h('button', { type: 'button', class: 'pill ghost', text: 'Cancel', onclick: storageClose }), go),
@@ -157,10 +179,9 @@ function conflictAsk() {
       'div',
       { class: 'keys-card storage-card' },
       h('div', { class: 'keys-head' }, h('span', { text: 'This document was changed somewhere else' })),
-      h('p', { class: 'storage-lead', text: 'While it was open here, it was also edited somewhere else, for example on another computer through OneDrive. Nothing has been lost.' }),
       h('div', { class: 'conflict-choices' },
-        h('div', {}, h('b', { text: 'Keep both' }), h('span', { text: 'Your version stays here. The other version is saved next to it as its own document.' })),
-        h('div', {}, h('b', { text: 'Use the other version' }), h('span', { text: 'Your version is kept in Saved versions, so you can bring it back.' })),
+        h('div', {}, h('b', { text: 'Keep both' }), h('span', { text: 'The other version is saved beside yours.' })),
+        h('div', {}, h('b', { text: 'Use the other version' }), h('span', { text: 'Yours stays in Saved versions.' })),
       ),
       h('div', { class: 'storage-foot' }, theirs, both),
     ),

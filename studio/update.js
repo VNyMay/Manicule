@@ -35,20 +35,33 @@ function updateNote() {
 }
 
 async function updateStart() {
+  if (UPDATE.starting) return;
+  UPDATE.starting = true;
   UPDATE.progress = await api('/api/update_download').catch(() => ({ stage: 'error' }));
+  UPDATE.starting = false;
+  UPDATE.misses = 0;
   updateNote();
   clearInterval(UPDATE.timer);
-  UPDATE.timer = setInterval(async () => {
-    UPDATE.progress = await api('/api/update_progress').catch(() => UPDATE.progress);
-    updateNote();
-    if (!UPDATE.progress || UPDATE.progress.stage !== 'downloading') clearInterval(UPDATE.timer);
-  }, 500);
+  if (!UPDATE.progress || UPDATE.progress.stage !== 'downloading') return;
+  UPDATE.timer = setInterval(updatePoll, 500);
+}
+
+async function updatePoll() {
+  const answer = await api('/api/update_progress').catch(() => null);
+  UPDATE.misses = answer ? 0 : (UPDATE.misses || 0) + 1;
+  if (answer) UPDATE.progress = answer;
+  else if (UPDATE.misses >= 6) UPDATE.progress = { stage: 'error' };
+  updateNote();
+  if (!UPDATE.progress || UPDATE.progress.stage !== 'downloading') clearInterval(UPDATE.timer);
 }
 
 async function updateInstall() {
+  if (UPDATE.installing) return;
+  UPDATE.installing = true;
   if (typeof saveNow === 'function') await saveNow();
   const answer = await api('/api/update_install').catch((error) => ({ error: String(error) }));
   if (answer.error) {
+    UPDATE.installing = false;
     toast(answer.error, true);
     return;
   }
@@ -65,13 +78,15 @@ function whatsNew(force = false) {
     return;
   }
   if (!force && (seen === info.current || info.news.version !== info.current)) return;
+  if (document.querySelector('#newsSheet:not(.leaving)')) return;
+  if (!force && document.querySelector('.keys-back:not(.leaving), .tour, #gallery:not([hidden])')) return;
   localStorage.setItem('studio.seen-version', info.current);
   const back = h('div', { id: 'newsSheet', class: 'keys-back' });
   const card = h('div', { class: 'keys-card news-card' });
   card.append(
     h('div', { class: 'keys-head' }, h('span', { text: info.news.name ? `What's new in ${info.current} ${info.news.name}` : `What's new in ${info.current}` }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) })),
     h('div', { class: 'news-list' }, ...info.news.items.map(([title, text]) => h('div', { class: 'news-item' }, h('b', { text: title }), h('span', { text })))),
-    h('div', { class: 'news-foot' }, h('button', { type: 'button', class: 'pill solid', text: 'Start writing', onclick: () => conceal(back, true) })),
+    h('div', { class: 'news-foot' }, h('button', { type: 'button', class: 'pill solid', text: 'Done', onclick: () => conceal(back, true) })),
   );
   back.append(card);
   back.addEventListener('mousedown', (event) => {

@@ -39,9 +39,9 @@ function flowSmartToggle() {
   return on;
 }
 
-function flowSmartSwap(swap, match, before) {
+function flowSmartSwap(swap, match, before, after = '') {
   if (!flowSmartOn()) return null;
-  if ((before.match(/\$/g) || []).length % 2) return null;
+  if (mathOpenAt(before + after, before.length)) return null;
   const word = before.split(/\s/).pop() || '';
   if (/:\/\/|^www\./i.test(word)) return null;
   return typeof swap === 'function' ? swap(match, before) : swap;
@@ -55,7 +55,8 @@ const FlowSmart = () => TT.Extension.create({
       handler: ({ state, range, match }) => {
         const $from = state.doc.resolve(range.from);
         const before = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
-        const out = flowSmartSwap(swap, match, before);
+        const after = $from.parent.textBetween($from.parentOffset, $from.parent.content.size, undefined, '\ufffc');
+        const out = flowSmartSwap(swap, match, before, after);
         if (out === null || out === undefined) return null;
         state.tr.insertText(out, range.from, range.to);
         return undefined;

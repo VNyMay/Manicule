@@ -25,7 +25,6 @@ THEMES = {
         "tone": "dark",
         "bg": "#15172a",
         "quote": "#dfe3fb",
-        "glow": "rgba(98,113,187,.55)",
         "ink": "#eef0fb",
         "soft": "#c9cdea",
         "mute": "#8f97c0",
@@ -42,7 +41,6 @@ THEMES = {
         "tone": "light",
         "bg": "#fdfcf9",
         "quote": "#1b1d2b",
-        "glow": "rgba(98,113,187,.16)",
         "ink": "#1b1d2b",
         "soft": "#454a62",
         "mute": "#7a7f96",
@@ -59,7 +57,6 @@ THEMES = {
         "tone": "light",
         "bg": "#f4efe6",
         "quote": "#2b2118",
-        "glow": "rgba(181,82,59,.13)",
         "ink": "#2b2118",
         "soft": "#5a4a3c",
         "mute": "#8a7766",
@@ -76,7 +73,6 @@ THEMES = {
         "tone": "dark",
         "bg": "#0f2a24",
         "quote": "#dcefe4",
-        "glow": "rgba(127,212,155,.24)",
         "ink": "#ecf6f0",
         "soft": "#c3dccf",
         "mute": "#8fb3a2",
@@ -98,15 +94,11 @@ ENGINE_COLOURS = {
     "#ffffff": "bg",
 }
 ENGINE_SERIES = ["#1f4e79", "#c0392b", "#2e7d32", "#d98200", "#6a3d9a", "#141414", "#0e8a8a", "#8c564b"]
-FACES = [
-    ("Slide Serif", "lora", [(500, "normal"), (600, "normal"), (700, "normal"), (400, "italic"), (500, "italic")]),
-    ("Slide Sans", "montserrat", [(400, "normal"), (500, "normal"), (600, "normal"), (700, "normal")]),
-]
+BULLET_WORDS = 24
 TAG = re.compile(r"<!--[\s\S]*?-->|<(/?)([a-zA-Z][\w:-]*)\b(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(/?)>")
 VOID = {"img", "br", "hr", "meta", "link", "col", "source", "input", "wbr", "area", "base", "embed", "param", "track"}
 ABBREVIATIONS = {"mr", "mrs", "ms", "dr", "st", "vs", "etc", "e.g", "i.e", "cf", "ca", "c", "no", "p", "pp", "fig", "vol", "ed", "eds", "al", "approx"}
 SENTENCE_END = re.compile(r"[.!?][\"”’)]*(?=\s+(?:<[^>]+>)*[\"“‘(]?[A-Z0-9])")
-COUNTER = re.compile(r"(?i)\b(evaluat|counter|limitation|critic|objection|alternative|rebuttal)")
 LABELLED = re.compile(r"^\s*(?:<(?:strong|b)>)?\s*(claim|thesis|argument|main argument|position)\s*:\s*(?:</(?:strong|b)>)?\s*", re.I)
 INLINE_QUOTE = re.compile(r"[\"“]([^\"“”<]{25,320})[\"”]")
 
@@ -332,12 +324,22 @@ def sections_of(body):
     return found
 
 
-def key_sentence(paragraphs, minimum=6):
-    for paragraph in paragraphs:
-        for sentence in sentences(paragraph):
-            if word_total(sentence) >= minimum and not pointer(sentence):
-                return sentence
-    return paragraphs[0] if paragraphs else ""
+def key_sentence(paragraphs, minimum=6, limit=None):
+    found = [s for p in paragraphs for s in sentences(p) if word_total(s) >= minimum and not pointer(s) and finished(s)]
+    if not found:
+        return paragraphs[0] if paragraphs else ""
+    if limit is None:
+        return found[0]
+    head = found[: max(3, len(found) // 2)]
+    return next((s for s in head if word_total(s) <= limit), found[0])
+
+
+def fitting_first(pool, limit):
+    return [s for s in pool if word_total(s) <= limit] + [s for s in pool if word_total(s) > limit]
+
+
+def finished(sentence):
+    return bool(re.search(r"[.!?][\"”’)]*$", plain(sentence)))
 
 
 def bullets_of(part, count):
@@ -345,17 +347,26 @@ def bullets_of(part, count):
         return []
     if len(part["subheads"]) >= 2:
         return [html.escape(text, quote=False) for text in part["subheads"][:count]]
-    picked = []
-    pools = [[s for s in sentences(p) if word_total(s) >= 8 and not pointer(s)] for p in part["paragraphs"]]
+
+    def pools_of(minimum):
+        return [
+            [(row, at, s) for at, s in enumerate(sentences(p)) if word_total(s) >= minimum and not pointer(s) and finished(s)]
+            for row, p in enumerate(part["paragraphs"])
+        ]
+
+    pools = pools_of(8)
     if not any(pools):
-        pools = [[s for s in sentences(p) if word_total(s) >= 4 and not pointer(s)] for p in part["paragraphs"]]
-    for pool in pools:
-        if pool and len(picked) < count:
-            picked.append(pool.pop(0))
-    for pool in pools:
-        while pool and len(picked) < count:
-            picked.append(pool.pop(0))
-    return [shorten(item, 24) for item in picked]
+        pools = pools_of(4)
+    fits = [[item for item in pool if word_total(item[2]) <= BULLET_WORDS] for pool in pools]
+    rest = [[item for item in pool if word_total(item[2]) > BULLET_WORDS] for pool in pools]
+    picked = []
+    for group in (fits, rest):
+        while len(picked) < count and any(group):
+            for pool in group:
+                if pool and len(picked) < count:
+                    picked.append(pool.pop(0))
+    picked.sort(key=lambda item: (item[0], item[1]))
+    return [shorten(item[2], BULLET_WORDS) for item in picked]
 
 
 def load_board(essay):
@@ -417,7 +428,7 @@ def compile_essay(essay):
     compiler, head, body, title, report = compile_text(essay)
     if report.errors:
         count = len(report.errors)
-        raise ValueError(f"Fix {'this problem' if count == 1 else f'these {count} problems'} first, then export again.")
+        raise ValueError(f"Fix {'this problem' if count == 1 else f'these {count} problems'} first.")
     for job in compiler.jobs:
         if job["kind"] == "chart":
             job["spec"]["width"] = CHART_WIDTH
@@ -448,30 +459,30 @@ def plan_deck(essay, density):
     boxes = [box for part in parts for box in part["boxes"]]
     claimed = next((LABELLED.sub("", box, count=1) for box in boxes if LABELLED.match(box)), "")
     deck = []
-    thesis, thesis_kind = "", "THESIS"
+    thesis, asked = "", False
     if board_thesis:
         thesis = html.escape(board_thesis, quote=False)
     elif claimed:
         thesis = claimed[:1].upper() + claimed[1:]
     elif question:
-        thesis, thesis_kind = display_inline(cfg.get("question", "")), "RESEARCH QUESTION"
+        thesis, asked = display_inline(cfg.get("question", "")), True
     elif boxes:
         thesis = boxes[0]
-    subtitle = source_plain(cfg.get("subtitle", "")) or (question if question and thesis_kind != "RESEARCH QUESTION" else "")
+    subtitle = source_plain(cfg.get("subtitle", "")) or (question if question and not asked else "")
     byline = " · ".join(source_plain(cfg.get(key, "")) for key in ("author", "date") if source_plain(cfg.get(key, "")))
     deck.append(
         {
             "kind": "title",
-            "kicker": source_plain(cfg.get("subject", "")).upper(),
+            "kicker": source_plain(cfg.get("subject", "")),
             "title": html.escape(title, quote=False),
             "subtitle": html.escape(subtitle, quote=False),
             "byline": html.escape(byline, quote=False),
-            "notes": [title, source_plain(cfg.get("subject", "")), question],
+            "notes": [source_plain(cfg.get("subject", "")), question],
             "outline": title,
         }
     )
     if thesis:
-        deck.append({"kind": "thesis", "kicker": thesis_kind, "text": thesis, "notes": [plain(thesis)], "outline": thesis_kind.capitalize()})
+        deck.append({"kind": "thesis", "text": thesis, "notes": [], "outline": plain(thesis)})
     body_parts = [part for part in parts if part["role"] == "body"]
     claims = {}
     unplaced = []
@@ -484,7 +495,6 @@ def plan_deck(essay, density):
     for part in body_parts:
         if id(part) not in claims and unplaced:
             claims[id(part)] = unplaced.pop(0)
-    number = 0
     sources = None
     for part in parts:
         if part["role"] == "end":
@@ -495,18 +505,18 @@ def plan_deck(essay, density):
             continue
         notes = [plain(p) for p in part["notes"]]
         visual = part["visual"]
-        if visual:
-            notes.append(f"Visual: {visual['caption']}" if visual["caption"] else "Visual from the document.")
+        if visual and visual["caption"]:
+            notes.append(f"Visual: {visual['caption']}")
         if part["role"] in {"intro", "conclusion"}:
-            statement = key_sentence(part["paragraphs"], 8 if part["role"] == "conclusion" else 6)
+            statement = key_sentence(part["paragraphs"], 8 if part["role"] == "conclusion" else 6, 40)
             extra = []
             if count >= 3:
-                rest = [s for p in part["paragraphs"] for s in sentences(p) if s != statement and word_total(s) >= 6 and not pointer(s)]
-                extra = [shorten(s, 26) for s in rest[:1]]
+                rest = [s for p in part["paragraphs"] for s in sentences(p) if s != statement and word_total(s) >= 6 and not pointer(s) and finished(s)]
+                extra = [shorten(s, 26) for s in fitting_first(rest, 26)[:1]]
             deck.append(
                 {
                     "kind": part["role"],
-                    "kicker": part["title"].upper() if len(part["title"]) <= 28 else part["role"].upper(),
+                    "kicker": part["title"],
                     "statement": shorten(statement, 40),
                     "extra": extra,
                     "visual": visual,
@@ -515,25 +525,20 @@ def plan_deck(essay, density):
                 }
             )
             continue
-        number += 1
         point = claims.get(id(part))
-        label = "SECTION"
-        if point:
-            label = "COUNTERPOINT" if point["kind"] == "counter" else "CLAIM"
-        elif COUNTER.search(part["title"]):
-            label = "COUNTERPOINT"
         if point and point.get("data"):
             visual = point["data"]
-            notes.append(f"Data: {visual['caption']}" if visual["caption"] else "Data from the board.")
+            if visual["caption"]:
+                notes.append(f"Data: {visual['caption']}")
         quote = (point or {}).get("quote") or part["quote"]
         if quote:
             notes.append(f"Quote: {plain(quote['text'])}" + (f" ({quote['who']})" if quote["who"] else ""))
         headline = html.escape(point["text"], quote=False) if point else html.escape(part["title"], quote=False)
-        lead = shorten(key_sentence(part["paragraphs"]), 34) if count == 0 else ""
+        lead = shorten(key_sentence(part["paragraphs"], 6, 34), 34) if count == 0 else ""
         deck.append(
             {
                 "kind": "point",
-                "kicker": f"{number:02d} · {label}",
+                "kicker": part["title"] if point else "",
                 "headline": headline,
                 "lead": lead,
                 "bullets": bullets_of(part, count),
@@ -552,7 +557,6 @@ def plan_deck(essay, density):
             deck.append(
                 {
                     "kind": "sources",
-                    "kicker": "SOURCES",
                     "headline": html.escape(name, quote=False),
                     "refs": chunk,
                     "notes": [plain(ref) for ref in chunk],
@@ -562,27 +566,11 @@ def plan_deck(essay, density):
     return compiler, title, deck
 
 
-def font_faces():
-    rules = []
-    for family, ident, styles in FACES:
-        base = fonts.PACKAGES / ident / "files"
-        if not base.is_dir():
-            fonts.install(ident)
-        for weight, style in styles:
-            for subset in ("latin", "latin-ext"):
-                path = base / f"{ident}-{subset}-{weight}-{style}.woff2"
-                if path.is_file():
-                    span = "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD"
-                    span = (
-                        span
-                        if subset == "latin"
-                        else "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF"
-                    )
-                    rules.append(
-                        f"@font-face{{font-family:'{family}';font-style:{style};font-weight:{weight};font-display:block;"
-                        f"src:url('{path.as_uri()}') format('woff2');unicode-range:{span}}}"
-                    )
-    return "\n".join(rules)
+def deck_fonts(cfg):
+    body = fonts.parse_family(cfg.get("font") or "Cambria")[0]
+    head = fonts.parse_family(cfg.get("heading-font") or "")[0] if str(cfg.get("heading-font") or "").strip() else body
+    css = fonts.prepare([body, head], lambda message: None)
+    return body, head, css
 
 
 def recolour(svg, theme):
@@ -635,15 +623,14 @@ def visual_html(visual, theme, bleed=False):
 def slide_html(slide, index, total, title, theme):
     kind = slide["kind"]
     foot = f'<div class="foot"><span class="one ft">{html.escape(title)}</span><span class="pg">{index} / {total}</span></div>'
+    kick = f'<div class="kick one">{html.escape(slide["kicker"])}</div>' if slide.get("kicker") else ""
     if kind == "title":
-        kicker = f'<div class="kick">{html.escape(slide["kicker"])}</div>' if slide["kicker"] else ""
         sub = f'<div class="sub">{slide["subtitle"]}</div>' if slide["subtitle"] else ""
         by = f'<div class="by one">{slide["byline"]}</div>' if slide["byline"] else ""
-        return f'<section class="slide s-title"><div class="col fit"><div class="bar"></div>{kicker}<div class="hl">{slide["title"]}</div>{sub}</div>{by}</section>'
+        return f'<section class="slide s-title"><div class="col fit">{kick}<div class="hl">{slide["title"]}</div>{sub}</div>{by}</section>'
     if kind == "thesis":
         return (
-            f'<section class="slide s-thesis"><div class="col fit"><div class="kick">{html.escape(slide["kicker"])}</div>'
-            f'<div class="statement">{slide["text"]}</div></div>{foot}</section>'
+            f'<section class="slide s-thesis"><div class="col fit"><div class="statement">{slide["text"]}</div></div>{foot}</section>'
         )
     if kind in {"intro", "conclusion"}:
         visual = slide["visual"]
@@ -651,17 +638,17 @@ def slide_html(slide, index, total, title, theme):
         extra = "".join(f'<div class="lead drop">{item}</div>' for item in slide["extra"])
         art = visual_html(visual, theme, bleed)
         layout = "bled" if bleed else "split" if visual else "solo"
-        text = f'<div class="col fit"><div class="kick">{html.escape(slide["kicker"])}</div><div class="statement">{slide["statement"]}</div>{extra}</div>'
+        text = f'<div class="col fit">{kick}<div class="statement">{slide["statement"]}</div>{extra}</div>'
         grid = f'<div class="grid">{text}{"" if bleed else art}</div>'
         return f'<section class="slide s-light {layout}">{art if bleed else ""}{grid}{foot}</section>'
     if kind == "sources":
         many = " two" if len(slide["refs"]) > 5 else ""
         refs = "".join(f'<div class="ref">{ref}</div>' for ref in slide["refs"])
         return (
-            f'<section class="slide s-sources"><div class="col fit"><div class="kick">{slide["kicker"]}</div>'
+            f'<section class="slide s-sources"><div class="col fit">'
             f'<div class="hl">{slide["headline"]}</div><div class="refs{many}">{refs}</div></div>{foot}</section>'
         )
-    parts = [f'<div class="kick">{html.escape(slide["kicker"])}</div>', f'<div class="hl">{slide["headline"]}</div>']
+    parts = [kick, f'<div class="hl">{slide["headline"]}</div>']
     if slide["lead"]:
         parts.append(f'<div class="lead drop">{slide["lead"]}</div>')
     if slide["bullets"]:
@@ -679,8 +666,8 @@ def slide_html(slide, index, total, title, theme):
 def deck_html(deck, title, theme_name, cfg):
     theme = THEMES[theme_name]
     tokens = "".join(f"--{key}:{value};" for key, value in theme.items() if isinstance(value, str))
-    font = fonts.parse_family(cfg.get("font") or "Cambria")[0]
-    root = f":root{{{tokens}--fadeedge:{theme['bg']}b3;--essay-font:'{font}',Cambria,Georgia,serif}}"
+    font, head, faces = deck_fonts(cfg)
+    root = f":root{{{tokens}--fadeedge:{theme['bg']}b3;--essay-font:'{font}',Cambria,Georgia,serif;--slide-font:'{font}',Cambria,Georgia,serif;--slide-head:'{head}','{font}',Cambria,Georgia,serif}}"
     total = len(deck)
     slides_markup = "\n".join(slide_html(slide, index, total, title, theme) for index, slide in enumerate(deck, 1))
     style = (HERE / "slides.css").read_text(encoding="utf-8")
@@ -688,8 +675,8 @@ def deck_html(deck, title, theme_name, cfg):
     return (
         f'<!doctype html>\n<html lang="{page_lang(cfg)}">\n<head><meta charset="utf-8"><title>{html.escape(title)}</title>'
         f'<meta name="numbers" content="text">'
-        f"<style>{font_faces()}</style>\n<style>{essay_css(cfg)}</style>\n<style>{root}\n{style}</style>"
-        f"<script>{script}</script></head>\n<body class=\"{theme['tone']}\">\n<div class=\"glow\"></div>\n{slides_markup}\n</body>\n</html>\n"
+        f"<style>{faces}</style>\n<style>{essay_css(cfg)}</style>\n<style>{root}\n{style}</style>"
+        f"<script>{script}</script></head>\n<body class=\"{theme['tone']}\">\n{slides_markup}\n</body>\n</html>\n"
     )
 
 
@@ -734,12 +721,12 @@ def notes_text(deck):
     return "\n\n".join(blocks) + "\n"
 
 
-def finish_pdf(pdf, title, deck):
+def finish_pdf(pdf, title, deck, author=""):
     import pymupdf
 
     finished = pdf.with_name(pdf.stem + ".tmp.pdf")
     with pymupdf.open(pdf) as doc:
-        doc.set_metadata({"title": title, "author": "", "creator": "", "producer": ""})
+        doc.set_metadata({"title": title, "author": author, "creator": "", "producer": ""})
         doc.set_toc([[1, slide["outline"][:120] or f"Slide {index}", index] for index, slide in enumerate(deck, 1) if index <= len(doc)])
         doc.save(finished, garbage=3, deflate=True)
         count = len(doc)
@@ -747,7 +734,7 @@ def finish_pdf(pdf, title, deck):
     return count
 
 
-def build_slides(essay_path, out_pdf, theme="midnight", density="balanced"):
+def build_slides(essay_path, out_pdf, theme="midnight", density="balanced", notes_path=None):
     essay = Path(essay_path).resolve()
     if not essay.is_file():
         raise ValueError(f"File not found: {essay}")
@@ -759,7 +746,9 @@ def build_slides(essay_path, out_pdf, theme="midnight", density="balanced"):
     work = Path(tempfile.mkdtemp(prefix="essay-slides-"))
     try:
         source, printable = work / "deck.html", work / "deck.print.html"
-        source.write_text(deck_html(deck, title, theme, compiler.cfg), encoding="utf-8")
+        from lib.halos import settle
+
+        source.write_text(settle(deck_html(deck, title, theme, compiler.cfg)), encoding="utf-8")
         (work / "pages.json").write_text("{}", encoding="utf-8")
         build.render(source, printable, "final", work / "pages.json")
         raw = work / "deck.pdf"
@@ -771,8 +760,8 @@ def build_slides(essay_path, out_pdf, theme="midnight", density="balanced"):
         shutil.copyfile(raw, out_pdf)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    count = finish_pdf(out_pdf, title, deck)
-    notes = out_pdf.with_name(f"{essay.stem}.slides-notes.txt")
+    count = finish_pdf(out_pdf, title, deck, source_plain(compiler.cfg.get("author", "")))
+    notes = Path(notes_path) if notes_path else out_pdf.with_name(f"{essay.stem}.slides-notes.txt")
     notes.write_text(notes_text(deck), encoding="utf-8")
     return {"path": out_pdf, "slides": count, "notes": notes, "overflow": problems, "outline": [slide["outline"] for slide in deck]}
 

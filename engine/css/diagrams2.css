@@ -1,0 +1,21 @@
+figure.fig.d2 { break-inside: avoid; }
+figure.fig.d2-html { margin-left: auto; margin-right: auto; }
+.d2-t, .d2-k { font-size: var(--cap); line-height: 1.45; text-align: left; break-inside: avoid; }
+.d2-t { display: grid; grid-template-columns: repeat(var(--n, 2), 1fr); }
+.d2-t.d2-ta { grid-template-columns: 1fr 34pt 1fr; }
+.d2-th { padding: 0 10pt 4pt; font-weight: 700; font-size: 1.05em; text-align: center; border-bottom: 1.1pt solid var(--ink); }
+.d2-tc { padding: 6pt 10pt 2pt; }
+.d2-tc + .d2-tc { border-left: 0.6pt solid var(--hair); }
+.d2-ta .d2-tc + .d2-tc { border-left: 0; }
+.d2-tm { display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.d2-th.d2-tm { padding: 0; }
+.d2-t ul, .d2-k ul { margin: 0; padding: 0; list-style: none; }
+.d2-t li { position: relative; margin: 0 0 3pt; padding-left: 0.9em; text-align: left; hyphens: manual; }
+.d2-card, .d2-kh { text-align: left; hyphens: manual; }
+.d2-t li::before { content: ""; position: absolute; left: 0.1em; top: 0.62em; width: 0.28em; height: 0.28em; border-radius: 50%; background: var(--accent); }
+.d2-ba-arrow { width: 22pt; height: 14pt; }
+.d2-k { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 7pt; }
+.d2-kc { padding: 5pt 5pt 2pt; background: var(--soft); border-top: 1.4pt solid var(--accent); }
+.d2-kh { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2pt 5pt; font-weight: 700; }
+.d2-kn { font-weight: 400; color: var(--mute); font-variant-numeric: tabular-nums; }
+.d2-card { margin: 0 0 4pt; padding: 3.5pt 6pt 4pt; background: #fff; border: 0.6pt solid var(--hair); border-radius: 2pt; break-inside: avoid; }

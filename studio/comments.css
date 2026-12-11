@@ -58,13 +58,10 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--slip, #fff);
   color: var(--text);
-  box-shadow:
-    inset 3px 0 0 rgb(var(--nc)),
-    0 0 0 1px var(--edge),
-    0 8px 20px -12px rgb(var(--shadow) / 0.45);
+  box-shadow: var(--lift-shadow);
   transform-origin: 0 14px;
   cursor: pointer;
   transition:
@@ -75,9 +72,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
 
 .note-card.hot {
   box-shadow:
-    inset 3px 0 0 rgb(var(--nc)),
-    0 0 0 1px rgb(var(--nc) / 0.55),
-    0 10px 24px -12px rgb(var(--shadow) / 0.5);
+    0 0 0 1px rgb(var(--nc) / 0.6),
+    var(--lift-shadow);
 }
 
 .note-card.on {
@@ -85,9 +81,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   z-index: 2;
   cursor: default;
   box-shadow:
-    inset 3px 0 0 rgb(var(--nc)),
-    0 0 0 1px rgb(var(--nc) / 0.7),
-    0 16px 34px -14px rgb(var(--shadow) / 0.6);
+    0 0 0 1.5px rgb(var(--nc)),
+    var(--lift-shadow);
 }
 
 .note-card.away {
@@ -165,13 +160,18 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: italic 400 11.5px/1.5 system-ui, sans-serif;
+  font: italic 400 11.5px/1.5 var(--f-ui);
   color: var(--muted);
+  transition: opacity 200ms var(--ease-out);
+}
+
+.note-card.level:not(.on) .note-quote {
+  opacity: 0;
 }
 
 .note-when {
   flex: none;
-  font: 400 11px/1.5 system-ui, sans-serif;
+  font: 400 11px/1.5 var(--f-ui);
   color: var(--muted);
   opacity: 0;
   transition: opacity 200ms var(--ease-out);
@@ -184,22 +184,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
 
 .note-done,
 .note-del {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  transition:
-    background-color 140ms var(--ease-out),
-    color 140ms var(--ease-out),
-    opacity 200ms var(--ease-out),
-    transform 220ms var(--ease-spring);
+  width: 24px;
+  height: 24px;
 }
 
 .note-del {
@@ -208,30 +194,15 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
 }
 
 .note-card.on .note-del,
-.note-card.hot .note-del {
+.note-card.hot .note-del,
+.note-del:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
-.note-done:hover {
-  background: rgb(var(--accent-rgb) / 0.12);
-  color: var(--deep, var(--green));
-}
-
-.note-del:hover {
-  background: rgb(229 72 77 / 0.1);
-  color: var(--danger);
-}
-
-.note-done:active,
-.note-del:active {
-  transform: scale(0.86);
-  transition-duration: 70ms;
-}
-
 .note-done.ticked {
-  background: var(--green);
-  color: #fff;
+  --b-bg: var(--green);
+  --b-ink: var(--on-accent, #fff);
   animation: note-tick 300ms var(--ease-spring);
 }
 
@@ -260,7 +231,7 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   margin-top: 3px;
   outline: none;
   color: var(--text);
-  font: 400 13.5px/1.45 system-ui, sans-serif;
+  font: 400 13.5px/1.45 var(--f-ui);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -292,7 +263,7 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   gap: 8px;
   padding: 6px 0 0 9px;
   border-top: 1px solid var(--line);
-  font: 400 13px/1.42 system-ui, sans-serif;
+  font: 400 13px/1.42 var(--f-ui);
 }
 
 .note-reply .note-when {
@@ -382,7 +353,7 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
 
 .note-meaning {
   padding: 2px 6px;
-  font: 600 12.5px/1.4 system-ui, sans-serif;
+  font: 600 12.5px/1.4 var(--f-ui);
   color: rgb(var(--nc));
   background: rgb(var(--nc) / 0.1);
   filter: saturate(1.1) brightness(0.8);
@@ -414,7 +385,7 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   border-radius: 13px;
   background: var(--slip, #fff);
   box-shadow: 0 0 0 1px var(--edge);
-  font: 500 12px/1 system-ui, sans-serif;
+  font: 500 12px/1 var(--f-ui);
   color: var(--text);
   transition:
     opacity 220ms var(--ease-out),
@@ -470,35 +441,21 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   border-radius: 9px;
   background: rgb(var(--nc) / 0.16);
   color: var(--text);
-  font: 600 11px/18px system-ui, sans-serif;
+  font: 600 11px/18px var(--f-ui);
   cursor: pointer;
 }
 
 #noteCount {
-  flex: none;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   padding: 0 10px 0 9px;
-  border: 0;
-  border-radius: 16px;
-  background: transparent;
-  color: var(--muted);
-  font: 600 13px/1 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: color 140ms var(--ease-out), background-color 140ms var(--ease-out), scale 120ms var(--ease-out);
 }
 
-#noteCount:active {
-  scale: 0.95;
-}
-
-#noteCount:hover,
-#noteCount.popped {
-  color: var(--text);
-  background: rgb(var(--accent-rgb) / 0.08);
+html[data-theme='periwinkle']:not(.home) #dock #noteCount {
+  --b-ink: var(--rail-ink-2);
+  --b-ink-hover: var(--rail-ink);
+  --b-bg-hover: rgb(255 255 255 / 0.12);
+  --b-bg-press: rgb(255 255 255 / 0.18);
 }
 
 #noteCount[hidden],
@@ -557,7 +514,7 @@ html:not(.flow-mode) .note-count-sep {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: italic 400 11.5px/1.4 system-ui, sans-serif;
+  font: italic 400 11.5px/1.4 var(--f-ui);
   color: var(--muted);
 }
 
@@ -565,7 +522,7 @@ html:not(.flow-mode) .note-count-sep {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 13px/1.4 system-ui, sans-serif;
+  font: 400 13px/1.4 var(--f-ui);
 }
 
 .note-row.done .note-row-dot {
@@ -591,15 +548,13 @@ html:not(.flow-mode) .note-count-sep {
 
 .note-list-head {
   padding: 10px 10px 4px;
-  font: 600 11px/1 system-ui, sans-serif;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font: 600 12px/1 var(--f-ui);
   color: var(--muted);
 }
 
 .note-list-empty {
   padding: 10px;
-  font: 400 13px/1.4 system-ui, sans-serif;
+  font: 400 13px/1.4 var(--f-ui);
   color: var(--muted);
 }
 

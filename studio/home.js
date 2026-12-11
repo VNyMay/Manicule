@@ -1,4 +1,4 @@
-const HOME = { loading: false, timer: 0, count: 0, counting: false };
+const HOME = { loading: false, timer: 0, count: 0, counting: false, from: null };
 
 const HOME_MODES = {
   think: { label: 'Think', icon: 'tkThink' },
@@ -7,7 +7,9 @@ const HOME_MODES = {
   proof: { label: 'Proof', icon: 'mdProof' },
 };
 
-const HOME_DESK = { height: 330, sheet: 382, line: 196 };
+const HOME_DESK = { top: 6, sheet: 348 };
+
+const HOME_COVERS = '.cmd-back:not(.leaving), .keys-back:not(.leaving), .welcome:not(.leaving), .tour, .help-view:not(.leaving), #gallery:not([hidden]), #appearance:not([hidden]), .menu:not(.leaving)';
 
 function homeGreeting(hour = new Date().getHours()) {
   if (hour < 5 || hour >= 18) return 'Good evening.';
@@ -91,10 +93,12 @@ function homeSheet(info, where) {
   let line = null;
   if (paper) {
     sheet.append(h('img', { src: paper.url, alt: '', draggable: 'false' }));
-    (paper.marks || []).forEach(([x, y, w, hgt]) => {
-      sheet.append(h('i', { class: 'home-mark', style: `left:${(x * 100).toFixed(2)}%;top:${(y * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;height:${(hgt * 100).toFixed(2)}%` }));
-    });
-    line = Math.max(0.04, Math.min(0.96, Number(paper.y) || 0.5));
+    if (paper.pos === undefined || paper.pos === where.pos) {
+      (paper.marks || []).forEach(([x, y, w, hgt]) => {
+        sheet.append(h('i', { class: 'home-mark', style: `left:${(x * 100).toFixed(2)}%;top:${(y * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;height:${(hgt * 100).toFixed(2)}%` }));
+      });
+      line = Math.max(0.04, Math.min(0.96, Number(paper.y) || 0.5));
+    }
   } else if (where.peek && (where.peek.paras || []).length) {
     sheet.classList.add('text');
     if (where.peek.head) sheet.append(h('h4', { text: where.peek.head }));
@@ -110,10 +114,8 @@ function homeSheet(info, where) {
 function homeDesk(path, info, where) {
   const { sheet, line } = homeSheet(info, where);
   sheet.dataset.path = path;
-  const lineY = line === null ? null : line * HOME_DESK.sheet;
-  const top = lineY === null ? 34 : Math.round(Math.max(HOME_DESK.height - HOME_DESK.sheet - 6, Math.min(34, HOME_DESK.line - lineY)));
-  const desk = h('div', { class: 'home-desk', style: `--top:${top}px` }, h('div', { class: 'home-sheet back' }), sheet);
-  if (lineY !== null) desk.append(h('img', { class: 'home-hand', src: 'hand.png', alt: '', draggable: 'false', style: `top:${Math.round(top + lineY)}px` }));
+  const desk = h('div', { class: 'home-desk' }, h('div', { class: 'home-sheet back' }), sheet);
+  if (line !== null) desk.append(h('img', { class: 'home-hand', src: 'hand.png', alt: '', draggable: 'false', style: `top:${Math.round(HOME_DESK.top + line * HOME_DESK.sheet)}px` }));
   desk.addEventListener('click', homeContinue);
   return desk;
 }
@@ -129,8 +131,13 @@ function homeQuote(peek) {
 
 function homeContinue() {
   const hero = document.querySelector('#homeHero:not([hidden])');
-  const path = hero && hero.dataset.path;
-  if (!path) return;
+  if (!hero) return;
+  if (hero.dataset.first) {
+    homeBlank();
+    return;
+  }
+  const path = hero.dataset.path;
+  if (!path || hero.classList.contains('home-going')) return;
   const go = hero.querySelector('.home-go');
   if (typeof FEEL !== 'undefined' && go) {
     FEEL.anchor = go;
@@ -138,7 +145,28 @@ function homeContinue() {
   }
   HOME.pointing = path;
   hero.classList.add('home-going');
-  openPath(path);
+  Promise.resolve(openPath(path)).catch(() => {
+    hero.classList.remove('home-going');
+    HOME.pointing = null;
+    toast('Could not open the document', true);
+  });
+}
+
+function homeBlank() {
+  createFrom({ id: '', name: 'Blank' });
+}
+
+function homeOpenCard(card, path) {
+  if (card.classList.contains('opening')) return;
+  const list = card.closest('#recent');
+  card.classList.add('opening');
+  if (list) list.classList.add('busy');
+  Promise.resolve(openPath(path))
+    .catch(() => toast('Could not open the document', true))
+    .finally(() => {
+      card.classList.remove('opening');
+      if (list) list.classList.remove('busy');
+    });
 }
 
 function homeHero(state, path) {
@@ -148,9 +176,10 @@ function homeHero(state, path) {
   const peek = where.peek && where.peek.line ? where.peek : null;
   const mode = HOME_MODES[homeMode(path)];
   box.dataset.path = path;
-  box.classList.remove('home-going');
+  delete box.dataset.first;
+  box.classList.remove('home-going', 'first');
   const desk = homeDesk(path, info, where);
-  const go = h('button', { type: 'button', class: 'home-go', html: '<span>Continue writing</span><kbd>Enter</kbd>' });
+  const go = h('button', { type: 'button', class: 'home-go pill cta tall', html: '<span>Continue writing</span><kbd>Enter</kbd>' });
   go.addEventListener('click', homeContinue);
   const goal = limit
     ? h(
@@ -164,20 +193,36 @@ function homeHero(state, path) {
     desk,
     h(
       'div',
-      { class: 'home-info' },
+      { class: 'home-info on-mat' },
       h('div', { class: 'home-kick' }, h('span', { class: 'home-chip', html: `${icon(mode.icon, 15)}<span>${mode.label}</span>` }), h('span', { class: 'sheet-where', title: path, text: homeEdited(info.modified) })),
       h('h2', { class: 'home-title', text: homeName(state, path) }),
-      peek ? h('div', { class: 'home-last' }, h('span', { text: 'where you stopped' }), homeQuote(peek)) : null,
+      peek ? h('div', { class: 'home-last' }, homeQuote(peek)) : null,
       h('div', { class: 'home-foot' }, go, goal),
     ),
   );
   box.hidden = false;
 }
 
+function homeFirst() {
+  const box = $('#homeHero');
+  delete box.dataset.path;
+  box.dataset.first = '1';
+  box.classList.remove('home-going');
+  box.classList.add('first');
+  const desk = h('div', { class: 'home-desk' }, h('div', { class: 'home-sheet front blank' }, h('i', { class: 'home-caret' })));
+  desk.addEventListener('click', homeBlank);
+  const go = h('button', { type: 'button', class: 'home-go pill cta tall', html: '<span>Start writing</span><kbd>Enter</kbd>' });
+  go.addEventListener('click', homeBlank);
+  const sample = h('button', { type: 'button', id: 'homeSample', class: 'home-sample pill quiet', text: 'Open the sample' });
+  sample.addEventListener('click', () => typeof openSample === 'function' && openSample());
+  box.replaceChildren(desk, h('div', { class: 'home-info on-mat' }, h('div', { class: 'home-foot' }, go, sample)));
+  box.hidden = false;
+}
+
 function homeCard(state, path, index) {
   const card = essayCard(state, path, index);
   card.classList.add('home-card');
-  card.addEventListener('click', () => openPath(path));
+  card.addEventListener('click', () => homeOpenCard(card, path));
   return card;
 }
 
@@ -196,29 +241,34 @@ async function homeStarters() {
   }
 }
 
-const HOME_ICONS = { worksheet: 'checklist', letter: 'file', 'research-paper': 'sources', 'extended-essay': 'bibliography', 'tok-essay': 'quote', 'lab-report': 'flask', 'science-ia': 'flask', 'history-ia': 'bibliography', report: 'newFile', essay: 'paragraph' };
+async function homeLibrary() {
+  if (S.library) return S.library;
+  try {
+    S.library = (await api('/api/library')).items || [];
+  } catch (error) {
+    toast('Could not list your documents', true);
+  }
+  return S.library;
+}
 
-function homeTile(label, iconName, run, extra = {}) {
-  const tile = h('button', { type: 'button', class: 'home-tile', ...extra }, h('span', { class: 'home-tile-icon', html: icon(iconName, 18) }), h('span', { class: 'home-tile-name', text: label }));
-  tile.addEventListener('click', run);
+function homeTile(item) {
+  const page = h('span', { class: `home-tile-page${item.id ? '' : ' blank'}` }, item.thumb ? h('img', { src: item.thumb, alt: '', draggable: 'false' }) : null);
+  const tile = h('button', { type: 'button', class: 'home-tile', 'data-template': item.id, title: item.note || '' }, page, h('span', { class: 'home-tile-name', text: item.name }));
+  tile.addEventListener('click', () => createFrom(item));
   return tile;
 }
 
-function homeTiles(first) {
+function homeTiles() {
   const box = $('#startTiles');
   const items = typeof GALLERY !== 'undefined' && GALLERY.items ? GALLERY.items : [];
-  const lone = first || $('#recentBox').hidden;
-  const picked = whoStarters(items).slice(0, lone && !first ? 2 : 3);
-  const blank = homeTile('Blank', 'plus', () => createFrom({ id: '', name: 'Blank' }), { 'data-template': '' });
-  const starters = picked.map((item) => homeTile(item.name, HOME_ICONS[item.id] || 'newFile', () => createFrom(item), { 'data-template': item.id }));
+  const picked = whoStarters(items).slice(0, 4);
   const more = $('#newEssay');
-  more.className = 'home-tile more';
-  more.innerHTML = `<span class="home-tile-icon">${icon('columns', 18)}</span><span class="home-tile-name">All templates</span>`;
+  more.className = 'home-tile more pill quiet';
+  more.innerHTML = `${icon('columns', 16)}<span>All templates</span>`;
   const open = $('#openEssay');
-  open.className = 'home-tile';
-  open.innerHTML = `<span class="home-tile-icon">${icon('folder', 18)}</span><span class="home-tile-name">Open a file</span>`;
-  box.replaceChildren(blank, ...starters, ...(lone ? [open] : []), more);
-  if (!lone) document.getElementById('homeKeep').append(open);
+  open.className = 'home-tile more pill quiet';
+  open.innerHTML = `${icon('folder', 16)}<span>Open a file</span>`;
+  box.replaceChildren(homeTile({ id: '', name: 'Blank' }), ...picked.map(homeTile), h('div', { class: 'home-links' }, more, open));
   [...box.children].forEach((tile, index) => tile.style.setProperty('--i', index));
 }
 
@@ -244,45 +294,68 @@ function homeRender(state) {
   const first = !recent.length;
   homeHello();
   start.classList.toggle('home-first', first);
-  if (first) {
-    $('#homeHero').hidden = true;
-    $('#homeHero').replaceChildren();
-  } else homeHero(state, recent[0]);
+  if (first) homeFirst();
+  else homeHero(state, recent[0]);
   const rest = recent.slice(1, 6);
   $('#recentBox').hidden = first || !rest.length;
   document.querySelector('#recentBox .recent-title').textContent = 'Recent';
-  $('#recent').classList.remove('as-list');
+  $('#recent').classList.remove('as-list', 'busy');
   $('#recent').replaceChildren(...rest.map((path, index) => homeCard(state, path, index)));
   bindTilt($('#recent'), 'button.sheet', [8, 7]);
   bindTilt($('#homeHero'), '.home-desk', [4, 3]);
-  let opener = $('#homeOpen');
-  if (!opener) {
-    opener = h('button', { type: 'button', id: 'homeOpen', class: 'home-all-link home-open-link', html: `${icon('folder', 16)}<span>Open</span>` });
-    $('#homeAll').before(opener);
-    opener.onclick = () => $('#openEssay').click();
-  }
-  opener.hidden = first;
   const all = $('#homeAll');
   all.hidden = first;
   all.onclick = async () => {
-    if (!S.library) S.library = (await api('/api/library')).items || [];
+    if (!(await homeLibrary())) return;
     S.showAll = true;
     homeSwap(() => showStart(state));
   };
   if (!first) homeCount(recent);
-  $('#homeSample').hidden = !first;
-  homeTiles(first);
+  homeTiles();
   if (!(typeof GALLERY !== 'undefined' && GALLERY.items))
     homeStarters().then((items) => {
-      if (items && document.documentElement.classList.contains('home') && !start.classList.contains('home-all')) homeTiles(start.classList.contains('home-first'));
+      if (items && document.documentElement.classList.contains('home') && !start.classList.contains('home-all')) homeTiles();
     });
   if (S.homeFresh) {
+    const from = HOME.from;
+    HOME.from = null;
     start.classList.remove('home-in');
     void start.offsetWidth;
     start.classList.add('home-in');
     clearTimeout(HOME.timer);
     HOME.timer = setTimeout(() => start.classList.remove('home-in'), 1800);
+    if (from && !first && from.path === recent[0]) homeFly(from);
   }
+}
+
+function homeFly(from) {
+  const sheet = document.querySelector('#homeHero:not([hidden]) .home-sheet.front');
+  const image = sheet && sheet.querySelector('img');
+  if (!image || motionCalm() || (typeof tierLite === 'function' && tierLite())) return;
+  sheet.classList.add('flying');
+  const to = sheet.getBoundingClientRect();
+  if (!to.width || !from.width) {
+    sheet.classList.remove('flying');
+    return;
+  }
+  const ghost = h('img', { class: 'home-ghost', src: image.src, alt: '', 'aria-hidden': 'true', draggable: 'false' });
+  ghost.style.cssText = `left:${to.left}px;top:${to.top}px;width:${to.width}px;height:${to.height}px`;
+  document.documentElement.append(ghost);
+  const scale = from.width / to.width;
+  const land = () => {
+    ghost.remove();
+    sheet.classList.remove('flying');
+  };
+  const run = ghost.animate(
+    [
+      { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${scale})`, boxShadow: '0 0 0 1px rgb(0 0 0 / 0.04)' },
+      { transform: 'none', boxShadow: '0 1px 2px rgb(0 0 0 / 0.18), 0 26px 50px -18px rgb(10 14 50 / 0.55)' },
+    ],
+    { duration: 640, easing: 'cubic-bezier(0.2, 0.85, 0.25, 1)' },
+  );
+  run.onfinish = land;
+  run.oncancel = land;
+  setTimeout(land, 1200);
 }
 
 async function homeCapture() {
@@ -299,6 +372,7 @@ async function homeCapture() {
     });
     if (!sheet || sheet.dataset.page === undefined) return;
     const box = sheet.getBoundingClientRect();
+    HOME.from = { path: S.path, left: box.left, top: box.top, width: box.width, height: box.height };
     const peek = typeof flowPeekAt === 'function' ? flowPeekAt(pos) : null;
     const $pos = view.state.doc.resolve(pos);
     const from = peek && peek.line && $pos.depth ? Math.max($pos.start(1), pos - peek.line.length) : pos;
@@ -322,8 +396,12 @@ async function homeCapture() {
       const all = flowWhereAll();
       const where = all[path] || {};
       delete all[path];
-      all[path] = { ...where, pos, peek: peek || where.peek, paper: { url: shot.url, marks, y } };
-      localStorage.setItem('studio.where', JSON.stringify(all));
+      all[path] = { ...where, pos, peek: peek || where.peek, paper: { url: shot.url, marks, y, pos } };
+      try {
+        localStorage.setItem('studio.where', JSON.stringify(all));
+      } catch (error) {
+        return;
+      }
       if (late) homeRefresh(path);
     };
     const asked = api('/api/peek_page', { page: Number(sheet.dataset.page) }).catch(() => null);
@@ -354,7 +432,7 @@ function homeRefresh(path) {
 function homePoint() {
   const path = HOME.pointing;
   HOME.pointing = null;
-  if (!path || typeof FLOW === 'undefined' || !FLOW.editor || S.path !== path || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!path || typeof FLOW === 'undefined' || !FLOW.editor || S.path !== path || motionCalm()) return;
   const began = performance.now();
   const moving = () => {
     const scroll = $('#scroll');
@@ -391,13 +469,47 @@ function homePoint() {
   setTimeout(place, 420);
 }
 
+function homeArrow(event) {
+  const items = [...document.querySelectorAll('#start .home-go, #start #recent button.sheet, #start #startTiles button')].filter((item) => item.getClientRects().length && !item.closest('[hidden]'));
+  if (!items.length) return;
+  const at = items.indexOf(document.activeElement);
+  let next = items[0];
+  if (at >= 0 && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) next = galleryBelow(items, items[at], event.key === 'ArrowDown');
+  else if (at >= 0) next = items[Math.max(0, Math.min(items.length - 1, at + (event.key === 'ArrowRight' ? 1 : -1)))];
+  event.preventDefault();
+  next.focus({ preventScroll: true });
+  next.scrollIntoView({ block: 'nearest' });
+}
+
+async function homeFind(key) {
+  const search = $('#recentSearch');
+  const shown = $('#start').classList.contains('home-all');
+  S.recentQuery = `${shown ? search.value : ''}${key}`;
+  search.value = S.recentQuery;
+  if (!(await homeLibrary())) return;
+  homeSwap(() => showStart(S.startState));
+  search.focus({ preventScroll: true });
+  search.setSelectionRange(search.value.length, search.value.length);
+}
+
 function homeKeys(event) {
-  if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   const root = document.documentElement;
-  if (!root.classList.contains('home') || $('#start').classList.contains('home-all')) return;
-  const target = event.target;
-  if (target && target.closest && target.closest('input, textarea, select, button, [contenteditable="true"], .menu, .fmenu')) return;
-  if (document.querySelector('.cmd-back:not(.leaving), .keys-back:not(.leaving), #helpSheet:not(.leaving), #storageSheet:not(.leaving), .welcome:not(.leaving), #gallery:not([hidden]), #appearance:not([hidden]), .menu:not(.leaving)')) return;
+  if (!root.classList.contains('home') || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+  if (document.querySelector(HOME_COVERS)) return;
+  const target = event.target && event.target.closest ? event.target : null;
+  if (target && target.closest('input, textarea, select, [contenteditable="true"], .menu, .fmenu')) return;
+  const start = $('#start');
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    homeArrow(event);
+    return;
+  }
+  if (event.key.length === 1 && event.key.trim() && !start.classList.contains('home-first') && S.startState) {
+    event.preventDefault();
+    homeFind(event.key);
+    return;
+  }
+  if (event.key !== 'Enter' || event.shiftKey || start.classList.contains('home-all')) return;
+  if (target && target.closest('button')) return;
   if (!document.querySelector('#homeHero:not([hidden])')) return;
   event.preventDefault();
   homeContinue();
@@ -406,13 +518,14 @@ function homeKeys(event) {
 function homeInit() {
   layer(() => document.documentElement.classList.contains('home') && $('#start').classList.contains('home-all') && !S.recentPick, () => {
     S.showAll = false;
+    S.recentQuery = '';
+    $('#recentSearch').value = '';
     if (S.startState) homeSwap(() => showStart(S.startState));
   });
   layer(() => document.documentElement.classList.contains('home') && Boolean(S.recentPick), () => {
     S.recentPick = null;
     if (S.startState) showStart(S.startState);
   });
-  $('#homeSample').onclick = () => typeof openSample === 'function' && openSample();
   homeHelloNext();
   window.addEventListener('focus', homeHello);
   document.addEventListener('visibilitychange', homeHello);

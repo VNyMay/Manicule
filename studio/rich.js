@@ -112,7 +112,7 @@ function inlineNodes(text) {
       flush();
       frag.append(document.createElement('br'));
       i += 1;
-    } else if ((m = rest.match(/^\$(?!\s)([^$\n]+?)(?<!\s)\$/))) {
+    } else if ((m = rest.match(/^\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/))) {
       flush();
       frag.append(chip('math', m[0], m[1]));
       i += m[0].length;
@@ -582,7 +582,7 @@ function openChipPop(node) {
     box.append(area);
     setTimeout(() => area.focus(), 0);
   }
-  box.append(h('button', { type: 'button', class: 'chip-remove', text: 'Remove', onclick: () => { node.remove(); closeChipPop(); commitRich(); } }));
+  box.append(h('button', { type: 'button', class: 'chip-remove pill ghost small danger', text: 'Remove', onclick: () => { node.remove(); closeChipPop(); commitRich(); } }));
   box.addEventListener('mousedown', (event) => {
     if (event.target.tagName !== 'INPUT') event.preventDefault();
   });
@@ -852,6 +852,7 @@ function richMathPalette(anchor) {
   node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 360)) / k}px`;
   node.style.top = `${(rect.bottom + 8) / k}px`;
   openMenu = { node, button: anchor };
+  popState(anchor, true);
   menuGrow(node, anchor);
 }
 

@@ -10,26 +10,11 @@
   min-height: 26px;
 }
 
-.rw-mode {
-  display: inline-flex;
-  align-items: center;
+.rw-head .rw-mode {
   gap: 5px;
   height: 26px;
   padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--muted);
   font-size: 12px;
-}
-
-.rw-mode:hover {
-  border-color: var(--line-strong);
-  color: var(--green);
-}
-
-.rw-mode.on {
-  color: var(--green);
 }
 
 .rw {
@@ -144,7 +129,7 @@
   min-height: 32px;
   height: 32px;
   padding: 4px 10px;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 13.5px;
 }
 
@@ -173,7 +158,7 @@
   min-height: 32px;
   height: 32px;
   padding: 0 6px 0 10px;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 13px;
   gap: 4px;
 }
@@ -209,23 +194,8 @@
   opacity: 1;
 }
 
-.rw-tool {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 28px;
-  border-radius: 8px;
-  color: var(--muted);
-}
-
-.rw-tool:hover {
-  background: var(--panel);
-  color: var(--green);
-}
-
-.rw-cut:hover {
-  color: var(--danger);
+.rw .rw-tools .rw-tool {
+  width: 24px;
 }
 
 .rw-tool[data-dir='out'] svg {
@@ -276,22 +246,13 @@
   font-size: 12.5px;
 }
 
-.rw-addin {
+.rw-list .rw-addin {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
   height: 26px;
   margin-left: calc(var(--d, 0) * 18px + 20px);
   padding: 0 9px 0 7px;
-  border-radius: 8px;
-  color: var(--muted);
   font-size: 12.5px;
-}
-
-.rw-addin:hover {
-  background: var(--panel);
-  color: var(--green);
 }
 
 .rw-foot {
@@ -312,10 +273,8 @@
   background: var(--surface);
 }
 
-.rw-nudge .rw-tool {
+.rw .rw-nudge .rw-tool {
   width: 30px;
-  height: 28px;
-  border-radius: 999px;
 }
 
 .rw-empty {
@@ -339,8 +298,22 @@
   width: 2px;
 }
 
-.rw-dragging {
-  opacity: 0.4;
+.rw-sorting .rw-row:not(.rw-lifted) {
+  transition: transform 200ms var(--ease-out);
+}
+
+.rw-lifted {
+  position: relative;
+  z-index: 3;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--lift-shadow);
+  scale: 1.01;
+  transition: scale 160ms var(--ease-out), box-shadow 160ms ease;
+}
+
+.rw-ghost {
+  pointer-events: none;
 }
 
 .rw-sorting,
@@ -358,7 +331,7 @@
 .rw-inline .rw-row {
   padding: 0 2px 0 0;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
 }
 
@@ -387,8 +360,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rw-inline .rw-tool {
-  width: 18px;
+.rw.rw-inline .rw-tools .rw-tool {
+  width: 20px;
 }
 
 .rw-inline .rw-foot,
@@ -404,7 +377,7 @@
   height: 36px;
   padding: 2px 10px 2px 2px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text);
   font-size: 12.5px;
@@ -448,23 +421,6 @@
 .unit-note {
   color: var(--muted);
   font-size: 13px;
-}
-
-.panel-head .panel-help.labelled {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  width: auto;
-  height: 30px;
-  padding: 0 12px 0 9px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
-}
-
-.panel-head .panel-help.labelled:hover {
-  background: var(--panel);
 }
 
 html.flow-mode #panel {

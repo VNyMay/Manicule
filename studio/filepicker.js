@@ -12,6 +12,7 @@ const FP = {
   anchor: -1,
   view: localStorage.getItem('studio.pick.view') || 'grid',
   sort: localStorage.getItem('studio.pick.sort') || 'name',
+  rev: localStorage.getItem('studio.pick.rev') === '1',
   filter: 'any',
   all: false,
   term: '',
@@ -19,6 +20,7 @@ const FP = {
   ahead: [],
   places: null,
   thumbs: new Map(),
+  thumbCap: 360,
   queue: [],
   running: 0,
   observer: null,
@@ -27,6 +29,7 @@ const FP = {
   typedAt: 0,
   last: null,
   confirm: false,
+  loading: 0,
   ui: {},
 };
 
@@ -138,6 +141,7 @@ function fpReachable(item) {
 
 function fpFirst(list = FP.shown) {
   if (FP.opts.mode === 'folder') return -1;
+  if (FP.opts.mode === 'save') return list.findIndex((item) => item.dir);
   return list.findIndex(fpReachable);
 }
 
@@ -197,7 +201,55 @@ function fpSorted(items) {
     size: (a, b) => (b.size || 0) - (a.size || 0),
     kind: (a, b) => fpKindLabel(a).localeCompare(fpKindLabel(b)) || a.name.localeCompare(b.name, undefined, { numeric: true }),
   }[FP.sort];
-  return [...items].sort((a, b) => (a.dir === b.dir ? by(a, b) || a.name.localeCompare(b.name) : a.dir ? -1 : 1));
+  const turn = FP.rev ? -1 : 1;
+  return [...items].sort((a, b) => (a.dir === b.dir ? turn * (by(a, b) || a.name.localeCompare(b.name)) : a.dir ? -1 : 1));
+}
+
+function fpSortControl(state, key, apply) {
+  const control = dropdown({
+    choices: [
+      { value: 'name', label: 'Name' },
+      { value: 'modified', label: 'Date' },
+      { value: 'size', label: 'Size' },
+      { value: 'kind', label: 'Type' },
+    ],
+    value: state.sort,
+    className: 'fp-sort',
+    onPick: (value) => fpSortBy(state, key, apply, value, false),
+  });
+  control.title = 'Sort by';
+  return control;
+}
+
+function fpSortBy(state, key, apply, value, flip = true) {
+  state.rev = flip && state.sort === value ? !state.rev : false;
+  state.sort = value;
+  localStorage.setItem(`studio.${key}.sort`, value);
+  localStorage.setItem(`studio.${key}.rev`, state.rev ? '1' : '');
+  const fresh = fpSortControl(state, key, apply);
+  state.ui.sort.replaceWith(fresh);
+  state.ui.sort = fresh;
+  apply();
+}
+
+function fpHead(state, key, apply) {
+  const head = h('div', { class: 'fp-head' });
+  [['name', 'Name'], ['size', 'Size'], ['kind', 'Type'], ['modified', 'Modified']].forEach(([value, label]) => {
+    const button = h('button', { type: 'button', class: `pill quiet small fp-col fp-col-${value}`, 'data-sort': value }, h('span', { text: label }), h('span', { class: 'fp-col-turn', html: icon('chevron', 12) }));
+    button.addEventListener('click', () => fpSortBy(state, key, apply, value));
+    head.append(button);
+  });
+  return head;
+}
+
+function fpHeadPaint(state) {
+  if (!state.ui.head) return;
+  state.ui.head.querySelectorAll('.fp-col').forEach((button) => {
+    const on = button.dataset.sort === state.sort;
+    button.classList.toggle('on', on);
+    button.classList.toggle('rev', on && Boolean(state.rev));
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 
 function fpOrigin() {
@@ -231,6 +283,12 @@ async function chooseFiles({ accept = '', multiple = false, title = '', purpose 
   FP.filter = 'any';
   FP.all = false;
   FP.term = '';
+  FP.here = '';
+  FP.listing = null;
+  FP.items = [];
+  FP.shown = [];
+  FP.cards = [];
+  FP.loading = 0;
   FP.back = [];
   FP.ahead = [];
   FP.picked = new Set();
@@ -253,31 +311,16 @@ function fpBuild(origin) {
   ui.drives = h('div', { class: 'fp-places fp-drives' });
   ui.recent = h('div', { class: 'fp-places fp-recents' });
   ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places, h('div', { class: 'fp-side-head', text: 'Drives' }), ui.drives, h('div', { class: 'fp-side-head fp-recent-head', text: 'Recent', hidden: true }), ui.recent);
-  ui.backBtn = h('button', { type: 'button', class: 'fp-nav', title: 'Back (Alt+Left)', 'aria-label': 'Back', html: fpIcon('back', 17), onclick: () => fpHistory(-1) });
-  ui.aheadBtn = h('button', { type: 'button', class: 'fp-nav', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', html: fpIcon('forward', 17), onclick: () => fpHistory(1) });
-  ui.upBtn = h('button', { type: 'button', class: 'fp-nav', title: 'Up (Backspace)', 'aria-label': 'Up', html: fpIcon('parent', 17), onclick: () => fpUp() });
+  ui.backBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Back (Alt+Left)', 'aria-label': 'Back', html: fpIcon('back', 17), onclick: () => fpHistory(-1) });
+  ui.aheadBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', html: fpIcon('forward', 17), onclick: () => fpHistory(1) });
+  ui.upBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Up (Backspace)', 'aria-label': 'Up', html: fpIcon('parent', 17), onclick: () => fpUp() });
   ui.crumbs = h('div', { class: 'fp-crumbs' });
   ui.search = h('input', { type: 'search', class: 'fp-search', placeholder: 'Search', spellcheck: 'false', 'aria-label': 'Search this folder' });
   ui.search.addEventListener('input', () => {
     FP.term = ui.search.value.trim().toLowerCase();
     fpApply(true);
   });
-  ui.sort = dropdown({
-    choices: [
-      { value: 'name', label: 'Name' },
-      { value: 'modified', label: 'Date' },
-      { value: 'size', label: 'Size' },
-      { value: 'kind', label: 'Type' },
-    ],
-    value: FP.sort,
-    className: 'fp-sort',
-    onPick: (value) => {
-      FP.sort = value;
-      localStorage.setItem('studio.pick.sort', value);
-      fpApply(true);
-    },
-  });
-  ui.sort.title = 'Sort by';
+  ui.sort = fpSortControl(FP, 'pick', () => fpApply(true));
   ui.views = segmented(
     [
       { value: 'grid', icon: 'grid', title: 'Grid' },
@@ -289,6 +332,7 @@ function fpBuild(origin) {
   ui.views.classList.add('fp-views');
   [...ui.views.querySelectorAll('button')].forEach((button, index) => {
     button.innerHTML = fpIcon(index ? 'rows' : 'grid', 16);
+    button.title = index ? 'List' : 'Grid';
     button.setAttribute('aria-label', index ? 'List' : 'Grid');
   });
   ui.bar = h('div', { class: 'fp-bar' }, ui.backBtn, ui.aheadBtn, ui.upBtn, ui.crumbs, ui.search);
@@ -302,7 +346,7 @@ function fpBuild(origin) {
     ui.filter.classList.add('fp-filter');
     ui.tools.append(ui.filter);
     if (o.accept) {
-      ui.all = h('button', { type: 'button', class: 'fp-all', 'aria-pressed': 'false', html: `<span class="fp-all-box">${icon('check', 12)}</span><span>Show all files</span>` });
+      ui.all = h('button', { type: 'button', class: 'pill quiet small fp-all', 'aria-pressed': 'false', text: 'Show all files' });
       ui.all.addEventListener('click', () => {
         FP.all = !FP.all;
         ui.all.setAttribute('aria-pressed', String(FP.all));
@@ -317,35 +361,35 @@ function fpBuild(origin) {
   ui.tools.append(ui.count, ui.sort, ui.views);
   ui.grid = h('div', { class: `fp-grid ${FP.view}`, role: 'listbox', 'aria-label': 'Files', 'aria-multiselectable': o.multiple ? 'true' : 'false', tabindex: '0' });
   ui.glow = h('div', { class: 'fp-glow', 'aria-hidden': 'true' });
-  ui.pane = h('div', { class: 'fp-pane' }, ui.grid);
+  ui.head = fpHead(FP, 'pick', () => fpApply(true));
+  ui.pane = h('div', { class: 'fp-pane' }, ui.head, ui.grid);
   ui.empty = h('div', { class: 'fp-empty', hidden: true });
-  ui.stage = h('div', { class: 'fp-stage' }, ui.pane, ui.empty);
-  ui.system = h('button', { type: 'button', class: 'fp-nav fp-system', title: 'System dialog', 'aria-label': 'System dialog', html: fpIcon('desktop', 17), onclick: () => fpSystem() });
+  ui.note = h('div', { class: 'fp-note', role: 'status', 'aria-live': 'polite' });
+  ui.more = h('div', { class: 'fp-more', hidden: true });
+  ui.grid.after(ui.more);
+  ui.stage = h('div', { class: 'fp-stage' }, ui.pane, ui.empty, ui.note);
+  ui.system = h('button', { type: 'button', class: 'round small fp-nav fp-system', title: 'System dialog', 'aria-label': 'System dialog', html: fpIcon('desktop', 17), onclick: () => fpSystem() });
   const native = typeof nativeApi === 'function' && nativeApi();
   if (o.mode !== 'open' && !native) ui.system.hidden = true;
   ui.cancel = h('button', { type: 'button', class: 'pill ghost', text: 'Cancel', onclick: () => fpDone(null) });
-  ui.go = h('button', { type: 'button', class: 'pill solid fp-go', text: o.verb, onclick: () => fpChoose() });
+  ui.go = h('button', { type: 'button', class: 'pill cta fp-go', text: o.verb, onclick: () => fpChoose() });
   ui.foot = h('div', { class: 'fp-foot' }, ui.system);
   if (o.mode === 'save') {
-    ui.name = h('input', { type: 'text', class: 'fp-name-field', spellcheck: 'false', 'aria-label': 'File name', value: o.name || '' });
+    ui.name = h('input', { type: 'text', class: 'fp-name-field', spellcheck: 'false', 'aria-label': 'File name', value: fpStem(o.name || '') });
     ui.name.addEventListener('input', () => {
       FP.confirm = false;
       fpPaintGo();
     });
-    ui.name.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        fpChoose();
-      }
-    });
-    ui.foot.append(h('label', { class: 'fp-namebox' }, h('span', { text: 'Name' }), ui.name));
+    const field = h('span', { class: 'fp-name-wrap' }, ui.name);
+    if (o.ext) field.append(h('span', { class: 'fp-name-ext', 'aria-hidden': 'true', text: `.${o.ext.toLowerCase()}` }));
+    ui.foot.append(h('label', { class: 'fp-namebox' }, h('span', { text: 'Name' }), field));
   }
   ui.foot.append(h('span', { class: 'fp-space' }), ui.cancel, ui.go);
   ui.main = h('section', { class: 'fp-main' }, ui.bar, ui.tools, ui.stage, ui.foot);
   ui.big = h('div', { class: 'fp-big' });
   ui.pname = h('div', { class: 'fp-pname' });
   ui.pmeta = h('div', { class: 'fp-pmeta' });
-  ui.preview = h('aside', { class: 'fp-preview', 'aria-live': 'polite' }, ui.big, ui.pname, ui.pmeta);
+  ui.preview = h('aside', { class: 'fp-preview' }, ui.big, ui.pname, ui.pmeta);
   ui.drop = h('div', { class: 'fp-drop', html: `${fpIcon('downloads', 30)}<span>Drop to add</span>` });
   ui.sheet = h('div', { class: `fp-sheet fp-${o.mode}` }, ui.side, ui.main, ui.preview, ui.drop);
   ui.root = h('div', { class: 'fp-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title }, ui.sheet);
@@ -362,8 +406,15 @@ function fpBuild(origin) {
   fpGrow(origin);
   fpPaintGo();
   setTimeout(() => {
-    if (FP.node === ui.root) (ui.name || ui.grid).focus({ preventScroll: true });
+    if (FP.node !== ui.root) return;
+    (ui.name || ui.grid).focus({ preventScroll: true });
+    if (ui.name) ui.name.select();
   }, 30);
+}
+
+function fpStem(name) {
+  const ext = FP.opts && FP.opts.ext ? `.${FP.opts.ext.toLowerCase()}` : '';
+  return ext && String(name).toLowerCase().endsWith(ext) ? String(name).slice(0, -ext.length) : String(name);
 }
 
 function fpGrow(origin) {
@@ -372,7 +423,7 @@ function fpGrow(origin) {
     root.animate && root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
     return;
   }
-  root.animate([{ backgroundColor: 'rgb(var(--shadow) / 0)', backdropFilter: 'blur(0px)' }, {}], { duration: 360, easing: 'ease-out' });
+  root.animate([{ backgroundColor: 'rgb(var(--shadow) / 0)' }, {}], { duration: 360, easing: 'ease-out' });
   const to = sheet.getBoundingClientRect();
   const k = to.width / Math.max(1, sheet.offsetWidth) || 1;
   if (!origin) {
@@ -415,6 +466,7 @@ function fpDone(result, quick = false) {
   FP.seq += 1;
   FP.queue = [];
   if (FP.observer) FP.observer.disconnect();
+  FP.observer = null;
   window.removeEventListener('keydown', fpKeys, true);
   document.documentElement.classList.remove('fp-open');
   root.inert = true;
@@ -426,16 +478,32 @@ function fpDone(result, quick = false) {
   if (resolve) resolve(result);
 }
 
+function fpFail(ui, retry) {
+  ui.empty.hidden = false;
+  ui.empty.classList.add('fp-failed');
+  const again = h('button', { type: 'button', class: 'pill ghost small fp-retry', text: 'Try again' });
+  again.addEventListener('click', () => {
+    ui.empty.hidden = true;
+    ui.empty.classList.remove('fp-failed');
+    retry();
+  });
+  ui.empty.replaceChildren(h('span', { class: 'fp-empty-text', text: 'Could not reach your files' }), again);
+}
+
 async function fpStart(start) {
   const o = FP.opts;
   const token = FP.seq;
-  let info = { places: [], drives: [], recent: [] };
+  let info = null;
   try {
     info = await api('/api/browse_places');
   } catch (error) {
-    info = { places: [], drives: [], recent: [] };
+    info = null;
   }
   if (token !== FP.seq || !FP.node) return;
+  if (!info || info.error) {
+    fpFail(FP.ui, () => fpStart(start));
+    return;
+  }
   FP.places = info;
   fpSide(info);
   const remembered = localStorage.getItem(`studio.pick.${o.purpose}`) || '';
@@ -443,12 +511,13 @@ async function fpStart(start) {
   const place = (info.places || []).find((item) => item.id === prefer) || (info.places || [])[0] || (info.drives || [])[0];
   const first = start || remembered || (place && place.path) || '';
   if (!(await fpGo(first, 0, true)) && place && !fpSame(first, place.path)) await fpGo(place.path, 0, true);
+  if (FP.node && !FP.listing && !FP.loading) fpFail(FP.ui, () => fpStart(start));
 }
 
 function fpPlaceButton(item, iconName) {
-  const button = h('button', { type: 'button', class: 'fp-place', 'data-path': item.path, title: item.path, html: `<span class="fp-place-icon">${fpIcon(iconName, 17)}</span><span class="fp-place-name"></span>` });
+  const button = h('button', { type: 'button', class: 'list-row fp-place', 'data-path': item.path, title: item.path, html: `<span class="fp-place-icon">${fpIcon(iconName, 17)}</span><span class="fp-place-name"></span>` });
   button.querySelector('.fp-place-name').textContent = item.name;
-  button.addEventListener('click', () => fpGo(item.path));
+  button.addEventListener('click', () => fpGo(item.path, null, false, button));
   return button;
 }
 
@@ -467,14 +536,16 @@ function fpRecent(recent) {
   head.hidden = !files.length || FP.opts.mode === 'folder';
   ui.recent.replaceChildren(
     ...(FP.opts.mode === 'folder' ? [] : files).map((item) => {
-      const thumb = h('span', { class: 'fp-recent-thumb', html: fpIcon(item.kind === 'image' ? 'pictures' : item.kind === 'data' ? 'table' : 'file', 15) });
-      const button = h('button', { type: 'button', class: 'fp-place fp-recent', title: item.path }, thumb, h('span', { class: 'fp-place-name', text: item.name }));
+      const thumb = h('span', { class: 'fp-place-icon', html: fpIcon(item.kind === 'image' ? 'pictures' : item.kind === 'data' ? 'table' : 'file', 17) });
+      const button = h('button', { type: 'button', class: 'list-row fp-place fp-recent', title: item.path }, thumb, h('span', { class: 'fp-place-name', text: item.name }));
       if (item.kind === 'image') {
         fpThumb(item, 96).then((made) => {
           if (!made || made.type !== 'img') return;
-          const img = h('img', { src: made.url, alt: '', draggable: 'false' });
-          img.addEventListener('load', () => img.classList.add('in'));
-          thumb.replaceChildren(img);
+          const img = h('img', { class: 'fp-recent-thumb', src: made.url, alt: '', draggable: 'false' });
+          img.addEventListener('load', () => {
+            thumb.replaceChildren(img);
+            img.classList.add('in');
+          });
         });
       }
       button.addEventListener('click', () => fpReveal(item));
@@ -496,10 +567,14 @@ function fpSidePaint() {
   let best = null;
   ui.side.querySelectorAll('.fp-place:not(.fp-recent)').forEach((button) => {
     button.classList.remove('on');
+    button.removeAttribute('aria-current');
     if (fpInside(FP.here, button.dataset.path) && (!best || button.dataset.path.length > best.dataset.path.length)) best = button;
   });
   const glow = ui.places.querySelector('.fp-place-glow');
-  if (best) best.classList.add('on');
+  if (best) {
+    best.classList.add('on');
+    best.setAttribute('aria-current', 'page');
+  }
   if (glow) {
     const inside = best && best.parentNode === ui.places;
     glow.classList.toggle('shown', Boolean(inside));
@@ -510,20 +585,53 @@ function fpSidePaint() {
   }
 }
 
-async function fpGo(path, direction = null, quiet = false) {
+function fpNote(ui, text) {
+  const note = ui.note;
+  if (!note) return;
+  note.textContent = text;
+  note.classList.remove('shown');
+  void note.offsetWidth;
+  note.classList.add('shown');
+  clearTimeout(note.timer);
+  note.timer = setTimeout(() => note.classList.remove('shown'), 2800);
+}
+
+function fpWait(state, token) {
+  state.loading = token;
+  setTimeout(() => state.node && state.loading === token && state.ui.stage.classList.add('fp-busy'), 250);
+}
+
+function fpWaited(state, token) {
+  if (state.loading !== token) return;
+  state.loading = 0;
+  if (state.ui.stage) state.ui.stage.classList.remove('fp-busy');
+}
+
+function fpRefuseAt(el) {
+  if (!el || fpCalm() || !el.animate) return;
+  el.animate([{ translate: '0 0' }, { translate: '-4px 0' }, { translate: '4px 0' }, { translate: '-2px 0' }, { translate: '0 0' }], { duration: 300, easing: 'ease-out' });
+}
+
+async function fpGo(path, direction = null, quiet = false, origin = null) {
   if (!path) return false;
   const token = ++FP.seq;
+  fpWait(FP, token);
   let answer;
   try {
     answer = await api('/api/browse', { path });
   } catch (error) {
-    answer = { error: 'Could not open that folder' };
+    answer = { error: 'Could not reach your files' };
   }
+  fpWaited(FP, token);
   if (token !== FP.seq || !FP.node) return false;
   if (answer.error) {
-    if (!quiet) toast(answer.error, true);
+    if (!quiet) {
+      fpNote(FP.ui, answer.error);
+      fpRefuseAt(origin);
+    }
     return false;
   }
+  const into = origin && origin.classList && origin.classList.contains('fp-card') && origin.isConnected ? origin.getBoundingClientRect() : null;
   const previous = FP.here;
   const dir = direction !== null ? direction : !previous ? 0 : fpInside(answer.path, previous) && !fpSame(answer.path, previous) ? 1 : fpInside(previous, answer.path) ? -1 : 0;
   if (previous && !fpSame(previous, answer.path) && direction === null) {
@@ -541,7 +649,7 @@ async function fpGo(path, direction = null, quiet = false) {
   localStorage.setItem(`studio.pick.${FP.opts.purpose}`, answer.path);
   fpCrumbs(answer);
   fpSidePaint();
-  fpSlide(dir);
+  fpSlide(dir, into, from);
   const back = from ? FP.shown.findIndex((item) => fpSame(item.path, from)) : -1;
   fpFocus(back >= 0 ? back : fpFirst(), { scroll: true, select: back >= 0 || FP.opts.mode !== 'folder', instant: true });
   if (back >= 0) FP.picked = new Set();
@@ -569,63 +677,109 @@ function fpPaintNav() {
   ui.upBtn.disabled = !(FP.listing && FP.listing.parent);
 }
 
-function fpCrumbs(answer) {
-  const ui = FP.ui;
-  const crumbs = answer.crumbs || [];
-  const make = (crumb, last) => {
-    const button = h('button', { type: 'button', class: `fp-crumb${last ? ' here' : ''}`, title: crumb.path });
-    button.textContent = crumb.name;
-    button.addEventListener('click', () => !last && fpGo(crumb.path));
-    return button;
-  };
-  const parts = [];
-  const shown = crumbs.length > 5 ? [crumbs[0], null, ...crumbs.slice(-3)] : crumbs;
-  shown.forEach((crumb, index) => {
-    if (index) parts.push(h('span', { class: 'fp-crumb-sep', html: icon('chevron', 13) }));
-    if (crumb) parts.push(make(crumb, index === shown.length - 1));
-    else {
-      const hidden = crumbs.slice(1, -3);
-      const more = h('button', { type: 'button', class: 'fp-crumb fp-crumb-more', title: hidden.map((item) => item.name).join(' / '), text: '…' });
-      more.addEventListener('click', () => showMenu(more, hidden.map((item) => ({ value: item.path, label: item.name.replace(/</g, '&lt;') })), null, (value) => fpGo(value)));
-      parts.push(more);
-    }
-  });
-  ui.crumbs.replaceChildren(...parts);
-  ui.crumbs.scrollLeft = ui.crumbs.scrollWidth;
+function fpCrumb(crumb, last, go) {
+  const button = h('button', { type: 'button', class: `pill quiet small fp-crumb${last ? ' here on' : ''}`, title: crumb.path }, h('span', { class: 'fp-crumb-text', text: crumb.name }));
+  if (last) button.setAttribute('aria-current', 'location');
+  button.addEventListener('click', () => !last && go(crumb.path, button));
+  return button;
 }
 
-function fpSlide(direction) {
+function fpCrumbRow(ui, crumbs, make, go) {
+  const build = (hide) => {
+    const shown = hide ? [crumbs[0], null, ...crumbs.slice(hide + 1)] : crumbs;
+    const parts = [];
+    shown.forEach((crumb, index) => {
+      if (index) parts.push(h('span', { class: 'fp-crumb-sep', html: icon('chevron', 13) }));
+      if (crumb) {
+        parts.push(make(crumb, index === shown.length - 1));
+        return;
+      }
+      const hidden = crumbs.slice(1, hide + 1);
+      const more = h('button', { type: 'button', class: 'pill quiet small fp-crumb fp-crumb-more', title: hidden.map((item) => item.name).join(' / '), 'aria-label': 'More folders', text: '…' });
+      more.addEventListener('click', () => showMenu(more, hidden.map((item) => ({ value: item.path, label: item.name.replace(/&/g, '&amp;').replace(/</g, '&lt;') })), null, (value) => go(value, more)));
+      parts.push(more);
+    });
+    ui.crumbs.replaceChildren(...parts);
+  };
+  let hide = 0;
+  build(hide);
+  while (ui.crumbs.scrollWidth > ui.crumbs.clientWidth + 1 && hide < crumbs.length - 2) {
+    hide += 1;
+    build(hide);
+  }
+}
+
+function fpCrumbs(answer) {
+  const go = (path, button) => fpGo(path, null, false, button);
+  fpCrumbRow(FP.ui, answer.crumbs || [], (crumb, last) => fpCrumb(crumb, last, go), go);
+}
+
+function fpSlide(direction, into = null, back = '') {
   const ui = FP.ui;
   const oldGrid = ui.grid;
   const fresh = h('div', { class: `fp-grid ${FP.view}`, role: 'listbox', 'aria-label': 'Files', 'aria-multiselectable': FP.opts.multiple ? 'true' : 'false', tabindex: '0' });
-  const hadFocus = oldGrid.contains(document.activeElement);
   ui.grid = fresh;
   fpApply(false);
-  const hadCards = oldGrid.children.length > 1;
-  const settleFocus = () => hadFocus && fresh.focus({ preventScroll: true });
+  fpSwap(ui, oldGrid, fresh, { direction, into, back: back ? FP.cards.find((card) => card.item.dir && fpInside(back, card.dataset.path)) : null });
+}
+
+function fpCentre(box, stage) {
+  return `${box.left + box.width / 2 - stage.left}px ${box.top + box.height / 2 - stage.top}px`;
+}
+
+function fpSwap(ui, oldGrid, fresh, { direction = 0, into = null, back = null } = {}) {
+  const hadFocus = oldGrid.contains(document.activeElement) || document.activeElement === oldGrid;
+  const hadCards = oldGrid.querySelectorAll('.fp-card').length > 0;
+  const settle = () => hadFocus && fresh.focus({ preventScroll: true });
+  const now = getComputedStyle(oldGrid);
+  const start = { opacity: Number(now.opacity) };
+  oldGrid.getAnimations().forEach((anim) => anim.cancel());
   if (!hadCards || fpCalm() || !fresh.animate) {
     oldGrid.remove();
-    ui.pane.prepend(fresh);
+    ui.more.before(fresh);
     ui.pane.scrollTop = 0;
-    settleFocus();
-    if (hadCards || fpCalm()) fresh.animate && fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    settle();
+    if (back) back.scrollIntoView({ block: 'nearest' });
+    if (hadCards && fresh.animate) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
     return;
   }
-  const height = ui.pane.clientHeight;
+  const stage = ui.stage.getBoundingClientRect();
   const top = ui.pane.scrollTop;
-  const ghost = oldGrid;
-  ghost.classList.add('fp-ghost');
-  ghost.style.top = `${-top}px`;
-  ghost.style.minHeight = `${height}px`;
-  ghost.removeAttribute('role');
-  ui.stage.append(ghost);
-  ui.pane.prepend(fresh);
+  oldGrid.classList.add('fp-ghost');
+  oldGrid.style.top = `${oldGrid.offsetTop - top}px`;
+  oldGrid.style.minHeight = `${ui.pane.clientHeight}px`;
+  oldGrid.removeAttribute('role');
+  oldGrid.inert = true;
+  ui.stage.append(oldGrid);
+  ui.more.before(fresh);
   ui.pane.scrollTop = 0;
-  settleFocus();
-  const shift = direction === 0 ? 0 : 56 * direction;
-  const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: direction === 0 ? 'scale(0.985)' : `translateX(${-shift}px)` }], { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }).finished.then(() => ghost.remove(), () => ghost.remove());
-  fresh.animate([{ opacity: 0, transform: direction === 0 ? 'scale(1.015)' : `translateX(${shift}px)` }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 60, easing: ease, fill: 'backwards' });
+  if (back) back.scrollIntoView({ block: 'nearest' });
+  settle();
+  const gone = () => oldGrid.remove();
+  const out = { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' };
+  const enter = { duration: 420, delay: 40, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' };
+  if (into && direction > 0) {
+    const centre = fpCentre(into, stage);
+    const [x, y] = centre.split(' ').map(parseFloat);
+    oldGrid.style.transformOrigin = `${x}px ${y + top}px`;
+    fresh.style.transformOrigin = centre;
+    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(1.12)' }], out).finished.then(gone, gone);
+    fresh.animate([{ opacity: 0, transform: 'scale(0.55)' }, { opacity: 1, transform: 'none' }], enter);
+    return;
+  }
+  if (back && direction < 0) {
+    const centre = fpCentre(back.getBoundingClientRect(), stage);
+    const [x, y] = centre.split(' ').map(parseFloat);
+    oldGrid.style.transformOrigin = `${x}px ${y + top}px`;
+    fresh.style.transformOrigin = `${x}px ${y + ui.pane.scrollTop}px`;
+    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(0.55)' }], out).finished.then(gone, gone);
+    fresh.animate([{ opacity: 0, transform: 'scale(1.08)' }, { opacity: 1, transform: 'none' }], enter);
+    return;
+  }
+  const shift = 48 * direction;
+  oldGrid.style.transformOrigin = '';
+  oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: direction === 0 ? 'scale(0.985)' : `translateX(${-shift}px)` }], out).finished.then(gone, gone);
+  fresh.animate([{ opacity: 0, transform: direction === 0 ? 'scale(1.015)' : `translateX(${shift}px)` }, { opacity: 1, transform: 'none' }], enter);
 }
 
 function fpView(value) {
@@ -647,10 +801,43 @@ function fpView(value) {
   });
 }
 
+function fpSeen(state) {
+  const view = state.ui.pane.getBoundingClientRect();
+  const out = new Map();
+  state.cards.forEach((card) => {
+    if (!card.isConnected) return;
+    const box = card.getBoundingClientRect();
+    if (box.bottom > view.top - 80 && box.top < view.bottom + 80) out.set(card.dataset.path, box);
+  });
+  return out;
+}
+
+function fpFlip(state, cards, before, back = {}) {
+  const view = state.ui.pane.getBoundingClientRect();
+  cards.forEach((card) => {
+    const now = card.getBoundingClientRect();
+    if (now.bottom < view.top - 80 || now.top > view.bottom + 80) return;
+    const was = before.get(card.dataset.path) || before.get(back[card.dataset.path]);
+    if (!was) {
+      card.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      return;
+    }
+    if (Math.abs(was.left - now.left) < 1 && Math.abs(was.top - now.top) < 1) return;
+    card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  });
+}
+
+function fpObserve(state, cards, load) {
+  if (!state.observer) state.observer = new IntersectionObserver((entries) => entries.forEach((entry) => entry.isIntersecting && load(entry.target)), { root: state.ui.pane, rootMargin: '240px 0px' });
+  const keep = new Set(cards);
+  state.cards.forEach((card) => !keep.has(card) && state.observer.unobserve(card));
+  cards.forEach((card) => !card.dataset.loaded && state.observer.observe(card));
+}
+
 function fpApply(flip) {
   const ui = FP.ui;
   const focused = FP.shown[FP.focus];
-  const before = flip && !fpCalm() ? new Map(FP.cards.filter((card) => card.isConnected && !card.hidden).map((card) => [card.dataset.path, card.getBoundingClientRect()])) : null;
+  const before = flip && !fpCalm() ? fpSeen(FP) : null;
   const list = fpSorted(FP.items).filter((item) => !FP.term || item.name.toLowerCase().includes(FP.term));
   FP.shown = list;
   const known = new Map(FP.cards.map((card) => [card.dataset.path, card]));
@@ -665,39 +852,39 @@ function fpApply(flip) {
     return card;
   });
   ui.grid.replaceChildren(...cards, ui.glow);
+  fpObserve(FP, cards, fpLoad);
   FP.cards = cards;
-  if (FP.observer) FP.observer.disconnect();
-  FP.observer = new IntersectionObserver((entries) => entries.forEach((entry) => entry.isIntersecting && fpLoad(entry.target)), { root: ui.pane, rootMargin: '240px 0px' });
-  cards.forEach((card) => !card.dataset.loaded && FP.observer.observe(card));
   const index = focused ? list.indexOf(focused) : -1;
   FP.focus = index >= 0 && fpReachable(list[index]) ? index : fpFirst(list);
-  FP.picked = new Set([...FP.picked].filter((item) => list.includes(item)));
+  const present = new Set(list);
+  FP.picked = new Set([...FP.picked].filter((item) => present.has(item)));
   fpPaintPicked();
   fpGlow(true);
   fpEmpty();
   fpStatus();
+  fpHeadPaint(FP);
   fpPreview();
-  if (before) {
-    cards.forEach((card) => {
-      const was = before.get(card.dataset.path);
-      if (!was) {
-        card.animate([{ opacity: 0, transform: 'scale(0.94)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-        return;
-      }
-      const now = card.getBoundingClientRect();
-      if (Math.abs(was.left - now.left) < 1 && Math.abs(was.top - now.top) < 1) return;
-      card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
-    });
-  }
+  if (before) fpFlip(FP, cards, before);
+}
+
+function fpEmptyPaint(ui, listing, none, text) {
+  if (!listing && ui.empty.classList.contains('fp-failed')) return;
+  ui.empty.classList.remove('fp-failed');
+  ui.empty.hidden = !none;
+  if (none) ui.empty.replaceChildren(h('span', { class: 'fp-empty-text', text }));
+}
+
+function fpMore(ui, listing) {
+  if (!ui.more) return;
+  const more = Boolean(listing && listing.more);
+  ui.more.hidden = !more;
+  if (more) ui.more.textContent = `Showing ${listing.items.length.toLocaleString()} of ${Number(listing.total || 0).toLocaleString()}`;
 }
 
 function fpEmpty() {
   const ui = FP.ui;
-  const none = !FP.shown.length;
-  ui.empty.hidden = !none;
-  if (!none) return;
-  ui.empty.innerHTML = `<span class="fp-empty-art">${FP_FOLDER}</span><span class="fp-empty-text"></span>`;
-  ui.empty.querySelector('.fp-empty-text').textContent = FP.term && FP.items.length ? 'No matches' : 'This folder is empty';
+  fpMore(ui, FP.listing);
+  fpEmptyPaint(ui, FP.listing, !FP.shown.length && Boolean(FP.listing), FP.term && FP.items.length ? `No matches for \u201c${ui.search.value.trim()}\u201d` : 'This folder is empty');
 }
 
 function fpStatus() {
@@ -724,8 +911,11 @@ function fpCard(item) {
   meta.textContent = item.dir ? fpDate(item.modified) : item.w ? `${item.w} × ${item.h}` : fpSize(item.size);
   const kind = h('div', { class: 'fp-kind', text: fpKindLabel(item) });
   const when = h('div', { class: 'fp-when', text: fpDate(item.modified) });
-  const card = h('div', { class: `fp-card${item.dir ? ' is-dir' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' }, thumb, h('div', { class: 'fp-text' }, name, meta), kind, when);
-  if (item.cloud) card.classList.add('cloud');
+  const card = h('div', { class: `fp-card${item.dir ? ' is-dir' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' }, thumb, h('div', { class: 'fp-text' }, name, meta, h('div', { class: 'fp-size', text: item.dir ? '' : fpSize(item.size) })), kind, when);
+  if (item.cloud) {
+    card.classList.add('cloud');
+    meta.textContent = 'Online only';
+  }
   card.item = item;
   card.addEventListener('mousedown', (event) => {
     if (event.button !== 0) return;
@@ -742,9 +932,6 @@ function fpCard(item) {
     FP.ui.grid.focus({ preventScroll: true });
   });
   card.addEventListener('dblclick', () => fpReachable(item) && fpOpenItem(item));
-  if (item.dir) {
-    card.addEventListener('dragover', (event) => event.preventDefault());
-  }
   return card;
 }
 
@@ -759,21 +946,39 @@ function fpGlyph(item) {
   return h('div', { class: 'fp-glyph', html: `${fpIcon(name, 26)}<span class="fp-ext">${ext.replace(/</g, '')}</span>` });
 }
 
+function fpThumbKeep(key, made) {
+  FP.thumbs.delete(key);
+  FP.thumbs.set(key, made);
+  while (FP.thumbs.size > FP.thumbCap) {
+    const [old, gone] = FP.thumbs.entries().next().value;
+    FP.thumbs.delete(old);
+    gone.then((done) => done && done.type === 'img' && URL.revokeObjectURL(done.url));
+  }
+}
+
 function fpThumb(item, box) {
   const key = `${item.path}|${item.modified}|${item.size}|${box}`;
-  if (FP.thumbs.has(key)) return FP.thumbs.get(key);
+  if (FP.thumbs.has(key)) {
+    const kept = FP.thumbs.get(key);
+    fpThumbKeep(key, kept);
+    return kept;
+  }
   const made = (async () => {
     if (item.cloud || item.dir || !['image', 'pdf', 'data', 'essay', 'doc'].includes(item.kind)) return null;
     const reply = await fetch(`/api/thumb_file?path=${encodeURIComponent(item.path)}&box=${box}`);
-    if (!reply.ok || reply.status === 204) return null;
+    if (reply.status === 204) return null;
+    if (!reply.ok) throw new Error('thumb');
     const type = reply.headers.get('Content-Type') || '';
     if (type.startsWith('image/')) return { type: 'img', url: URL.createObjectURL(await reply.blob()), paper: item.kind !== 'image' };
     const data = await reply.json();
     if (data.table) return { type: 'table', data };
     if (data.page) return { type: 'page', data: data.page };
     return null;
-  })().catch(() => null);
-  FP.thumbs.set(key, made);
+  })().catch(() => {
+    if (FP.thumbs.get(key) === made) FP.thumbs.delete(key);
+    return null;
+  });
+  fpThumbKeep(key, made);
   return made;
 }
 
@@ -858,7 +1063,7 @@ function fpFocus(index, { select = false, scroll = true, instant = false } = {})
   fpPreview();
   fpStatus();
   if (FP.opts.mode === 'save' && FP.shown[index] && !FP.shown[index].dir && select) {
-    FP.ui.name.value = FP.shown[index].name;
+    FP.ui.name.value = fpStem(FP.shown[index].name);
   }
   fpPaintGo();
 }
@@ -926,41 +1131,47 @@ function fpPreviewNow() {
   if (ui.preview.dataset.path === sign) return;
   ui.preview.dataset.path = sign;
   const big = h('div', { class: 'fp-big-in' });
-  const meta = [];
-  if (!item) {
-    big.innerHTML = FP_FOLDER;
-    big.classList.add('folder');
-    ui.pname.textContent = FP.listing ? FP.listing.name : '';
-    const folders = FP.shown.filter((entry) => entry.dir).length;
-    const files = FP.shown.length - folders;
-    meta.push(`${folders} ${folders === 1 ? 'folder' : 'folders'}`, `${files} ${files === 1 ? 'file' : 'files'}`);
-  } else if (item.dir) {
-    big.innerHTML = FP_FOLDER;
-    big.classList.add('folder');
-    ui.pname.textContent = item.name;
-    meta.push('Folder', fpDate(item.modified));
-  } else {
-    ui.pname.textContent = item.name;
+  if (!item) fpPreviewText(ui, { title: FP.listing ? FP.listing.name : '', facts: fpCounts(FP.shown) });
+  else if (item.dir) fpPreviewText(ui, { title: item.name, facts: ['Folder', fpDate(item.modified)] });
+  else {
     big.classList.add('loading');
     big.append(fpGlyph(item));
-    const token = sign;
     fpThumb(item, 900).then((made) => {
-      if (ui.preview.dataset.path !== token) return;
+      if (ui.preview.dataset.path !== sign) return;
       fpPaint(big, made, true);
     });
-    meta.push(fpKindLabel(item), item.w ? `${item.w} × ${item.h}` : '', fpSize(item.size), fpDate(item.modified));
+    fpPreviewText(ui, { title: item.name, facts: [fpKindLabel(item), item.w ? `${item.w} × ${item.h}` : '', fpSize(item.size), fpDate(item.modified)] });
   }
-  ui.pmeta.replaceChildren(...meta.filter(Boolean).map((text) => h('span', { text })));
+  fpPreviewSwap(ui, item && !item.dir ? big : null);
+}
+
+function fpCounts(list) {
+  const folders = list.filter((entry) => entry.dir).length;
+  const files = list.length - folders;
+  return [`${folders} ${folders === 1 ? 'folder' : 'folders'}`, `${files} ${files === 1 ? 'file' : 'files'}`];
+}
+
+function fpPreviewText(ui, { title = '', doc = false, file = '', facts = [] }) {
+  ui.pname.textContent = title;
+  ui.pname.classList.toggle('doc', doc);
+  const lines = [];
+  if (file) lines.push(h('div', { class: 'fp-pfile', text: file }));
+  const shown = facts.filter(Boolean);
+  if (shown.length) lines.push(h('div', { class: 'fp-pfacts', text: shown.join(' · ') }));
+  ui.pmeta.replaceChildren(...lines);
+}
+
+function fpPreviewSwap(ui, big) {
+  ui.preview.classList.toggle('fp-plain', !big);
   const old = ui.big.firstChild;
-  ui.big.append(big);
+  if (big) ui.big.append(big);
   if (old) {
     old.classList.add('out');
     if (fpCalm() || !old.animate) old.remove();
     else old.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.98)' }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).finished.then(() => old.remove(), () => old.remove());
   }
-  if (!fpCalm() && big.animate) big.animate([{ opacity: 0, transform: 'scale(1.02)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  if (big && !fpCalm() && big.animate) big.animate([{ opacity: 0, transform: 'scale(1.02)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
 }
-
 function fpChosen() {
   const picked = FP.shown.filter((item) => FP.picked.has(item));
   if (picked.length) return picked;
@@ -981,7 +1192,8 @@ function fpPaintGo() {
     const name = ui.name.value.trim();
     ui.go.disabled = !name || !FP.here;
     ui.go.textContent = FP.confirm ? 'Replace' : o.verb;
-    ui.go.classList.toggle('warn', FP.confirm);
+    ui.go.classList.toggle('danger', FP.confirm);
+    ui.go.classList.toggle('cta', !FP.confirm);
     return;
   }
   const chosen = fpChosen();
@@ -992,7 +1204,7 @@ function fpPaintGo() {
 function fpOpenItem(item) {
   if (!item) return;
   if (item.dir) {
-    fpGo(item.path);
+    fpGo(item.path, null, false, FP.cards.find((card) => card.item === item));
     return;
   }
   if (FP.opts.mode === 'save') {
@@ -1015,6 +1227,12 @@ function fpChoose() {
     if (o.ext && fpExt(name) !== o.ext.toLowerCase()) name = `${name}.${o.ext}`;
     const exists = FP.items.some((item) => !item.dir && item.name.toLowerCase() === name.toLowerCase());
     if (exists && !FP.confirm) {
+      const index = FP.shown.findIndex((item) => !item.dir && item.name.toLowerCase() === name.toLowerCase());
+      if (index >= 0) {
+        fpFocus(index, { scroll: true });
+        const card = FP.cards[index];
+        if (card && !fpCalm() && card.animate) card.animate([{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], { duration: 420, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' });
+      }
       FP.confirm = true;
       fpPaintGo();
       if (!fpCalm() && FP.ui.go.animate) FP.ui.go.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 260 });
@@ -1027,7 +1245,7 @@ function fpChoose() {
   if (chosen.length) fpFinish(chosen);
   else {
     const item = FP.shown[FP.focus];
-    if (item && item.dir) fpGo(item.path);
+    if (item && item.dir) fpGo(item.path, null, false, FP.cards[FP.focus]);
   }
 }
 
@@ -1129,7 +1347,7 @@ function fpDropZone(ui) {
     if (FP.opts.accept && !FP.all) files = files.filter((file) => FP.opts.accept.has(fpExt(file.name)));
     if (!FP.opts.multiple) files = files.slice(0, 1);
     if (!files.length) {
-      toast('That kind of file does not fit here', true);
+      fpNote(FP.ui, "Can't use that file here");
       return;
     }
     fpFinish(files.map((file) => ({ name: file.name, size: file.size, file })));
@@ -1153,6 +1371,14 @@ function fpTrap(event) {
   next.focus({ preventScroll: true });
 }
 
+function fpDropKey(event, sheet) {
+  const drop = event.target && event.target.closest && event.target.closest('.drop');
+  if (!drop || !sheet.contains(drop) || !['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) return false;
+  event.preventDefault();
+  drop.click();
+  return true;
+}
+
 function fpKeys(event) {
   if (!FP.node) return;
   if (typeof openMenu !== 'undefined' && openMenu) return;
@@ -1161,7 +1387,13 @@ function fpKeys(event) {
   const target = event.target;
   const typing = target && target.matches && target.matches('input, textarea');
   const key = event.key;
+  if (fpDropKey(event, ui.sheet)) return;
   if (!FP.node.contains(target) && key !== 'Escape') ui.grid.focus({ preventScroll: true });
+  if (target === ui.name && key === 'Enter') {
+    event.preventDefault();
+    fpChoose();
+    return;
+  }
   if (key === 'Escape') {
     event.preventDefault();
     if (typing && target === ui.search && ui.search.value) {
@@ -1219,7 +1451,7 @@ function fpKeys(event) {
     let next = key === 'Home' ? 0 : key === 'End' ? count - 1 : key === 'PageUp' ? from - page : key === 'PageDown' ? from + page : from + moves[key];
     if (FP.view === 'list' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
       if (key === 'ArrowLeft') fpUp();
-      else if (FP.shown[FP.focus] && FP.shown[FP.focus].dir) fpGo(FP.shown[FP.focus].path);
+      else if (FP.shown[FP.focus] && FP.shown[FP.focus].dir) fpGo(FP.shown[FP.focus].path, null, false, FP.cards[FP.focus]);
       return;
     }
     next = Math.max(0, Math.min(count - 1, next));
@@ -1253,7 +1485,7 @@ function fpKeys(event) {
     fpUp();
     return;
   }
-  if (key === ' ') {
+  if (key === ' ' && !(FP.typed && performance.now() - FP.typedAt < 700)) {
     event.preventDefault();
     if (FP.opts.multiple) fpToggle(FP.focus);
     else fpFocus(FP.focus, { select: true });
@@ -1266,6 +1498,7 @@ function fpKeys(event) {
     return;
   }
   if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (key === ' ') event.preventDefault();
     const now = performance.now();
     FP.typed = now - FP.typedAt < 700 ? FP.typed + key.toLowerCase() : key.toLowerCase();
     FP.typedAt = now;
@@ -1276,4 +1509,8 @@ function fpKeys(event) {
   }
 }
 
-window.addEventListener('resize', () => FP.node && fpGlow(true));
+window.addEventListener('resize', () => {
+  if (!FP.node) return;
+  fpGlow(true);
+  if (FP.listing) fpCrumbs(FP.listing);
+});

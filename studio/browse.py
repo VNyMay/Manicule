@@ -144,43 +144,58 @@ def crumbs(path):
     return parts[::-1]
 
 
+def entry_item(folder, entry):
+    try:
+        info = entry.stat(follow_symlinks=False)
+    except OSError:
+        return None
+    if unseen(entry.name, info) or linked(entry):
+        return None
+    folder_like = stat.S_ISDIR(info.st_mode)
+    if not folder_like and not stat.S_ISREG(info.st_mode):
+        return None
+    item = {"name": entry.name, "path": str(Path(folder) / entry.name), "dir": folder_like, "modified": int(info.st_mtime)}
+    if not folder_like:
+        item["size"] = info.st_size
+        item["kind"] = kind_of(entry.name)
+        item["ext"] = Path(entry.name).suffix.lower().lstrip(".")
+        if cloud(info):
+            item["cloud"] = True
+    return item
+
+
+def scan(folder):
+    try:
+        with os.scandir(folder) as entries:
+            return [item for item in (entry_item(folder, entry) for entry in entries) if item]
+    except PermissionError:
+        raise ValueError("No access to this folder")
+    except FileNotFoundError:
+        raise ValueError("That place is not there any more")
+    except OSError:
+        raise ValueError("Could not read this folder")
+
+
+def size_images(folder, items):
+    sized = 0
+    budget = time.monotonic() + SIZING_SECONDS
+    for item in items:
+        if item.get("kind") != "image" or item.get("cloud"):
+            continue
+        if sized >= DIMENSIONS or time.monotonic() >= budget:
+            return
+        sized += 1
+        size = dimensions(Path(folder) / item["name"])
+        if size:
+            item["w"], item["h"] = size
+
+
 def listing(raw):
     folder = clean(raw, "dir")
-    items = []
-    sized = 0
-    more = False
-    budget = time.monotonic() + SIZING_SECONDS
-    try:
-        entries = os.scandir(folder)
-    except PermissionError:
-        raise ValueError("Manicule cannot look inside this folder")
-    with entries:
-        for entry in entries:
-            if len(items) >= LIMIT:
-                more = True
-                break
-            try:
-                info = entry.stat(follow_symlinks=False)
-            except OSError:
-                continue
-            if unseen(entry.name, info) or linked(entry):
-                continue
-            folder_like = stat.S_ISDIR(info.st_mode)
-            if not folder_like and not stat.S_ISREG(info.st_mode):
-                continue
-            item = {"name": entry.name, "path": str(Path(folder) / entry.name), "dir": folder_like, "modified": int(info.st_mtime)}
-            if not folder_like:
-                item["size"] = info.st_size
-                item["kind"] = kind_of(entry.name)
-                item["ext"] = Path(entry.name).suffix.lower().lstrip(".")
-                if cloud(info):
-                    item["cloud"] = True
-                elif item["kind"] == "image" and sized < DIMENSIONS and time.monotonic() < budget:
-                    sized += 1
-                    size = dimensions(entry.path)
-                    if size:
-                        item["w"], item["h"] = size
-            items.append(item)
+    found = sorted(scan(folder), key=lambda item: (not item["dir"], item["name"].lower(), item["name"]))
+    more = len(found) > LIMIT
+    items = found[:LIMIT]
+    size_images(folder, items)
     parent = folder.parent if folder.parent != folder else None
     return {
         "path": str(folder),
@@ -189,6 +204,7 @@ def listing(raw):
         "crumbs": crumbs(folder),
         "items": items,
         "more": more,
+        "total": len(found),
     }
 
 
@@ -355,8 +371,15 @@ def essay_lines(text):
     if found:
         title = found.group(1)
     lines = []
+    inside = False
     for line in body.splitlines():
-        line = re.sub(r"[*_`{}\[\]]|^#+\s*|^:::.*$|^\|.*\|$", "", line.strip()).strip()
+        line = line.strip()
+        if line.startswith(":::"):
+            inside = line != ":::"
+            continue
+        if inside or line.startswith(("%%", "$$")):
+            continue
+        line = re.sub(r"[*_`{}\[\]]|^#+\s*|^\|.*\|$", "", line).strip()
         if line:
             lines.append(cut(line, 140))
         if len(lines) >= 14:
@@ -364,9 +387,13 @@ def essay_lines(text):
     return {"title": cut(title, 80), "lines": lines}
 
 
+def zip_head(path, name, size):
+    with zipfile.ZipFile(path) as bundle, bundle.open(name) as member:
+        return member.read(size)
+
+
 def docx_lines(path):
-    with zipfile.ZipFile(path) as bundle:
-        xml = bundle.read("word/document.xml")[:400000].decode("utf-8", "replace")
+    xml = zip_head(path, "word/document.xml", 400000).decode("utf-8", "replace")
     lines = []
     for paragraph in re.findall(r"<w:p[ >].*?</w:p>", xml, re.S):
         text = "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", paragraph))
@@ -384,8 +411,7 @@ def essay_preview(path, own_thumb):
             return "file", Path(ready)
     ext = path.suffix.lower()
     if ext in {".manicule", ".eb"}:
-        with zipfile.ZipFile(path) as bundle:
-            text = bundle.read("essay.txt")[:16384].decode("utf-8-sig", "replace")
+        text = zip_head(path, "essay.txt", 16384).decode("utf-8-sig", "replace")
         return "json", essay_lines(text)
     if ext == ".docx":
         return "json", docx_lines(path)

@@ -1396,6 +1396,72 @@ Country B: 8, 13, 18, 24, 37
 :::
 ```
 
+### Charts and data display
+
+These blocks extend `:::chart` (which already does line, scatter, bar, side bars, histogram, pie, donut, formula, error bars, trend lines and log axes; use it for those). Every block below is a numbered figure (the table blocks `datatable`, `compare` and `sparklines` are numbered tables) and takes `caption`, `id`, `source`, `width`, `align`, `wrap`. Colours come from the document accent; `colors: #1f4e79, #c0392b` overrides them in order. Number options on every block: `decimals: 1`, `prefix: $`, `unit: %` (printed after each number; `°C`, `kg` work too).
+
+Table blocks take a pipe table after `---` (first row = column names, first column = labels), or `src: data.csv` / `src: book.xlsx` with `sheet: Name` to read a file in the document folder.
+
+| Block | What to write |
+|---|---|
+| `:::stackedbar` | Table: one row per bar, one column per part. `percent: yes` (100% bars), `direction: across`, `labels: yes` (values in segments), `total: yes`, `ylabel`, `xlabel`, `legend: none`. |
+| `:::area` | Table: first column the time (numbers or names), one column per area. Stacked by default (`stacked: no` overlaps); `percent: yes`. Notes: `band: 2008 to 2009 | Recession`, `mark: 2020, 340 | Peak` (repeatable). |
+| `:::combo` | Table: bars for every column except those in `line: Margin, Target`. `right: yes` gives the line its own right axis (`y2label`, `right-unit: %`). Also `band`, `mark`, `labels`. |
+| `:::radar` | Table: one row per spoke (3 or more), one column per shape. `max: 10`, `levels: 5`, `fill: no`, `values: yes`. |
+| `:::heatmap` | Table of numbers with row and column labels. `scheme: sequential` or `diverging` (`mid: 0`), `values: no`, `key: no`, `min`, `max`. |
+| `:::slope` | Table: name, before, after (more columns add stages). `highlight: Name, Name` greys the rest. Rising lines in the accent, falling in red. |
+| `:::dotplot` | Table: name and one or two value columns (two are joined, a dumbbell). `sort: down`, `values: yes`, `xlabel`. |
+| `:::multiples` | Table: first column the time, one small chart per other column. `cols: 3`, `kind: line`, `area` or `bar`, `same-scale: no`. |
+| `:::candlestick` | Table with Date, Open, High, Low, Close. `style: colour` (green and red; default black and white). |
+| `:::poppyramid` | Table: age group, then two columns (like Male, Female). Youngest drawn at the bottom. `percent: yes`, `xlabel`. |
+| `:::likert` | Table: one row per statement, one column per answer from most negative to most positive (counts or %). `sort: down`, `values: no`. |
+| `:::datatable` | Table of numbers. `total: row`, `column` or `both`, `average: row`, `column` or `both`, `shade: yes`, `column` or `row`, `best: max` or `min` (bold), `size: small`. A column named Year is kept as labels. |
+| `:::bubble` | Table: name, x, y, size, optional group. `xlabel`, `ylabel`, `size-label: population`, `xlog: yes`, `labels: no`. |
+| `:::compare` | Table: options across the top, features down the side. Cells `yes`, `no`, `partly`, or Harvey balls `empty`, `quarter`, `half`, `three-quarters`, `full`; other text prints as written. `best: Plus` shades a column, `key: yes`. |
+| `:::sparklines` | Lines `North: 32, 35, 31, 40`. `period: Last 8 weeks`, `change: percent`, `value` or `no`, `show: latest, min, max, first, average`. |
+| `:::waterfall` | Start value, then changes: `Revenue: 500`, `Costs: -210`, `Other income: +15`, `Gross profit: total` (subtotal bar). `labels: no`, `connectors: no`. |
+| `:::funnel` | `Stage: 12000` largest first. `percent: first`, `previous`, `both` or `no`. |
+| `:::pareto` | `Cause: 42`. Sorted bars plus cumulative %; `cutoff: 80`, `ylabel`. |
+| `:::lollipop` | `Name: 82`. `sort: down` (default) or `none`, `values: no`. |
+| `:::waffle` | `Agree: 54%` (or counts). 10 by 10 squares; `split: yes` draws one grid per line; `total: 250`. |
+| `:::progress` | `Survey: 75%` or `Raised: 7200 / 10000`. |
+| `:::bullet` | `Revenue: 270, target 250, ranges 150 225 300` (optional `max 320`). `same-scale: yes`. |
+| `:::gauge` | `This year: 78` (one dial per line) or options `value: 78`, `label`. `min: 0`, `max: 100`, `bands: 50, 80`, `target: 85`. |
+| `:::treemap` | `Transport: 240`; a group line `Housing:` with indented `  Rent: 1200` lines. `percent: yes`, `values: no`. |
+| `:::sankey` | `Salary -> Budget: 3000`, one flow per line, no loops. `values: no`. |
+| `:::keyfigures` | `Revenue: $4.2m | +12% on last year` (figure as typed, optional change after `|`; + or - adds an arrow). `cols: 3`. |
+| `:::rating` | `Screen: 4` or `Camera: 7/10`. `out-of: 5`, `shape: bar`, `values: no`. |
+| `:::parliament` | `Party: seats` in seating order. `majority: no`, `colors` for party colours. |
+| `:::rangebar` | `Jan: -2 to 6` (a third number `Jan: -2, 6, 2` marks a middle). `direction: across`, `values: no`. |
+
+```
+:::stackedbar
+caption: Electricity by source.
+ylabel: TWh
+total: yes
+---
+| Year | Coal | Gas | Wind |
+|---|---|---|---|
+| 2022 | 84 | 190 | 80 |
+| 2023 | 61 | 172 | 82 |
+:::
+
+:::waterfall
+caption: From revenue to profit ($k).
+---
+Revenue: 500
+Cost of sales: -210
+Gross profit: total
+Wages: -120
+Net profit: total
+:::
+
+:::keyfigures
+Revenue: $4.2m | +12% on last year
+Staff: 64
+:::
+```
+
 ### Citations and the reference list (automatic)
 
 Students never format citations by hand. List the sources once, cite them with `[@key]`, and the builder writes the in-text citations and the reference list in the chosen style.
@@ -1674,6 +1740,311 @@ window Login
 :::
 ```
 
+### Diagrams that show how things relate
+
+Every block below is a numbered figure that takes `caption`, `id`, `source`, `width`, `align`, `wrap`. Write plain lines; the builder lays the diagram out in the document's font and accent colour. `Name: note` means a bold name with a short note under or beside it.
+
+| Block | What to write |
+|---|---|
+| `:::orgchart` | One person per line as `Name: Role`; indent a team two spaces under its leader. `direction: right` for a left-to-right tree. Long teams hang in a column so the chart fits. Leave out roles for a plain hierarchy (`:::hierarchy` is the same block). |
+| `:::familytree` | A person or a couple per line: `Ann (1950) + Bob (1948)`, dates in brackets. Indent children under their parents; put the family member first in a couple. `direction: right` also works. |
+| `:::argument` | `Claim: ...` first, then indented `Because: ...` (reason), `But: ...` (objection), `However: ...` (rebuttal), `Evidence: ...` under the point each one answers. `+ text` and `- text` also mean reason and objection. |
+| `:::cycle` | One stage per line (`Evaporation: the sun heats water`), 2 to 10; the last leads back to the first. `centre: Water cycle` prints a label in the middle. |
+| `:::process` | One step per line, 2 to 8, notes after a colon separated by `;` (`Plan: set goals; gather data`). Drawn as joined chevrons; more than five steps wrap onto two rows. |
+| `:::chain` | One cause or effect per line in order; rows wrap. A line `-> so` labels the next arrow; `link: leads to` labels every arrow. |
+| `:::levels` | One level per line, top first, with an optional note (`Esteem: respect`). `shape: pyramid` (default), `inverted` (news writing) or `stack`. |
+| `:::concentric` | The centre first, then each ring outwards, with an optional note (`Family: parents, siblings`). 2 to 7 rings. |
+| `:::hub` | `centre: Business`, then one spoke per line (`Government: laws and taxes`). `arrows: in`, `out`, `both` or `none`. Without `centre:`, the first unindented line is the centre and the spokes are indented under it. |
+| `:::quadrants` | Four lines in reading order (top left, top right, bottom left, bottom right) as `Title: point; point`. Axes: `x-axis: Urgency`, `x-ends: Urgent, Not urgent`, `y-axis: Importance`, `y-ends: Low, High`. |
+| `:::continuum` | `left: Left`, `right: Right`, optional `middle: Centre`, then `Item: 30` (0 to 100, or `range: 1, 10`). Leave out every number to space items evenly in order. |
+| `:::ladder` | One step per line, lowest first, with an optional note. Drawn as rising stairs. |
+| `:::storyarc` | One stage per line with what happens (`Climax: the trial verdict`). The stage named Climax, Turning point, Crisis or Peak is the top; `peak: Stage name` chooses another. |
+| `:::swimlane` | One step per line in order as `Lane: Step`; a step ending in `?` is a question. `[yes]` before a step labels the arrow into it. `A -no-> B` adds an extra arrow between two steps. Naming an earlier step again loops back to it, and the flow then continues from the last question. |
+| `:::tchart` | Column titles ending in a colon (2 to 4), each followed by `- point` lines. `arrow: yes` puts an arrow between two columns (before and after). |
+| `:::kanban` | Column titles ending in a colon (2 to 6), each followed by `- card` lines. Card counts are printed. |
+| `:::flowchart` | One step per line. Under a question ending in `?`, indent each answer as `yes: Step` (further steps of that branch indent under it). Branches join at the next unindented step. `no: -> Step` jumps back to an earlier step. `End`, `Start`, `Stop` are drawn rounded. `direction: right`, `look: sketch`. |
+| `:::conceptmap` | One link per line: `Plants -> Oxygen: release` (or `Plants -release-> Oxygen`, `Sun -- Earth` for a plain line, `A <-> B`). A line with one idea adds it alone. `direction: right`, `look: sketch`. |
+| `:::blockdiagram` | Groups as `Backend: API, Worker`, then links `Web app -> API: HTTPS` between blocks or whole groups. Laid out left to right (`direction: down` to turn it). `look: sketch`. |
+| `:::mermaid` | Raw Mermaid code for any diagram type (flowchart, sequenceDiagram, gitGraph, timeline, C4Context, architecture-beta, block-beta, kanban, sankey-beta, xychart-beta, packet-beta, ...). `look: sketch` for a hand-drawn look. Use the simpler blocks above when they fit. |
+
+```
+:::orgchart
+caption: Company structure.
+---
+Maria Lopez: Chief Executive
+  Sam Okafor: Finance
+    Priya Shah: Accounts
+  Lena Novak: Operations
+:::
+
+:::argument
+caption: Should cities ban cars?
+---
+Claim: Cities should ban cars from the centre
+  Because: Air quality improves
+    Evidence: Madrid cut NO2 by a fifth
+  But: Shops lose customers
+    However: Footfall rose in most trials
+:::
+
+:::flowchart
+caption: Getting ready.
+---
+Wake up
+Is it raining?
+  yes: Take an umbrella
+  no: Wear sunglasses
+Leave the house
+:::
+
+:::quadrants
+caption: Effort and impact.
+x-axis: Effort
+y-axis: Impact
+---
+Quick wins: new menu
+Big bets: second shop
+Fill-ins: tidy the store
+Money pits: own farm
+:::
+```
+
+### Document parts (letters, memos, forms, front matter, quotes, poems, QR codes, PDF pages)
+
+Every block below is closed with `:::`, except `:::contents`, `:::list-of-figures`, `:::list-of-tables` and `:::numbering`, which are one line.
+
+**Landscape pages.** Put `:::landscape-start` (then `:::`) before wide blocks and `:::landscape-end` (then `:::`) after them: every block in between, of any kind, prints on sideways pages, and a level-1 heading in between starts a new sideways page. The short form `:::landscape` ... `:::` still works for a plain table or text with no blocks inside it. The setting `orientation: landscape` turns the whole document sideways (then the same markers give upright pages).
+
+**Contents where you want it.** `:::contents` prints the contents page at that spot instead of after the cover (for example after an abstract or a title page). `:::list-of-figures` and `:::list-of-tables` print those lists, each on its own page, where they stand. Without these blocks the settings `contents:`, `list-of-figures:` and `list-of-tables:` place them at the front as usual.
+
+**Appendix.** `:::appendix Interview transcript` then `:::` prints a level-1 heading "Appendix A: Interview transcript"; the next is B, then C. It is listed in the contents, is outside the word count, and numbers its figures and tables A1, A2. A typed `# Appendix A: ...` heading still works.
+
+**Page numbering from here.** `:::numbering start` (or `restart`, `restart 5`, `hide`, `skip`, plus a style word `numbers`, `roman`, `Roman`, `letters`) changes the numbers from the page where the next block begins.
+
+**Watermark from here.** `:::watermark` with `text: Draft` prints a faint diagonal word on every page from the page where the next block begins. A later `:::watermark` with no text stops it. The setting `watermark: Draft` puts it on every page.
+
+**Not counted.** `:::nocount` wraps text that prints normally but is left out of the word count (a research question box, a transcript excerpt).
+
+**Divider.** `:::divider` draws a hairline across the text. `look: short` draws a short centred rule, `look: stars` three spaced stars (a scene break).
+
+**Pull quote** `:::pullquote` (options `by:`, `align: center`, then `---`, then the quote): a line from your own text set large between two rules; it is not counted twice. **Epigraph** `:::epigraph` (option `by:`): a short quotation at the start of a chapter, set on the right with its author under it.
+
+**Poem or verse** `:::verse` keeps every line break. Options: `title:`, `by:`, `numbers: 5` (a line number every 5 lines). Then `---` and the lines; spaces at the start of a line indent it (two spaces per step), a blank line starts a new stanza.
+
+```
+:::verse
+by: Robert Frost
+numbers: 5
+---
+Two roads diverged in a yellow wood,
+And sorry I could not travel both
+  And be one traveler, long I stood
+:::
+```
+
+**Letter heading** `:::letter` with `date:` (a date or `today`) and `layout: block` (everything on the left; the default `classic` puts your address and the date on the right), then `---`, then `From:` and `To:` each followed by one address line per line.
+
+```
+:::letter
+date: today
+---
+From:
+Jane Smith
+12 High Street
+To:
+Ali Hassan
+4 Mill Lane
+:::
+```
+
+**Memo heading** `:::memo` with option lines only: `to:`, `from:`, `cc:`, `date:` (or `today`), `subject:`, and `title: memorandum` or `title: none` (default Memo). Empty lines are left out.
+
+**Signature lines** `:::signature` (option `date: yes` adds a date line beside each), then `---`, then one person per line as `Name | Role` (role optional). Two signers sit side by side. An empty block prints one blank line marked Signature.
+
+**Form fields** `:::form` then one field per line: `Full name` (a label with a line), `Date: half` (two halves share a row), `Comments: 4 lines` (writing space under the label), `I agree: tick` (a tick box).
+
+**QR code** `:::qr` with `link:` (a web address; `https://` is added when missing), optional `label:` (printed above the link), `text: no` (do not print the link), `size: small | medium | large`, `align: left | center | right`.
+
+**Pages from a PDF** `:::pdf` with `src:` (a PDF file), optional `pages: 1-3, 5` (all pages when left out) and `frame: no`. Each page is scaled to fit inside the margins on its own page; put an `:::appendix` above it to list it in the contents.
+
+**Images side by side** `:::figures` with `cols: 2`, `caption:`, then `---` and one `path | sub-caption` per line: each image gets a letter (a), (b) under one numbered caption. **Tree** `:::tree` takes an indented outline (two spaces per level) and draws it top down (a classification, a family, any hierarchy).
+
+### Forms, worksheets, puzzles and paper (things printed for people to fill in by hand)
+
+None of these blocks take a caption and none count towards the word count. Options go first, then `---`, then the body. Generated blocks (puzzles, shuffles, sums) take `seed: 7`; the same seed always prints the same result, so copy a block with the same seed and `answers: yes` to print an answer key later in the document. `*2` after a label makes it twice as wide as the others.
+
+| Block | What to write |
+|---|---|
+| `:::boxfields` | Boxed form cells with a small label in each. One row per line, `\|` between cells: `Surname *2 \| First name \| Title`, `Address: 3 lines` for a taller cell. Options `title: Your details` (a band on top), `shade: yes`. |
+| `:::officeuse` | Same as boxfields, shaded, headed "For office use only" (`title:` changes it). |
+| `:::charboxes` | One box per character: `Postcode: 8`, `Date of birth: DD/MM/YYYY` (faint letters in the boxes), `Number: 4-4-4`. |
+| `:::tickboxes` | `Title: Mr; Mrs; Ms; Other...` (a choice ending in `...` gets a line to write on), `How did you hear about us? Friend; Online`, or a lone line `I agree to the terms` for one box. Options `layout: row` or `column`, `columns: 2` (with column), `shape: box` or `circle`. |
+| `:::surveyscale` | One statement per line, each with a row of circles. `scale:` is `agree` (default, five points), `agree4`, `frequency`, `satisfaction`, `quality`, `yes-no`, `yes-no-unsure`, `true-false`, `1-5`, `1-10`, or your own list `Never, Sometimes, Often`. Options `numbers: yes`, `mark: box`, `title:` (heading over the statements). |
+| `:::selfcheck` | "I can" statements with tick boxes under `Not yet, Nearly, Got it` (change with `scale:`). `title: I can...`. |
+| `:::truefalse` | Numbered statements with True and False boxes. `[T] The Sun is a star.` / `[F] Bats are birds.` records the answer; `answers: yes` ticks them. `scale: yes-no` for Yes and No. |
+| `:::replyslip` | A dashed cut line with scissors, then the slip: a plain sentence, `[ ] Yes [ ] No` ticks, `Name *2 \| Class` writing lines side by side, `Comments: 2 lines`. Options `title: Reply slip`, `cut: no`. |
+| `:::filltable` | A table with empty rows. `columns: Word, Meaning *3`, `rows: 12`, `numbers: yes`, `height: 9mm` (row height), `title:`, `fields: Name, Date` (writing lines above). Body lines fill the first rows, cells split by `\|`. |
+| `:::signin` | A numbered sign-in sheet (filltable with columns Name, Signature, Time and 20 rows by default); same options. |
+| `:::lines` | Ruled answer lines. `count: 4`, `spacing: 8mm`, `style: solid`, `dotted` or `dashed`, `label: Answer:`, `numbers: yes`, `margin: yes`, `page: yes` (fills a new page). |
+| `:::answerbox` | A framed space. `height: 6` (lines) or `50mm`, `label: Show your working`, `fill: blank`, `lines`, `squares` or `dots`, `spacing: 5mm`, `marks: 4` (prints [4] under it). |
+| `:::cloze` | Sentences with each missing word in brackets: `Plants need [light] to grow.` Options `bank: yes` (shuffled word box, default), `extra: oxygen, roots` (wrong words in the bank), `gaps: equal` or `fit`, `numbers: yes`, `title:`, `answers: yes`. |
+| `:::matching` | `Paris = France` per line; the right side prints shuffled and lettered. `write: lines` (dots to join) or `letters` (boxes), `extra: Germany`, `title:`, `answers: yes`. |
+| `:::ordering` | Items in the right order, one per line; they print shuffled with a box to number each. `title:`, `answers: yes`. |
+| `:::markgrid` | `1: 6` per line (question: marks); prints Question, Out of, Mark and the total. `questions: 5` without lines, `layout: across` or `down`, `title: For examiner's use`. |
+| `:::rubric` | `levels: Beginning (1), Developing (2), Secure (3)`, then `Criterion: level 1 text; level 2 text; level 3 text` per line. `score: yes` adds a score column, `title:` heads the first column. |
+| `:::cards` | One card per line on a grid with dashed cut lines; `\|` starts a new line on a card. `columns: 2`, `height: 55mm`, `lines: 3` (ruled lines on each card), `repeat: 4` (copies, for exit tickets), `align: center`, `size: large` (name cards). |
+| `:::flashcards` | `Front: back` per line. Prints a page of fronts, then a page of backs mirrored for double-sided printing. `columns: 2`, `rows: 4`, `backs: no`. |
+| `:::bingo` | Words one per line or split by commas. `size: 5` (3 to 6), `count: 4` cards, `free: yes` (odd sizes), `title: Vocabulary bingo`. Needs at least size times size words. |
+| `:::seating` | Names in seat order, front row first, `-` for an empty desk. `rows: 5`, `columns: 6`, `group: 2` (desks together between aisles), `front: Front` (or `no`), `numbers: yes`. |
+| `:::arithmetic` | No body. `ops: + - x /`, `range: 1-12`, `count: 20`, `columns: 4`, `layout: across` or `stacked`, `missing: yes` (a gap anywhere in the sum), `negatives: yes`, `title:`, `answers: yes`. Division always comes out whole. |
+| `:::crossword` | `answer: clue` per line; the grid and numbering are built for you, answers of two or more letters, spaces allowed (`ice cream: ...` shows (3,5)). Options `title:`, `lengths: no`, `cell: 8` (square size in mm), `answers: yes`. Words that cannot cross another are reported. |
+| `:::wordsearch` | Words one per line or split by commas. `level: easy` (across and down), `medium` (adds diagonals, default) or `hard` (adds backwards), `size: 12`, `list: no`, `title:`, `answers: yes`. |
+| `:::scramble` | One word per line, with an optional hint after a colon: `comet: orbits the Sun`. `title:`, `answers: yes`. |
+| `:::sudoku` | No body. `level: easy`, `medium` or `hard`, `size: 9`, `6` or `4`, `count: 2` (up to 6), `answers: yes`. Every puzzle has exactly one solution. |
+| `:::maze` | No body. `size: 15` (width in squares), `rows: 20`, `labels: no`, `answers: yes` (draws the path). |
+| `:::cryptogram` | The message as the body. `hints: 2` (letters given), `key: no` (hides the A to Z table), `title:`, `answers: yes`. |
+| `:::lined` `:::squared` `:::dotgrid` `:::graphpaper` `:::isometric` `:::hexpaper` `:::staves` `:::handwriting` | Printable paper, exact to the millimetre. `height: page` (default, fills a new page) or `80mm`. `fields: Name, Date` adds writing lines on top. Spacing: `spacing: 8mm` (lined, plus `margin: no`), `size: 5mm` (squared, dotgrid, hexpaper side, isometric `size: 10mm` with `style: dots` or `lines`), graphpaper `size: 2mm` and `major: 10mm`, staves `size: 8mm` (staff height) and `count: 10`, handwriting `size: 10mm` (letter height) and `descenders: no`. |
+| `:::polar` | Polar graph paper. `rings: 10`, `step: 15` (degrees), `size: 150mm`, `labels: no`. |
+| `:::cornell` | A full Cornell notes page. `fields: Topic *3, Date` (default; `no` removes), `spacing: 8mm`, `summary: 55mm`. |
+| `:::storyboard` | Frames with lines under each; body lines are captions in order. `columns: 3`, `rows: 2`, `ratio: 16:9`, `lines: 2`, `numbers: no`. |
+
+```
+:::cloze
+title: Fill in the gaps
+extra: oxygen
+---
+Plants make their own food by [photosynthesis].
+They take in [carbon dioxide] through their [leaves].
+:::
+
+:::replyslip
+title: Science museum trip
+---
+I give permission for my child to go on the trip on Friday 14 May.
+[ ] Yes [ ] No
+Child's name *2 | Class
+Signature *2 | Date
+:::
+```
+
+### Humanities (history, geography, languages, literature, music, art, philosophy)
+
+Options go on the first lines, then (optionally after a line of `---`) the content lines. A line starting with `#` is a group heading in every block that lists rows. Drawn blocks are numbered figures and take `caption`, `id`, `source`, `width`, `align` and `wrap`; table blocks are numbered tables and take `caption`, `id`, `source`, `style` (classic, grid, striped, minimal), `size` (small, tiny), `note` and `heads` (new column names separated by commas). Text blocks (`extract`, `keypeople`, `closereading`, `scansion`, `chordsheet`, `artlabel`, `premises`) have no caption.
+
+**Source extract** `:::extract`: `label: Source A`, `from: who made it and where`, `date:`, then the text of the source.
+
+```
+:::extract
+label: Source A
+from: From a speech by Winston Churchill at Fulton, Missouri
+date: 5 March 1946
+---
+From Stettin in the Baltic to Trieste in the Adriatic, an iron curtain has descended across the Continent.
+:::
+```
+
+**Source analysis** `:::sourceanalysis` (table): `# Source A: name` starts a source, then `Aspect: text` lines (any aspects, such as Origin, Purpose, Value, Limitation). Two or three sources print side by side.
+
+**Causes and consequences** `:::causechain` (figure): `event:` is the box in the middle. Lines are `Group: point; point`. Groups whose name contains cause, trigger, background or long/short go on the left; consequence, effect, result, impact or outcome go on the right.
+
+```
+:::causechain
+caption: Causes and consequences of the French Revolution.
+event: The French Revolution (1789)
+---
+Long-term causes: Royal debt; Unfair taxation
+Short-term causes: Bad harvests
+Trigger: Storming of the Bastille
+Consequences: End of the monarchy; Rise of Napoleon
+:::
+```
+
+**Timeline to scale** `:::timescale` (figure): `1485-1603: Tudors` is a period (bar), `1588: Spanish Armada` an event (marked below the axis). Years may be `500 BC`, `43 CE`, `c. 1450` or `-500`; an end of `now` means the present. `# Name` puts the periods after it in their own labelled rows. Options `from`, `to`, `step`.
+
+**Key people** `:::keypeople`: `title:` then `Name (1858-1928): what they did`.
+
+**Historiography** `:::historiography` (table): `Historian (year): argument | evidence`, with `# School` headings. **Perspectives** `:::perspectives` (table): `Group: view | reason`.
+
+**Climate graph** `:::climate` (figure): twelve lines `Jan: 5.2, 55` (mean temperature, rainfall), or the lines `Rainfall: 12 numbers` with `Temperature:` (or `Max:` and `Min:`) of 12 numbers. Options `units: imperial` (°F and inches), `totals: no`.
+
+```
+:::climate
+caption: Climate graph.
+---
+Jan: 5.2, 55
+Feb: 5.3, 41
+Mar: 7.6, 42
+Apr: 9.9, 44
+May: 13.3, 49
+Jun: 16.5, 45
+Jul: 18.7, 45
+Aug: 18.5, 50
+Sep: 15.7, 49
+Oct: 12.0, 69
+Nov: 8.0, 59
+Dec: 5.5, 55
+:::
+```
+
+**Cross-section** `:::transect` and **river long profile** `:::longprofile` (figures): `distance: height`, optionally `| label`. Options `x` and `y` (axis titles; units in brackets such as `(m)` or `(km)` let the vertical exaggeration be printed), `smooth: no`.
+
+**Wind rose** `:::windrose` (figure): `N: 12` per compass point (4, 8 or 16 points), or several numbers per line for speed bands; `bands: 1-10 km/h, 11-20 km/h`, `calm: 4`.
+
+**Kite diagram** `:::kite` (figure): `at: 0, 10, 20, 30` (sample points), then `Species: cover at each point`; `x:` axis title.
+
+**Triangular graph** `:::ternary` (figure): `a`, `b`, `c` name the top, left and right corners; lines `Sample 1: 20, 60, 20` (top, left, right, adding to 100).
+
+**Storm hydrograph** `:::hydrograph` (figure): `time: rainfall, discharge` per line, like `6: 14, 5`. Peaks and lag time are marked; `labels: no` hides them. Options `time`, `rain`, `flow` (axis titles).
+
+**Demographic transition model** `:::dtm` (figure): curves are drawn for you. Lines `Niger: 2` place countries under a stage; `mark: 3` shades a stage; `stages: 4`.
+
+**Spearman's rank** `:::spearman` (table): `x:` and `y:` name the two measures, then `Site 1: 50, 820`. Ranks, d, d² and rs are worked out (rank 1 is the highest; `order: low` reverses).
+
+**Verb table** `:::conjugation` (table): `verb: parler`, then one form per line (`je parle`), each tense starting with `# Present`. Endings are marked; `endings: no` turns this off, `stem:` fixes the stem, `pronouns: no` for languages written without them, `|` between pronoun and a form of several words (`nous | avons parlé`).
+
+**Declension** `:::declension` (table): `columns: Singular, Plural`, then `Nominative: der Mann | die Männer`.
+
+**Pronunciation** `:::ipa` (table): `word: transcription | meaning`. `brackets: square` or `none` (default slashes), `input: xsampa` to type X-SAMPA (`k{t` becomes kæt).
+
+**Translation table** `:::translation` (table): `original | literal | idiomatic`.
+
+**Annotated passage** `:::closereading`: one line of the passage per line; text after `||` is a margin note beside it. `numbers: 5` (line numbers every 5, 0 for none), `start:`, `title:`, `by:`. Blank lines are stanza gaps.
+
+**Scansion** `:::scansion`: verse lines with syllables split by `-` (`com-pare`). `meter: iambic` (trochaic, anapestic, dactylic, spondaic, none) sets the marks; a line of `x` and `/` under a verse line sets its marks instead; `|` and `||` mark feet and caesura; `rhyme: ABAB`; `feet: no`; `marks: cross`.
+
+```
+:::scansion
+rhyme: AB
+---
+Shall I com-pare thee to a sum-mer’s day?
+Thou art more love-ly and more tem-per-ate:
+:::
+```
+
+**Theme tracker** `:::motifs` (table): `parts: Act 1, Act 2, Act 3`, then `Theme: 1, 3, 5+` (part numbers or names; `+` is a strong appearance), optionally `| note`.
+
+**Quotation bank** `:::quotebank` (table): `quotation | where | technique | effect`.
+
+**Chord diagrams** `:::chords` (figure): chord names on a line (`C G Am F`, common chords are built in) or `Name: x32010` frets from the lowest string (`x` not played, spaces between frets above 9), optional `| fingers`. `instrument: ukulele`.
+
+**Lyrics with chords** `:::chordsheet`: `title`, `by`, `key`, `capo`, `tempo`, `time`; chords in square brackets before the syllable (`[C]Twinkle, twinkle, [F]little [C]star`); `# Chorus` labels a section.
+
+**Scale** `:::musicscale` (figure, drawn on a staff): one scale per line, `D major`, `A harmonic minor`, `E dorian`, `G blues`, `C chromatic` (also natural and melodic minor, the modes, major and minor pentatonic, whole tone). Options `clef` (treble, bass, alto, tenor), `octaves: 2`, `direction: both`, `degrees: yes`, `names: no`, `signature: no`, `notes: quarter`.
+
+**Keyboard** `:::piano` (figure): `C major: C4 E4 G4` marks keys (C4 is middle C); `from`, `to` set the range; `names: no`.
+
+**Circle of fifths** `:::fifths` (figure, no content): `key: G` marks a key (`Em` for a minor key), `related: yes`, `minor: no`, `signatures: no`.
+
+**Set list** `:::setlist` (table): `title | key | tempo | 3:10`, `# Set` headings; the total time is added.
+
+**Artwork label** `:::artlabel`: `artist`, `life`, `title`, `date`, `medium`, `size`, `collection`, `credit`, `number`, then optional text about the work; `wrap: right` floats it beside the text.
+
+**Visual analysis** `:::visualanalysis` (table): `Element: observation`, with `# Elements` and `# Principles` headings.
+
+**Argument in standard form** `:::premises`: one premise per line, `C: conclusion` for a conclusion (rule above, ∴ in front), `| reason` on the right. `therefore: word` or `none`, `numbers: p` (P1, P2, C) or `none`.
+
+For a shaded world map or a location map with a scale bar and north arrow, use the Map block (`shade: here`, `scale: yes`, `north: yes`).
+
 ### Layout (notes, headers, columns, landscape, merged cells, small blocks)
 
 **Footnotes.** Put `[^1]` where the mark goes and `[^1]: text.` on its own line anywhere after (a new line indented under it continues it), or write the note in place with `^[text]`. Notes are numbered in the order they appear. Setting `notes: footnotes` (default) puts each note at the bottom of the page that holds its mark; `notes: endnotes` collects them in a "Notes" section before the references; `notes: chapter` lists them at the end of each chapter and restarts the numbering. Notes can hold bold, italics, maths and citations but not another note.
@@ -1870,6 +2241,253 @@ a + b
 :::
 ```
 
+### Maths and statistics (graphs, algebra layouts, geometry, statistics)
+
+Maths is always typed as plain maths, never LaTeX: `x^2`, `sqrt(x)/2`, `2sin(3x)`, `e^(-x)`, `ln(x)`, `|x - 1|`, `pi`, `theta`. Every number these blocks print (roots, areas, determinants, p-values) is worked out by the builder, so never type answers in. Figure blocks take `caption`, `id`, `source`, `width`, `align`, `wrap`; table blocks take `caption`, `id`, `source`. Options come first, then (optionally after `---`) the content lines.
+
+**Function graph** `:::plot`: one curve or instruction per line. `y = x^2 - 3`, `f(x) = 2sin(x)` (named, reusable as `f`), `y = f(x - 2) + 1`, `y = 1/x : label`, `x = 3`, `A (2, 3)`, `area under f from 0 to 2`, `area between f and g` (bounds found where they cross), `tangent to f at 1`, `normal to f at 1`, `y = x^2 for 0 <= x < 2` (a piece). Options: `x: -5 to 5`, `y: -3 to 8`, `show: roots, intercepts, turning points, asymptotes, intersections` (or `all`), `xstep: pi/2`, `grid`, `places` (default 2), `equal: yes`, `angles: degrees`.
+
+```
+:::plot
+caption: A cubic with its roots and turning points.
+x: -3 to 4
+show: roots, turning points, y-intercept
+---
+y = x^3 - 2x^2 - 3x
+:::
+```
+
+**Piecewise function** `:::piecewise`: like `plot`, each line `y = ... for <condition>` (`x < 0`, `0 <= x < 2`, `x >= 2`); closed and open dots are drawn at the ends.
+
+**Parametric curve** `:::parametric`: `x = 3cos(t), y = 2sin(t)` per line. Options `t: 0 to 2pi`, `mark: 0, pi/2`, `arrows: no`.
+
+**Polar curve** `:::polarplot`: `r = 1 + cos(theta)` per line. Options `theta: 0 to 2pi`, `units: degrees`, `r: 3` (outer ring).
+
+**Inequality region** `:::region`: one inequality per line (`x + y <= 8`, `y > 2x - 1`, `y >= x^2`, `1 <= x <= 5`). Strict boundaries are dashed; the region meeting all of them is shaded and its corners labelled. Options `objective: P = 3x + 2y`, `goal: max|min`, `shade: unwanted`, `lattice: yes`, `x`, `y`.
+
+**Slope field** `:::slopefield`: `dy/dx = x - y`, then `through (0, 1)` lines for solution curves. Options `x`, `y`, `density`.
+
+**Trig graph** `:::triggraph`: `y = 2sin(3x) + 1`. Marks amplitude, period and principal axis. Options `units: degrees`, `x: 0 to 2pi`, `show: amplitude, period, axis, max, min`.
+
+**Unit circle** `:::unitcircle`: no content. Options `angles: all|30|45|quadrant|none`, `units: both|degrees|radians`, `angle: 135` (highlight one angle), `coordinates: no`.
+
+**Sequence and series** `:::seqplot`: `u(n) = 1/n^2`, or a recurrence `u(n+1) = u(n)/2 + 3` with `u(1) = 1`. Options `n: 1 to 10`, `show: terms, sums, limit`, `values: yes`.
+
+**Riemann sum** `:::riemann`: `y = x^2`. Options `from: 0 to 2`, `n: 6`, `method: left|right|midpoint|trapezium|upper|lower`, `show: sum, exact, error`.
+
+**Matrices** `:::matrix` (no caption): `A = [2 1; 5 3]` (rows split by `;`), then lines to work out: `det A`, `A^-1`, `AB`, `A + B`, `2A`, `A^T`, `A^2`. Results are exact fractions. Option `brackets: round`.
+
+**Simultaneous equations** `:::simultaneous` (no caption): one linear equation per line; lined up in columns with a brace and solved. Options `solve: no`, `brace: no`.
+
+**Worked solution** `:::working` (no caption): one step per line, `maths | reason`; a line starting with `=` continues the previous one. The relation signs line up. Option `numbers: yes`.
+
+```
+:::working
+2(x + 3) = 14 | given
+x + 3 = 7 | divide both sides by 2
+x = 4 | subtract 3 from both sides
+:::
+```
+
+**Long division** `:::longdivision`: `7345 ÷ 6`. Options `method: short`, `decimals: 2`, `answer: no` (blank practice frame).
+
+**Column arithmetic** `:::columnmethod`: `456 + 789`, `1203 - 478`, `47 × 23`. Options `carries: no`, `answer: no`.
+
+**Factor tree** `:::factortree`: `360` (or `360, 84`). Option `split: balanced`.
+
+**Table of values** `:::valuetable`: `y = x^2 - 1` per line. Options `x: -3 to 3`, `step: 0.5`, `values: 0, 1, 4`, `exact: yes`, `layout: down`.
+
+**Formula sheet** `:::formulas` (no caption): `Name: formula` per line. Option `columns: 2`.
+
+**Fraction wall** `:::fractionwall`: one row per line: `1`, `1/4` (quarters), `3/4` (three of four shaded).
+
+**Number grid** `:::numbergrid`: no content. Options `type: hundred|times`, `from`, `to`, `columns`, `size` (times table up to), `shade: multiples of 3|primes|squares|even|odd|factors of 24|2, 3, 5`, `blank: yes`.
+
+**Geometry figure** `:::geometry`: place points `A (0, 0)` (coordinates only fix the shape), then `triangle A B C`, `polygon A B C D`, `shade A B C`, `A - B`, `line A B`, `dashed A B`, `circle O 3`, `circle through A B C`, `P on circle O at 40°`, `tangent at P`, `angle A B C: 40°`, `right angle A B C`, `equal AB AC`, `parallel AB DC`, `label A B: 6 cm`, `midpoint M of A B`, `foot H of C on A B`, `regular 6 A B C D E F`.
+
+**3D solid** `:::solid`: `type: cuboid|cube|cylinder|cone|sphere|hemisphere|pyramid|prism` with sizes `length`, `depth`, `height`, `radius`, `side`, `base`, and `units: cm`. Hidden edges are dashed; volume and surface area are printed (`show: volume, surface`).
+
+**Net of a solid** `:::net`: `type: cube|cuboid|prism|pyramid|tetrahedron|cylinder|cone` with the same size options; drawn to scale with dashed fold lines.
+
+**Bearings** `:::bearings`: `A (0, 0)`, then legs `B: 060° 5 km from A`. Option `find: A to C` prints that bearing and distance.
+
+**Transformations** `:::transformation`: `shape: (1, 1), (3, 1), (1, 2)`, then one per line: `reflect in y = x` (or the x-axis, `x = 2`), `rotate 90° anticlockwise about (0, 0)`, `enlarge 2 about (0, 0)`, `translate (3, -2)`, `matrix [0 -1; 1 0]`. Options `name: A`, `chain: yes`.
+
+**Argand diagram** `:::argand`: `z = 3 + 2i`, `w = 1 - 2i`, `z + w`, `zw`, `conj(z)`, `roots of z^3 = 8i`. Options `show: modulus, argument`, `vectors: no`.
+
+**Histogram** `:::histogram`: classes `10-20: 8` (or `0 <= t < 10: 5`) or raw numbers. Unequal widths use frequency density. Options `xlabel`, `density: yes|no`, `polygon: yes`, `classwidth`, `start`, `values: yes`.
+
+**Cumulative frequency** `:::cumfreq`: same input. Options `show: median, quartiles, percentile 90`, `read: 30`, `at: 25`, `curve: straight`, `xlabel`.
+
+**Frequency table** `:::freqtable`: raw data (numbers or words). Options `show: tally, relative, percent, cumulative`, `group: 10` (class width), `mean: yes`.
+
+**Two-way table** `:::twoway`: `Male: 12, 8` per row, `columns: Yes, No`. Options `show: probability|percent|row percent|column percent`, `totals: no`.
+
+**Regression** `:::regression`: one `x, y` pair per line. Options `model: linear|quadratic|cubic|exponential|power|logarithmic`, `method: spearman`, `show: equation, r, r2`, `predict: 4.5`, `xlabel`, `ylabel`, `residuals: yes`, `places` (significant figures, default 3).
+
+**Summary statistics** `:::summarystats`: `Class A: 12, 15, 18` per group. Options `show: n, mean, median, mode, min, q1, q3, max, range, iqr, sd, sdp, var, varp, sum`, `quartiles: linear`, `places`.
+
+**Probability distribution** `:::probdist`: `x: 0, 1, 2, 3` and `P: 0.1, 2k, k, 0.3` (an unknown `k` is solved). Options `show: mean, variance, sd`, `variable: Y`.
+
+**Binomial** `:::binomial` and **Poisson** `:::poisson`: no content. `n: 10`, `p: 0.3` (binomial) or `mean: 3` (Poisson); `shade: X <= 3` (also `X > 6`, `2 <= X <= 5`, `X = 4`) prints the probability; `show: mean`, `values: yes`.
+
+**t distribution** `:::tdist` and **Chi-squared distribution** `:::chisquare`: `df: 10`, `alpha: 0.05`, `tails: two|left|right` (t only), `statistic: 2.4` (prints the p-value), `shade: |t| > 2`, `normal: yes` (t only).
+
+**Chi-squared test** `:::chitest`: observed counts `Male: 12, 8` per row, `columns: Yes, No`, `alpha: 0.05`; one row is a goodness of fit test with `expected: uniform` or `expected: 10, 20, 30`. Option `yates: yes`.
+
+**Confidence intervals** `:::confidence`: one per line: `Group A: mean 52.3, sd 4.1, n 30`, `p 0.42, n 200`, `12.1 to 15.3`. Options `level: 95`, `known: yes` (z instead of t), `reference: 50`, `xlabel`.
+
+**Hypothesis test** `:::hypothesis`: options only: `h0: mu = 50`, `h1: mu > 50`, `test: t|z|chi-squared`, `statistic: 2.15`, `df: 29`, `alpha: 0.05`, optionally `p: 0.03`, `conclusion: ...`. Prints hypotheses, statistic, p-value, decision and a conclusion.
+
+**Sample space** `:::samplespace`: `rows: 1-6`, `columns: 1-6` (or `H, T`), `cell: sum|product|difference|max|pair`, `shade: 7|> 8|even|doubles`, `labels: First die, Second die`.
+
+### Media (pictures, links, codes, icons, flags)
+
+Picture paths are relative to the document, like `assets/photo.jpg` (pictures the writer adds are saved in the `assets` folder). Only use files that exist. Picture blocks take the figure options `caption:`, `source:`, `id:`, `width:`, `align:` and `wrap:`; with a caption they are numbered figures, without one they are plain pictures.
+
+**Cropped picture** `:::crop` with `src:`, `ratio: 1:1` (or `4:3`, `3:2`, `16:9`, `3:4`, `2:3`, `square`), `shape: circle`, `focus: top` (which part to keep: `top`, `bottom`, `left`, `right`, `center`, or `30% 40%`), `zoom: 1.5` (1 to 5), `border: yes` (a thin frame). **Banner** `:::banner` is a full-width strip (`ratio: 3:1` by default, also `2:1`, `4:1`). **Full-page picture** `:::fullpage` with `src:` fills a whole page edge to edge; a caption sits in a white band at the bottom.
+
+**Side caption** `:::sidecap` with `src:`, `caption:`, `side: left` (caption on the left; right by default) and `width: 60%` (the picture's share, 25% to 80%).
+
+**Labelled picture** `:::labelled` with `src:`, then `---` and one label per line as `across%, down% | label` measured from the top left of the picture. `style: numbers` (default) puts numbered markers on the picture and a key below; `style: labels` writes the labels beside the picture with leader lines. `scale: 50 µm = 20%` draws a scale bar that long.
+
+```
+:::labelled
+src: assets/cell.jpg
+style: labels
+caption: A plant cell.
+---
+42%, 38% | Nucleus
+80%, 20% | Cell wall
+:::
+```
+
+**Before and after** `:::beforeafter` with `before:`, `after:`, `ratio:`, `labels: Before, After`, `style: split` (one picture, left half before and right half after; side by side by default). **Photo grid** `:::photogrid` with `cols: 3`, `ratio: 4:3`, `layout: feature` (the first picture large), then `---` and one picture per line, optionally `path | caption`. **Portrait** `:::portrait` with `src:`, `name:`, `role:`, `quote: yes`, `shape: square`, `size: small|large`, `side: right`, then `---` and the person's words or biography. **Screenshot** `:::screenshot` with `src:`, `frame: browser|window|phone|none`, `address: example.com/page` (browser) or `title:` (window).
+
+**Link card** `:::linkcard` with `link:`, `title:`, `site:`, `about:`, `image:` (a saved picture) and `qr: no` to hide the QR code. **Video card** `:::videocard` with `link:`, `title:`, `channel:`, `length: 12:34`, `image:`. **Further reading** `:::readinglist` takes one line per link, `Title | https://address | note` (title and note optional); `qr: no`, `numbers: yes`. **Book card** `:::bookcard` with `isbn:`, `title:`, `author:`, `publisher:`, `year:`, `cover:`, `barcode: no`, then optional `---` and a note. **Quoted post** `:::socialpost` with `name:`, `handle:`, `date:`, `platform:`, `link:`, `image:`, then `---` and the words of the post. Never invent titles or details for real addresses.
+
+**Barcodes** `:::barcode` with `type:` (`ean13`, `ean8`, `upca`, `upce`, `isbn`, `code128` default, `code39`, `itf14`, `codabar`, `datamatrix`, `pdf417`, `aztec`), `size: small|medium|large`, `text: no`, `height: 15mm`, then `---` and one code per line as `code | label`. Retail codes need valid check digits; an ISBN may carry a price add-on as `978-0-306-40615-7+51299`.
+
+**QR codes for actions.** `:::wifi` with `network:`, `password:`, `security: WPA|WEP|none`, `hidden: yes`, `show-password: no`, `label:`. `:::vcard` (a contact) with `name:`, `job:`, `org:`, `phone:`, `mobile:`, `email:`, `web:`, `address:`, `details: no`. `:::eventqr` with `title:`, `start: 2027-03-14 19:00`, `end: 21:00` (or a full date), `place:`, `about:`. All take `size:` and `align: left|center|right`. For a plain link QR code use `:::qr`.
+
+**Icons** `:::icons` with one line per icon, `name | label | text` (Tabler icon names such as `truck`, `leaf`, `phone`, `mail`, `map-pin`, `clock`, `shield-check`), `layout: list` (row by default), `size: small|large`, `colour: accent`. **Flags** `:::flags` with one country per line (name or two-letter code), optionally `| note`; `layout: list`, `size:`, `names: no`.
+
+```
+:::icons
+truck | Free delivery | On every order
+leaf | Recycled packaging
+:::
+```
+
+### Planning, meetings, money and office blocks
+
+Columns inside a line are split with ` | `. Group headings start with `# `. Options are `key: value` lines before `---`. Blocks marked *table* or *figure* are numbered and take `caption`, `id` and `source`; figures also take `width`, `align`, `wrap`. The others are document parts with no caption. Every total, time, score and balance is worked out by the builder; never type computed figures yourself.
+
+Money blocks take `currency:` (a code like GBP, EUR, USD, JPY, INR, or a sign like $) and `locale:` (en, en-us, en-in, de, fr, es, it, nl, pt, pt-br, de-ch, sv, ja; default follows the document language). Amounts may be sums: `4 x 85`, `1200 + 300`, `(500)` for minus 500. Dates read `15 March 2027`, `2027-03-15` or `15/03/2027`.
+
+| Block | What to write |
+|---|---|
+| `:::calendar` | `month: March 2027`, optional `start: sunday`. Lines `12: Spring fair`, `12-14: Conference`. |
+| `:::timetable` | Lines `Mon 09:00-10:30: Maths | Room 4`; a column list `Mon, Wed 11:00-12:00: Lab`. Options `title`, `columns: Mon, Tue` (order), `step: 30`, `clock: 12`. |
+| `:::agenda` | `title`, `date`, `start: 18:30`, `place`. Lines `Item | minutes | lead`. Items named Break, Lunch or Coffee are not numbered. |
+| `:::milestones` *figure* | Lines `2027-03-15: Pilot opens`; `today: 2027-03-01` fills the ones already reached. |
+| `:::roadmap` *figure* | `# Lane`, then `Item: Q1-Q2` (quarters, months like `Feb-Apr`, or numbers). `periods: Q1 2027, Q2 2027` names the columns. |
+| `:::status` *table* | `Workstream | status | notes | owner`; status is on track, at risk, off track, done, in progress, not started or on hold. |
+| `:::minutes` | `title`, `date`, `time`, `place`, `chair`, `present`, `apologies`, `next`. Body: `# Item`, plain lines, `Decision: ...`, `Action: Owner | task | due`. Actions are also listed in a table at the end. |
+| `:::actions` *table* | `Action | owner | due | status`; `as-of: 1 April 2027` marks overdue lines; `sort: due` or `owner`. |
+| `:::raci` *table* | `roles: Lead, Designer, Client`, then `Task | A | R | C` (one letter group per role). Each task needs exactly one A. |
+| `:::risks` *table* | `Risk | likelihood | impact | owner | response`; 1 to 5 or words (rare, unlikely, possible, likely, almost certain; negligible, minor, moderate, major, severe). `scale: 3`, `sort: yes`. |
+| `:::riskmatrix` *figure* | Same lines as risks; draws a likelihood by impact grid with R1, R2 marks. |
+| `:::issues` *table* | `Issue | high, medium or low | owner | date raised | status`. |
+| `:::versions` | `Version | date | changes | by` (a version history). |
+| `:::decisions` *table* | `Date | decision | made by | reason`. |
+| `:::okr` | `# Objective`, then `Key result | start | target | now` or `Key result | 60%`. |
+| `:::kpi` | `Name | value | previous | lower` (the last two optional; `lower` when falling is good). `period: on last year`. |
+| `:::budget` *table* | `# Income` / `# Costs` groups, lines `Item | budget | actual`. Variance is marked F or A; the last line is the surplus or deficit. `columns: Plan, Spent` renames the columns. |
+| `:::invoice` | `number`, `date`, `due: 30 days`, `paid`, `seller`, `seller-address`, `seller-details` (parts split by `|`), `buyer`, `buyer-address`, `tax: 20%`, `tax-name: VAT`, `payment`, `notes`. Lines `Description | quantity | unit price | tax %`, or `Description | amount`. |
+| `:::quotation` | As invoice, with `valid: 30 days`. |
+| `:::receipt` | As invoice, with `method: Card`. |
+| `:::pricelist` | `# Section`, `Name | price | note`; prices like `35`, `70-95`, `from 60`. `columns: 2`, `title`. |
+| `:::expenses` | `name`, `period`, `mileage: 0.45`, `unit: km`, `advance`. Lines `Date | description | category | amount`; a Mileage line takes a distance. |
+| `:::pnl` *table* | Groups `# Revenue`, `# Cost of sales`, `# Other income`, `# Expenses`, `# Finance costs`, `# Tax`; lines `Item | this year | last year`. `years: 2026, 2025`. |
+| `:::balancesheet` *table* | Groups `# Non-current assets`, `# Current assets`, `# Current liabilities`, `# Non-current liabilities`, `# Equity`; lines as pnl. Warns when it does not balance. |
+| `:::loan` *table* | No body: `amount`, `rate: 6.5` (yearly %), `term: 3 years` or `36 months`, `frequency: monthly`, `start: January 2027`, `show: all` or `yearly`. |
+| `:::bmc` / `:::leancanvas` *figure* | `Key partners: item; item` and the other boxes (lean: Problem, Solution, Key metrics, Unique value proposition, Unfair advantage, Channels, Customer segments, Cost structure, Revenue streams). |
+| `:::eisenhower` *figure* | `Do first:`, `Schedule:`, `Delegate:`, `Don't do:` with `;` items. |
+| `:::moscow` *figure* | `Must have:`, `Should have:`, `Could have:`, `Won't have:`. |
+| `:::persona` | `name`, `role`, `age`, `location`, `quote`, `photo`; body groups `Goals: a; b`. |
+| `:::journeymap` *figure* | `stages: Discover, Sign up, Use`; rows `Doing: a; b; c`; a `Feeling:` row takes -2 to 2 and is drawn as a line. |
+| `:::comparison` *table* | `columns: Us, Rival A`, `highlight: Us`; lines `Feature | yes | no | partly | any text`. |
+| `:::pricing` | `plans: Solo, Team`, `highlight`, `per: month`, money options; rows `Price | 9 | 29`, `For | ...`, then features with yes or no. |
+| `:::proscons` | `title`; lines `+ Pro | weight`, `- Con | weight` (weight optional). |
+| `:::decisionmatrix` *table* | `options: A, B, C`, `scale: 5`; lines `Criterion | weight | score A | score B | score C`. |
+| `:::forcefield` *figure* | `change: ...`; lines `+ Force for | 1-5`, `- Force against | 1-5`. |
+| `:::scorecard` *table* | `# Perspective`, then `Objective | measure | target | initiative`. |
+| `:::contact` | Options only: `name`, `role`, `organisation`, `address` (lines split by `|`), `phone`, `email`, `web`. |
+| `:::team` | `Name | role | email | phone`; `columns: 3`. |
+| `:::jobdesc` | `title`, `reports-to`, `location`, `hours`, `contract`, `salary`, `closing`; body `# Section`, `- point` lines and paragraphs. |
+| `:::interview` | `candidate`, `role`, `interviewer`, `date`, `scale: 5`; lines `Criterion | weight | score | note`. Without scores it prints a form with circles to mark. |
+
+```
+:::invoice
+number: INV-1042
+date: 15 March 2027
+due: 30 days
+currency: GBP
+tax: 20%
+tax-name: VAT
+seller: Ada Studio
+seller-address: 4 Mill Lane, Leeds LS1 4AB
+buyer: Northwind Ltd
+---
+Brand workshop | 2 days | 450
+Logo artwork | 1 | 1200
+:::
+
+:::minutes
+title: Committee meeting
+date: 12 March 2027
+present: Ana Silva, Raj Patel
+---
+# Summer fair
+Stalls are 80% booked.
+Decision: Hire two marshals.
+Action: Raj | Book marshals | 30 March 2027
+:::
+```
+
+### Publishing (books, letters, CVs, papers, news, scripts)
+
+**Book parts.** `:::dropcap` sets its first paragraph with a dropped initial and the first line in small caps (`lines: 2|3|4`, `smallcaps: line|none|<number of words>`, `color: ink|accent`). `:::ornament` is a scene break mark (`mark: asterism|dinkus|hedera|dots`, or `:::ornament hedera`). `:::chapter The Storm` opens a chapter on a new page, lower down, numbered and listed in the contents (`look: classic|numeral|part`, `label: Chapter` or `none`, `numbers: digits|words|roman`, `number: 3` to restart or `none`). Parts keep their own count. `:::dedication` (one line per line) and `:::copyright` (small type at the page foot; `place: bottom|top|here`) each take a page of their own without a page number (`folio: yes` keeps it). `:::bio About the author` with `name:` and optional `photo:` runs the name in small caps into the text.
+
+```
+:::chapter The Keeper's Log
+look: numeral
+:::
+
+:::dropcap
+The storm came in from the west on a Tuesday...
+:::
+
+:::ornament
+:::
+```
+
+**Letters and CVs.** `:::letterhead Name` (`layout: centered|left|split`, `logo:`, `rule: no`); body lines are detail rows, items separated by `|`. `:::closing` with `close: Yours sincerely,`, `name:`, `role:`, `signature: image.png` (else a space to sign), `enclosures:`, `copies:`, `align: left|right`. `:::experience` and `:::education`: entry lines `Role | Organisation | 2019 - now`, then `- point` lines under an entry. `:::skills`: `Area: item, item` lines.
+
+```
+:::experience
+Senior editor | Northern Press, Whitby | 2019 - now
+- Led a team of six editors
+:::
+```
+
+**Papers and reports.** `:::titleblock Title` (`subtitle:`, `date:`, `align: center|left`): one author per line, `Name | Affiliation; Affiliation | email`; affiliations are numbered for you and an email marks the corresponding author. `:::keypoints` (title in the opening line, default Key points): one point per line. `:::paragraphs` numbers paragraphs separated by blank lines; indent two spaces for 1.1 and four for 1.1.1 (`style: decimal|legal` gives 1, (a), (i); `start: 1`); the count continues across blocks. `:::passage` prints line numbers beside every fifth printed line (`every: 5`, `start: 1`, title in the opening line). `:::sidebar Title` floats a narrow box beside the text (`side: right|left`, `width: 38%`). `:::interlinear` numbers language examples: lines are the words, a gloss with one item per word (capital labels print in small caps), and a translation; `[Language]` as a first line names it; a blank line adds sub-example b. `:::abbreviations` lists every `Full Name (ABBR)` found in the text plus `ABBR: meaning` lines (`auto: no` for only your own). `:::index` (place it after the text): one term per line, `term: other forms`, indented sub-entries, `term: see other`; page numbers come from the finished pages (`columns: 1|2|3`, `letters: no`). `:::facts Document control` with `Label: value` lines. `:::notice Confidential` sets small print with a run-in title.
+
+**News.** `:::masthead Name` with `tagline:`, `issue:`, `date:`, `price:`. `:::headline Headline` with `kicker:`, `byline:`, `dateline:`, then the standfirst as the body.
+
+**Scripts.** `:::screenplay` uses Fountain rules: `INT. PLACE - NIGHT` scene headings, a NAME in capitals on its own line followed by dialogue, `(parenthetical)`, `CUT TO:`, `> centred <`, `===` page break (`font: courier|document`). `:::play`: `# Act`, `## Scene`, `(direction)` on its own line, `Name: speech` (`names: beside|above`). `:::transcript`: `[00:01:23] Name: words` lines (`style: transcript|interview`; interview sets the first speaker's questions in bold). `:::parallel` (`left:`, `right:` headings): the original, a line `===`, then the translation; paragraphs pair in order.
+
 ### Science diagrams (physics, chemistry, biology)
 
 Describe the situation in plain words and numbers; the builder draws the diagram. Every block is a numbered figure that takes `caption`, `id`, `source`, `width`, `align` and `wrap`. Options go on the first lines, then (optionally after a line of `---`) the content lines. Units can be typed as `kJ mol^-1` or `cm^{3}`; `ohm` becomes the omega sign.
@@ -2010,6 +2628,120 @@ Mouse -> Snake, Owl
 :::
 ```
 
+### Sciences (chemistry, physics, biology, Earth, lab reports)
+
+Every block below is a numbered figure or table that takes `caption`, `id`, `source`, `width` and `align`. Options come first as `key: value` lines; content lines come after an optional `---`. Units can be typed as `mol dm^-3` or `cm^3`. Values are worked out for you (images, wavelengths, Rf values, means, uncertainties), so give real numbers and never type the answers yourself.
+
+**Chemistry**
+
+`:::periodictable` the whole table with IUPAC masses. `show: number symbol name mass en`, `shade: metals | blocks | none`, `highlight: group 17, period 3, Na, 1-20, s-block`, `key: no`, `decimals: 1`.
+
+`:::element` large tiles: `element: Fe, Co, Ni` (up to 8), `show:` as above.
+
+`:::electrons` `element: Fe`, `charge: 2+`, `show: shells config boxes`, `order: energy` (4s before 3d), `mark: cross`. Elements 1 to 103.
+
+`:::phscale` one substance per line: `Lemon juice: 2.2`. `colours: no` for a plain scale.
+
+`:::spectrum` `type: mass | ir | nmr`, then one peak per line. Mass: `43: 100, CH3CO+` (m/z: abundance, label), `average: yes`. IR: `1715: strong C=O` (wavenumber: strong/medium/weak, broad/sharp, label). NMR: `1.2: 3 triplet` (shift: hydrogens, splitting), `tms: yes`.
+
+`:::boltzmann` `temperatures: 300 K, 400 K` (one to three), `catalyst: yes`, `ea: no`.
+
+`:::heatingcurve` water by default: `mass: 100 g`, `power: 500 W`, `start: -20`, `end: 120`, `cooling: yes`. Another substance: `substance: naphthalene`, `melting: 80`, `boiling: 218`.
+
+`:::chromatogram` `front: 8.0 cm` then lanes `Ink A: 2.1, 5.6` (spot distances from the baseline). `rf: no`.
+
+`:::reactionscheme` molecules as SMILES on their own lines, optional name in brackets, with arrow lines between: `-> reagents | conditions`.
+
+```
+:::reactionscheme
+caption: Oxidation of ethanol.
+---
+CCO (ethanol)
+-> K2Cr2O7 / H+ | distil
+CC=O (ethanal)
+:::
+```
+
+`:::dilution` `stock: 1.0 mol dm^-3`, `volume: 10 cm^3`, then target concentrations `0.2, 0.4, 0.8` (a table of stock and water volumes); with no list, `factor: 10` and `steps: 5` give a serial dilution.
+
+`:::hazards` GHS pictograms: `show: flammable, corrosive, toxic, harmful, oxidising, explosive, gas, health, environment`, `codes: yes`.
+
+**Physics**
+
+`:::raydiagram` `type: converging lens | diverging lens | concave mirror | convex mirror`, `focal: 10 cm`, `object: 25 cm`, `values: no`.
+
+`:::refraction` `n1: 1.00`, `n2: 1.50`, `angle: 40`, `media: air, glass`, `reflected: yes`. Total internal reflection is shown when it happens.
+
+`:::motiongraphs` one stage per line: `4 s at 2 m/s^2`, `6 s steady`, `2 s braking at 4 m/s^2`. `graphs: s v a`, `u: 0` (starting velocity).
+
+`:::fieldlines` `type: charges | magnet | solenoid | wire | plates`. Charges one per line: `+1 at -1, 0`. Wire: `current: in | out`.
+
+`:::standingwave` `type: string | open pipe | closed pipe`, `harmonic: 3`, `length: 1.2 m`, `speed: 340 m/s`.
+
+`:::emspectrum` optional uses, one band per line: `microwaves: cooking, radar`. `frequency: no`, `visible: no`.
+
+`:::energylevels` hydrogen when no levels are given; otherwise `n = 2: -3.40` per line (eV). `transitions: 3 -> 2, 2 -> 1` (arrows labelled with photon wavelengths).
+
+`:::energyflow` outputs one per line: `Light: 10 J useful`, `Heat: 90 J wasted`. Optional `input: 100 J electrical` must equal the total. Prints the efficiency.
+
+`:::halflife` `halflife: 5730 years`, `initial: 800 Bq`, `halflives: 4`.
+
+`:::decaychain` `start: U-238`, then the decays `alpha, beta, beta` (also `beta+`, `gamma`). `style: equations` for nuclear equations.
+
+`:::constants` CODATA values: `show: c, h, e, me, mp, mn, u, na, k, r, f, g, gn, e0, mu0, ke, sigma, b, ev, vm, kw`, `figures: 3`.
+
+`:::siunits` `show: prefixes | base | derived`, `range: all`.
+
+`:::uncertainty` measurements one per line `m = 25.0 ± 0.1 g` (or `+/-`, or `5%`), `result: ρ = m / V`, `unit: g cm^-3`, `method: quadrature`.
+
+**Biology**
+
+`:::cladogram` an indented list; a group with groups under it is a clade, and `| trait` marks the shared trait.
+
+```
+:::cladogram
+caption: Vertebrates.
+---
+Vertebrates | backbone
+  Lamprey
+  Jawed vertebrates | jaws
+    Shark
+    Tetrapods | four limbs
+      Frog
+      Mouse
+:::
+```
+
+`:::codons` the genetic code: `type: dna`, `letters: one | names`, `highlight: AUG, UGA`.
+
+`:::protein` `dna: TACGGTCAAGCT` (template strand; `strand: coding` for the coding strand, or `mrna:`), `start: aug`.
+
+`:::cellcycle` typical phases by default; `durations: G1: 11, S: 8, G2: 4, M: 1`, `unit: h`.
+
+`:::krebs` and `:::calvin` fixed, accurate cycles. `carbons: no` hides carbon numbers.
+
+`:::dichotomouskey` one choice per line: `1a Has legs -> 2`, `1b No legs -> Earthworm`. `style: tree`.
+
+`:::enzyme` `against: temperature | ph | substrate`, `optimum: 37`, `inhibitor: competitive | non-competitive`.
+
+`:::popgrowth` `type: logistic | exponential | both | bacteria`, `k: 1000`, `r: 0.4`.
+
+`:::gel` lanes `Sample A: 300, 750` (base pairs), `ladder: 100 bp | 1 kb | none`, `labels: yes`.
+
+**Earth and space**
+
+`:::earthlayers` the Earth to scale; `show: atmosphere` for the atmosphere with its temperature profile.
+
+`:::planets` NASA data: `show: diameter mass distance period gravity temperature density day`.
+
+**Lab reports**
+
+`:::variables` one per line: `independent: Temperature | water bath`, `dependent: Time | stopwatch`, `controlled: Volume of acid | pipette`.
+
+`:::results` `independent: Temperature / °C`, `dependent: Time / s`, `uncertainty: 0.01`, then rows `20: 45.21, 44.80, 46.02` (trials). Mean and half range are added; `mean: no`, `spread: no`.
+
+`:::riskassessment` one hazard per line with parts separated by `|`: `Ethanol | catches fire | keep away from flames`. `columns: Hazard, Risk, Precaution, Level`.
+
 ### Software diagrams (UML, ER, states, sequences)
 
 Write the diagram in plain words; the builder lays it out. All four are numbered figures that take `caption`, `id`, `source`, `width`, `align`, `wrap` and `direction` (`TB` or `LR`).
@@ -2068,6 +2800,142 @@ User -> Website: Enter password
 Website --> User: Show account
 :::
 ```
+
+### Code, software, computer science, electronics and data blocks
+
+Options go above a line containing only `---`, the content below it. Figures and tables take `caption`, `id`, `source`, `width`, `align`. Code blocks print as numbered listings. Mistakes are reported with a line number.
+
+**Diff** `:::diff`: lines starting `+` (added), `-` (removed) or a space (unchanged); `@@ -3,5 +3,5 @@` sets line numbers. Pasting `git diff` output works. Or write the old code, a line of `===`, then the new code and the diff is made for you. `name: file.py` (picks the colours), `lang: python`, `numbers: no`, `context: all` (whole file when diffing two versions).
+
+```
+:::diff
+caption: Fixing the loop.
+name: total.py
+---
+     result = 0
+-    for i in range(1, len(items)):
++    for i in range(len(items)):
+     return result
+:::
+```
+
+**Code before and after** `:::codecompare`: old code, a line of `===`, new code; printed side by side with changed lines marked. `lang:`, `before: Old`, `after: New`.
+
+**Code with callouts** `:::annotated`: end code lines with `# (1)`, `// (2)` or `<3>`; after a line of `===` write `1. note`. `lang: python`.
+
+```
+:::annotated
+caption: Reading a file.
+lang: python
+---
+with open(path) as f:  # (1)
+    data = f.read()    # (2)
+===
+1. Opens the file and closes it again.
+2. Reads the whole file.
+:::
+```
+
+**File tree** `:::filetree`: one name per line, indented under its folder; `name  # note` adds a note; `highlight: main.py`. Output of the `tree` command also works.
+
+**Keyboard shortcuts** `:::shortcuts`: `Ctrl+Shift+P: Command palette`; `Ctrl+K Ctrl+S` for a sequence; `Ctrl+Y, Ctrl+Shift+Z` for alternatives; `# Section` lines. `platforms: Windows, Mac` then `Ctrl+C | Cmd+C: Copy`. `symbols: yes` shows Mac key symbols.
+
+**Command reference** `:::commands`: `git add <file>: Stage a file` (command, colon and space, description); `# Section` lines.
+
+**API endpoint** `:::endpoint`: `method: POST`, `path: /users/{id}/orders`, `auth: Bearer token`. Body: a description, then sections `# Parameters` (rows `name | in | type | required | description`, fewer cells allowed), `# Request`, `# Response 201` (JSON bodies are coloured).
+
+**SQL query and result** `:::sql`: small tables as `# students` followed by pipe rows (first row = column names), then the SQL. The query runs when the PDF is made and the result table is printed under it. `data: school.db` or `data: students.csv` loads tables from files, `tables: yes` prints the input tables, `show: query|result|both`, `rows: 20` limits the result.
+
+```
+:::sql
+caption: Students older than 17.
+---
+# students
+| name | age |
+| Ana | 17 |
+| Ben | 18 |
+
+SELECT name FROM students WHERE age > 17;
+:::
+```
+
+**Changelog** `:::changelog`: `## 1.2.0 - 2024-05-01` per version, then `Added: ...`, `Changed:`, `Deprecated:`, `Removed:`, `Fixed:`, `Security:` or `- plain item`. No caption.
+
+**Regex diagram** `:::regex`: one regular expression, drawn as a railroad diagram. `flags: i`.
+
+**Grammar diagram** `:::grammar`: EBNF rules, one per line: `digits = digit { digit } ;` with `"text"`, `|`, `[ optional ]`, `{ repeat }`, `( group )`, `"0" .. "9"`, and `? * +`. BNF `<name> ::= ...` also works.
+
+**Test cases** `:::testcases`: a header row then pipe rows; the result column (last, or one named Result/Status) takes `pass`, `fail`, `skip`. Without a header, 5 cells mean ID | Test | Expected | Actual | Result and 6 add Data. A pass/fail count is printed.
+
+**Requirements** `:::requirements`: `ID | Requirement | Priority | Status` rows; priorities `must, should, could, won't` or `high, medium, low`; `sort: priority`.
+
+**Traceability matrix** `:::traceability`: `R1 Login: T1, T2` per requirement; uncovered requirements are flagged. `tests: T1, T2, T3` fixes the column order.
+
+**User story** `:::userstory Title`: lines `As a ...`, `I want ...`, `So that ...`, then `Given/When/Then/And` acceptance criteria (each Given starts a scenario, `Scenario: name` names one). `id: US-12`, `priority: must`, `points: 3`. No caption.
+
+**Use case diagram** `:::usecase System name`: `Member: Borrow a book, Return a book` per actor; `Borrow a book includes Check membership`; `Pay a fine extends Return a book`.
+
+**Database table** `:::dbtable Students`: header `Field | Type | Key | Description`, rows like `class_id | INTEGER | FK classes.id | The class`. Rows after a line of `===` are sample data.
+
+**Karnaugh map** `:::kmap`: `m(0, 2, 5, 7)` ones, `d(1)` don't cares, `M(...)` zeros, or a Boolean expression (`A AND NOT B OR C`). 2 to 4 variables; `vars: A, B, C, D`, `form: pos` for product of sums. Draws the groups and prints the simplified expression.
+
+```
+:::kmap
+caption: Simplifying F.
+---
+m(0, 2, 5, 7, 8, 10, 13, 15)
+:::
+```
+
+**Finite automaton** `:::automaton`: `q0 -> q1 : a, b` per transition (`eps` for an empty move); `start: q0`, `accept: q2, q3`, `layout: line|circle`, `table: yes` adds the transition table.
+
+**Turing machine tape** `:::tape`: `q1: 1 0 [1] 1 _` (head in brackets, `_` blank); several lines show steps.
+
+**Memory layout** `:::memory`: rows `0xFFFF | Stack | down` (address, content, note; `up`/`down` draw growth arrows), `...` for a break, `*Code` highlights, `# main()` groups the rows below as a stack frame.
+
+**Bit fields** `:::bitfield`: `Version: 4` per field (width in bits), `Flag: 1 = 1` shows the value in bits, `reserved` is shaded. `bits: 32` per row, `numbers: lsb|msb|none`.
+
+**Binary arithmetic** `:::binarith`: one sum, `0110 + 0111`, `1101 - 0110` or `1011 x 101`; carries and borrows shown. `bits: 4` shows overflow and makes subtraction use two's complement; `base: 16`.
+
+**Floating point** `:::ieee754`: a number (`-6.25`), or a bit pattern (`0x40490FDB`); `format: single|double|half`. Shows the bits and the working.
+
+**Trie** `:::trie`: words separated by commas; `highlight: cart`, `compact: yes`.
+
+**Huffman coding** `:::huffman`: a message, or counts `A: 5, B: 2, C: 1`; prints the tree and the code table. `show: tree|table|both`.
+
+**Dynamic programming table** `:::dptable`: `problem: lcs` or `edit` with two lines of text; `problem: knapsack` with `capacity: 7` and items `Map: 1, 1` (weight, value); `problem: coins` with `amount: 11` and coin values `1, 2, 5`.
+
+**Complexity table** `:::complexity`: algorithm names, one per line (bubble, insertion, selection, merge, quick, heap, counting, radix, bucket and tim sort; linear, binary, jump and interpolation search; bfs, dfs, dijkstra, bellman-ford, floyd-warshall, prim, kruskal, topological sort), or `My sort: n, n^2, n^2, 1` (best, average, worst, space). `highlight: merge sort`.
+
+**CPU scheduling** `:::scheduling`: `P1 | 0 | 5` (name, arrival, burst, optional priority); `algorithm: fcfs|sjf|srtf|priority|ppriority|rr`, `quantum: 2`. Prints a Gantt chart and the waiting and turnaround times.
+
+**Page replacement** `:::paging`: the reference string; `algorithm: fifo|lru|optimal`, `frames: 3`.
+
+**Subnet** `:::subnet`: `192.168.10.77/26` per line; `split: 4` divides one network into subnets.
+
+**Timing diagram** `:::timing`: `name: wave labels` per signal in WaveDrom wave notation (`p n` clocks, `0 1` levels, `x` unknown, `z` high impedance, `=` data, `.` continue, `|` gap); data labels follow the wave (`data: x.=.=.x. A1, A2`); `# Group` headings; `ticks: yes`.
+
+```
+:::timing
+caption: A read cycle.
+---
+clk: p.......
+addr: x.=...x. A1
+rd: 1.0...1.
+:::
+```
+
+**Pinout** `:::pinout NE555`: `1: GND` per pin, `!RESET` for active low, `*PB5` highlights; `package: dip|header`.
+
+**Bill of materials** `:::bom`: header `Ref | Part | Qty | Unit cost`, rows `R1, R2 | Resistor 10k | 2 | 0.05` (empty Qty counts the refs); `currency: $`. Totals are added up.
+
+**Resistor colour code** `:::resistor`: `4.7k 5%` or `yellow violet red gold` per line; `bands: 4|5`.
+
+**Control loop** `:::controlloop`: options only: `controller:`, `actuator:`, `plant:`, `sensor:`, `disturbance:`, `reference:`, `output:`, `loop: open`.
+
+**Confusion matrix** `:::confusion`: optional header `Actual | Cat | Dog`, then rows `Cat | 50 | 3` (actual class first). `percent: yes`, `metrics: no` hides the precision and recall table.
+
+**Model comparison** `:::metrics`: a table with a header row; the best value of each number column is bold (lower wins for loss, error, RMSE, time; `lower: Size` adds more).
 
 ## Templates
 

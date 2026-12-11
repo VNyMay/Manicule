@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -14,6 +15,8 @@ import pymupdf  # noqa: E402
 import slides  # noqa: E402
 
 PAGE = (960.0, 540.0)
+JARGON = ("THESIS", "RESEARCH QUESTION", "CLAIM", "COUNTERPOINT", "SECTION", "SOURCES", "INTRODUCTION", "CONCLUSION")
+FILLER = ("Visual from the document.", "Data from the board.")
 BOARD = {
     "version": 1,
     "nodes": [
@@ -26,6 +29,7 @@ BOARD = {
     ],
 }
 MARKED = """title: [Iron Roads]{size=14}
+author: Ada Lane
 subject: [History]{font=Cambria}
 question: [How far did **steam** shape the [city](https://example.org)?]{font=Cambria size=13}
 ---
@@ -65,7 +69,7 @@ question: How far did a long list of overlapping economic, social, technological
 
 Short.
 
-# A heading that keeps going and going far beyond anything a slide headline should reasonably try to hold on one line or even three
+# The value $x^2 + y^2$ in a heading that keeps going and going far beyond anything a slide headline should reasonably try to hold on one line or even three
 
 {LONG} long paragraph text that runs on and on with many clauses, qualifications, asides and further observations about the subject, which makes it far longer than a bullet should ever be on a slide; it continues still further. Another sentence follows here with enough words to count as a bullet point candidate in the deck. A third sentence closes the paragraph with yet more words to read.
 
@@ -128,6 +132,15 @@ def check_deck(done, failures, label, slides_expected=None):
         failures.append(f"{label}: text overflows: {done['overflow'][:3]}")
     if any(chr(0x2014) in text for text in texts):
         failures.append(f"{label}: an em dash appears on a slide")
+    for text in texts:
+        for word in JARGON:
+            if re.search(rf"\b{word}\b", text):
+                failures.append(f"{label}: the label '{word}' appears on a slide")
+    with pymupdf.open(done["path"]) as doc:
+        outline = [entry[1] for entry in doc.get_toc()]
+    for word in ("Thesis", "Research question"):
+        if word in outline:
+            failures.append(f"{label}: the bookmark '{word}' names a slide by its role")
     return texts
 
 
@@ -142,6 +155,18 @@ def main():
         notes = done["notes"].read_text(encoding="utf-8")
         if notes.count("\nSlide ") + notes.startswith("Slide ") != done["slides"]:
             failures.append("demo: speaker notes do not have one block per slide")
+        first = notes.split("\n\n")[0].splitlines()
+        if sum("Steam Power and the Growth of British Industrial Cities" in line for line in first) != 1:
+            failures.append(f"demo: the first notes block repeats the title: {first}")
+        for filler in FILLER:
+            if filler in notes:
+                failures.append(f"demo: the notes carry the filler line '{filler}'")
+        clipped = [text for text in texts if chr(0x2026) in text]
+        if clipped:
+            failures.append(f"demo: a slide ends text with an ellipsis: {clipped[0][:120]}")
+        dangling = [text for text in texts if re.search(r"rate of growth was\b(?! \S)", text)]
+        if dangling:
+            failures.append("demo: a bullet ends where a display equation was cut away")
         if "Steam Power and the Growth of British Industrial Cities" not in texts[0]:
             failures.append("demo: the title slide does not show the essay title")
         if "References" not in texts[-1] or "Allen, R. C. (2009)" not in texts[-1]:
@@ -170,8 +195,8 @@ def main():
             failures.append("board: the attached quote and its source are not on the claim slide")
         if not any("Mill hands in the town" in text and "303" in text and "1851" in text for text in board_texts):
             failures.append("board: a data card should become a small table on its claim's slide")
-        if not any("COUNTERPOINT" in squash(text) for text in board_texts):
-            failures.append("board: the counter node did not become a counterpoint slide")
+        if not any("Wages and markets mattered as much as the engine" in text for text in board_texts):
+            failures.append("board: the counter node did not become a slide headline")
 
         marked = Path(temp) / "Marked"
         marked.mkdir()
@@ -189,6 +214,9 @@ def main():
         for wanted in ("How far did steam shape the city?", "Water and wool", "Iron Roads"):
             if wanted not in joined.replace("\n", " "):
                 failures.append(f"markup: '{wanted}' should read as clean text")
+        with pymupdf.open(built["path"]) as doc:
+            if doc.metadata.get("author") != "Ada Lane":
+                failures.append(f"markup: the PDF author should be the document author, not {doc.metadata.get('author')!r}")
 
         stress = Path(temp) / "Stress"
         stress.mkdir()
@@ -196,8 +224,11 @@ def main():
         for density in slides.DENSITIES:
             hard = deck(stress, "midnight", density, "Stress.txt")
             stress_texts = check_deck(hard, failures, f"stress/{density}")
-        if sum("SOURCES" in squash(text) for text in stress_texts) != 2:
+        if sum(bool(re.search(r"References \([12]/2\)", text)) for text in stress_texts) != 2:
             failures.append("stress: fifteen sources were not split over two slides")
+        heading = next((text for text in stress_texts if "The value" in text), "")
+        if "x^2" in heading or "x2x" in squash(heading) or "y2" not in squash(heading):
+            failures.append(f"stress: a clipped headline lost or garbled its maths: {heading[:120]!r}")
         print(f"stress: {hard['slides']} slides, overflow {hard['overflow']}")
 
     if failures:

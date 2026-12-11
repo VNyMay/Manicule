@@ -1,28 +1,23 @@
-const SHAPE = { root: null, format: 'slides', theme: 'midnight', density: 'balanced', index: 0, decks: new Map(), deck: null, error: '', seq: 0, busy: false, watch: null };
+const SHAPE = { root: null, format: 'slides', theme: 'midnight', density: 'balanced', index: 0, decks: new Map(), deck: null, error: '', seq: 0, watch: null };
 
 Object.assign(ICON_SET, {
   shapeView: '<rect x="3" y="4" width="8" height="10" rx="1.5"/><rect x="13" y="4" width="8" height="6" rx="1.5"/><rect x="13" y="12" width="8" height="8" rx="1.5"/><rect x="3" y="16" width="8" height="4" rx="1.5"/>',
   shapePdf: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h4"/>',
   shapeWord: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M8.5 11l1.2 5 1.3-4 1.3 4 1.2-5"/>',
   shapeSlides: '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/>',
-  shapePoster: '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 7h8M8 11h8M8 15h5"/>',
-  shapeWeb: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
-  shapeExport: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
 });
 
 const SHAPE_FORMATS = [
   { id: 'pdf', label: 'Document', icon: 'shapePdf' },
   { id: 'docx', label: 'Word', icon: 'shapeWord' },
   { id: 'slides', label: 'Slides', icon: 'shapeSlides' },
-  { id: 'poster', label: 'Poster', icon: 'shapePoster', note: 'A3 · one page', soon: true },
-  { id: 'web', label: 'Web page', icon: 'shapeWeb', note: 'Share a link', soon: true },
 ];
 
 const SHAPE_THEMES = [
-  { id: 'midnight', label: 'Midnight', bg: '#15172a', ink: '#c9cdea', mark: '#ffe45c' },
-  { id: 'paper', label: 'Paper', bg: '#fdfcf9', ink: '#454a62', mark: '#5866c4' },
-  { id: 'sand', label: 'Sand', bg: '#f4efe6', ink: '#5a4a3c', mark: '#b5523b' },
-  { id: 'forest', label: 'Forest', bg: '#0f2a24', ink: '#c3dccf', mark: '#7fd49b' },
+  { id: 'midnight', label: 'Midnight', bg: '#15172a', ink: '#eef0fb', soft: '#c9cdea', mute: '#8f97c0', mark: '#ffe45c' },
+  { id: 'paper', label: 'Paper', bg: '#fdfcf9', ink: '#1b1d2b', soft: '#454a62', mute: '#7a7f96', mark: '#6271bb' },
+  { id: 'sand', label: 'Sand', bg: '#f4efe6', ink: '#2b2118', soft: '#5a4a3c', mute: '#8a7766', mark: '#b5523b' },
+  { id: 'forest', label: 'Forest', bg: '#0f2a24', ink: '#ecf6f0', soft: '#c3dccf', mute: '#8fb3a2', mark: '#7fd49b' },
 ];
 
 const SHAPE_DENSITIES = [
@@ -36,7 +31,7 @@ function shapeRestore() {
     const value = localStorage.getItem(`studio.shape.${key}`);
     return allowed.includes(value) ? value : fallback;
   };
-  SHAPE.format = pick('format', SHAPE_FORMATS.filter((item) => !item.soon).map((item) => item.id), 'slides');
+  SHAPE.format = pick('format', SHAPE_FORMATS.map((item) => item.id), 'slides');
   SHAPE.theme = pick('theme', SHAPE_THEMES.map((item) => item.id), 'midnight');
   SHAPE.density = pick('density', SHAPE_DENSITIES.map((item) => item[0]), 'balanced');
 }
@@ -61,84 +56,110 @@ function shapePages() {
 }
 
 function shapeNote(format) {
-  if (format.note) return format.note;
   const pages = (S.pages || []).length;
   if (format.id === 'pdf') return pages ? `PDF · ${pages} ${pages === 1 ? 'page' : 'pages'}` : 'PDF';
-  if (format.id === 'docx') return '.docx · editable';
+  if (format.id === 'docx') return '.docx';
   const deck = SHAPE.decks.get(shapeDeckKey());
-  return deck && deck.source === S.source ? `${deck.slides} ${deck.slides === 1 ? 'slide' : 'slides'} · notes` : '16:9 · notes';
+  return deck && deck.source === S.source ? `${deck.slides} ${deck.slides === 1 ? 'slide' : 'slides'}` : '16:9';
+}
+
+function shapeName(index) {
+  const slides = SHAPE.format === 'slides';
+  const outline = slides && SHAPE.deck && SHAPE.deck.outline ? SHAPE.deck.outline[index] : '';
+  return `${slides ? 'Slide' : 'Page'} ${index + 1}${outline ? `: ${outline}` : ''}`;
 }
 
 function shapeFormats() {
   const list = SHAPE_FORMATS.map((format) => {
+    const on = format.id === SHAPE.format;
     const row = h(
       'button',
-      { type: 'button', class: `sh-format${format.id === SHAPE.format ? ' on' : ''}${format.soon ? ' soon' : ''}`, 'data-format': format.id, disabled: format.soon ? 'disabled' : null },
-      h('span', { class: 'sh-sq', html: icon(format.icon, 18) }),
+      { type: 'button', class: `sh-format list-row${on ? ' sel' : ''}`, 'data-format': format.id, 'aria-pressed': String(on) },
+      h('span', { class: 'sh-icon', html: icon(format.icon, 18) }),
       h('span', { class: 'sh-name' }, h('b', { text: format.label }), h('small', { text: shapeNote(format) })),
-      format.soon ? h('em', { class: 'sh-soon', text: 'Soon' }) : null,
     );
-    if (!format.soon) row.addEventListener('click', () => shapePick(format.id));
+    row.addEventListener('click', () => shapePick(format.id));
     return row;
   });
-  return h('aside', { class: 'sh-formats' }, h('div', { class: 'sh-label', text: 'One piece of work' }), ...list);
+  return h('aside', { class: 'sh-formats on-mat', 'aria-label': 'Format' }, ...list);
 }
 
-function shapeFacts(rows) {
-  return h(
-    'div',
-    { class: 'sh-facts' },
-    rows.filter((row) => row[1]).map(([label, value]) => h('div', { class: 'sh-fact' }, h('span', { text: label }), h('b', { text: value }))),
-  );
-}
-
-function shapeGroup(label, ...kids) {
-  return h('div', { class: 'sh-group' }, h('div', { class: 'sh-label', text: label }), ...kids);
+function shapeRadios(group, items, current, pick) {
+  const buttons = [...group.querySelectorAll('[role=radio]')];
+  buttons.forEach((button, at) => {
+    const on = items[at] === current;
+    button.setAttribute('aria-checked', String(on));
+    button.tabIndex = on ? 0 : -1;
+  });
+  group.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+    const edge = { Home: 0, End: items.length - 1 }[event.key];
+    if (step === undefined && edge === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const at = Math.max(0, items.indexOf(current));
+    const next = edge !== undefined ? edge : (at + step + items.length) % items.length;
+    SHAPE.focus = `${group.dataset.radio}:${items[next]}`;
+    pick(items[next]);
+  });
 }
 
 function shapeOptions() {
-  const words = Number(S.words) || 0;
-  const pages = (S.pages || []).length;
-  const paper = (typeof headerValue === 'function' && headerValue('paper')) || (S.settings && S.settings.paper) || 'A4';
-  let groups = [];
-  let action = null;
-  if (SHAPE.format === 'slides') {
-    const swatches = h(
-      'div',
-      { class: 'sh-swatches', role: 'radiogroup', 'aria-label': 'Theme' },
-      SHAPE_THEMES.map((theme) => {
-        const swatch = h(
-          'button',
-          { type: 'button', class: `sh-swatch${theme.id === SHAPE.theme ? ' on' : ''}`, 'data-theme': theme.id, title: theme.label, role: 'radio', 'aria-checked': String(theme.id === SHAPE.theme), style: `--bg:${theme.bg};--ink:${theme.ink};--mark:${theme.mark}` },
-          h('i'),
-          h('i'),
-        );
-        swatch.addEventListener('click', () => shapeSet('theme', theme.id));
-        return swatch;
-      }),
-    );
-    const segment = h(
-      'div',
-      { class: 'sh-seg', role: 'radiogroup', 'aria-label': 'Text per slide' },
-      SHAPE_DENSITIES.map(([value, label]) => {
-        const button = h('button', { type: 'button', class: value === SHAPE.density ? 'on' : '', 'data-density': value, role: 'radio', 'aria-checked': String(value === SHAPE.density), text: label });
-        button.addEventListener('click', () => shapeSet('density', value));
-        return button;
-      }),
-    );
-    const deck = SHAPE.deck;
-    groups = [shapeGroup('Theme', swatches), shapeGroup('Text per slide', segment), shapeGroup('Deck', shapeFacts([...(deck ? [['Slides', String(deck.slides)]] : []), ['Size', '16:9'], ['Speaker notes', '.txt']]))];
-    action = ['Export slides', shapeExportSlides];
-  } else if (SHAPE.format === 'docx') {
-    groups = [shapeGroup('Document', shapeFacts([['Words', words ? words.toLocaleString() : ''], ['Paper', paper], ['Opens in', 'Word, Docs']]))];
-    action = ['Export Word', () => exportAs('docx')];
-  } else {
-    groups = [shapeGroup('Document', shapeFacts([['Pages', pages ? String(pages) : ''], ['Words', words ? words.toLocaleString() : ''], ['Paper', paper]]))];
-    action = ['Export PDF', () => exportAs('pdf')];
-  }
-  const go = h('button', { type: 'button', class: `sh-go${SHAPE.busy ? ' busy' : ''}`, html: `${icon('shapeExport', 18)}<span>${action[0]}</span>` });
-  go.addEventListener('click', action[1]);
-  return h('aside', { class: 'sh-options' }, h('div', { class: 'sh-groups' }, groups), go);
+  const box = h('aside', { class: 'sh-options on-mat' });
+  if (SHAPE.format !== 'slides') return box;
+  const theme = shapeTheme();
+  const swatches = h(
+    'div',
+    { class: 'sh-swatches', role: 'radiogroup', 'aria-label': 'Theme', 'data-radio': 'theme' },
+    SHAPE_THEMES.map((item) => {
+      const pending = SHAPE.waiting && item.id === SHAPE.theme;
+      const swatch = h(
+        'button',
+        { type: 'button', class: `sh-swatch${item.id === SHAPE.theme ? ' on' : ''}${pending ? ' pending' : ''}`, 'data-theme': item.id, title: item.label, 'aria-label': item.label, role: 'radio', style: `--bg:${item.bg};--ink:${item.soft};--mark:${item.mark}` },
+        h('i'),
+        h('i'),
+      );
+      if (pending) swatch.setAttribute('aria-busy', 'true');
+      swatch.addEventListener('click', () => shapeSet('theme', item.id));
+      return swatch;
+    }),
+  );
+  shapeRadios(swatches, SHAPE_THEMES.map((item) => item.id), SHAPE.theme, (value) => shapeSet('theme', value));
+  const segment = segmented(SHAPE_DENSITIES.map(([value, label]) => ({ value, label })), SHAPE.density, (value) => shapeSet('density', value));
+  segment.classList.add('sh-seg');
+  segment.setAttribute('role', 'radiogroup');
+  segment.setAttribute('aria-label', 'Text per slide');
+  segment.dataset.radio = 'density';
+  const thumb = segment.querySelector('.seg-thumb');
+  if (thumb) thumb.classList.add('sh-seg-thumb');
+  segment.querySelectorAll('button').forEach((button, at) => {
+    button.dataset.density = SHAPE_DENSITIES[at][0];
+    button.setAttribute('role', 'radio');
+  });
+  shapeRadios(segment, SHAPE_DENSITIES.map((item) => item[0]), SHAPE.density, (value) => shapeSet('density', value));
+  box.append(
+    h('div', { class: 'sh-group' }, h('div', { class: 'sh-label' }, h('span', { text: 'Theme' }), h('em', { text: theme.label })), swatches),
+    h('div', { class: 'sh-group' }, h('div', { class: 'sh-label' }, h('span', { text: 'Text per slide' })), segment),
+  );
+  return box;
+}
+
+function shapePlain(value) {
+  return inlinePlain(String(value || '')).trim();
+}
+
+function shapeStandIn(theme) {
+  const read = (key) => (typeof headerValue === 'function' ? shapePlain(headerValue(key)) : '');
+  const title = read('title') || shapePlain(S.title) || shapePlain(S.name).replace(/\.txt$/i, '');
+  const sub = read('subtitle') || read('question');
+  const by = [read('author'), read('date')].filter(Boolean).join(' · ');
+  const font = typeof docFont === 'function' ? docFont() : 'Cambria, Georgia, serif';
+  return h(
+    'div',
+    { class: 'sh-standin', 'aria-hidden': 'true', style: `--s-ink:${theme.ink};--s-soft:${theme.soft};--s-mute:${theme.mute};font-family:${font}` },
+    h('div', { class: 'sh-standin-col' }, read('subject') ? h('i', { text: read('subject') }) : null, h('b', { text: title }), sub ? h('span', { text: sub }) : null),
+    by ? h('small', { text: by }) : null,
+  );
 }
 
 function shapeCentre() {
@@ -146,16 +167,19 @@ function shapeCentre() {
   const slides = SHAPE.format === 'slides';
   const frame = h('div', { class: `sh-frame${slides ? ' slide' : ' page'}` });
   const theme = shapeTheme();
-  if (slides) frame.style.background = theme.bg;
-  const page = pages[Math.min(SHAPE.index, pages.length - 1)];
-  if (page) frame.append(h('img', { src: page.url, alt: '', draggable: 'false' }));
-  else if (SHAPE.error) frame.append(h('div', { class: 'sh-empty bad', text: SHAPE.error }));
-  else frame.append(h('div', { class: `sh-empty${slides && /^(midnight|forest)$/.test(theme.id) ? ' dark' : ''}`, text: slides ? 'Making slides…' : 'Making pages…' }));
+  const shown = (SHAPE.deck && SHAPE_THEMES.find((item) => item.id === SHAPE.deck.theme)) || theme;
+  if (slides && !SHAPE.error) frame.style.background = shown.bg;
+  const at = Math.min(SHAPE.index, pages.length - 1);
+  const page = pages[at];
+  if (page) frame.append(h('img', { src: page.url, alt: shapeName(at), draggable: 'false' }));
+  else if (SHAPE.error) frame.append(shapeError());
+  else if (slides) frame.append(shapeStandIn(theme));
+  else shapeWaitPages();
   SHAPE.shown = SHAPE.index;
-  const stage = h('div', { class: `sh-stage${SHAPE.waiting ? ' waiting' : ''}` }, frame);
+  const stage = h('div', { class: `sh-stage${SHAPE.waiting ? ' waiting' : ''}`, 'aria-busy': String(Boolean(SHAPE.waiting || (slides && !page && !SHAPE.error))) }, frame);
   if (pages.length) {
     const arrows = pagerArrows(stage, () => stage.querySelector('.sh-frame:not(.sh-ghost)'), (dir) => shapeGo(SHAPE.index + dir), slides ? ['Previous slide', 'Next slide'] : ['Previous page', 'Next page']);
-    stage.append(...arrows, pagerCount(Math.min(SHAPE.index, pages.length - 1), pages.length));
+    stage.append(...arrows, pagerCount(at, pages.length));
     pagerEnds(stage, SHAPE.index, pages.length);
     pagerSwipe(stage, (dir) => shapeGo(SHAPE.index + dir), shapeLean);
   }
@@ -163,7 +187,7 @@ function shapeCentre() {
     'div',
     { class: `sh-strip${slides ? ' slides' : ' pages'}`, onwheel: shapeWheel, onscroll: (event) => shapeEdges(event.currentTarget) },
     pages.map((item, index) => {
-      const thumb = h('button', { type: 'button', class: `sh-thumb${index === SHAPE.index ? ' on' : ''}`, title: `${slides ? 'Slide' : 'Page'} ${index + 1}`, style: `aspect-ratio:${item.w} / ${item.h}` }, h('img', { src: item.url, alt: '', draggable: 'false' }));
+      const thumb = h('button', { type: 'button', class: `sh-thumb${index === SHAPE.index ? ' on' : ''}`, 'data-index': index, 'aria-label': shapeName(index), 'aria-current': String(index === SHAPE.index), style: `aspect-ratio:${item.w} / ${item.h}` }, h('img', { src: item.url, alt: '', draggable: 'false' }));
       thumb.addEventListener('click', () => shapeGo(index));
       thumb.addEventListener('mousedown', (event) => event.preventDefault());
       return thumb;
@@ -171,6 +195,31 @@ function shapeCentre() {
     pages.length ? h('span', { class: 'sh-strip-mark', 'aria-hidden': 'true' }) : null,
   );
   return h('main', { class: 'sh-centre' }, stage, strip);
+}
+
+function shapeError() {
+  const problems = /^Fix (this problem|these \d+ problems) first/.test(SHAPE.error);
+  const action = problems
+    ? h('button', { type: 'button', class: 'pill solid small sh-retry', text: 'Show me', onclick: () => (typeof checkOpen === 'function' ? checkOpen() : null) })
+    : h('button', { type: 'button', class: 'pill solid small sh-retry', text: 'Try again', onclick: () => shapeLoadDeck(true) });
+  return h('div', { class: 'sh-empty bad', role: 'alert' }, h('p', { text: SHAPE.error }), action);
+}
+
+function shapeWaitPages() {
+  if (SHAPE.pageWatch) return;
+  const pages = document.getElementById('pages');
+  if (!pages) return;
+  SHAPE.pageWatch = new MutationObserver(() => {
+    if (!(S.pages || []).length) return;
+    shapeStopWaiting();
+    if (SHAPE.root && SHAPE.format !== 'slides') shapePaint();
+  });
+  SHAPE.pageWatch.observe(pages, { childList: true });
+}
+
+function shapeStopWaiting() {
+  if (SHAPE.pageWatch) SHAPE.pageWatch.disconnect();
+  SHAPE.pageWatch = null;
 }
 
 function shapeFit() {
@@ -210,25 +259,61 @@ function shapeMarkAt(mark) {
   return mark ? { transform: mark.style.transform, width: mark.style.width, height: mark.style.height } : null;
 }
 
-function shapeMark(box, target, kind, before) {
-  if (!box || !target) return;
-  glideMark(box, target, kind, before);
+function shapeFocusKey(node) {
+  if (!node || !SHAPE.root || !SHAPE.root.contains(node)) return '';
+  if (node.dataset.theme) return `theme:${node.dataset.theme}`;
+  if (node.dataset.density) return `density:${node.dataset.density}`;
+  if (node.dataset.format) return `format:${node.dataset.format}`;
+  if (node.dataset.index) return `thumb:${node.dataset.index}`;
+  if (node.classList.contains('pg-arrow')) return node.classList.contains('prev') ? 'arrow:prev' : 'arrow:next';
+  if (node.classList.contains('sh-retry')) return 'retry';
+  return '';
+}
+
+function shapeFocusFind(key) {
+  const [kind, value] = key.split(':');
+  const selector = {
+    theme: `.sh-swatch[data-theme="${value}"]`,
+    density: `.sh-seg button[data-density="${value}"]`,
+    format: `.sh-format[data-format="${value}"]`,
+    thumb: `.sh-thumb[data-index="${value}"]`,
+    arrow: `.pg-arrow.${value}`,
+    retry: '.sh-retry',
+  }[kind];
+  return selector ? SHAPE.root.querySelector(selector) : null;
+}
+
+function shapeFade(holder, old) {
+  if (!holder || !old || motionCalm()) return;
+  const ghost = old.cloneNode(true);
+  ghost.classList.add('sh-fade');
+  ghost.removeAttribute('id');
+  ghost.setAttribute('aria-hidden', 'true');
+  if (ghost.tagName === 'IMG') ghost.alt = '';
+  holder.append(ghost);
+  const run = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' });
+  run.finished.catch(() => null).then(() => ghost.remove());
 }
 
 function shapePaint() {
   if (!SHAPE.root) return;
   const strip = SHAPE.root.querySelector('.sh-strip');
   const scroll = strip ? strip.scrollLeft : 0;
-  const seg = shapeMarkAt(SHAPE.root.querySelector('.sh-seg-thumb'));
   const pick = shapeMarkAt(SHAPE.root.querySelector('.sh-format-mark'));
   const swatch = SHAPE.root.querySelector('.sh-swatch.on');
   const had = swatch ? swatch.dataset.theme : null;
-  const before = SHAPE.root.querySelector('.sh-frame img');
-  const was = before ? before.getAttribute('src') : null;
+  const oldFrame = SHAPE.root.querySelector('.sh-frame:not(.sh-ghost) > :is(img, .sh-standin)');
+  const oldKind = SHAPE.root.querySelector('.sh-frame:not(.sh-ghost)');
+  const wasSlides = oldKind ? oldKind.classList.contains('slide') : null;
+  const oldThumbs = new Map([...SHAPE.root.querySelectorAll('.sh-thumb')].map((thumb) => [thumb.dataset.index, thumb.querySelector('img')]));
+  const focus = SHAPE.focus || shapeFocusKey(document.activeElement);
+  SHAPE.focus = '';
   const keep = [...SHAPE.root.children].find((child) => child.classList.contains('sh-formats'));
   if (keep) {
     keep.querySelectorAll('.sh-format').forEach((row) => {
-      row.classList.toggle('on', row.dataset.format === SHAPE.format);
+      const on = row.dataset.format === SHAPE.format;
+      row.classList.toggle('sel', on);
+      row.setAttribute('aria-pressed', String(on));
       const format = SHAPE_FORMATS.find((item) => item.id === row.dataset.format);
       const note = row.querySelector('.sh-name small');
       if (format && note) note.textContent = shapeNote(format);
@@ -236,16 +321,24 @@ function shapePaint() {
     [...SHAPE.root.children].forEach((child) => child !== keep && child.remove());
     SHAPE.root.append(shapeCentre(), shapeOptions());
   } else SHAPE.root.replaceChildren(shapeFormats(), shapeCentre(), shapeOptions());
-  const after = SHAPE.root.querySelector('.sh-frame img');
-  if (was && after && after.getAttribute('src') !== was && !motionCalm()) after.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 320, easing: MOTION_EASE });
+  const frame = SHAPE.root.querySelector('.sh-frame:not(.sh-ghost)');
+  const now = frame && frame.querySelector(':scope > :is(img, .sh-standin)');
+  const same = oldFrame && now && oldFrame.tagName === now.tagName && oldFrame.getAttribute('src') === now.getAttribute('src');
+  if (oldFrame && now && !same && wasSlides === frame.classList.contains('slide')) shapeFade(frame, oldFrame);
+  SHAPE.root.querySelectorAll('.sh-thumb').forEach((thumb) => {
+    const old = oldThumbs.get(thumb.dataset.index);
+    const img = thumb.querySelector('img');
+    if (old && img && old.getAttribute('src') !== img.getAttribute('src')) shapeFade(thumb, old);
+  });
   const next = SHAPE.root.querySelector('.sh-strip');
   if (next) next.scrollLeft = scroll;
-  shapeMark(SHAPE.root.querySelector('.sh-seg'), SHAPE.root.querySelector('.sh-seg button.on'), 'sh-seg-thumb', seg);
-  shapeMark(SHAPE.root.querySelector('.sh-formats'), SHAPE.root.querySelector('.sh-format.on'), 'sh-format-mark', pick);
-  const now = SHAPE.root.querySelector('.sh-swatch.on');
-  if (now && had && now.dataset.theme !== had) now.classList.add('just');
+  glideMark(SHAPE.root.querySelector('.sh-formats'), SHAPE.root.querySelector('.sh-format.sel'), 'sh-format-mark', pick);
+  const chosen = SHAPE.root.querySelector('.sh-swatch.on');
+  if (chosen && had && chosen.dataset.theme !== had) chosen.classList.add('just');
   shapeFit();
   shapeReveal(false);
+  const target = focus && shapeFocusFind(focus);
+  if (target && document.activeElement !== target) target.focus({ preventScroll: true });
 }
 
 function shapeReveal(smooth) {
@@ -279,7 +372,10 @@ function shapeStripMark(glide) {
 
 function shapeMarks() {
   const count = shapePages().length;
-  SHAPE.root.querySelectorAll('.sh-thumb').forEach((thumb, at) => thumb.classList.toggle('on', at === SHAPE.index));
+  SHAPE.root.querySelectorAll('.sh-thumb').forEach((thumb, at) => {
+    thumb.classList.toggle('on', at === SHAPE.index);
+    thumb.setAttribute('aria-current', String(at === SHAPE.index));
+  });
   shapeStripMark(true);
   const stage = SHAPE.root.querySelector('.sh-stage');
   pagerEnds(stage, SHAPE.index, count);
@@ -356,8 +452,8 @@ async function shapeSwap(from, to, rush) {
   ghost.style.left = `${frame.offsetLeft}px`;
   ghost.style.top = `${frame.offsetTop}px`;
   frame.after(ghost);
-  const img = h('img', { src: page.url, alt: '', draggable: 'false' });
-  frame.querySelectorAll('img, .sh-empty').forEach((node) => node.remove());
+  const img = h('img', { src: page.url, alt: shapeName(to), draggable: 'false' });
+  frame.querySelectorAll('img, .sh-empty, .sh-standin').forEach((node) => node.remove());
   frame.append(img);
   frame.classList.remove('leaning');
   frame.style.transform = '';
@@ -389,39 +485,51 @@ function shapePick(format) {
   SHAPE.format = format;
   SHAPE.index = 0;
   SHAPE.error = '';
+  SHAPE.waiting = false;
+  SHAPE.seq += 1;
+  shapeStopWaiting();
   shapeRemember();
   shapePaint();
+  if (typeof exportMain === 'function') exportMain();
   if (format === 'slides') shapeLoadDeck();
 }
 
 function shapeSet(key, value) {
-  if (SHAPE[key] === value) return;
+  if (SHAPE[key] === value) {
+    SHAPE.focus = '';
+    return;
+  }
   SHAPE[key] = value;
   shapeRemember();
   shapeLoadDeck();
 }
 
-async function shapeLoadDeck() {
+function shapeImage(url) {
+  return new Promise((resolve) => Object.assign(new Image(), { onload: resolve, onerror: resolve, src: url }));
+}
+
+async function shapeLoadDeck(retry = false) {
   const seq = ++SHAPE.seq;
   const key = shapeDeckKey();
   const known = SHAPE.decks.get(key);
-  if (known && known.source === S.source) {
+  const fresh = known && known.source === S.source;
+  if (fresh) {
     SHAPE.deck = known;
     SHAPE.error = '';
     SHAPE.waiting = false;
     SHAPE.index = Math.min(SHAPE.index, known.pages.length - 1);
-    shapePaint();
-    return;
+  } else {
+    SHAPE.waiting = Boolean(SHAPE.deck);
+    SHAPE.error = '';
   }
-  SHAPE.waiting = Boolean(SHAPE.deck);
-  SHAPE.error = '';
   shapePaint();
   if (typeof settle === 'function') await settle();
   if (seq !== SHAPE.seq) return;
   const source = S.source;
   const answer = await api('/api/slides_preview', { path: S.path, theme: SHAPE.theme, density: SHAPE.density }).catch((error) => ({ error: String(error) }));
   if (seq !== SHAPE.seq || !SHAPE.root) return;
-  if (!answer || answer.error || !answer.pages) {
+  if (!answer || answer.error || !answer.pages || !answer.pages.length) {
+    if (fresh && !retry) return;
     SHAPE.waiting = false;
     SHAPE.deck = null;
     SHAPE.error = String((answer && answer.error) || 'Could not make slides').replace(/^\w+: /, '');
@@ -430,8 +538,9 @@ async function shapeLoadDeck() {
   }
   const deck = { ...answer, source };
   SHAPE.decks.set(key, deck);
+  if (fresh && known.key === deck.key) return;
   const index = Math.min(SHAPE.index, deck.pages.length - 1);
-  await new Promise((resolve) => Object.assign(new Image(), { onload: resolve, onerror: resolve, src: deck.pages[index].url }));
+  await shapeImage(deck.pages[index].url);
   if (seq !== SHAPE.seq || !SHAPE.root) return;
   SHAPE.deck = deck;
   SHAPE.index = index;
@@ -439,27 +548,17 @@ async function shapeLoadDeck() {
   shapePaint();
 }
 
-async function shapeExportSlides() {
-  if (SHAPE.busy || !S.path) return;
-  SHAPE.busy = true;
-  shapePaint();
-  try {
-    if (typeof settle === 'function') await settle();
-    toast('Making your slides…');
-    const answer = await api('/api/export_slides', { path: S.path, theme: SHAPE.theme, density: SHAPE.density }).catch((error) => ({ error: String(error) }));
-    if (!answer || answer.error || !answer.path) {
-      toast(String((answer && answer.error) || 'Could not export slides').replace(/^\w+: /, ''), true);
-      return;
-    }
-    SHAPE.last = answer.path;
-    toast(`Saved ${String(answer.path).split(/[\\/]/).pop()}`, false, [
-      { label: 'Open', run: () => api('/api/open_path', { path: answer.path }) },
-      { label: 'Show in folder', run: () => api('/api/reveal', { path: answer.path }) },
-    ]);
-  } finally {
-    SHAPE.busy = false;
-    shapePaint();
-  }
+function shapeExportSlides() {
+  return exportAs('slides');
+}
+
+function shapeBlocked(event) {
+  const target = event.target;
+  if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], .menu, .fmenu')) return true;
+  if (target && target.closest && target.closest('[role=radiogroup]') && event.key !== 'Escape') return true;
+  if (typeof openMenu !== 'undefined' && openMenu) return true;
+  if (typeof CMD !== 'undefined' && CMD.open) return true;
+  return Boolean(document.querySelector('.menu:not([hidden]):not(.leaving), .fmenu:not(.leaving), .cmd-back:not(.leaving), .keys-back:not(.leaving), #helpSheet:not(.leaving)'));
 }
 
 function shapeKeys(event) {
@@ -468,8 +567,7 @@ function shapeKeys(event) {
     closeShape();
     return;
   }
-  if (typeof CMD !== 'undefined' && CMD.open) return;
-  if (event.target && event.target.closest && event.target.closest('input, textarea, [contenteditable="true"]')) return;
+  if (shapeBlocked(event)) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopPropagation();
@@ -493,7 +591,7 @@ function openShape(format) {
   if (typeof FLOW !== 'undefined' && FLOW.editor) FLOW.editor.commands.blur();
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   shapeRestore();
-  if (SHAPE_FORMATS.some((item) => item.id === format && !item.soon)) SHAPE.format = format;
+  if (SHAPE_FORMATS.some((item) => item.id === format)) SHAPE.format = format;
   SHAPE.index = 0;
   SHAPE.error = '';
   SHAPE.waiting = false;
@@ -510,18 +608,23 @@ function openShape(format) {
   clearTimeout(SHAPE.enterTimer);
   SHAPE.enterTimer = setTimeout(() => SHAPE.root && SHAPE.root.classList.remove('sh-enter'), 900);
   shapePaint();
+  if (typeof exportMain === 'function') exportMain();
   if (SHAPE.format === 'slides') shapeLoadDeck();
 }
 
 function closeShape() {
   SHAPE.seq += 1;
+  shapeStopWaiting();
+  clearTimeout(SHAPE.enterTimer);
   if (!SHAPE.root) return;
   if (SHAPE.watch) SHAPE.watch.disconnect();
   SHAPE.watch = null;
   SHAPE.root.remove();
   SHAPE.root = null;
+  SHAPE.waiting = false;
   document.documentElement.classList.remove('shape-open');
   document.removeEventListener('keydown', shapeKeys, true);
+  if (typeof exportMain === 'function') exportMain();
 }
 
 window.openShape = openShape;

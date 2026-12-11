@@ -737,10 +737,185 @@ ROW_KINDS.trace = {
   },
 };
 
+ROW_KINDS.signature = regexKind({
+  fields: [{ key: 'name', placeholder: 'Name', grow: 3, label: 'Name' }, { key: 'role', placeholder: 'Role', grow: 2, optional: true, label: 'Role' }],
+  pattern: (text) => {
+    const parts = text.split('|');
+    return { name: parts[0].trim(), role: parts.slice(1).join('|').trim() };
+  },
+  build: (item) => (item.role.trim() ? `${item.name.trim()} | ${item.role.trim()}` : item.name.trim()),
+  add: [{ type: 'item', label: 'Person' }],
+  sample: { type: 'item', name: 'Sam Lee', role: 'Witness' },
+});
+
+const FORM_KINDS = [['line', 'Line'], ['half', 'Half line'], ['2 lines', '2 lines'], ['4 lines', '4 lines'], ['8 lines', '8 lines'], ['tick', 'Tick box']];
+
+ROW_KINDS.form = regexKind({
+  fields: [{ key: 'label', placeholder: 'Label', grow: 3, label: 'Label' }, { key: 'kind', kind: 'choice', choices: FORM_KINDS, size: 'm', label: 'Space' }],
+  pattern: (text) => {
+    const match = text.match(/^(.*?)\s*:\s*(line|half|tick|\d+\s+lines?)\s*$/i);
+    return match ? { label: match[1], kind: match[2].toLowerCase().replace(/\s+/, ' ') } : { label: text, kind: 'line' };
+  },
+  build: (item) => (item.kind === 'line' ? item.label.trim() : `${item.label.trim()}: ${item.kind}`),
+  add: [{ type: 'item', label: 'Field' }],
+  sample: { type: 'item', label: 'Email', kind: 'line' },
+});
+
+ROW_KINDS.letter = boxKind({ titles: ['From', 'To'], titlePlaceholder: 'From', pointPlaceholder: 'Address line', addBox: 'Address', sample: [{ type: 'point', depth: 1, text: 'United Kingdom', mark: '' }] });
+
 ROW_KINDS.payback.blank = (type, prev, items) => ({ type: 'item', a: `Year ${(items || []).filter((item) => item.type === 'item').length + 1}`, b: '' });
 
+const MEDIA_PIPE = (text) => text.split('|').map((part) => part.trim());
+
+Object.assign(ROW_KINDS, {
+  labelled: regexKind({
+    fields: [{ key: 'x', ...NUM('Across', 'm'), label: 'Across %' }, { key: 'y', ...NUM('Down', 'm'), label: 'Down %' }, { key: 'text', placeholder: 'Label', grow: 1, label: 'Label' }],
+    pattern: (text) => {
+      const match = text.match(/^(-?\d+(?:\.\d+)?)\s*%?\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*%?\s*\|\s*(.*)$/);
+      return match ? { x: match[1], y: match[2], text: match[3] } : null;
+    },
+    build: (item) => `${item.x || 0}%, ${item.y || 0}% | ${item.text}`,
+    add: [{ type: 'item', label: 'Label' }],
+    sample: { type: 'item', x: '60', y: '45', text: 'Lamp' },
+  }),
+  photogrid: regexKind({
+    fields: [{ key: 'src', kind: 'file', accept: 'image/*', size: 'l', label: 'Picture' }, { key: 'caption', placeholder: 'Caption', grow: 1, optional: true, label: 'Caption' }],
+    pattern: (text) => {
+      const parts = MEDIA_PIPE(text);
+      return { src: parts[0], caption: parts.slice(1).join(' | ') };
+    },
+    build: (item) => (item.caption.trim() ? `${item.src} | ${item.caption.trim()}` : item.src),
+    add: [{ type: 'item', label: 'Picture' }],
+    sample: { type: 'item', src: 'images/a.png', caption: '' },
+  }),
+  readinglist: regexKind({
+    fields: [{ key: 'title', placeholder: 'Title', grow: 2, optional: true, label: 'Title' }, { key: 'link', placeholder: 'https://', grow: 3, label: 'Address' }, { key: 'note', placeholder: 'Note', grow: 2, optional: true, label: 'Note' }],
+    pattern: (text) => {
+      const parts = MEDIA_PIPE(text);
+      const at = parts.findIndex((part) => /^(https?:\/\/|www\.)\S+$/i.test(part));
+      return at < 0 ? null : { title: parts.slice(0, at).join(' '), link: parts[at], note: parts.slice(at + 1).join(' | ') };
+    },
+    build: (item) => [item.title.trim(), item.link.trim(), item.note.trim()].filter((part, index) => part || index === 1).join(' | '),
+    add: [{ type: 'item', label: 'Link' }],
+    sample: { type: 'item', title: 'Another page', link: 'https://example.org', note: '' },
+  }),
+  barcode: regexKind({
+    fields: [{ key: 'value', placeholder: 'Number or text', grow: 3, mono: true, label: 'Code' }, { key: 'label', placeholder: 'Label', grow: 2, optional: true, label: 'Label' }],
+    pattern: (text) => {
+      const parts = MEDIA_PIPE(text);
+      return parts[0] ? { value: parts[0], label: parts.slice(1).join(' | ') } : null;
+    },
+    build: (item) => (item.label.trim() ? `${item.value} | ${item.label.trim()}` : item.value),
+    add: [{ type: 'item', label: 'Code' }],
+    sample: { type: 'item', value: '4006381333931', label: '' },
+  }),
+  icons: regexKind({
+    fields: [{ key: 'name', placeholder: 'Icon', size: 'l', mono: true, label: 'Icon' }, { key: 'label', placeholder: 'Label', grow: 2, optional: true, label: 'Label' }, { key: 'text', placeholder: 'Text', grow: 2, optional: true, label: 'Text' }],
+    pattern: (text) => {
+      const parts = MEDIA_PIPE(text);
+      return parts[0] && !/\s/.test(parts[0]) ? { name: parts[0], label: parts[1] || '', text: parts.slice(2).join(' | ') } : null;
+    },
+    build: (item) => [item.name.trim(), item.label.trim(), item.text.trim()].filter((part, index) => part || (index === 1 && item.text.trim())).join(' | '),
+    add: [{ type: 'item', label: 'Icon' }],
+    sample: { type: 'item', name: 'star', label: 'Rated', text: '' },
+  }),
+  flags: regexKind({
+    fields: [{ key: 'country', placeholder: 'Country', grow: 2, label: 'Country' }, { key: 'note', placeholder: 'Note', grow: 2, optional: true, label: 'Note' }],
+    pattern: (text) => {
+      const parts = MEDIA_PIPE(text);
+      return parts[0] ? { country: parts[0], note: parts.slice(1).join(' | ') } : null;
+    },
+    build: (item) => (item.note.trim() ? `${item.country} | ${item.note.trim()}` : item.country),
+    add: [{ type: 'item', label: 'Flag' }],
+    sample: { type: 'item', country: 'Kenya', note: '' },
+  }),
+});
+
+if (typeof globalThis.chartRowKinds === 'function') Object.assign(ROW_KINDS, globalThis.chartRowKinds());
+if (typeof globalThis.diagrams2RowKinds === 'function') Object.assign(ROW_KINDS, globalThis.diagrams2RowKinds());
+if (typeof globalThis.humanitiesRowKinds === 'function') Object.assign(ROW_KINDS, globalThis.humanitiesRowKinds());
+if (typeof globalThis.techRowKinds === 'function') Object.assign(ROW_KINDS, globalThis.techRowKinds());
+
+const SCI_SPLIT = (text) => text.split('|').map((part) => part.trim());
+const SCI_BANDS = ['radio waves', 'microwaves', 'infrared', 'visible', 'ultraviolet', 'X-rays', 'gamma rays'].map((name) => [name, name.charAt(0).toUpperCase() + name.slice(1)]);
+const SCI_VARIABLES = [['independent', 'Independent'], ['dependent', 'Dependent'], ['controlled', 'Controlled']];
+
+Object.assign(ROW_KINDS, {
+  phscale: pairKind({ left: { placeholder: 'Substance', label: 'Substance', grow: 3 }, right: { placeholder: '7', label: 'pH', kind: 'number', size: 'm', grow: 1 }, add: [{ type: 'item', label: 'Substance' }], sample: { type: 'item', a: 'Milk', b: '6.7' } }),
+  spectrum: pairKind({ left: { placeholder: '43', label: 'Position', size: 'm', grow: 1 }, right: { placeholder: '100, CH3CO+', label: 'Peak', grow: 3 }, add: [{ type: 'item', label: 'Peak' }], sample: { type: 'item', a: '27', b: '6' } }),
+  chromatogram: pairKind({ left: { placeholder: 'Lane', label: 'Lane', grow: 2 }, right: { placeholder: '2.1, 5.6', label: 'Spot distances', grow: 3 }, add: [{ type: 'item', label: 'Lane' }], sample: { type: 'item', a: 'C', b: '4.4' } }),
+  reactionscheme: regexKind({
+    fields: [{ key: 'smiles', placeholder: 'SMILES, like CCO', mono: true, grow: 3, label: 'Molecule' }, { key: 'name', placeholder: 'Name', grow: 2, optional: true, label: 'Name' }],
+    pattern: (text) => {
+      const match = text.match(/^(\S+)(?:\s+\((.+)\))?$/);
+      return match ? { smiles: match[1], name: match[2] || '' } : null;
+    },
+    build: (item) => `${item.smiles.trim()}${item.name.trim() ? ` (${item.name.trim()})` : ''}`,
+    add: [{ type: 'item', label: 'Molecule' }, { type: 'arrow', label: 'Arrow' }],
+    sample: { type: 'item', smiles: 'CCOC(C)=O', name: 'ethyl ethanoate' },
+    extraTypes: { arrow: { cls: 'arrow', fields: [{ sep: '→' }, { key: 'above', placeholder: 'Reagents', grow: 2, optional: true, label: 'Above the arrow' }, { key: 'below', placeholder: 'Conditions', grow: 2, optional: true, label: 'Below' }] } },
+    readExtra: (line) => {
+      const match = line.trim().match(/^(?:->|→|=>)\s*(.*)$/);
+      if (!match) return null;
+      const parts = SCI_SPLIT(match[1]);
+      return { type: 'arrow', above: parts[0] || '', below: parts.slice(1).join(' | ') };
+    },
+    writeExtra: (item) => `-> ${item.above.trim()}${item.below.trim() ? ` | ${item.below.trim()}` : ''}`.trimEnd(),
+  }),
+  dilution: valuesKind({ placeholder: '0.5', sample: { type: 'item', v: '1.0' } }),
+  motiongraphs: listKind({ placeholder: '4 s at 2 m/s^2', add: [{ type: 'item', label: 'Stage' }], sample: { type: 'item', text: '3 s steady' } }),
+  fieldlines: listKind({ placeholder: '+1 at -1, 0', mono: true, add: [{ type: 'item', label: 'Charge' }], sample: { type: 'item', text: '+1 at 0, 1' } }),
+  emspectrum: pairKind({ left: { kind: 'choice', choices: SCI_BANDS, custom: true, grow: 2, label: 'Band' }, right: { placeholder: 'Uses', label: 'Uses', grow: 3 }, add: [{ type: 'item', label: 'Use' }], sample: { type: 'item', a: 'infrared', b: 'thermal imaging' } }),
+  energylevels: pairKind({ left: { placeholder: 'n = 2', label: 'Level', grow: 2 }, right: { placeholder: '-3.40', label: 'Energy', kind: 'number', size: 'm', grow: 1 }, add: [{ type: 'item', label: 'Level' }], sample: { type: 'item', a: 'n = 5', b: '-0.54' } }),
+  energyflow: pairKind({ left: { placeholder: 'Light', label: 'Output', grow: 2 }, right: { placeholder: '10 J useful', label: 'Energy', grow: 2 }, add: [{ type: 'item', label: 'Output' }], sample: { type: 'item', a: 'Sound', b: '5 J wasted' } }),
+  decaychain: valuesKind({ placeholder: 'alpha', sample: { type: 'item', v: 'beta' } }),
+  uncertainty: listKind({ placeholder: 'm = 25.0 ± 0.1 g', mono: true, add: [{ type: 'item', label: 'Measurement' }], sample: { type: 'item', text: 'h = 2.00 ± 0.05 cm' } }),
+  cladogram: outlineKind({
+    fields: [{ key: 'name', placeholder: 'Group', grow: 2, label: 'Group' }, { key: 'trait', placeholder: 'Shared trait', grow: 2, optional: true, label: 'Trait' }],
+    parse: (text) => {
+      const parts = SCI_SPLIT(text);
+      return { name: parts[0], trait: parts.slice(1).join(' | ') };
+    },
+    format: (item) => `${item.name.trim()}${item.trait.trim() ? ` | ${item.trait.trim()}` : ''}`,
+    add: [{ type: 'item', label: 'Group' }],
+    sample: { type: 'item', depth: 1, name: 'Hagfish', trait: '' },
+  }),
+  dichotomouskey: regexKind({
+    fields: [{ key: 'step', placeholder: '1a', size: 's', label: 'Step' }, { key: 'text', placeholder: 'Has wings', grow: 3, label: 'Feature' }, { sep: '→' }, { key: 'to', placeholder: '2 or a name', grow: 2, label: 'Go to' }],
+    pattern: (text) => {
+      const match = text.match(/^(\d+[a-zA-Z]?)[.)]?\s+(.+?)\s*(?:->|→)\s*(.+)$/);
+      return match ? { step: match[1], text: match[2], to: match[3] } : null;
+    },
+    build: (item) => `${item.step.trim()} ${item.text.trim()} -> ${item.to.trim()}`,
+    add: [{ type: 'item', label: 'Choice' }],
+    sample: [{ type: 'item', step: '3a', text: 'Has wings', to: 'Fly' }, { type: 'item', step: '3b', text: 'No wings', to: 'Flea' }],
+  }),
+  gel: pairKind({ left: { placeholder: 'Lane', label: 'Lane', grow: 2 }, right: { placeholder: '300, 750', label: 'Band sizes', grow: 3 }, add: [{ type: 'item', label: 'Lane' }], sample: { type: 'item', a: 'Control', b: '500' } }),
+  variables: regexKind({
+    fields: [{ key: 'kind', kind: 'choice', choices: SCI_VARIABLES, size: 'l', label: 'Type' }, { key: 'name', placeholder: 'Variable', grow: 3, label: 'Variable' }, { key: 'how', placeholder: 'How', grow: 3, optional: true, label: 'How' }],
+    pattern: (text) => {
+      const match = text.match(/^(independent|dependent|controlled)\s*:\s*([^|]*?)\s*(?:\|\s*(.*))?$/i);
+      return match ? { kind: match[1].toLowerCase(), name: match[2], how: match[3] || '' } : null;
+    },
+    build: (item) => `${item.kind}: ${item.name.trim()}${item.how.trim() ? ` | ${item.how.trim()}` : ''}`,
+    add: [{ type: 'item', label: 'Variable' }],
+    sample: { type: 'item', kind: 'controlled', name: 'Light intensity', how: 'same lamp at 20 cm' },
+  }),
+  results: pairKind({ left: { placeholder: '20', label: 'Value', size: 'm', grow: 1 }, right: { placeholder: '45.21, 44.80, 46.02', label: 'Trials', grow: 4 }, add: [{ type: 'item', label: 'Row' }], sample: { type: 'item', a: '50', b: '14.02, 14.35, 13.98' } }),
+  riskassessment: regexKind({
+    fields: [{ key: 'hazard', placeholder: 'Hazard', grow: 2, label: 'Hazard' }, { key: 'risk', placeholder: 'Risk', grow: 2, optional: true, label: 'Risk' }, { key: 'control', placeholder: 'Precaution', grow: 3, optional: true, label: 'Precaution' }],
+    pattern: (text) => {
+      const parts = SCI_SPLIT(text);
+      return parts.length <= 3 ? { hazard: parts[0], risk: parts[1] || '', control: parts[2] || '' } : null;
+    },
+    build: (item) => [item.hazard, item.risk, item.control].map((part) => part.trim()).join(' | ').replace(/(\s\|\s)+$/, ''),
+    add: [{ type: 'item', label: 'Hazard' }],
+    sample: { type: 'item', hazard: 'Glassware', risk: 'Cuts if broken', control: 'Sweep up with a brush' },
+  }),
+});
+
 const ROW_TITLES = {
-  timeline: 'Events', flow: 'Steps', mindmap: 'Ideas', tree: 'Outline', grid: 'Boxes', swot: 'Boxes', figures: 'Images',
+  timeline: 'Events', flow: 'Steps', mindmap: 'Ideas', tree: 'Outline', grid: 'Boxes', swot: 'Boxes', figures: 'Images', signature: 'People', form: 'Fields', letter: 'Addresses',
 };
 
 const ROW_HEADS = {

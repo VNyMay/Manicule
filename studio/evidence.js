@@ -105,7 +105,7 @@ function evRepaint() {
 }
 
 function evDot(status) {
-  return h('i', { class: `ev-dot ev-${status}`, title: EV_WORDS[status] });
+  return h('i', { class: `ev-dot ev-${status}`, title: EV_WORDS[status], role: 'img', 'aria-label': EV_WORDS[status] });
 }
 
 function evPdfOf(node) {
@@ -164,8 +164,8 @@ function evHold(el) {
   return el;
 }
 
-function evButton(text, run, solid = false) {
-  const button = h('button', { type: 'button', class: `ev-btn${solid ? ' solid' : ''}`, text });
+function evButton(text, run, look = 'soft') {
+  const button = h('button', { type: 'button', class: `ev-btn pill small ${look}`, text });
   button.addEventListener('click', (event) => {
     event.stopPropagation();
     run();
@@ -207,9 +207,9 @@ function evForm(node) {
       if (form.isConnected && !form.contains(document.activeElement)) EV.form.focus = null;
     }, 0),
   );
-  const go = h('button', { type: 'submit', class: 'ev-btn solid', text: EV.form.busy ? 'Finding' : 'Capture' });
+  const go = h('button', { type: 'submit', class: `ev-btn pill small solid${EV.form.busy ? ' busy' : ''}` }, h('span', { text: 'Capture' }));
   go.disabled = EV.form.busy;
-  form.append(h('div', { class: 'ev-form-row' }, page, quote), h('div', { class: 'ev-form-foot' }, h('span', { class: 'ev-error', text: EV.form.error || '' }), evButton('Cancel', cancel), go));
+  form.append(h('div', { class: 'ev-form-row' }, page, quote), h('div', { class: 'ev-form-foot' }, h('span', { class: 'ev-error', role: 'alert', text: EV.form.error || '' }), evButton('Cancel', cancel, 'quiet'), go));
   if (EV.form.focus) {
     const field = EV.form.focus === 'page' ? page : quote;
     requestAnimationFrame(() => {
@@ -257,7 +257,7 @@ function evidenceCard(node, card) {
 
 function evidenceItem(node, item) {
   evEnsure();
-  const small = item.querySelector('small');
+  const small = item.querySelector('.tk-by');
   const text = item.querySelector('.tk-item-text');
   if (node.kind === 'quote') {
     const source = evSourceOf(node);
@@ -292,14 +292,14 @@ function evidencePaste(data) {
 
 async function evCapture(copy) {
   const essay = S.path;
-  THINK.zone.classList.add('ev-busy');
+  THINK.add.classList.add('busy');
   let reply = null;
   try {
     reply = await api('/api/capture_clipboard', { path: essay });
   } catch (error) {
     reply = null;
   }
-  THINK.zone.classList.remove('ev-busy');
+  THINK.add.classList.remove('busy');
   if (S.path !== essay || THINK.path !== essay || !THINK.board) return;
   if (!reply || reply.stale || reply.error || !reply.evidence) {
     if (copy.text || copy.files.length) thinkTake({ files: copy.files, getData: (type) => (type === 'text/plain' ? copy.text : '') });
@@ -444,10 +444,10 @@ function evPanel() {
   const title = (source && source.text) || (record && (record.title || record.origin)) || THINK_KINDS[node.kind].label;
   const year = record && (String(record.published || '').match(/\d{4}/) || [''])[0];
   const sub = record ? [record.author, record.site, year, record.page ? `p. ${record.page}` : ''].filter(Boolean).join(' · ') : '';
-  const close = h('button', { type: 'button', class: 'ev-close', title: 'Close', html: icon('close', 16) });
+  const close = h('button', { type: 'button', class: 'ev-close round small', title: 'Close', 'aria-label': 'Close', html: icon('close', 16) });
   close.addEventListener('click', evClose);
   const panel = evHold(h('aside', { class: 'ev-panel', 'aria-label': 'Evidence' }));
-  panel.append(h('div', { class: 'ev-head' }, h('span', { class: 'tk-sq tk-gold', html: icon(record && record.kind === 'pdf' ? 'tkFile' : record && record.kind === 'web' ? 'tkLink' : thinkRefIcon(node), 16) }), h('div', { class: 'ev-head-text' }, h('b', { text: title }), h('small', { text: sub })), close));
+  panel.append(h('div', { class: 'ev-head' }, h('div', { class: 'ev-head-text' }, h('b', { text: title }), h('small', { text: sub })), close));
   const body = h('div', { class: 'ev-body' });
   if (record) body.append(evSnap(record, false));
   const label = record ? (node.kind === 'quote' ? EV_RESULT[status] || EV_WORDS.wait : 'Captured') : EV_WORDS.none;
@@ -463,6 +463,8 @@ function evPanel() {
     body.append(h('dl', { class: 'ev-meta' }, h('dt', { text: 'Origin' }), h('dd', {}, origin), h('dt', { text: 'Captured' }), h('dd', { text: evWhen(record.captured) })));
   }
   panel.append(body);
+  panel.dataset.id = String(node.id);
+  if (EV.panel && EV.panel.dataset.id === panel.dataset.id) panel.classList.add('ev-kept');
   if (EV.panel) EV.panel.replaceWith(panel);
   else THINK.root.append(panel);
   EV.panel = panel;
@@ -531,7 +533,12 @@ function evScan() {
   }
   const view = FLOW.editor.view;
   view.dom.querySelectorAll('.ev-dot').forEach((dot) => dot.remove());
-  view.dom.querySelectorAll('[data-ev]').forEach((el) => el.removeAttribute('data-ev'));
+  view.dom.querySelectorAll('[data-ev]').forEach((el) => {
+    el.removeAttribute('data-ev');
+    el.removeAttribute('aria-description');
+    if (el.dataset.evTip) el.removeAttribute('title');
+    delete el.dataset.evTip;
+  });
   if (!Object.keys(EV.items).length) return;
   const keys = evKeys();
   if (!keys.size) return;
@@ -549,6 +556,11 @@ function evScan() {
     const dom = view.nodeDOM(pos);
     if (!dom || dom.nodeType !== 1 || status === 'wait') return;
     dom.setAttribute('data-ev', status);
+    dom.setAttribute('aria-description', EV_WORDS[status]);
+    if (!dom.title) {
+      dom.title = EV_WORDS[status];
+      dom.dataset.evTip = '1';
+    }
     dom.append(evDot(status));
   });
 }

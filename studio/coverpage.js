@@ -3,7 +3,7 @@ const CV_PRESETS = {
     cvTextBox('{subject}', { x: '10', y: '12', w: '80', size: '13', bold: '1', upper: '1', spacing: '1.2' }),
     cvTextBox('{title}', { x: '12', y: '40', w: '76', size: '22', bold: '1' }),
     { kind: 'line', p: { x: '30', y: '55', w: '40', bw: '1', border: '#141414' }, text: '' },
-    cvTextBox('Research question', { x: '20', y: '57.5', w: '60', size: '9.5', bold: '1', upper: '1', spacing: '1.6', color: '#5d5d58' }),
+    ...(typeof whoIB === 'function' && whoIB() ? [cvTextBox('Research question', { x: '20', y: '57.5', w: '60', size: '9.5', bold: '1', upper: '1', spacing: '1.6', color: '#5d5d58' })] : []),
     cvTextBox('{question}', { x: '12', y: '61', w: '76', size: '14', italic: '1' }),
     cvTextBox('Word count: {words}', { x: '20', y: '88', w: '60', size: '12' }),
   ],
@@ -64,7 +64,7 @@ function cvKeepContent(boxes) {
     const main = texts.find((box) => box.text === '{title}');
     if (main) {
       const below = Math.min(72, Number(main.p.y) + (Number(main.p.h) || 14) + 6);
-      boxes.push(cvTextBox('{question}', { x: main.p.x, y: String(below), w: main.p.w, size: '14', italic: '1', align: main.p.align || 'center', color: '#3d3d38' }));
+      boxes.push(cvTextBox('{question}', { x: main.p.x, y: String(below), w: main.p.w, size: '14', italic: '1', align: main.p.align || 'center', color: headerValue('cover-text') || '#3d3d38' }));
     }
   }
   const head = String(S.source || '').split(/\n---/)[0];
@@ -232,11 +232,11 @@ function cvInspectPanel() {
 
 function cvTools() {
   if (cvFrame) cvFrame.remove();
-  const shape = h('button', { type: 'button', class: 'cv-tool', html: `${icon('shapes', 18)}<span>Shape</span>`, onclick: () => cvShapeMenu(shape) });
-  const field = h('button', { type: 'button', class: 'cv-tool', html: `${icon('braces', 18)}<span>Field</span>`, onclick: () => cvFieldMenu(field) });
+  const shape = h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('shapes', 18)}<span>Shape</span>`, onclick: () => cvShapeMenu(shape) });
+  const field = h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('braces', 18)}<span>Field</span>`, onclick: () => cvFieldMenu(field) });
   const layouts = h('button', {
     type: 'button',
-    class: 'cv-tool',
+    class: 'cv-tool pill quiet',
     html: `${icon('swot', 18)}<span>Layouts</span>`,
     onclick: () => showMenu(layouts, Object.keys(CV_PRESETS).map((key) => ({ value: key, label: { classic: COVER_LABELS[0].label, formal: 'Formal', modern: 'Modern', minimal: 'Minimal', banner: 'Banner', split: 'Split', image: 'Photo' }[key] })), '', (value) => {
       cvSnapshot();
@@ -246,19 +246,19 @@ function cvTools() {
       cvDrawPage();
     }, false),
   });
-  const make = CV.target ? h('button', { type: 'button', class: 'cv-tool', title: 'Turn this page into the cover', html: `${icon('cover', 18)}<span>Make cover</span>`, onclick: cvMakeCover }) : '';
+  const make = CV.target ? h('button', { type: 'button', class: 'cv-tool pill quiet', title: 'Turn this page into the cover', html: `${icon('cover', 18)}<span>Make cover</span>`, onclick: cvMakeCover }) : '';
   cvFrame = h(
     'div',
     { class: 'cover-tools rail' },
-    h('button', { type: 'button', class: 'cv-tool', html: `${icon('textIcon', 18)}<span>Text</span>`, onclick: () => cvAdd(cvTextBox('Text', { x: '20', y: '40', w: '60', size: '20' }), true) }),
+    h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('textIcon', 18)}<span>Text</span>`, onclick: () => cvAdd(cvTextBox('Text', { x: '20', y: '40', w: '60', size: '20' }), true) }),
     field,
     shape,
-    h('button', { type: 'button', class: 'cv-tool', html: `${icon('image', 18)}<span>Picture</span>`, onclick: cvAddImage }),
+    h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('image', 18)}<span>Picture</span>`, onclick: cvAddImage }),
     h('span', { class: 'cv-sep' }),
     layouts,
     make,
     h('span', { class: 'cv-sep' }),
-    h('button', { type: 'button', class: 'pill solid small', text: 'Done', onclick: cvExitPage }),
+    h('button', { type: 'button', class: 'pill solid small wide', text: 'Done', onclick: cvExitPage }),
   );
   document.body.append(cvFrame);
 }
@@ -406,17 +406,13 @@ function cvRichText(index) {
   savedRange = all.cloneRange();
 }
 
-const cvScreenDraw = cvDraw;
-cvDraw = function () {
-  if (CV.mode === 'page') return cvDrawPage();
-  return cvScreenDraw();
-};
+function cvDraw() {
+  if (CV.mode === 'page') cvDrawPage();
+}
 
-const cvScreenEdit = cvEditText;
-cvEditText = function (index) {
-  if (CV.mode === 'page') return cvRichText(index);
-  return cvScreenEdit(index);
-};
+function cvEditText(index) {
+  if (CV.mode === 'page') cvRichText(index);
+}
 
 const cvScreenElement = cvElement;
 cvElement = function (box, index) {
@@ -434,13 +430,13 @@ cvInspect = function () {
   cvScreenInspect();
 };
 
-cvClose = function () {
+function cvClose() {
   if (CV.mode === 'page') cvExitPage();
-};
+}
 
-openCoverFree = function (style) {
+function openCoverFree(style) {
   cvEnterPage(typeof style === 'string' ? style : null);
-};
+}
 
 function cvAfterLayout() {
   if (S.pendingCover && CV.mode !== 'page') {

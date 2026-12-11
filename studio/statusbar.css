@@ -13,66 +13,58 @@ html:not(.home) #statusbar {
   right: 0;
   bottom: 0;
   height: 38px;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
   z-index: 19;
-}
-
-html:not(.home) #scroll {
-  bottom: var(--status-h) !important;
+  pointer-events: none;
 }
 
 html:not(.home) #statusPill,
 html:not(.home) #dock {
-  bottom: 0 !important;
-  height: calc(38px - 1px);
   display: flex;
   align-items: center;
   margin: 0;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  translate: none !important;
-  opacity: 1 !important;
   pointer-events: auto !important;
   z-index: 20;
-}
-
-html:not(.home) #statusPill {
-  left: 6px !important;
-  padding: 0 6px;
 }
 
 html:not(.home) #statusPill[hidden] {
   display: none;
 }
 
-html:not(.home) #statusPill:hover {
-  translate: none !important;
-  box-shadow: none !important;
-}
-
 html:not(.home) #dock {
   left: auto !important;
-  right: 8px !important;
   transform: none !important;
-  padding: 0 2px !important;
   gap: 2px !important;
 }
 
-html:not(.home):has(#panel:not([hidden])) #dock,
-html:not(.home):has(#checkSheet:not([hidden])) #dock {
-  right: 8px !important;
+#statusPill > .pill {
+  --b-ink: currentColor;
+  --b-ink-hover: currentColor;
+  --b-bg-hover: color-mix(in srgb, currentColor 12%, transparent);
+  --b-bg-press: color-mix(in srgb, currentColor 18%, transparent);
+  height: 32px;
+  padding: 0;
+  border-radius: 10px;
+  font-family: var(--f-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
-html.focus-mode #statusbar {
-  display: none !important;
+#statusPill > .pill + .pill::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 9px;
+  bottom: 9px;
+  width: 1px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  pointer-events: none;
 }
 
-html.focus-mode #scroll {
-  bottom: 0 !important;
+#statusPill > .pill > span {
+  position: relative;
+  padding: 9px 12px;
+  line-height: 14px;
 }
 
 html:not(.home) #panel,

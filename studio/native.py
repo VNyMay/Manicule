@@ -231,7 +231,7 @@ class Api:
 
     def choose_save(self, name, directory="", kind="pdf"):
         folder = directory if directory and Path(directory).is_dir() else ""
-        types = ("Word document (*.docx)",) if kind == "docx" else ("PDF (*.pdf)",)
+        types = {"docx": ("Word document (*.docx)",), "manicule": ("Manicule file (*.manicule)",)}.get(kind, ("PDF (*.pdf)",))
         picked = self._window.create_file_dialog(webview.SAVE_DIALOG, directory=folder, save_filename=name, file_types=types)
         if not picked:
             return None

@@ -389,6 +389,12 @@ const TEMPLATES = [
   { group: 'Text', id: 'list', label: 'List', icon: 'list', kind: 'list', lines: ['- First', '- Second', '- Third'] },
   { group: 'Media', id: 'image', label: 'Image', icon: 'image', kind: 'figure', upload: true },
   {
+    group: 'Media', id: 'figures', label: 'Images side by side', icon: 'figures', kind: 'figures',
+    lines: [':::figures', 'cols: 2', 'caption: Two views.', '---', 'images/a.png | First', 'images/a.png | Second', ':::'],
+    starter: [':::figures', ':::'],
+    words: 'images pictures photos side by side gallery grid compare before after subfigures',
+  },
+  {
     group: 'Data', id: 'table', label: 'Table', icon: 'table', kind: 'table',
     lines: [':::table', 'caption: Table caption.', '---', '| Item | Value |', '|---|---|', '| A | 1 |', '| B | 2 |', ':::'],
     starter: [':::table', '---', '|  |  |', '|---|---|', '|  |  |', '|  |  |', ':::'],
@@ -415,6 +421,11 @@ const TEMPLATES = [
   { group: 'Text', id: 'quote', label: 'Quote', icon: 'quote', kind: 'quote', lines: ['> Quotation text.'] },
   { group: 'Text', id: 'definition', label: 'Definition', icon: 'definition', kind: 'definition', lines: [':::definition Term', 'Meaning of the term.', ':::'] },
   { group: 'Text', id: 'box', label: 'Box', icon: 'box', kind: 'box', lines: [':::box', 'Key statement.', ':::'] },
+  {
+    group: 'Diagrams', id: 'tree', label: 'Tree', icon: 'tree', kind: 'tree',
+    lines: [':::tree', 'caption: A simple classification of animals.', '---', 'Animals', '  Vertebrates', '    Mammals', '    Birds', '  Invertebrates', '    Insects', ':::'],
+    words: 'tree hierarchy outline branches classification taxonomy categories family levels parent child',
+  },
   { group: 'Diagrams', id: 'mindmap', label: 'Mind map', icon: 'mindmap', kind: 'mindmap', lines: [':::mindmap', 'caption: Mind map caption.', '---', 'Centre', '  Idea', '  Idea', ':::'] },
   {
     group: 'Diagrams', id: 'swot', label: 'SWOT', icon: 'swot', kind: 'swot',
@@ -439,6 +450,27 @@ function templateStarter(template) {
   if (!head || lines.length < 2 || STARTER_AS_IS.has(template.kind)) return lines;
   const args = /^[a-z0-9.%-]+$/.test(head[2].trim()) ? ` ${head[2].trim()}` : '';
   return [`:::${head[1]}${args}`, ':::'];
+}
+
+const PLACED_PAGES = ['contents', 'list-of-figures', 'list-of-tables'];
+
+function placedPage(kind) {
+  return PLACED_PAGES.includes(kind) && new RegExp(`^:::\\s*${kind}\\s*$`, 'm').test(typeof S !== 'undefined' ? S.source || '' : '');
+}
+
+function placedSetting(key, value) {
+  if (value === 'no' && placedPage(key) && typeof FLOW !== 'undefined' && FLOW.editor) {
+    const spots = [];
+    FLOW.editor.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'figureBlock' && node.attrs.kind === key) spots.push([offset, node.nodeSize]);
+    });
+    let tr = FLOW.editor.state.tr;
+    spots.reverse().forEach(([at, size]) => {
+      tr = tr.delete(at, at + size);
+    });
+    if (spots.length) FLOW.editor.view.dispatch(tr);
+  }
+  setHeader(key, value);
 }
 
 const ICONS = {
@@ -512,11 +544,13 @@ const ICONS = {
   mindmap: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 9V4M12 15v5M9 12H4M15 12h5',
   swot: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   spacer: 'M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4',
+  figures: 'M3 5h8v10H3zM13 5h8v10h-8zM5 19h4M15 19h4',
+  tree: 'M10 3h4v4h-4zM3 17h5v4H3zM16 17h5v4h-5zM12 7v5M5.5 17v-5h13v5',
 };
 
 function icon(name, size = 18) {
   const rich = typeof ICON_SET !== 'undefined' && ICON_SET[name];
   const weight = size <= 16 ? 2 : size >= 22 ? 1.6 : 1.8;
   const inner = rich || `<path d="${ICONS[name] || ''}"/>`;
-  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision">${inner}</svg>`;
+  return `<svg${name === 'chevron' ? ' class="chev"' : ''} viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round" shape-rendering="geometricPrecision">${inner}</svg>`;
 }

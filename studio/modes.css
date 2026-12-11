@@ -59,36 +59,13 @@
 #shape,
 #proof {
   background-color: var(--mat);
-  background-image:
-    radial-gradient(120% 90% at 50% 0%, transparent 55%, rgb(var(--shadow) / 0.14) 100%),
-    radial-gradient(1100px 520px at 28% -8%, rgb(255 255 255 / 0.32), transparent 62%),
-    linear-gradient(var(--mat-major) 1px, transparent 1px),
-    linear-gradient(90deg, var(--mat-major) 1px, transparent 1px),
-    linear-gradient(var(--mat-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 120px 120px, 120px 120px, 24px 24px, 24px 24px;
-  background-position: 0 0, 0 0, -1px -1px, -1px -1px, -1px -1px, -1px -1px;
 }
 
-#think {
-  background-image:
-    radial-gradient(120% 90% at 50% 0%, transparent 55%, rgb(var(--shadow) / 0.14) 100%),
-    radial-gradient(1100px 520px at 28% -8%, rgb(255 255 255 / 0.32), transparent 62%);
-  background-size: 100% 100%, 100% 100%;
-  background-position: 0 0, 0 0;
-}
-
-#think::before,
-#shape::before,
-#proof::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image: var(--grain);
-  opacity: var(--grain-a, 0.07);
-  mix-blend-mode: multiply;
-  z-index: 0;
+#shape,
+#proof {
+  background-image: var(--desk);
+  background-size: var(--desk-size);
+  background-position: -1px -1px;
 }
 
 :is(#modeSwitch, .spill) {
@@ -104,6 +81,10 @@
 
 #modeSwitch.tk-modes {
   margin: 0 auto;
+}
+
+#bar .title-wrap.two ~ #modeSwitch.tk-modes {
+  margin: 0 auto 0 10px;
 }
 
 html.home #modeSwitch.tk-modes {
@@ -144,7 +125,9 @@ html.home #modeSwitch.tk-modes {
   border-radius: 999px;
   background: transparent;
   color: var(--muted);
-  font: 600 13.5px/1 inherit;
+  font-weight: 600;
+  font-size: 13.5px;
+  line-height: 1;
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;

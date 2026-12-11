@@ -24,7 +24,8 @@ a { color: inherit; text-decoration: none; }
 blockquote { margin: 4pt 0 14pt; padding: 0 0 0 14pt; border-left: 2pt solid var(--hair); line-height: 1.6; }
 blockquote p:last-child { margin-bottom: 0; }
 .probe { position: absolute; left: 45%; top: 0; font-size: 4pt; line-height: 1; font-weight: 400; text-transform: none !important; letter-spacing: 0 !important; font-variant: normal !important; }
-.fnr .probe, .pn .probe { left: auto; right: 0; }
+.fnr .probe { left: auto; right: 0; }
+.pn .probe { left: 0; right: auto; }
 
 ul, ol { margin: 0 0 10pt; padding-inline-start: 1.6em; }
 li { margin: 0 0 3pt; text-align: justify; }
@@ -223,11 +224,7 @@ table.full { font-size: 8.6pt; }
   line-height: 1.4;
   color: #6c6f85;
 }
-.dots3 { display: flex; gap: 4.5pt; }
-.dots3 i { width: 7.5pt; height: 7.5pt; border-radius: 50%; display: block; }
-.dots3 i:nth-child(1) { background: #ed6a5e; }
-.dots3 i:nth-child(2) { background: #f5bf4f; }
-.dots3 i:nth-child(3) { background: #61c554; }
+.dots3 { display: none; }
 .codecard .fname { color: #303446; font-weight: 700; }
 .codecard .lang { margin-left: auto; }
 pre.code {

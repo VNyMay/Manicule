@@ -1,3 +1,11 @@
+[aria-expanded] svg.chev {
+  transition: transform var(--mid) var(--ease);
+}
+
+[aria-expanded='true'] svg.chev {
+  transform: rotate(180deg);
+}
+
 .mg {
   --mx: 0px;
   --my: -6px;
@@ -19,7 +27,6 @@
 
 .mg:not(.fpalette):not(.ctx-menu):not(.leaving),
 #appearance.mg:not([hidden]):not(.leaving),
-#issueList.mg:not([hidden]):not(.leaving),
 #outline.mg:not([hidden]):not(.leaving),
 #palette.dropped.mg:not([hidden]):not(.leaving) {
   animation: menu-grow 300ms var(--ease-out) backwards;
@@ -77,9 +84,22 @@
   #outline.mg:not([hidden]):not(.leaving),
   .mg .mrow,
   #appearance.mg:not([hidden]):not(.leaving),
-  #issueList.mg:not([hidden]):not(.leaving),
   #palette.dropped.mg:not([hidden]):not(.leaving),
   #palette.mg .palette-grid button.mrow {
     animation: none !important;
   }
+}
+
+.menu .list-row.ruled {
+  margin-top: 9px;
+}
+
+.menu .list-row.ruled::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -5px;
+  height: 1px;
+  background: var(--line);
 }

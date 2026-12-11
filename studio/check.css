@@ -16,7 +16,7 @@
   max-height: calc((100vh - 150px) / var(--ui));
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 14px;
   z-index: 26;
   overflow: hidden;
   color: var(--text);
@@ -57,10 +57,6 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   gap: 2px;
 }
 
-#checkSheet.busy .check-head-tools .round:first-child svg {
-  opacity: 0.45;
-}
-
 .check-body {
   overflow: auto;
   padding: 14px 16px 18px;
@@ -70,68 +66,72 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 }
 
 .check-wait {
-  font: 700 20px/1.2 var(--f-hand, cursive);
-  color: var(--muted);
   padding: 8px 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.check-body.stale > :not(.check-fail) {
+  opacity: 0.5;
+  transition: opacity 200ms ease;
+}
+
+.check-fail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0 2px 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--danger);
 }
 
 .check-score {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background:
-    linear-gradient(var(--mat-line, transparent) 1px, transparent 1px) 0 0 / 12px 12px,
-    linear-gradient(90deg, var(--mat-line, transparent) 1px, transparent 1px) 0 0 / 12px 12px,
-    var(--panel);
-  border: 1px solid var(--line);
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 2px 4px;
 }
 
-.check-stamp {
-  flex: none;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  border: 2.5px solid currentColor;
-  rotate: -8deg;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 4px color-mix(in srgb, currentColor 35%, transparent);
+.check-score-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
-.check-stamp b {
+.check-score-num {
   font-family: var(--f-display, Georgia, serif);
-  font-size: 24px;
-  font-weight: 750;
+  font-variation-settings: 'opsz' 36;
+  font-size: 30px;
+  font-weight: 650;
   line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.check-score.bad .check-stamp {
-  color: var(--proof, var(--danger));
-}
-
-.check-score.warn .check-stamp {
-  color: var(--warn-text, #8a5a00);
-}
-
-.check-score.good .check-stamp {
-  color: var(--green);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .check-score-label {
-  font: 700 24px/1 var(--f-hand, cursive);
+  font-size: 15px;
+  font-weight: 600;
   color: var(--text);
 }
 
 .check-score.good .check-score-label {
+  font-family: var(--f-display, Georgia, serif);
+  font-variation-settings: 'opsz' 24;
+  font-size: 21px;
+  font-weight: 620;
   color: var(--green);
 }
 
+.check-score.bad .check-score-num {
+  color: var(--danger);
+}
+
+.check-score.warn .check-score-num {
+  color: var(--warn-text, #8a5a00);
+}
+
 .check-tally {
-  margin-top: 4px;
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -162,7 +162,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 .check-rule {
   position: relative;
   height: 12px;
-  border-radius: 3px;
+  border-radius: 2px;
   background:
     repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 10%) 0 100% / 100% 6px no-repeat,
     repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 2%) 0 100% / 100% 3px no-repeat,
@@ -175,6 +175,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   height: 100%;
   background: rgb(var(--accent-rgb) / 0.28);
   border-right: 2px solid var(--green);
+  transition: width 640ms var(--ease-out);
 }
 
 .check-meter.over .check-fill {
@@ -191,46 +192,27 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 .check-group-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 2px 6px;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 2px 4px;
   border-top: 1px solid var(--line);
-  font-family: var(--f-display, Georgia, serif);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.check-count {
-  min-width: 20px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  display: inline-grid;
-  place-items: center;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  font-family: inherit;
-  font-size: 11px;
-  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 650;
   color: var(--text);
 }
 
-.check-fold {
-  margin-left: auto;
-  font-size: 12px;
+.check-count {
   font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  font-family: inherit;
-  color: var(--green);
-  padding: 2px 6px;
-  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 
-.check-fold:hover {
-  background: var(--panel);
+.check-group-title > :last-child:not(:first-child, .check-count) {
+  margin-left: auto;
+}
+
+.check-group-title .check-fold {
+  height: 26px;
 }
 
 .check-row {
@@ -240,7 +222,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   width: 100%;
   text-align: left;
   padding: 7px 8px;
-  border-radius: 9px;
+  border-radius: 8px;
   font-size: 13.5px;
   line-height: 1.35;
   color: var(--text);
@@ -290,31 +272,32 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+  text-decoration: line-through transparent;
+  text-decoration-thickness: 1.5px;
+  transition:
+    text-decoration-color 200ms ease,
+    color 200ms ease;
+}
+
+.check-row.gone .check-text {
+  text-decoration-color: currentColor;
+  color: var(--muted);
 }
 
 .check-line {
   flex: none;
-  font-size: 11.5px;
+  padding-top: 1px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  padding: 1px 6px;
-  border-radius: 6px;
-  border: 1px dashed var(--line-strong);
 }
 
 .check-row.jump:hover .check-line {
-  color: var(--green);
-  border-color: rgb(var(--accent-rgb) / 0.5);
+  color: var(--accent-ink, var(--green));
 }
 
 .check-task-row {
-  display: grid;
-  grid-template-columns: 52px 1fr;
-  align-items: center;
-  gap: 8px;
   margin-bottom: 6px;
-  font-size: 12.5px;
-  color: var(--muted);
 }
 
 .check-task {
@@ -326,7 +309,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 }
 
 .check-crit + .check-crit {
-  border-top: 1px dashed var(--line);
+  border-top: 1px solid var(--line);
 }
 
 .check-crit-head {
@@ -337,14 +320,14 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 }
 
 .check-crit-code {
-  font: 700 18px/1 var(--f-hand, cursive);
-  color: var(--green);
   min-width: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-ink, var(--green));
 }
 
 .check-crit-name {
   flex: 1;
-  font-family: var(--f-display, Georgia, serif);
   font-size: 13.5px;
   font-weight: 650;
   color: var(--text);
@@ -418,45 +401,30 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 }
 
 .check-own-drop {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin-top: 4px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
+  margin-top: 1px;
   opacity: 0;
-  transition: opacity 120ms ease;
 }
 
-.check-own-row:hover .check-own-drop {
+.check-own-row:is(:hover, :focus-within) .check-own-drop {
   opacity: 1;
-}
-
-.check-own-drop:hover {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
 }
 
 .check-own-input {
   width: 100%;
-  height: 36px;
+  height: 34px;
   margin-top: 8px;
-  padding: 0 12px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 9px;
-  background: transparent;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--text);
-  font: 400 13.5px/1 inherit;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 400;
   outline: none;
+  transition: border-color 140ms ease;
 }
 
 .check-own-input:focus {
-  border-style: solid;
   border-color: var(--green);
-  background: var(--surface);
 }

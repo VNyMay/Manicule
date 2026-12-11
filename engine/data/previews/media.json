@@ -1,0 +1,128 @@
+{
+ "crop": [
+  ":::crop",
+  "src: pics/lighthouse.jpg",
+  "ratio: 1:1",
+  "focus: left",
+  "width: 45%",
+  "caption: A picture cropped to a square.",
+  ":::"
+ ],
+ "banner": [
+  ":::banner",
+  "src: pics/lake.jpg",
+  "caption: A wide strip across the page.",
+  ":::"
+ ],
+ "fullpage": [
+  ":::fullpage",
+  "src: pics/forest.jpg",
+  "caption: A picture that fills the page.",
+  ":::"
+ ],
+ "sidecap": [
+  ":::sidecap",
+  "src: pics/street.jpg",
+  "caption: Mulberry Street, New York, around 1900. The caption sits beside the picture instead of below it.",
+  "source: Library of Congress",
+  ":::"
+ ],
+ "labelled": [
+  ":::labelled",
+  "src: pics/lake.jpg",
+  "style: labels",
+  "caption: Moraine Lake.",
+  "---",
+  "30%, 22% | Valley of the Ten Peaks",
+  "62%, 72% | Moraine Lake",
+  "85%, 52% | Pine forest",
+  "8%, 55% | Rock slide",
+  ":::"
+ ],
+ "beforeafter": [
+  ":::beforeafter",
+  "before: pics/before.jpg",
+  "after: pics/after.jpg",
+  "ratio: 3:2",
+  "caption: Mount St Helens before and after the 1980 eruption.",
+  ":::"
+ ],
+ "photogrid": [
+  ":::photogrid",
+  "layout: feature",
+  "caption: Places along the coast.",
+  "---",
+  "pics/coast.jpg",
+  "pics/lighthouse.jpg",
+  "pics/harbour.jpg",
+  "pics/flower.jpg",
+  "pics/forest.jpg",
+  ":::"
+ ],
+ "portrait": [
+  ":::portrait",
+  "src: pics/portrait.jpg",
+  "name: Ada Lovelace",
+  "role: Mathematician",
+  "quote: yes",
+  "---",
+  "The Analytical Engine weaves algebraic patterns just as the Jacquard loom weaves flowers and leaves.",
+  ":::"
+ ],
+ "screenshot": [
+  ":::screenshot",
+  "src: pics/screen.jpg",
+  "address: https://www.example.com/write",
+  "caption: A screenshot in a browser frame.",
+  ":::"
+ ],
+ "linkcard": [
+  ":::linkcard",
+  "link: https://en.wikipedia.org/wiki/Lighthouse",
+  "title: Lighthouse",
+  "site: Wikipedia",
+  "about: A tower designed to emit light from a system of lamps and lenses, to help ships find their way.",
+  "image: pics/lighthouse.jpg",
+  ":::"
+ ],
+ "videocard": [
+  ":::videocard",
+  "link: https://example.com/videos/lighthouse-lenses",
+  "title: How lighthouse lenses bend light",
+  "channel: Science Explained",
+  "length: 12:34",
+  "image: pics/coast.jpg",
+  ":::"
+ ],
+ "bookcard": [
+  ":::bookcard",
+  "isbn: 978-0-306-40615-7",
+  "title: The Lighthouse Keepers",
+  "author: Jane Smith",
+  "publisher: Harbour Press",
+  "year: 2019",
+  "---",
+  "A history of the people who kept the lights burning.",
+  ":::"
+ ],
+ "barcode": [
+  ":::barcode",
+  "type: ean13",
+  "---",
+  "5901234123457 | Product",
+  ":::",
+  "",
+  ":::barcode",
+  "type: code128",
+  "---",
+  "BOX-0042 | Shelf label",
+  ":::"
+ ],
+ "freepicture": [
+  ":::figure",
+  "src: pics/lighthouse.jpg",
+  "width: 70%",
+  "source: Photo: [\"Lighthouse in Oswego\"](https://commons.wikimedia.org/wiki/File:Lighthouse_in_Oswego2.jpg), public domain, via Wikimedia Commons",
+  ":::"
+ ]
+}

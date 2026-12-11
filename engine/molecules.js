@@ -17,11 +17,12 @@ initRDKitModule().then((RDKit) => {
       mol = RDKit.get_mol(job.smiles);
       if (!mol || !mol.is_valid()) return { ok: false, error: `'${job.smiles}' is not a valid SMILES string` };
       const atoms = mol.get_num_atoms();
-      const width = Math.max(360, Math.min(780, 300 + atoms * 12));
-      const height = Math.round(width * (atoms > 28 ? 0.78 : 0.62));
+      const width = job.width || Math.max(360, Math.min(780, 300 + atoms * 12));
+      const height = job.height || Math.round(width * (atoms > 28 ? 0.78 : 0.62));
       const options = {
         width,
         height,
+        ...(job.bond ? { fixedBondLength: job.bond } : {}),
         bondLineWidth: 2,
         padding: 0.06,
         clearBackground: false,

@@ -48,9 +48,10 @@ function coverPicture(label, key) {
   if (value) {
     box.append(h('button', {
       type: 'button',
-      class: 'mini',
+      class: 'round small danger',
       html: icon('trash', 14),
       title: 'Remove',
+      'aria-label': 'Remove',
       onclick: () => {
         setHeader(key, '');
         openCover();
@@ -76,6 +77,8 @@ function openCover() {
   const colour = headerValue('cover-color');
   const textColour = headerValue('cover-text');
   const wordCount = /^(no|off|false|none)$/i.test(headerValue('word-count')) ? 'off' : 'auto';
+  const ib = typeof whoIB === 'function' && whoIB();
+  const only = (yes, ...items) => (yes ? items : []);
   const dateInput = h('input', { type: 'text', spellcheck: 'false', placeholder: 'Date' });
   dateInput.value = headerValue('date');
   dateInput.addEventListener('input', () => setHeader('date', dateInput.value));
@@ -107,21 +110,19 @@ function openCover() {
     section(
       'Details',
       coverText('Title', 'title'),
-      coverText('Research question', 'question', 'Your research question'),
-      ...(style === 'classic' ? [] : [coverText('Subtitle', 'subtitle')]),
+      coverText(ib ? 'Research question' : 'Question', 'question'),
+      ...only(style !== 'classic', coverText('Subtitle', 'subtitle')),
       coverText('Subject', 'subject'),
-      coverText('Category', 'category', 'Category 1'),
-      coverText('Session', 'session', 'May 2027'),
-      ...(style === 'classic'
-        ? [h('p', { class: 'hint', text: typeof whoIB === 'function' && whoIB() ? 'The IB cover is anonymous, so your name, school and candidate number are not printed.' : 'This cover is anonymous, so your name and school are not printed.' })]
-        : [
-          coverText('Author', 'author'),
-          coverText('Candidate', 'candidate', 'Candidate number'),
-          coverText('School', 'school'),
-          coverText('Supervisor', 'supervisor'),
-          coverText('Course', 'course'),
-          line('Date', h('div', { class: 'inline-row' }, h('div', { class: 'field' }, dateInput), today)),
-        ]),
+      ...only(ib, coverText('Category', 'category', 'Category 1'), coverText('Session', 'session', 'May 2027')),
+      ...only(
+        style !== 'classic',
+        coverText('Author', 'author'),
+        ...only(ib, coverText('Candidate', 'candidate', 'Candidate number')),
+        coverText('School', 'school'),
+        ...only(ib, coverText('Supervisor', 'supervisor')),
+        coverText('Course', 'course'),
+        line('Date', h('div', { class: 'inline-row' }, h('div', { class: 'field' }, dateInput), today)),
+      ),
     ),
     section(
       'Colours',

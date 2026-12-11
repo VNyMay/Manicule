@@ -11,6 +11,7 @@ const FV = {
   anchor: -1,
   view: localStorage.getItem('studio.files.view') || 'grid',
   sort: localStorage.getItem('studio.files.sort') || 'name',
+  rev: localStorage.getItem('studio.files.rev') === '1',
   filter: 'any',
   term: '',
   back: [],
@@ -30,6 +31,7 @@ const FV = {
   insert: false,
   look: null,
   busy: false,
+  loading: 0,
 };
 
 const FV_RECENT = 'recent:';
@@ -80,6 +82,15 @@ function fvErr(answer) {
   return String((answer && answer.error) || 'Could not do that').replace(/^\w+: /, '');
 }
 
+async function fvApi(path, body) {
+  try {
+    const answer = await api(path, body);
+    return answer && typeof answer === 'object' ? answer : { error: 'Could not do that' };
+  } catch (error) {
+    return { error: 'Could not reach your files' };
+  }
+}
+
 function filesButton() {
   const bar = document.querySelector('#bar .right');
   if (!bar || document.getElementById('filesBtn')) return;
@@ -118,6 +129,7 @@ function openFiles({ from = null, start = '' } = {}) {
   FV.filter = 'any';
   FV.loc = '';
   FV.listing = null;
+  FV.loading = 0;
   FV.items = [];
   FV.shown = [];
   FV.cards = [];
@@ -130,17 +142,17 @@ function fvBuild(origin) {
   ui.title = h('div', { class: 'fp-title', text: 'Files' });
   ui.places = h('nav', { class: 'fp-places', 'aria-label': 'Places' });
   ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places);
-  ui.backBtn = h('button', { type: 'button', class: 'fp-nav', title: 'Back (Alt+Left)', 'aria-label': 'Back', html: fpIcon('back', 17), onclick: () => fvHistory(-1) });
-  ui.aheadBtn = h('button', { type: 'button', class: 'fp-nav', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', html: fpIcon('forward', 17), onclick: () => fvHistory(1) });
-  ui.upBtn = h('button', { type: 'button', class: 'fp-nav', title: 'Up (Backspace)', 'aria-label': 'Up', html: fpIcon('parent', 17), onclick: () => fvUp() });
+  ui.backBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Back (Alt+Left)', 'aria-label': 'Back', html: fpIcon('back', 17), onclick: () => fvHistory(-1) });
+  ui.aheadBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', html: fpIcon('forward', 17), onclick: () => fvHistory(1) });
+  ui.upBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Up (Backspace)', 'aria-label': 'Up', html: fpIcon('parent', 17), onclick: () => fvUp() });
   ui.crumbs = h('div', { class: 'fp-crumbs' });
   ui.search = h('input', { type: 'search', class: 'fp-search', placeholder: 'Search', spellcheck: 'false', 'aria-label': 'Search this folder' });
   ui.search.addEventListener('input', () => {
     FV.term = ui.search.value.trim().toLowerCase();
     fvApply({ flip: true });
   });
-  ui.close = h('button', { type: 'button', class: 'fp-nav fv-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 17), onclick: () => filesClose() });
-  ui.make = h('button', { type: 'button', class: 'fp-nav fv-make', title: 'New folder (Ctrl+Shift+N)', 'aria-label': 'New folder', html: FV_NEW_FOLDER, onclick: () => fvNewFolder() });
+  ui.close = h('button', { type: 'button', class: 'round small fp-nav fv-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 17), onclick: () => filesClose() });
+  ui.make = h('button', { type: 'button', class: 'round small fp-nav fv-make', title: 'New folder (Ctrl+Shift+N)', 'aria-label': 'New folder', html: FV_NEW_FOLDER, onclick: () => fvNewFolder() });
   ui.bar = h('div', { class: 'fp-bar' }, ui.backBtn, ui.aheadBtn, ui.upBtn, ui.crumbs, ui.make, ui.search, ui.close);
   const filters = [{ value: 'any', label: 'All' }, ...FP_GROUPS.map(([label]) => ({ value: label, label }))];
   ui.filter = segmented(filters, 'any', (value) => {
@@ -148,22 +160,7 @@ function fvBuild(origin) {
     fvApply({ flip: true });
   });
   ui.filter.classList.add('fp-filter');
-  ui.sort = dropdown({
-    choices: [
-      { value: 'name', label: 'Name' },
-      { value: 'modified', label: 'Date' },
-      { value: 'size', label: 'Size' },
-      { value: 'kind', label: 'Type' },
-    ],
-    value: FV.sort,
-    className: 'fp-sort',
-    onPick: (value) => {
-      FV.sort = value;
-      localStorage.setItem('studio.files.sort', value);
-      fvApply({ flip: true });
-    },
-  });
-  ui.sort.title = 'Sort by';
+  ui.sort = fpSortControl(FV, 'files', () => fvApply({ flip: true }));
   ui.views = segmented(
     [
       { value: 'grid', label: '' },
@@ -181,16 +178,18 @@ function fvBuild(origin) {
   ui.tools = h('div', { class: 'fp-tools' }, ui.filter, h('span', { class: 'fp-space' }), ui.sort, ui.views);
   ui.grid = fvGrid();
   ui.glow = h('div', { class: 'fp-glow', 'aria-hidden': 'true' });
-  ui.pane = h('div', { class: 'fp-pane' }, ui.grid);
+  ui.more = h('div', { class: 'fp-more', hidden: true });
+  ui.head = fpHead(FV, 'files', () => fvApply({ flip: true }));
+  ui.pane = h('div', { class: 'fp-pane' }, ui.head, ui.grid, ui.more);
   ui.empty = h('div', { class: 'fp-empty', hidden: true });
-  ui.note = h('div', { class: 'fv-note', role: 'status', 'aria-live': 'polite' });
+  ui.note = h('div', { class: 'fp-note fv-note', role: 'status', 'aria-live': 'polite' });
   ui.stage = h('div', { class: 'fp-stage' }, ui.pane, ui.empty, ui.note);
   ui.main = h('section', { class: 'fp-main' }, ui.bar, ui.tools, ui.stage);
   ui.big = h('div', { class: 'fp-big' });
   ui.pname = h('div', { class: 'fp-pname' });
   ui.pmeta = h('div', { class: 'fp-pmeta' });
   ui.acts = h('div', { class: 'fv-acts' });
-  ui.preview = h('aside', { class: 'fp-preview', 'aria-live': 'polite' }, ui.big, ui.pname, ui.pmeta, ui.acts);
+  ui.preview = h('aside', { class: 'fp-preview' }, ui.big, ui.pname, ui.pmeta, ui.acts);
   ui.sheet = h('div', { class: 'fp-sheet fv-sheet' }, ui.side, ui.main, ui.preview);
   ui.root = h('div', { class: 'fp-back fv-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Files' }, ui.sheet);
   ui.root.addEventListener('mousedown', (event) => {
@@ -223,7 +222,7 @@ function fvGrow(origin) {
     if (root.animate) root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
     return;
   }
-  root.animate([{ backgroundColor: 'rgb(var(--shadow) / 0)', backdropFilter: 'blur(0px)' }, {}], { duration: 360, easing: 'ease-out' });
+  root.animate([{ backgroundColor: 'rgb(var(--shadow) / 0)' }, {}], { duration: 360, easing: 'ease-out' });
   const to = sheet.getBoundingClientRect();
   const k = to.width / Math.max(1, sheet.offsetWidth) || 1;
   const parts = [FV.ui.side, FV.ui.main, FV.ui.preview];
@@ -249,6 +248,7 @@ function filesClose(quick = false) {
   FV.seq += 1;
   FV.queue = [];
   if (FV.observer) FV.observer.disconnect();
+  FV.observer = null;
   document.documentElement.classList.remove('fv-open');
   root.inert = true;
   root.classList.add('leaving');
@@ -262,29 +262,29 @@ function filesClose(quick = false) {
 
 async function fvStart(start) {
   const token = FV.seq;
-  let info = { places: [], root: '', open: '' };
-  try {
-    info = await api('/api/files_places');
-  } catch (error) {
-    info = { places: [], root: '', open: '' };
-  }
+  const info = await fvApi('/api/files_places');
   if (token !== FV.seq || !FV.node) return;
+  if (info.error || !info.root) {
+    fpFail(FV.ui, () => fvStart(start));
+    return;
+  }
   FV.places = info;
-  FV.root = info.root || '';
+  FV.root = info.root;
   fvSide(info);
   const open = info.open || '';
   const remembered = localStorage.getItem('studio.files.here') || '';
   const first = start || (open ? fpParentOf(open) : remembered || FV.root);
   if (!(await fvGo(first, { quiet: true, select: open && !start ? open : '' })) && !fpSame(first, FV.root)) await fvGo(FV.root, { quiet: true });
+  if (FV.node && !FV.listing && !FV.loading) fpFail(FV.ui, () => fvStart(start));
 }
 
 function fvSide(info) {
   const ui = FV.ui;
   const buttons = (info.places || []).map((item) => {
     const where = item.id === 'recent' ? FV_RECENT : item.path;
-    const button = h('button', { type: 'button', class: 'fp-place', 'data-loc': where, 'data-mine': item.id === 'essays' ? '1' : '', html: `<span class="fp-place-icon">${item.id === 'recent' ? icon('clock', 17) : fpIcon(FV_PLACE_ICONS[item.id] || 'folder', 17)}</span><span class="fp-place-name"></span>` });
+    const button = h('button', { type: 'button', class: 'list-row fp-place', 'data-loc': where, 'data-mine': item.id === 'essays' ? '1' : '', html: `<span class="fp-place-icon">${item.id === 'recent' ? icon('clock', 17) : fpIcon(FV_PLACE_ICONS[item.id] || 'folder', 17)}</span><span class="fp-place-name"></span>` });
     button.querySelector('.fp-place-name').textContent = item.name;
-    button.addEventListener('click', () => fvGo(where));
+    button.addEventListener('click', () => fvGo(where, { origin: button }));
     return button;
   });
   ui.places.replaceChildren(...buttons, h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
@@ -296,12 +296,16 @@ function fvSidePaint() {
   let best = null;
   ui.places.querySelectorAll('.fp-place').forEach((button) => {
     button.classList.remove('on');
+    button.removeAttribute('aria-current');
     const where = button.dataset.loc;
     const hit = where === FV_RECENT ? FV.loc === FV_RECENT : FV.loc !== FV_RECENT && fpInside(FV.loc, where);
     if (hit && (!best || where.length > best.dataset.loc.length)) best = button;
   });
   const glow = ui.places.querySelector('.fp-place-glow');
-  if (best) best.classList.add('on');
+  if (best) {
+    best.classList.add('on');
+    best.setAttribute('aria-current', 'page');
+  }
   if (glow) {
     glow.classList.toggle('shown', Boolean(best));
     if (best) {
@@ -311,20 +315,21 @@ function fvSidePaint() {
   }
 }
 
-async function fvGo(where, { direction = null, quiet = false, select = '', keepHistory = false } = {}) {
+async function fvGo(where, { direction = null, quiet = false, select = '', keepHistory = false, origin = null } = {}) {
   if (!where) return false;
   const token = ++FV.seq;
-  let answer;
-  try {
-    answer = await api('/api/files_list', where === FV_RECENT ? { virtual: 'recent' } : { path: where });
-  } catch (error) {
-    answer = { error: 'Could not open that folder' };
-  }
+  fpWait(FV, token);
+  const answer = await fvApi('/api/files_list', where === FV_RECENT ? { virtual: 'recent' } : { path: where });
+  fpWaited(FV, token);
   if (token !== FV.seq || !FV.node) return false;
   if (answer.error) {
-    if (!quiet) fvNote(fvErr(answer));
+    if (!quiet) {
+      fvNote(fvErr(answer));
+      fpRefuseAt(origin);
+    }
     return false;
   }
+  const into = origin && origin.classList && origin.classList.contains('fp-card') && origin.isConnected ? origin.getBoundingClientRect() : null;
   const loc = answer.virtual === 'recent' ? FV_RECENT : answer.path;
   const previous = FV.loc;
   const real = (value) => value && value !== FV_RECENT;
@@ -344,7 +349,7 @@ async function fvGo(where, { direction = null, quiet = false, select = '', keepH
   fvCrumbs(answer);
   fvSidePaint();
   fvPaintTools();
-  fvSlide(dir);
+  fvSlide(dir, into, from);
   const goal = select || from;
   const index = goal ? FV.shown.findIndex((item) => fpSame(item.path, goal) || (from && fpInside(from, item.path) && item.dir)) : -1;
   fvFocus(index, { select: index >= 0, scroll: true, instant: true });
@@ -378,66 +383,34 @@ function fvPaintTools() {
   ui.make.classList.toggle('fv-off', !mine);
   ui.make.setAttribute('aria-disabled', mine ? 'false' : 'true');
   ui.sheet.classList.toggle('fv-outside', !mine);
+  ui.sheet.classList.toggle('fv-in-recent', FV.loc === FV_RECENT);
 }
 
 function fvCrumbs(answer) {
   const ui = FV.ui;
+  const go = (path, button) => fvGo(path, { origin: button });
   if (answer.virtual === 'recent') {
-    ui.crumbs.replaceChildren(h('button', { type: 'button', class: 'fp-crumb here', text: 'Recent' }));
+    const only = fpCrumb({ name: 'Recent', path: 'Recent' }, true, go);
+    only.removeAttribute('title');
+    ui.crumbs.replaceChildren(only);
     return;
   }
-  const crumbs = answer.crumbs || [];
   const make = (crumb, last) => {
-    const button = h('button', { type: 'button', class: `fp-crumb${last ? ' here' : ''}`, title: crumb.path, 'data-path': crumb.path, 'data-mine': crumb.mine ? '1' : '' });
-    button.textContent = crumb.name;
-    button.addEventListener('click', () => !last && fvGo(crumb.path));
+    const button = fpCrumb(crumb, last, go);
+    button.dataset.path = crumb.path;
+    button.dataset.mine = crumb.mine ? '1' : '';
     return button;
   };
-  const parts = [];
-  const shown = crumbs.length > 5 ? [crumbs[0], null, ...crumbs.slice(-3)] : crumbs;
-  shown.forEach((crumb, index) => {
-    if (index) parts.push(h('span', { class: 'fp-crumb-sep', html: icon('chevron', 13) }));
-    if (crumb) parts.push(make(crumb, index === shown.length - 1));
-    else {
-      const hidden = crumbs.slice(1, -3);
-      const more = h('button', { type: 'button', class: 'fp-crumb fp-crumb-more', title: hidden.map((item) => item.name).join(' / '), text: '…' });
-      more.addEventListener('click', () => showMenu(more, hidden.map((item) => ({ value: item.path, label: item.name.replace(/</g, '&lt;') })), null, (value) => fvGo(value)));
-      parts.push(more);
-    }
-  });
-  ui.crumbs.replaceChildren(...parts);
-  ui.crumbs.scrollLeft = ui.crumbs.scrollWidth;
+  fpCrumbRow(ui, answer.crumbs || [], make, go);
 }
 
-function fvSlide(direction) {
+function fvSlide(direction, into = null, back = '') {
   const ui = FV.ui;
   const oldGrid = ui.grid;
   const fresh = fvGrid();
-  const hadFocus = oldGrid.contains(document.activeElement) || document.activeElement === oldGrid;
-  const hadCards = oldGrid.querySelectorAll('.fp-card').length > 0;
   ui.grid = fresh;
-  fvApply({ stagger: true });
-  const settle = () => hadFocus && fresh.focus({ preventScroll: true });
-  if (!hadCards || fvCalm() || !fresh.animate) {
-    oldGrid.remove();
-    ui.pane.prepend(fresh);
-    ui.pane.scrollTop = 0;
-    settle();
-    return;
-  }
-  const top = ui.pane.scrollTop;
-  oldGrid.classList.add('fp-ghost');
-  oldGrid.style.top = `${-top}px`;
-  oldGrid.style.minHeight = `${ui.pane.clientHeight}px`;
-  oldGrid.removeAttribute('role');
-  oldGrid.inert = true;
-  ui.stage.append(oldGrid);
-  ui.pane.prepend(fresh);
-  ui.pane.scrollTop = 0;
-  settle();
-  const shift = 56 * direction;
-  oldGrid.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: direction === 0 ? 'scale(0.985)' : `translateX(${-shift}px)` }], { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }).finished.then(() => oldGrid.remove(), () => oldGrid.remove());
-  fresh.animate([{ opacity: 0, transform: direction === 0 ? 'scale(1.015)' : `translateX(${shift}px)` }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 60, easing: FV_EASE, fill: 'backwards' });
+  fvApply({ stagger: !into && !back });
+  fpSwap(ui, oldGrid, fresh, { direction, into, back: back ? FV.cards.find((card) => card.item.dir && fpInside(back, card.dataset.path)) : null });
 }
 
 function fvView(value) {
@@ -461,12 +434,13 @@ function fvView(value) {
 }
 
 function fvSorted(items) {
-  const saved = FP.sort;
+  const saved = [FP.sort, FP.rev];
   FP.sort = FV.sort;
+  FP.rev = FV.rev;
   try {
     return fpSorted(items);
   } finally {
-    FP.sort = saved;
+    [FP.sort, FP.rev] = saved;
   }
 }
 
@@ -480,7 +454,7 @@ function fvWanted(item) {
 function fvApply({ flip = false, stagger = false, moved = null } = {}) {
   const ui = FV.ui;
   const focused = FV.shown[FV.focus];
-  const before = flip && !fvCalm() ? new Map(FV.cards.filter((card) => card.isConnected).map((card) => [card.dataset.path, card.getBoundingClientRect()])) : null;
+  const before = flip && !fvCalm() ? fpSeen(FV) : null;
   const list = (FV.loc === FV_RECENT ? FV.items : fvSorted(FV.items)).filter(fvWanted);
   FV.shown = list;
   const known = new Map(FV.cards.map((card) => [card.dataset.path, card]));
@@ -490,7 +464,7 @@ function fvApply({ flip = false, stagger = false, moved = null } = {}) {
     card.dataset.i = String(index);
     card.id = `fv-card-${index}`;
     card.classList.toggle('fv-cut', Boolean(FV.clip && FV.clip.mode === 'cut' && FV.clip.paths.some((path) => fpSame(path, item.path))));
-    if (stagger && !fvCalm()) {
+    if (stagger && !fvCalm() && index < 40) {
       card.style.setProperty('--i', String(Math.min(index, 18)));
       card.classList.add('fv-in');
       card.addEventListener('animationend', () => card.classList.remove('fv-in'), { once: true });
@@ -498,30 +472,18 @@ function fvApply({ flip = false, stagger = false, moved = null } = {}) {
     return card;
   });
   ui.grid.replaceChildren(...cards, ui.glow);
+  fpObserve(FV, cards, fvLoad);
   FV.cards = cards;
-  if (FV.observer) FV.observer.disconnect();
-  FV.observer = new IntersectionObserver((entries) => entries.forEach((entry) => entry.isIntersecting && fvLoad(entry.target)), { root: ui.pane, rootMargin: '240px 0px' });
-  cards.forEach((card) => !card.dataset.loaded && FV.observer.observe(card));
   const keep = focused ? list.findIndex((item) => item.path === focused.path) : -1;
   FV.focus = keep;
-  FV.picked = new Set([...FV.picked].filter((path) => list.some((item) => item.path === path)));
+  const present = new Set(list.map((item) => item.path));
+  FV.picked = new Set([...FV.picked].filter((path) => present.has(path)));
   fvPaintPicked();
   fvGlow(true);
   fvEmpty();
+  fpHeadPaint(FV);
   fvPreview();
-  if (before) {
-    const back = moved ? Object.fromEntries(Object.entries(moved).map(([a, b]) => [b, a])) : {};
-    cards.forEach((card) => {
-      const was = before.get(card.dataset.path) || before.get(back[card.dataset.path]);
-      if (!was) {
-        card.animate([{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(0.34, 1.4, 0.64, 1)' });
-        return;
-      }
-      const now = card.getBoundingClientRect();
-      if (Math.abs(was.left - now.left) < 1 && Math.abs(was.top - now.top) < 1) return;
-      card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }], { duration: 380, easing: FV_EASE });
-    });
-  }
+  if (before) fpFlip(FV, cards, before, moved ? Object.fromEntries(Object.entries(moved).map(([a, b]) => [b, a])) : {});
 }
 
 function fvSign(item) {
@@ -530,11 +492,9 @@ function fvSign(item) {
 
 function fvEmpty() {
   const ui = FV.ui;
-  const none = !FV.shown.length;
-  ui.empty.hidden = !none;
-  if (!none) return;
-  ui.empty.innerHTML = `<span class="fp-empty-art">${FP_FOLDER}</span><span class="fp-empty-text"></span>`;
-  ui.empty.querySelector('.fp-empty-text').textContent = FV.items.length ? 'No matches' : FV.loc === FV_RECENT ? 'Nothing yet' : 'This folder is empty';
+  fpMore(ui, FV.listing);
+  const text = !FV.items.length ? (FV.loc === FV_RECENT ? 'No recent documents' : 'This folder is empty') : FV.term ? `No matches for \u201c${ui.search.value.trim()}\u201d` : 'Nothing of this type here';
+  fpEmptyPaint(ui, FV.listing, !FV.shown.length && Boolean(FV.listing), text);
 }
 
 function fvCard(item) {
@@ -547,10 +507,16 @@ function fvCard(item) {
   meta.textContent = item.dir ? fpDate(item.modified) : fvIsEssay(item) ? fpDate(item.modified) : item.w ? `${item.w} × ${item.h}` : fpSize(item.size);
   const kind = h('div', { class: 'fp-kind', text: fvIsEssay(item) ? 'Document' : fpKindLabel(item) });
   const when = h('div', { class: 'fp-when', text: fpDate(item.modified) });
-  const card = h('div', { class: `fp-card fv-card${item.dir ? ' is-dir' : ''}${fvIsEssay(item) ? ' is-essay' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' }, thumb, h('div', { class: 'fp-text' }, name, meta), kind, when);
+  const card = h('div', { class: `fp-card fv-card${item.dir ? ' is-dir' : ''}${fvIsEssay(item) ? ' is-essay' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' }, thumb, h('div', { class: 'fp-text' }, name, meta, h('div', { class: 'fp-size', text: item.dir ? '' : fpSize(item.size) })), kind, when);
   card.dataset.sign = fvSign(item);
-  if (FV.places && fpSame(FV.places.open, item.path)) card.classList.add('fv-current');
-  if (item.cloud) card.classList.add('cloud');
+  if (FV.places && fpSame(FV.places.open, item.path)) {
+    card.classList.add('fv-current');
+    meta.textContent = 'Open now';
+  }
+  if (item.cloud) {
+    card.classList.add('cloud');
+    meta.textContent = 'Online only';
+  }
   card.item = item;
   card.addEventListener('pointerdown', (event) => fvPress(event, card));
   card.addEventListener('dblclick', (event) => {
@@ -666,66 +632,42 @@ function fvPreviewNow() {
   if (ui.preview.dataset.sign === sign) return;
   ui.preview.dataset.sign = sign;
   const big = h('div', { class: 'fp-big-in' });
-  const meta = [];
-  if (chosen.length > 1) {
-    big.innerHTML = FP_FOLDER;
-    big.classList.add('folder', 'fv-many');
-    ui.pname.textContent = `${chosen.length} selected`;
-  } else if (!item) {
-    big.innerHTML = FP_FOLDER;
-    big.classList.add('folder');
-    ui.pname.textContent = FV.listing ? (FV.loc === FV_RECENT ? 'Recent' : FV.listing.name) : '';
-    const folders = FV.shown.filter((entry) => entry.dir).length;
-    const files = FV.shown.length - folders;
-    meta.push(`${folders} ${folders === 1 ? 'folder' : 'folders'}`, `${files} ${files === 1 ? 'file' : 'files'}`);
-  } else if (item.dir) {
-    big.innerHTML = FP_FOLDER;
-    big.classList.add('folder');
-    ui.pname.textContent = item.name;
-    meta.push('Folder', fpDate(item.modified));
-  } else {
-    ui.pname.textContent = fvIsEssay(item) && item.title ? item.title : fvLabel(item);
+  if (chosen.length > 1) fpPreviewText(ui, { title: `${chosen.length} selected`, facts: [] });
+  else if (!item) fpPreviewText(ui, { title: FV.listing ? (FV.loc === FV_RECENT ? 'Recent' : FV.listing.name) : '', facts: fpCounts(FV.shown) });
+  else if (item.dir) fpPreviewText(ui, { title: item.name, facts: ['Folder', fpDate(item.modified)] });
+  else {
+    const titled = fvIsEssay(item) && item.title;
     big.classList.add('loading');
     big.append(fpGlyph(item));
     fpThumb(item, 900).then((made) => {
       if (ui.preview.dataset.sign !== sign) return;
       fpPaint(big, made, true);
     });
-    if (fvIsEssay(item) && item.title && item.title !== fvLabel(item)) meta.push(fvLabel(item));
-    meta.push(fvIsEssay(item) ? 'Document' : fpKindLabel(item), item.w ? `${item.w} × ${item.h}` : '', fvIsEssay(item) ? '' : fpSize(item.size), fpDate(item.modified));
+    fpPreviewText(ui, {
+      title: titled ? item.title : fvLabel(item),
+      doc: Boolean(titled),
+      file: titled && item.title !== fvLabel(item) ? fvLabel(item) : '',
+      facts: [fvIsEssay(item) ? 'Document' : fpKindLabel(item), item.w ? `${item.w} × ${item.h}` : '', fvIsEssay(item) ? '' : fpSize(item.size), fpDate(item.modified)],
+    });
   }
-  ui.pmeta.replaceChildren(...meta.filter(Boolean).map((text) => h('span', { text })));
   ui.acts.replaceChildren(...fvActions(item, chosen));
-  const old = ui.big.firstChild;
-  ui.big.append(big);
-  if (old) {
-    if (fvCalm() || !old.animate) old.remove();
-    else old.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.98)' }], { duration: 160, easing: 'ease-in', fill: 'forwards' }).finished.then(() => old.remove(), () => old.remove());
-  }
-  if (!fvCalm() && big.animate) big.animate([{ opacity: 0, transform: 'scale(1.02)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: FV_EASE });
-  if (!fvCalm()) [...ui.acts.children].forEach((button, index) => button.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 60 + index * 30, easing: FV_EASE, fill: 'backwards' }));
+  fpPreviewSwap(ui, item && !item.dir ? big : null);
+  if (!fvCalm()) [...ui.acts.children].forEach((button, index) => button.animate([{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: 260, delay: 60 + index * 30, easing: FV_EASE, fill: 'backwards' }));
 }
 
 function fvActions(item, chosen) {
   const out = [];
-  const pill = (label, run, solid = false) => h('button', { type: 'button', class: `pill ${solid ? 'solid' : 'ghost'} small`, text: label, onclick: run });
+  const pill = (label, run, main = false, look = '') => h('button', { type: 'button', class: `pill ${look || (main ? 'cta' : 'ghost')} small`, text: label, onclick: run });
   if (item && fvOpenable(item)) out.push(pill('Open', () => fvActivate(item), true));
-  else if (item && item.dir) out.push(pill('Open', () => fvGo(item.path), true));
+  else if (item && item.dir) out.push(pill('Open', () => fvGo(item.path, { origin: FV.cards.find((entry) => entry.item === item) }), true));
   if (item && FV.insert && fvInsertKind(item)) out.push(pill('Insert', () => fvInsert(item), !fvOpenable(item)));
   if (item && !item.dir && !fvOpenable(item) && !(FV.insert && fvInsertKind(item))) out.push(pill('Preview', () => fvLookOpen(item)));
-  if (chosen.length > 1 && chosen.every(fvMine)) out.push(pill('Delete', () => fvTrash(chosen)));
+  if (chosen.length > 1 && chosen.every(fvMine)) out.push(pill('Delete', () => fvTrash(chosen), false, 'ghost danger'));
   return out;
 }
 
 function fvNote(text) {
-  const note = FV.ui.note;
-  if (!note) return;
-  note.textContent = text;
-  note.classList.remove('shown');
-  void note.offsetWidth;
-  note.classList.add('shown');
-  clearTimeout(fvNote.timer);
-  fvNote.timer = setTimeout(() => note.classList.remove('shown'), 2800);
+  fpNote(FV.ui, text);
 }
 
 function fvGuard(items) {
@@ -737,7 +679,7 @@ function fvGuard(items) {
 async function fvActivate(item, card = null) {
   if (!item) return;
   if (item.dir) {
-    fvGo(item.path);
+    fvGo(item.path, { origin: card || FV.cards.find((entry) => entry.item === item) });
     return;
   }
   if (fvOpenable(item)) {
@@ -905,7 +847,7 @@ async function fvNewFolder() {
     fvNote(FV_OUTSIDE);
     return;
   }
-  const answer = await api('/api/files_folder', { parent: FV.loc });
+  const answer = await fvApi('/api/files_folder', { parent: FV.loc });
   if (answer.error) {
     fvNote(fvErr(answer));
     return;
@@ -940,7 +882,7 @@ function fvRename(card) {
     }
     name.textContent = typed;
     await fvSettleEssay();
-    const answer = await api('/api/files_rename', { path: item.path, name: typed });
+    const answer = await fvApi('/api/files_rename', { path: item.path, name: typed });
     if (answer.error) {
       name.textContent = label;
       fvNote(fvErr(answer));
@@ -953,7 +895,7 @@ function fvRename(card) {
       await fvSynced(answer.moved);
       await fvReload({ focus: answer.path, moved: answer.moved });
       const fresh = FV.cards.find((entry) => fpSame(entry.dataset.path, answer.path));
-      if (fresh && !fvCalm()) fresh.querySelector('.fp-name').animate([{ opacity: 0.4, filter: 'blur(2px)' }, { opacity: 1, filter: 'none' }], { duration: 300, easing: FV_EASE });
+      if (fresh && !fvCalm()) fresh.querySelector('.fp-name').animate([{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: 300, easing: FV_EASE });
     }
   };
   input.addEventListener('keydown', (event) => {
@@ -969,7 +911,9 @@ function fvRename(card) {
   input.addEventListener('blur', () => finish(true));
   setTimeout(() => {
     input.focus();
-    input.select();
+    const dot = item.dir ? -1 : label.lastIndexOf('.');
+    if (dot > 0) input.setSelectionRange(0, dot);
+    else input.select();
   }, 0);
 }
 
@@ -984,7 +928,7 @@ async function fvTrash(items) {
     if (!fvCalm()) card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.86)' }], { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
   });
   await new Promise((done) => setTimeout(done, fvCalm() ? 0 : 200));
-  const answer = await api('/api/files_trash', { paths: items.map((item) => item.path) });
+  const answer = await fvApi('/api/files_trash', { paths: items.map((item) => item.path) });
   if (answer.error) {
     cards.forEach((card) => card.getAnimations().forEach((anim) => anim.cancel()));
     fvNote(fvErr(answer));
@@ -993,14 +937,17 @@ async function fvTrash(items) {
   FV.picked = new Set();
   FV.focus = -1;
   await fvReload();
+  cards.filter((card) => card.isConnected).forEach((card) => card.getAnimations().forEach((anim) => anim.cancel()));
   await fvSynced();
   const tokens = answer.undo || [];
-  const text = items.length === 1 ? `${items[0].dir ? 'Folder' : fvIsEssay(items[0]) ? 'Document' : 'File'} deleted` : `${items.length} items deleted`;
+  const count = answer.failed ? tokens.length : items.length;
+  const text = count === 1 && !answer.failed ? `${items[0].dir ? 'Folder' : fvIsEssay(items[0]) ? 'Document' : 'File'} deleted` : `${count} items deleted`;
   toast(text, false, tokens.length ? [{ label: 'Undo', run: () => fvUndo(tokens, items.map((item) => item.path)) }] : []);
+  if (answer.failed) fvNote(answer.failed);
 }
 
 async function fvUndo(tokens, paths) {
-  const back = await api('/api/untrash', { tokens });
+  const back = await fvApi('/api/untrash', { tokens });
   if (back.error) {
     toast(fvErr(back), true);
     return;
@@ -1011,7 +958,7 @@ async function fvUndo(tokens, paths) {
     await fvReload({ focus: (back.restored || paths)[0] });
   }
   await fvSynced();
-  toast('Brought back');
+  toast(back.failed ? `${(back.restored || []).length} restored, ${back.failed} could not be` : 'Restored', Boolean(back.failed));
 }
 
 function fvClipboard(mode) {
@@ -1034,7 +981,7 @@ async function fvPaste(into = '') {
   }
   await fvSettleEssay();
   if (clip.mode === 'cut') {
-    const answer = await api('/api/files_move', { paths: clip.paths, to: target });
+    const answer = await fvApi('/api/files_move', { paths: clip.paths, to: target });
     if (answer.error) {
       fvNote(fvErr(answer));
       return;
@@ -1044,9 +991,10 @@ async function fvPaste(into = '') {
     const made = Object.values(answer.moved || {});
     FV.picked = new Set(made);
     await fvReload({ focus: made[made.length - 1] || '', moved: answer.moved });
+    if (answer.failed) fvNote(answer.failed);
     return;
   }
-  const answer = await api('/api/files_copy', { paths: clip.paths, to: target });
+  const answer = await fvApi('/api/files_copy', { paths: clip.paths, to: target });
   if (answer.error) {
     fvNote(fvErr(answer));
     return;
@@ -1054,6 +1002,7 @@ async function fvPaste(into = '') {
   FV.picked = new Set(answer.made || []);
   await fvReload({ focus: (answer.made || []).slice(-1)[0] || '' });
   await fvSynced();
+  if (answer.failed) fvNote(answer.failed);
 }
 
 async function fvDuplicate(items) {
@@ -1064,27 +1013,30 @@ async function fvDuplicate(items) {
     groups.set(parent, [...(groups.get(parent) || []), item.path]);
   });
   const made = [];
+  let problem = '';
   for (const [parent, paths] of groups) {
-    const answer = await api('/api/files_copy', { paths, to: parent });
-    if (answer.error) {
-      fvNote(fvErr(answer));
-      return;
-    }
+    const answer = await fvApi('/api/files_copy', { paths, to: parent });
     made.push(...(answer.made || []));
+    problem = answer.error ? fvErr(answer) : answer.failed || '';
+    if (problem) break;
   }
-  FV.picked = new Set(made);
-  await fvReload({ focus: made[made.length - 1] || '' });
-  await fvSynced();
+  if (made.length) {
+    FV.picked = new Set(made);
+    await fvReload({ focus: made[made.length - 1] || '' });
+    await fvSynced();
+  }
+  if (problem) fvNote(problem);
 }
 
 async function fvMove(paths, target) {
   await fvSettleEssay();
-  const answer = await api('/api/files_move', { paths, to: target });
+  const answer = await fvApi('/api/files_move', { paths, to: target });
   if (answer.error) {
     fvNote(fvErr(answer));
     return null;
   }
   await fvSynced(answer.moved);
+  if (answer.failed) fvNote(answer.failed);
   return answer.moved || {};
 }
 
@@ -1142,7 +1094,11 @@ function fvDragStart(event, press, items) {
   const box = source.getBoundingClientRect();
   const thumb = source.querySelector('.fp-thumb').cloneNode(true);
   const ghost = h('div', { class: 'fv-ghost', 'aria-hidden': 'true' }, thumb, h('div', { class: 'fv-ghost-name', text: fvLabel(press.item) }));
-  if (items.length > 1) ghost.append(h('span', { class: 'fv-ghost-count', text: String(items.length) }));
+  if (items.length > 1) {
+    ghost.classList.add('many');
+    ghost.classList.toggle('pair', items.length === 2);
+    ghost.append(h('span', { class: 'fv-ghost-count', text: `${items.length - 1} more` }));
+  }
   ghost.style.width = `${Math.min(170, box.width)}px`;
   document.body.append(ghost);
   const dx = Math.min(box.width, 170) / 2;
@@ -1202,7 +1158,7 @@ function fvSpring(event, fresh) {
   drag.spring = setTimeout(() => {
     if (!FV.drag || FV.drag.target !== target) return;
     target.el.classList.add('fv-spring');
-    setTimeout(() => FV.drag && FV.drag.target === target && fvGo(target.path), fvCalm() ? 0 : 180);
+    setTimeout(() => FV.drag && FV.drag.target === target && fvGo(target.path, { origin: target.el }), fvCalm() ? 0 : 180);
   }, 650);
 }
 
@@ -1260,6 +1216,7 @@ async function fvDrop(event) {
   const made = Object.values(moved);
   FV.picked = new Set(made);
   await fvReload({ focus: made.find((path) => FV.shown.some((item) => fpSame(item.path, path))) || '', moved });
+  leaving.filter((card) => card.isConnected).forEach((card) => card.getAnimations().forEach((anim) => anim.cancel()));
 }
 
 function fvContext(event) {
@@ -1328,6 +1285,7 @@ function fvKeys(event) {
   const target = event.target;
   if (target && target.classList && target.classList.contains('fv-rename')) return;
   event.stopPropagation();
+  if (fpDropKey(event, ui.sheet)) return;
   const typing = Boolean(target && FV.node.contains(target) && target.matches && target.matches('input, textarea'));
   const key = event.key;
   const mod = event.ctrlKey || event.metaKey;
@@ -1389,7 +1347,21 @@ function fvKeys(event) {
     }
     return;
   }
+  if (target && target.classList && target.classList.contains('fp-place') && (key === 'ArrowDown' || key === 'ArrowUp')) {
+    event.preventDefault();
+    const places = [...ui.places.querySelectorAll('.fp-place')];
+    const next = places[places.indexOf(target) + (key === 'ArrowDown' ? 1 : -1)];
+    if (next) next.focus();
+    return;
+  }
   if (!stray && target !== ui.grid && !(target && target.closest && target.closest('.fp-grid'))) return;
+  if (key === 'ContextMenu' || (event.shiftKey && key === 'F10')) {
+    event.preventDefault();
+    const card = FV.cards[FV.focus];
+    const box = (card || ui.pane).getBoundingClientRect();
+    fvContext({ target: card || ui.pane, clientX: box.left + Math.min(box.width / 2, 60), clientY: box.top + Math.min(box.height / 2, 60), preventDefault() {}, stopPropagation() {} });
+    return;
+  }
   const count = FV.shown.length;
   const cols = fvColumns();
   const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols };
@@ -1398,7 +1370,7 @@ function fvKeys(event) {
     if (!count) return;
     if (FV.view === 'list' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
       if (key === 'ArrowLeft') fvUp();
-      else if (FV.shown[FV.focus] && FV.shown[FV.focus].dir) fvGo(FV.shown[FV.focus].path);
+      else if (FV.shown[FV.focus] && FV.shown[FV.focus].dir) fvGo(FV.shown[FV.focus].path, { origin: FV.cards[FV.focus] });
       return;
     }
     const page = Math.max(1, Math.floor(ui.pane.clientHeight / ((FV.cards[0] && FV.cards[0].offsetHeight) || 60))) * cols;
@@ -1433,7 +1405,7 @@ function fvKeys(event) {
     if (chosen.length === 1) fvRename(FV.cards[FV.shown.indexOf(chosen[0])]);
     return;
   }
-  if (key === ' ') {
+  if (key === ' ' && !(FV.typed && performance.now() - FV.typedAt < 700)) {
     event.preventDefault();
     const item = FV.shown[FV.focus];
     if (item && !item.dir) fvLookOpen(item, FV.cards[FV.focus]);
@@ -1456,6 +1428,7 @@ function fvKeys(event) {
     return;
   }
   if (key.length === 1 && !mod && !event.altKey) {
+    if (key === ' ') event.preventDefault();
     const now = performance.now();
     FV.typed = now - FV.typedAt < 700 ? FV.typed + lower : lower;
     FV.typedAt = now;
@@ -1485,7 +1458,11 @@ window.addEventListener('pointercancel', () => {
   FV.press = null;
   if (FV.node) fvDragEnd(true);
 });
-window.addEventListener('resize', () => FV.node && fvGlow(true));
+window.addEventListener('resize', () => {
+  if (!FV.node) return;
+  fvGlow(true);
+  if (FV.listing) fvCrumbs(FV.listing);
+});
 
 function filesInit() {
   filesButton();

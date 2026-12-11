@@ -274,13 +274,13 @@ function tourSwap(root, ...nodes) {
   return was;
 }
 
-async function paintTour() {
+async function paintTour(fresh = true) {
   const step = TOUR_STEPS[TOUR.index];
   const root = TOUR.root;
   if (!root) return;
   [...root.children].forEach((old) => (old.inert = true));
   if (step.centre) return paintCentre(step);
-  if (step.show) step.show();
+  if (fresh && step.show) step.show();
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const measure = () => step.points.map((get) => rectOf(get())).filter(Boolean);
   let rects = measure();
@@ -348,8 +348,8 @@ function tourNote(step, extra) {
       'div',
       { class: 'tour-foot' },
       h('div', { class: 'tour-dots' }, ...TOUR_STEPS.map((_, index) => h('span', { class: index === TOUR.index ? 'on' : '' }))),
-      last ? null : h('button', { type: 'button', class: 'tour-skip', text: 'Skip', onclick: endTour }),
-      h('button', { type: 'button', class: 'tour-next', text: last ? 'Got it' : TOUR.index ? 'Next' : 'Show me', onclick: nextTour }),
+      last ? null : h('button', { type: 'button', class: 'tour-skip pill quiet small', text: 'Skip', onclick: endTour }),
+      h('button', { type: 'button', class: 'tour-next pill solid small', text: last ? 'Got it' : TOUR.index ? 'Next' : 'Show me', onclick: nextTour }),
     ),
   );
 }
@@ -383,8 +383,14 @@ function endTour() {
   localStorage.setItem('studio.toured', '1');
   if (TOUR.root) conceal(TOUR.root, true);
   TOUR.root = null;
-  window.removeEventListener('resize', paintTour);
+  clearTimeout(TOUR.resizing);
+  window.removeEventListener('resize', tourResize);
   document.removeEventListener('keydown', tourKeys, true);
+}
+
+function tourResize() {
+  clearTimeout(TOUR.resizing);
+  TOUR.resizing = setTimeout(() => paintTour(false), 160);
 }
 
 function tourKeys(event) {
@@ -408,7 +414,7 @@ function startTour(again = false) {
     if (!event.target.closest('.tour-note')) event.preventDefault();
   });
   document.body.append(TOUR.root);
-  window.addEventListener('resize', paintTour);
+  window.addEventListener('resize', tourResize);
   document.addEventListener('keydown', tourKeys, true);
   paintTour();
 }
@@ -449,7 +455,7 @@ function pickTheme() {
       { class: 'theme-card' },
       h('div', { class: 'tour-title', text: 'Pick your look' }),
       h('div', { class: 'theme-grid' }, ...tiles),
-      h('div', { class: 'tour-foot' }, h('span', { class: 'theme-later', text: 'You can change it any time: Design, then App colours.' }), h('button', { type: 'button', class: 'tour-next', text: 'Continue', onclick: done })),
+      h('div', { class: 'tour-foot' }, h('button', { type: 'button', class: 'tour-next pill solid small', text: 'Continue', onclick: done })),
     ),
   );
   document.body.append(TOUR.picker);

@@ -5,6 +5,13 @@ from pathlib import Path
 YES = {"yes", "true", "on", "1", "y"}
 NO = {"no", "false", "off", "0", "n", "none"}
 PAPERS = {"a4": (210, 297), "a5": (148, 210), "letter": (215.9, 279.4), "legal": (215.9, 355.6)}
+def paper_size(cfg):
+    width, height = PAPERS.get(str(cfg.get("paper", "a4")).strip().lower(), PAPERS["a4"])
+    if str(cfg.get("orientation", "")).strip().lower() == "landscape":
+        return height, width
+    return width, height
+
+
 SIZES = {"small": "45%", "medium": "65%", "large": "86%", "full": "100%"}
 MM_PX = 96 / 25.4
 

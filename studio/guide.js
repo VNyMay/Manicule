@@ -880,4 +880,67 @@ const GUIDE = {
       ['Gini coefficient', 'https://en.wikipedia.org/wiki/Gini_coefficient'],
     ],
   },
+  verse: {
+    intro: 'Type the poem exactly as it should print, one line per line.',
+    items: [
+      ['Spaces at the start', 'Indent that line: two spaces for each step in.'],
+      ['A blank line', 'Starts a new stanza.'],
+      ['Line numbers', 'Prints a number at the right every 5 or 10 lines, for quoting by line.'],
+      ['Title and By', 'Print above and below the poem. Leave them empty when you quote part of a poem.'],
+    ],
+    tips: ['Long lines wrap with a hanging indent, so a wrapped line never looks like a new one.'],
+  },
+  form: {
+    intro: 'Add one field per row and choose how much space it gets.',
+    items: [
+      ['Line', 'The label with a line to write on beside it.'],
+      ['Half line', 'Two half lines in a row share one line, like Date and Phone.'],
+      ['2, 4 or 8 lines', 'The label above a writing space of that many lines.'],
+      ['Tick box', 'A box to tick before the label.'],
+    ],
+    example: 'Full name\nDate: half\nPhone: half\nI agree to the terms: tick\nComments: 4 lines',
+  },
+  signature: {
+    intro: 'Add one person per row: the name, then the role if it should print.',
+    items: [
+      ['One person', 'A line on the left, the name under it.'],
+      ['Two or more', 'Side by side, two to a row.'],
+      ['Date line', 'Adds a shorter line marked Date beside each signature.'],
+    ],
+    tips: ['Leave the name empty for a blank line marked Signature.'],
+  },
+  pdf: {
+    intro: 'Choose a PDF, then the pages to place.',
+    items: [
+      ['Pages', 'Leave empty for every page, or type 1-3, 5.'],
+      ['Thin frame', 'Draws a hairline round each page so a white page still shows its edge.'],
+    ],
+    tips: ['Each page is scaled to fit inside your margins, so your page numbers stay clear.', 'Put an Appendix heading above it to list it in the contents.'],
+  },
+  letter: {
+    intro: 'Type each address line under From and To.',
+    items: [
+      ['Date', 'Type a date, or today for the current date when it prints.'],
+      ['Yours on the right', 'The classic layout: your address and the date on the right.'],
+      ['All on the left', 'The block layout used in most business letters.'],
+    ],
+  },
+  qr: {
+    intro: 'Paste the link the code should open.',
+    items: [
+      ['Label', 'A short line above the link, like Scan to register.'],
+      ['Print the link', 'Prints the link under the code for readers without a phone.'],
+    ],
+    tips: ['Print a test page and scan it before you print many copies.'],
+  },
+  numbering: {
+    intro: 'Changes the page numbers from the page where the next block starts.',
+    items: [
+      ['Start at 1', 'Pages before stay unnumbered.'],
+      ['Restart at 1', 'Counts from 1 again here.'],
+      ['Hide on this page', 'Counts the page but prints no number.'],
+      ['Leave this page out', 'The page is not counted at all.'],
+      ['Style', 'Roman numbers suit front matter such as an abstract or preface.'],
+    ],
+  },
 };

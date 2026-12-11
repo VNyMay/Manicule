@@ -9,6 +9,7 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
+import anchor
 import record
 
 STUDIO = Path(__file__).resolve().parent
@@ -64,7 +65,27 @@ def sidecars(essay):
         "board.json": essay.with_name(f"{essay.stem}.board.json"),
         "evidence": essay.with_name(f"{essay.stem}.evidence"),
         "record.jsonl": record.path_for(essay),
+        "received.json": essay.with_name(f"{essay.stem}.received.json"),
     }
+
+
+def receive(eb_path, essay, checked):
+    note = {"from": str(Path(eb_path).resolve()), "name": Path(eb_path).name, "verify": checked}
+    sidecars(essay)["received.json"].write_text(json.dumps(note, ensure_ascii=False), encoding="utf-8")
+
+
+def received(essay):
+    if not essay:
+        return None
+    marker = sidecars(essay)["received.json"]
+    if not marker.is_file():
+        return None
+    note = load_json(marker.read_text(encoding="utf-8", errors="replace")) or {}
+    source = Path(str(note.get("from") or ""))
+    checked = verify(source) if note.get("from") and source.is_file() else note.get("verify")
+    if not isinstance(checked, dict):
+        checked = {"ok": False, "code": "", "reasons": ["The seal could not be checked"]}
+    return {"name": str(note.get("name") or ""), "verify": checked}
 
 
 def app_version():
@@ -135,10 +156,14 @@ def pack(essay_path, out_path):
     text = raw.decode("utf-8-sig", "replace")
     essay_sha = sha(raw)
     paths = sidecars(essay)
-    known = record.events(record.read(paths["record.jsonl"]))
-    record.append(essay, {"kind": "milestone", "words": known[-1].get("words", 0) if known else 0, "delta": 0, "detail": {"sealed": essay_sha, "text": text}})
-    log = paths["record.jsonl"].read_bytes()
+    if paths["received.json"].is_file():
+        raise ValueError("A received file cannot be sealed again")
+    with anchor.GUARD:
+        anchor.now(essay)
+        known = record.events(record.read(paths["record.jsonl"]))
+        log = record.append(essay, {"kind": "milestone", "words": known[-1].get("words", 0) if known else 0, "delta": 0, "detail": {"sealed": essay_sha, "text": text}}, log=True)[1]
     state = record.check(log.decode("utf-8"))
+    stamps = anchor.final(state["head"])
     board = paths["board.json"].read_bytes() if paths["board.json"].is_file() else dumps(BOARD)
     files = {"essay.txt": raw, "board.json": board, "record.jsonl": log}
     for relative, file in assets(essay, text):
@@ -168,6 +193,7 @@ def pack(essay_path, out_path):
                 "essay_sha256": essay_sha,
                 "code": record.code(state["head"]),
                 "files": dict(sorted(hashes.items())),
+                "stamps": stamps,
             }
             bundle.writestr("seal.json", dumps(seal))
         replace(temp, out)
@@ -286,7 +312,7 @@ def verify(eb_path):
             reasons.append(f"The writing record is broken at line {state['bad']}")
         if state and seal and (state["head"] != seal.get("head") or state["count"] != seal.get("events")):
             reasons.append("The writing record does not match the seal")
-        if seal and seal.get("code") != record.code(seal.get("head")):
+        if seal and seal.get("code") not in record.codes(seal.get("head")):
             reasons.append("The code does not match the seal")
         if essay is not None and seal:
             essay_sha = sha(essay)
@@ -311,5 +337,10 @@ def verify(eb_path):
             reasons += [f"{name} was added after sealing" for name in sorted(names - set(sealed) - {"seal.json"})]
         elif seal:
             reasons.append("The seal has no file list")
+        outside = [item for item in seal.get("stamps") or [] if isinstance(item, dict)] if isinstance(seal.get("stamps"), list) else []
+        timed = anchor.assess(record.events(text) if text else [], bool(state and state["ok"]), outside)
+        if timed["bad"] or any(item.get("head") != seal.get("head") for item in outside):
+            reasons.append("A timestamp does not verify")
     head = state["head"] if state else seal.get("head", "")
-    return {"ok": not reasons, "code": record.code(head), "reasons": reasons}
+    code = seal.get("code") if seal.get("code") in record.codes(head) else record.code(head)
+    return {"ok": not reasons, "code": code, "reasons": reasons, "stamps": timed}

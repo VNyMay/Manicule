@@ -66,7 +66,7 @@ function cmdItems() {
     add('All documents', 'Document', () => goHome(), 'home back menu', 'home');
     add('New page', 'Document', () => addPageAfter(pageInView()), 'blank page add break', 'newFile');
     add('Outline', 'View', () => toggleOutline(), 'headings navigation contents', 'list');
-    add('Show the tour', 'Help', () => startTour(true), 'guide tutorial help how start basics', 'sparkle');
+    add('Show the tour', 'Help', () => startTour(true), 'guide tutorial help how start basics', 'signpost');
     if (typeof openSourceLookup === 'function') {
       const target = sourceTarget();
       add('Add source', 'References', () => openSourceLookup(target), 'doi isbn link url website book article video cite citation reference lookup find', 'sources');
@@ -105,28 +105,64 @@ function cmdScore(item, words) {
   return score;
 }
 
+const CMD_ICON_SWAP = { sparkle: { View: 'gauge', Help: 'news' }, textIcon: { Help: 'keyboard' } };
+
+function cmdIcon(item) {
+  const swap = CMD_ICON_SWAP[item.icon];
+  return (swap && swap[item.group]) || item.icon;
+}
+
+function cmdRecent() {
+  try {
+    const list = JSON.parse(localStorage.getItem('studio.cmdRecent') || '[]');
+    return Array.isArray(list) ? list.filter((label) => typeof label === 'string').slice(0, 5) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function cmdRemember(item) {
+  const list = [item.label, ...cmdRecent().filter((label) => label !== item.label)].slice(0, 5);
+  localStorage.setItem('studio.cmdRecent', JSON.stringify(list));
+}
+
 function cmdFilter() {
   const words = CMD.input.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const recent = words.length ? [] : cmdRecent();
+  const rank = (item) => {
+    const at = recent.indexOf(item.label);
+    return at < 0 ? recent.length : at;
+  };
   const scored = CMD.items
-    .map((item, order) => ({ item, order, score: words.length ? cmdScore(item, words) : 0 }))
+    .map((item, order) => ({ item, order, score: words.length ? cmdScore(item, words) : rank(item) }))
     .filter((entry) => entry.score >= 0)
     .sort((a, b) => a.score - b.score || a.order - b.order);
   CMD.shown = scored.slice(0, 40).map((entry) => entry.item);
   CMD.index = 0;
+  const from = CMD.list.isConnected ? CMD.list.offsetHeight : 0;
   cmdDraw();
+  const to = CMD.list.offsetHeight;
+  if (from && to && Math.abs(from - to) > 1 && !motionCalm()) {
+    CMD.list.getAnimations().forEach((anim) => anim.cancel());
+    CMD.list.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 220, easing: MOTION_EASE });
+  }
 }
 
 function cmdDraw() {
   CMD.list.replaceChildren(
     ...CMD.shown.map((item, index) => h('button', {
       type: 'button',
-      class: `cmd-row${index === CMD.index ? ' on' : ''}`,
+      class: `cmd-row list-row${index === CMD.index ? ' on' : ''}`,
+      id: `cmdRow${index}`,
+      role: 'option',
+      tabindex: '-1',
+      'aria-selected': String(index === CMD.index),
       'data-i': index,
-      html: `<span class="cmd-icon">${icon(item.icon, 17)}</span><span class="cmd-label"></span><span class="cmd-group"></span>`,
+      html: `<span class="cmd-icon">${icon(cmdIcon(item), 16)}</span><span class="cmd-label"></span><span class="cmd-group"></span>`,
       onmousemove: () => {
         if (CMD.index !== index) {
           CMD.index = index;
-          cmdMark();
+          cmdMark(false);
         }
       },
       onclick: () => cmdRun(index),
@@ -137,17 +173,35 @@ function cmdDraw() {
     row.querySelector('.cmd-group').textContent = CMD.shown[index].group;
   });
   if (!CMD.shown.length) CMD.list.append(h('div', { class: 'cmd-empty', text: 'Nothing found' }));
+  CMD.input.setAttribute('aria-activedescendant', CMD.shown.length ? `cmdRow${CMD.index}` : '');
 }
 
-function cmdMark() {
-  CMD.list.querySelectorAll('.cmd-row').forEach((row, index) => row.classList.toggle('on', index === CMD.index));
+function cmdMark(reveal = true) {
+  CMD.list.querySelectorAll('.cmd-row').forEach((row, index) => {
+    row.classList.toggle('on', index === CMD.index);
+    row.setAttribute('aria-selected', String(index === CMD.index));
+  });
   const row = CMD.list.querySelector('.cmd-row.on');
-  if (row) row.scrollIntoView({ block: 'nearest' });
+  CMD.input.setAttribute('aria-activedescendant', row ? row.id : '');
+  if (!row || !reveal) return;
+  if (typeof feelReveal === 'function') feelReveal(row);
+  else row.scrollIntoView({ block: 'nearest' });
+}
+
+function cmdStep(key) {
+  const last = CMD.shown.length - 1;
+  if (last < 0) return;
+  if (key === 'ArrowDown') CMD.index = CMD.index >= last ? 0 : CMD.index + 1;
+  else if (key === 'ArrowUp') CMD.index = CMD.index <= 0 ? last : CMD.index - 1;
+  else if (key === 'Home') CMD.index = 0;
+  else if (key === 'End') CMD.index = last;
+  cmdMark();
 }
 
 function cmdRun(index) {
   const item = CMD.shown[index];
   if (!item) return;
+  cmdRemember(item);
   cmdClose();
   setTimeout(() => item.run(), 30);
 }
@@ -175,26 +229,22 @@ function cmdOpen() {
       cmdFilter();
     });
   }
-  CMD.input = h('input', { type: 'text', class: 'cmd-input', spellcheck: 'false', placeholder: 'Search actions, blocks and headings' });
-  CMD.list = h('div', { class: 'cmd-list' });
+  CMD.input = h('input', { type: 'text', class: 'cmd-input', spellcheck: 'false', autocomplete: 'off', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'cmdList', 'aria-label': 'Search actions', placeholder: 'Search actions, blocks and headings' });
+  CMD.list = h('div', { class: 'cmd-list', id: 'cmdList', role: 'listbox', 'aria-label': 'Actions' });
   CMD.root = h(
     'div',
     { class: 'cmd-back' },
-    h('div', { class: 'cmd-box' }, h('div', { class: 'cmd-head', html: icon('search', 18) }, CMD.input), CMD.list),
+    h('div', { class: 'cmd-box', role: 'dialog', 'aria-label': 'Search actions' }, h('div', { class: 'cmd-head', html: icon('search', 18) }, CMD.input), CMD.list),
   );
   CMD.root.addEventListener('mousedown', (event) => {
     if (event.target === CMD.root) cmdClose();
   });
   CMD.input.addEventListener('input', cmdFilter);
   CMD.input.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown') {
+    const moves = ['ArrowDown', 'ArrowUp'].includes(event.key) || (['Home', 'End'].includes(event.key) && event.ctrlKey);
+    if (moves || (['Home', 'End'].includes(event.key) && !CMD.input.value)) {
       event.preventDefault();
-      CMD.index = Math.min(CMD.shown.length - 1, CMD.index + 1);
-      cmdMark();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      CMD.index = Math.max(0, CMD.index - 1);
-      cmdMark();
+      cmdStep(event.key);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       cmdRun(CMD.index);

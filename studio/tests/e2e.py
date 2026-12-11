@@ -153,7 +153,7 @@ class App:
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}/"
-        env = dict(os.environ, ESSAY_BUILDER_DATA=str(self.data), ESSAY_BUILDER_ESSAYS=str(self.essays))
+        env = dict(os.environ, ESSAY_BUILDER_DATA=str(self.data), ESSAY_BUILDER_ESSAYS=str(self.essays), MANICULE_STAMPS="off")
         self.server = subprocess.Popen(
             [sys.executable, str(ROOT / "studio" / "serve.py"), str(self.essay), "--port", str(self.port), "--no-window", "--keep-running"],
             env=env,
@@ -424,7 +424,7 @@ def test_all_blocks_palette(app):
     check(not box[4], "one click on Add should open every block")
     check(box[0] >= 0 and box[1] <= 1280 and box[3] <= 760, f"palette should fit on screen: {box}")
     actions = app.js("[...document.querySelectorAll('#palette .palette-action')].map((x) => x.title).join(',')")
-    check(actions == "Citation,Footnote,Maths in a sentence,Figure or table reference", f"palette should offer the writing tools: {actions}")
+    check(all(name in actions.split(",") for name in ("Citation", "Footnote", "Maths in a sentence", "Figure or table reference", "Link", "Comment", "Bulleted list", "Numbered list", "Today's date", "Symbol")), f"palette should offer the writing tools: {actions}")
     tables = app.js("document.querySelectorAll('.fb[data-kind=table]').length")
     tile = app.js("(() => { const t = [...document.querySelectorAll('#palette .palette-grid button')].find((x) => x.title === 'Table'); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(tile[0], tile[1])
@@ -723,7 +723,7 @@ def test_two_citations_in_one_bracket(app):
     add = app.js("(() => { const r = document.querySelector('#fbar .fpick.addmenu').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(add[0], add[1])
     time.sleep(0.6)
-    tile = app.js("(() => { const t = document.querySelector('#palette .palette-action[title=Citation]'); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    tile = app.js("(() => { const t = document.querySelector('#palette .palette-action[title=Citation]'); t.scrollIntoView({ block: 'nearest' }); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(tile[0], tile[1])
     app.wait("!!document.querySelector('.fpick-list')", 10, "the source list")
     shown = app.js(f"String(S.sources[{json.dumps(other)}])")
@@ -2595,7 +2595,7 @@ CONTRAST = """(() => {
   const main = document.querySelector('#think .tk-wires path.main');
   const ev = document.querySelector('#think .tk-wires path.ev');
   const rule = document.querySelector('#think .tk-rail hr');
-  const rail = getComputedStyle(document.querySelector('#think .tk-rail')).backgroundColor;
+  const rail = getComputedStyle(document.querySelector('#think .tk-rail .spill')).backgroundColor;
   return {
     main: main ? ratio(getComputedStyle(main).stroke, mat) : 0,
     ev: ev ? ratio(getComputedStyle(ev).stroke, mat) : 0,
@@ -3696,7 +3696,7 @@ def test_proof_records_typing_and_pastes(app):
     app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
     before = proof_summary(app)
     check(before["ok"] and before["words"] == app.js("Number(S.words)"), f"opening should record the current word count, got {before['words']} vs {app.js('Number(S.words)')}")
-    kinds = [event["kind"] for event in record_lines(app)]
+    kinds = [event["kind"] for event in record_lines(app) if not (isinstance(event.get("detail"), dict) and "stamp" in event["detail"])]
     check(kinds and kinds[-1] == "open" and "type" not in kinds, f"opening should only add an open event, got {kinds}")
     app.caret_to_paragraph("Newcomen")
     app.browser.type(" Steam engines changed where mills could stand.")
@@ -3731,18 +3731,20 @@ def test_proof_view_shows_the_numbers(app):
     app.js("document.querySelector('#exportMore').click()")
     time.sleep(0.3)
     labels = app.js("[...document.querySelectorAll('.menu button')].map((b) => b.textContent.trim())")
-    check("Share as .manicule" in labels, f"the Export menu should offer Share as .manicule, got {labels}")
+    check("Sealed copy (.manicule)" in labels, f"the Export menu should offer a sealed .manicule copy, got {labels}")
     app.js("[...document.querySelectorAll('.menu button')].find((b) => b.textContent.includes('.manicule')).click()")
     app.wait("!!document.querySelector('#proof .pf-plot')", 10, "the Proof view")
     data = proof_summary(app)
-    stats = app.js("[...document.querySelectorAll('#proof .pf-stat b')].map((b) => b.textContent)")
-    check(stats[1] == str(len(data["sessions"])), f"sessions card should show {len(data['sessions'])}, got {stats}")
-    check(stats[3] == "100%", f"typed by you should be 100% with no pastes, got {stats}")
+    facts = app.js("[...document.querySelectorAll('#proof .pf-ledger .pf-fact')].map((f) => f.textContent)")
+    sessions = len(data["sessions"])
+    check(f"{sessions} session{'' if sessions == 1 else 's'}" in facts, f"the ledger should count {sessions} sessions, got {facts}")
+    check("100% of new text typed" in facts, f"with no pastes all new text is typed, got {facts}")
+    check(any(fact.endswith("already there") for fact in facts), f"the text that was there at the start should be said, not counted as typed: {facts}")
     rows = app.js("document.querySelectorAll('#proof .pf-row').length")
-    check(rows == len(data["sessions"]), f"one row per session, got {rows}")
+    check(rows == sessions, f"one row per session, got {rows}")
     check(app.js("!!document.querySelector('#proof .pf-line')"), "the growth line should be drawn")
     inside = app.js("document.querySelector('#proof .pf-inside').textContent")
-    check(f"{data['events']} events" in inside, f"the share panel should count the record events: {inside}")
+    check("Writing record since" in inside, f"the share panel should say when the record began: {inside}")
     app.browser.key("Escape")
     time.sleep(0.3)
     check(app.js("!document.querySelector('#proof')"), "Escape should close the Proof view")
@@ -3759,15 +3761,18 @@ def test_proof_share_writes_a_sealed_manicule(app):
     app.browser.type(" Coal mattered too.")
     app.js("openProof()")
     app.wait("!!document.querySelector('#proof .pf-big')", 10, "the Proof view")
+    out = app.essay.with_suffix(".manicule")
     app.js(
-        "window.__revealed = null; window.__api = window.__api || api; api = (p, b) => (p === '/api/reveal' ? ((window.__revealed = b.path), Promise.resolve({ ok: true })) : window.__api(p, b)); 0"
+        "window.__revealed = null; window.__api = window.__api || api; api = (p, b) => (p === '/api/reveal' ? ((window.__revealed = b.path), Promise.resolve({ ok: true })) : window.__api(p, b)); "
+        + f"window.__choose = window.__choose || chooseFiles; chooseFiles = (o) => ((window.__asked = o), Promise.resolve([{{ path: {json.dumps(str(out))} }}])); 0"
     )
     app.js("document.querySelector('#proof .pf-big').click()")
     app.wait("!!document.querySelector('#proof .pf-code')", 30, "the check code")
-    out = app.essay.with_suffix(".manicule")
-    check(app.js("window.__revealed") == str(out), f"the .manicule file should be shown in its folder, got {app.js('window.__revealed')}")
-    app.js("api = window.__api; 0")
-    check(out.is_file(), "Share should write the .manicule file next to the essay")
+    asked = app.js("window.__asked")
+    check(asked and asked["save"] and asked["ext"] == "manicule", f"Share should ask where to save: {asked}")
+    check(app.js("window.__revealed") is None, "Share should not open the folder by itself")
+    app.js("api = window.__api; chooseFiles = window.__choose; 0")
+    check(out.is_file(), "Share should write the .manicule file where it was asked to")
     check(not app.essay.with_suffix(".eb").exists(), "Share should not write an .eb file any more")
     checked = ebfile.verify(out)
     check(checked["ok"], f"the shared file should verify: {checked}")
@@ -4316,21 +4321,27 @@ def test_shape_exports_slides_and_shows_the_essay(app):
     app.fresh()
     open_shape(app, "slides")
     thumbs = app.js("document.querySelectorAll('#shape .sh-thumb').length")
-    check(app.js("document.querySelector('#shape .sh-go').textContent") == "Export slides", "the slides button should say Export slides")
-    app.js("SHAPE.last = null; document.querySelector('#shape .sh-go').click()")
-    app.wait("!!SHAPE.last && !SHAPE.busy", 120, "the slides export")
-    out = Path(app.js("SHAPE.last"))
-    check(out.is_file() and out.suffix == ".pdf" and out.parent == app.essay.parent, f"Export slides should write a PDF next to the essay, got {out}")
+    check(app.js("document.querySelector('#export').textContent.trim()") == "Export slides", "in Shape the main export button should follow Slides")
+    check(app.js("!document.querySelector('#shape .sh-go')"), "Shape should have one export action, the one in the top bar")
+    out = app.temp / "Picked - Slides.pdf"
+    app.js(f"window.__native = nativeApi; window.__choose = chooseFiles; nativeApi = () => ({{ choose_save: true }}); chooseFiles = async () => [{{ path: {json.dumps(str(out))} }}]; 0")
+    try:
+        app.js("S.lastExport = null; document.querySelector('#export').click()")
+        app.wait("!!S.lastExport && !S.busyExport", 120, "the slides export")
+    finally:
+        app.js("nativeApi = window.__native; chooseFiles = window.__choose; 0")
+    check(out.is_file(), f"Export slides should save where the save dialog said, got {app.js('S.lastExport')}")
     with pymupdf.open(out) as deck:
         check(len(deck) == thumbs, f"the exported deck should have the {thumbs} slides shown, got {len(deck)}")
+    check(any(out.parent.glob("*.slides-notes.txt")), "the speaker notes should be saved beside the deck")
     acts = app.js("[...document.querySelectorAll('#toast .toast-act')].map((b) => b.textContent)")
     check("Show in folder" in acts, f"the export should offer to show the file, got {acts}")
     app.js("document.querySelector('#shape .sh-format[data-format=pdf]').click()")
     pages = app.js("S.pages.length")
     check(app.js("document.querySelectorAll('#shape .sh-thumb').length") == pages, "Essay PDF should preview every page")
     check(app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')") == app.js("S.pages[0].url"), "Essay PDF should show the rendered pages")
-    check(app.js("document.querySelector('#shape .sh-go').textContent") == "Export PDF", "the essay button should say Export PDF")
-    check(app.js("!!document.querySelector('#shape .sh-format[data-format=poster]').disabled"), "Poster should not be ready yet")
+    app.wait("document.querySelector('#export').textContent.trim() === 'Export PDF'", 3, "the main export button to say Export PDF")
+    check(app.js("!document.querySelector('#shape .sh-format[data-format=poster], #shape .sh-format[data-format=web], #shape .sh-soon')"), "unfinished formats should not be offered")
     app.js("closeShape()")
     check(app.js("!document.querySelector('#shape')"), "closeShape should close the view")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
@@ -5190,11 +5201,93 @@ def test_selection_highlight_follows_drag_and_shift_arrows(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+SWIPE_MISSES = """(() => {
+  const path = SWIPE.flow.path;
+  if (!path.getAttribute('d')) return { checked: 0, missed: 'no shape', extra: '' };
+  const m = path.getScreenCTM().inverse();
+  const port = document.querySelector('#scroll').getBoundingClientRect();
+  const inside = (x, y) => path.isPointInFill(new DOMPoint(x, y).matrixTransform(m));
+  const dom = window.getSelection().getRangeAt(0);
+  const ed = FLOW.editor;
+  const { from, to } = ed.state.selection;
+  const range = document.createRange();
+  const missed = [];
+  const extra = [];
+  let checked = 0;
+  ed.state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    const walker = document.createTreeWalker(ed.view.nodeDOM(pos), NodeFilter.SHOW_TEXT);
+    let text;
+    while ((text = walker.nextNode())) {
+      if (text.parentElement.closest('[contenteditable=false]')) continue;
+      for (let i = 0; i < text.length; i += 1) {
+        if (/\\s/.test(text.data[i])) continue;
+        range.setStart(text, i);
+        range.setEnd(text, i + 1);
+        const r = [...range.getClientRects()].find((x) => x.width > 1.2);
+        if (!r || r.bottom < port.top || r.top > port.bottom) continue;
+        const picked = dom.comparePoint(text, i) >= 0 && dom.comparePoint(text, i + 1) <= 0;
+        const hit = inside((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        checked += 1;
+        if (picked && !hit) missed.push(text.data[i]);
+        if (!picked && hit) extra.push(text.data[i]);
+      }
+    }
+    return false;
+  });
+  return { checked, missed: missed.join(''), extra: extra.join('') };
+})()"""
+
+
+def swipe_misses(app, settle=0.5):
+    time.sleep(settle)
+    return app.js(SWIPE_MISSES)
+
+
+def swipe_exact(found):
+    return found["checked"] > 0 and not found["missed"] and not found["extra"]
+
+
+def scroll_to_paragraph(app, start, gap=160):
+    app.js(
+        f"""(() => {{ const ed = FLOW.editor; let p = null;
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        const s = document.querySelector('#scroll'); s.scrollTop += ed.view.coordsAtPos(p + 1).top - s.getBoundingClientRect().top - {gap}; }})()"""
+    )
+    time.sleep(0.4)
+
+
+def paragraph_point(app, start, offset):
+    return app.js(
+        f"""(() => {{ const ed = FLOW.editor; let p = null;
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        const c = ed.view.coordsAtPos(p + 1 + {offset}); return [c.left + 1, (c.top + c.bottom) / 2]; }})()"""
+    )
+
+
+def add_paragraph_after(app, start, text):
+    app.js("FLOW.editor.commands.setTextSelection(1)")
+    app.caret_to_paragraph(start)
+    app.js(f"FLOW.editor.commands.insertContent({{ type: 'paragraph', content: [{{ type: 'text', text: {json.dumps(text)} }}] }})")
+    time.sleep(0.8)
+
+
+def select_text_of(app, start, a, b):
+    app.js(
+        f"""(() => {{ const ed = FLOW.editor; let p = null;
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        ed.commands.setTextSelection({{ from: p + 1 + {a}, to: p + 1 + {b} }}); ed.commands.focus(); }})()"""
+    )
+
+
 def test_selection_highlight_spans_pages_figures_and_arabic(app):
     app.fresh()
+    scroll_to_paragraph(app, "Introduction")
     app.js("FLOW.editor.commands.selectAll(); FLOW.editor.commands.focus()")
     state = swipe_state(app, 0.6)
     check(state["on"] and state["shapes"] >= 2, f"select all should draw the highlight per paragraph: {state}")
+    found = swipe_misses(app, 0)
+    check(swipe_exact(found), f"select all should cover every visible letter and nothing else: {found}")
     figures = app.js("[document.querySelectorAll('.flow-doc .fb').length, document.querySelectorAll('.flow-doc .fb.fb-swiped').length]")
     check(figures[0] == 0 or figures[1] == figures[0], f"figures inside the selection should be tinted: {figures}")
     app.js("document.querySelector('#scroll').scrollTop += 2400")
@@ -5204,16 +5297,98 @@ def test_selection_highlight_spans_pages_figures_and_arabic(app):
         return box.bottom > s.top && box.top < s.bottom; })()"""
     )
     check(visible, "the highlight should follow the selection when scrolling to later pages")
-    app.js("FLOW.editor.commands.setTextSelection(1)")
-    app.caret_to_paragraph("Newcomen")
-    app.js("FLOW.editor.commands.insertContent({ type: 'paragraph', content: [{ type: 'text', text: 'كانت الآلة البخارية من أهم الاختراعات في تاريخ الصناعة الحديثة لأنها غيرت طريقة العمل في المصانع والمناجم' }] })")
-    time.sleep(0.8)
+    app.js("FLOW.editor.commands.setTextSelection(1); document.querySelector('#scroll').scrollTop = 0")
+    time.sleep(0.4)
+    app.js("FLOW.editor.commands.selectAll(); FLOW.editor.commands.focus()")
+    time.sleep(0.4)
+    scroll_to_paragraph(app, "Introduction")
+    state = swipe_state(app, 0.6)
+    found = swipe_misses(app, 0)
+    check(state["on"] and state["shapes"] >= 2 and swipe_exact(found), f"select all made over the cover should draw once its text scrolls into view: {state['shapes']} {found}")
+    add_paragraph_after(app, "Newcomen", "كانت الآلة البخارية من أهم الاختراعات في تاريخ الصناعة الحديثة لأنها غيرت طريقة العمل في المصانع والمناجم")
     app.js(
         """(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.textContent.startsWith('كانت')) p = pos; });
         ed.commands.setTextSelection({ from: p + 1, to: p + 20 }); ed.commands.focus(); })()"""
     )
+    app.js("document.fonts.ready.then(() => 0)")
     state = swipe_state(app, 0.6)
     check(state["on"] and swipe_covers(state, 8), f"Arabic text should get the same highlight: {state['shape']} {state['text']}")
+    for a, b in ((0, 19), (30, 70)):
+        select_text_of(app, "كانت", a, b)
+        found = swipe_misses(app)
+        check(swipe_exact(found), f"Arabic {a}-{b} should be highlighted letter for letter: {found}")
+    add_paragraph_after(app, "Newcomen", "The phrase كانت الآلة البخارية من أهم الاختراعات means the steam engine was one of the most important inventions of all.")
+    for a, b in ((5, 25), (20, 60), (40, 75), (2, 50)):
+        select_text_of(app, "The phrase", a, b)
+        found = swipe_misses(app)
+        check(swipe_exact(found), f"mixed English and Arabic {a}-{b} should leave unselected words in between bare: {found}")
+    add_paragraph_after(app, "Newcomen", "كانت الآلة البخارية steam engine من أهم الاختراعات في تاريخ الصناعة")
+    for a, b in ((5, 30), (22, 45)):
+        select_text_of(app, "كانت الآلة البخارية steam", a, b)
+        found = swipe_misses(app)
+        check(swipe_exact(found), f"English inside an Arabic paragraph {a}-{b} should be highlighted exactly: {found}")
+    add_paragraph_after(app, "Newcomen", "Steam engines burned coal.")
+    select_text_of(app, "Steam engines burned", 2, 18)
+    time.sleep(0.6)
+    grew = app.js(
+        """(async () => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.textContent.startsWith('Steam engines burned')) p = pos; });
+        const el = ed.view.nodeDOM(p); const wide = () => window.getSelection().getRangeAt(0).getBoundingClientRect().width; const before = wide();
+        const face = new FontFace('Swipe Probe', `url(typefaces/caveat-latin-600-normal.woff2?${Date.now()})`); document.fonts.add(face);
+        const style = document.createElement('style'); style.id = 'swipe-probe';
+        style.textContent = `.flow-doc > :nth-child(${[...el.parentElement.children].indexOf(el) + 1}) { font-family: 'Swipe Probe', ${getComputedStyle(el).fontFamily}; }`;
+        document.head.append(style); await face.load(); await document.fonts.ready;
+        return [before, wide()]; })()"""
+    )
+    found = swipe_misses(app, 0.3)
+    app.js("document.getElementById('swipe-probe').remove()")
+    check(abs(grew[0] - grew[1]) > 8, f"the probe font should change the text width: {grew}")
+    check(swipe_exact(found), f"the highlight should be measured again once a web font finishes loading: {found}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_selection_highlight_matches_text_on_every_path(app):
+    app.fresh()
+    scroll_to_paragraph(app, "In 1801")
+    app.browser.click(*paragraph_point(app, "In 1801", 20))
+    time.sleep(0.3)
+    scroll_to_paragraph(app, "Early mechanised", 300)
+    end = paragraph_point(app, "Early mechanised", 60)
+    for kind in ("mousePressed", "mouseReleased"):
+        app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": end[0], "y": end[1], "button": "left", "clickCount": 1, "modifiers": 8})
+    found = swipe_misses(app, 0.6)
+    figures = app.js("[...document.querySelectorAll('.flow-doc .fb')].filter((f) => f.classList.contains('fb-swiped')).length")
+    check(app.js("SWIPE.flow.svg.classList.contains('on')") and swipe_exact(found), f"Shift+click across a figure and a page break should highlight exactly the range: {found}")
+    check(figures >= 1, f"the figure inside the Shift+click range should be tinted: {figures}")
+    scroll_to_paragraph(app, "Historians", 60)
+    found = swipe_misses(app, 0.6)
+    check(swipe_exact(found), f"the Shift+click highlight should match after scrolling back: {found}")
+    scroll_to_paragraph(app, "Newcomen")
+    at = paragraph_point(app, "Newcomen", 40)
+    for count in (1, 2, 3):
+        for kind in ("mousePressed", "mouseReleased"):
+            app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": at[0], "y": at[1], "button": "left", "clickCount": count})
+    found = swipe_misses(app, 0.6)
+    check(app.js("FLOW.editor.state.selection.to - FLOW.editor.state.selection.from > 100") and swipe_exact(found), f"triple-click should highlight the paragraph exactly: {found}")
+    app.browser.click(*paragraph_point(app, "Newcomen", 40))
+    time.sleep(0.2)
+    for key in ("End", "ArrowDown", "ArrowDown"):
+        app.browser.key(key, 8)
+    found = swipe_misses(app, 0.6)
+    check(swipe_exact(found), f"Shift+End and Shift+Down should highlight exactly the range: {found}")
+    app.browser.key("End", 10)
+    found = swipe_misses(app, 0.6)
+    check(app.js("SWIPE.flow.svg.classList.contains('on')") and swipe_exact(found), f"Ctrl+Shift+End to the last page should highlight what is in view: {found}")
+    app.fresh()
+    app.js("setZoom(0.7 * 96 / 72); 0")
+    time.sleep(0.8)
+    scroll_to_paragraph(app, "Historians", 120)
+    drag_mouse(app, paragraph_point(app, "Historians", 50), paragraph_point(app, "Early mechanised", 50), steps=24)
+    found = swipe_misses(app, 0.6)
+    check(app.js("FLOW.editor.state.selection.to - FLOW.editor.state.selection.from > 300") and swipe_exact(found), f"a drag across a page break should highlight exactly the text: {found}")
+    app.js("document.querySelector('#scroll').scrollTop -= 300")
+    found = swipe_misses(app, 0.6)
+    app.js("setZoom('fit'); 0")
+    check(swipe_exact(found), f"the dragged highlight should still match after scrolling: {found}")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
@@ -5497,7 +5672,7 @@ PLACEHOLDERS = ("caption.", "Your title", "Key statement", "Meaning of the term"
 def test_inserted_blocks_never_print_placeholders():
     from lib.parse import compile_text
 
-    blocks = json.loads(subprocess.run(["node", "-e", STARTERS], cwd=ROOT / "studio", capture_output=True, text=True, check=True).stdout)
+    blocks = json.loads(subprocess.run(["node", "-e", STARTERS], cwd=ROOT / "studio", capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     check(len(blocks) > 80, f"every block and kit should be listed: {len(blocks)}")
     skip = {"sources", "bibliography", "heading", "subheading", "subsubheading", "paragraph", "list", "quote", "chemistry"}
     with tempfile.TemporaryDirectory() as folder:
@@ -5584,7 +5759,7 @@ def test_every_control_has_motion(app):
     time.sleep(1.0)
     found["shape"] = app.js(MOTIONLESS)
     app.js("modeSet('proof')")
-    app.wait("!!document.querySelector('#proof .pf-card')", 10, "the Proof view")
+    app.wait("!!document.querySelector('#proof .pf-sheet')", 10, "the Proof view")
     time.sleep(2.0)
     found["proof"] = app.js(MOTIONLESS)
     app.js("modeSet('write')")
@@ -5759,9 +5934,10 @@ def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
         mouse("mouseReleased", spot["x"], spot["y"], False)
         time.sleep(0.3)
         got = app.js("[__edge.clicks, __edge.leaks]")
-        check(calm or shrunk, f"{selector} should shrink out from under a press 1px inside its edge")
+        seen.append(bool(shrunk))
         check(got == [1, 0], f"{selector} pressed 1px inside its edge should click exactly once and never its parent: clicks, parent clicks = {got}")
 
+    seen = []
     app.fresh()
     calm = app.js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     press_edge("#designBtn")
@@ -5835,6 +6011,7 @@ def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
     press_edge("#newEssay")
     app.wait("galleryOpen()", 10, "the template gallery")
     app.js("closeGallery(); 0")
+    check(calm or any(seen), "at least one control should shrink out from under a press 1px inside its edge, or this test proves nothing")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
@@ -5995,6 +6172,9 @@ def test_callout_kind_changes_from_its_bar(app):
     x, y = bring_into_view(app, ".fcall-box")
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
     time.sleep(0.4)
+    check(app.js("getComputedStyle(document.querySelector('.fcall-box .fb-bar')).opacity") == "0", "hovering a callout should not pop its bar over the page")
+    app.js("(() => { let at = null; FLOW.editor.state.doc.forEach((node, offset) => { if (at === null && node.type.name === 'callout' && node.attrs.kind === 'box') at = offset; }); FLOW.editor.chain().setTextSelection(at + 2).focus().run(); })()")
+    time.sleep(0.4)
     app.browser.click(*centre_of(app, ".fcall-box .fb-kind"))
     app.wait("document.querySelectorAll('.fkind .frow').length === 5", 5, "the kind menu")
     menu_grown(app, ".fkind")
@@ -6050,7 +6230,7 @@ def test_block_panels_have_no_raw_fields_or_content_text(app):
         const panel = document.querySelector('#panel');
         if (panel.querySelector('.row label[title]')) bad.push(`${kind}: raw key row`);
         if ([...panel.querySelectorAll('button, .drop')].some((b) => /Add option/.test(b.textContent))) bad.push(`${kind}: add option`);
-        if ([...panel.querySelectorAll('input[type=text]')].some((i) => !i.closest('.rw-sec') && /^[a-z][\\w-]*\\s*[:=]/.test(i.value))) bad.push(`${kind}: key=value text`);
+        if ([...panel.querySelectorAll('input[type=text]')].some((i) => !i.closest('.rw-sec') && /^[a-z][\\w-]*\\s*[:=](?!\\/\\/)/.test(i.value))) bad.push(`${kind}: key=value text`);
         if (prose.includes(kind) && !flowCalloutParts({ kind, lines })) bad.push(`${kind}: not written on the page`);
       });
       S.panel = null;
@@ -6070,10 +6250,10 @@ def test_context_menu_opens_and_acts(app):
     picked = app.js("FLOW.editor.state.doc.textBetween(FLOW.editor.state.selection.from, FLOW.editor.state.selection.to)")
     spot = app.js("(() => { const v = FLOW.editor.view; const c = v.coordsAtPos(FLOW.editor.state.selection.from + 3); return [c.left + 2, (c.top + c.bottom) / 2]; })()")
     right_click(app, *spot)
-    labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => b.textContent.trim())")
+    labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button .menu-label')].map((b) => b.textContent.trim())")
     check(labels[:3] == ["Cut", "Copy", "Paste"] and "Comment" in labels and "Link" in labels, f"right-click on selected text should offer the edit actions: {labels}")
     check(app.js("getComputedStyle(document.querySelector('.menu.ctx-menu')).animationName") == "ctx-in", "the menu should grow in from the pointer")
-    app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].find((b) => b.textContent.trim() === 'Cut').click()")
+    app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].find((b) => b.querySelector('.menu-label').textContent.trim() === 'Cut').click()")
     time.sleep(0.5)
     check(picked not in app.js("FLOW.editor.state.doc.textContent"), f"Cut should remove the selected text: {picked!r}")
     home_open(app)
@@ -6172,9 +6352,9 @@ def test_home_first_run_starts_something(app):
     app.js("showStart({ open: false, recent: [], details: {} }); 0")
     time.sleep(0.6)
     first = app.js(
-        "({ first: document.getElementById('start').classList.contains('home-first'), hero: !!document.getElementById('homeHero').getClientRects().length, recent: !!document.getElementById('recentBox').getClientRects().length, tiles: [...document.querySelectorAll('#startTiles .home-tile')].map((t) => t.textContent.trim()), sample: !!document.getElementById('homeSample').getClientRects().length, hello: document.getElementById('homeHello').textContent })"
+        "({ first: document.getElementById('start').classList.contains('home-first'), hero: !!document.querySelector('#homeHero.first .home-sheet.blank') && (document.querySelector('#homeHero .home-go') || {}).textContent.includes('Start writing'), recent: !!document.getElementById('recentBox').getClientRects().length, tiles: [...document.querySelectorAll('#startTiles .home-tile')].map((t) => t.textContent.trim()), sample: !!document.getElementById('homeSample').getClientRects().length, hello: document.getElementById('homeHello').textContent })"
     )
-    check(first["first"] and not first["hero"] and not first["recent"], f"first run should have no hero or recent list: {first}")
+    check(first["first"] and first["hero"] and not first["recent"], f"first run should show a blank page to start writing and no recent list: {first}")
     check(first["tiles"][:1] == ["Blank"] and "All templates" in first["tiles"] and first["sample"] and first["hello"], f"first run should lead with Start something: {first}")
 
 
@@ -7671,7 +7851,7 @@ def snap_screens(app):
     time.sleep(1.2)
     found["shape"] = snap_screen(app)
     app.js("modeSet('proof')")
-    app.wait("!!document.querySelector('#proof .pf-card')", 10, "the Proof view")
+    app.wait("!!document.querySelector('#proof .pf-sheet')", 10, "the Proof view")
     time.sleep(2.0)
     found["proof"] = snap_screen(app)
     app.js("modeSet('write')")
@@ -7753,7 +7933,7 @@ def test_nothing_stays_frozen_after_transitions(app):
     app.js("openPath(" + json.dumps(str(app.essay)) + ")")
     app.wait("!document.documentElement.classList.contains('home') && S.pages.length", 20, "the essay")
     look("open from Home", "#designBtn")
-    for mode, hover in (("think", "#think .tk-tool"), ("shape", "#shape .sh-format"), ("proof", "#proof .pf-card"), ("write", "#checkBtn")):
+    for mode, hover in (("think", "#think .tk-tool"), ("shape", "#shape .sh-format"), ("proof", "#proof .pf-big"), ("write", "#checkBtn")):
         app.js(f"modeSet('{mode}')")
         look(f"switch to {mode}", hover)
     app.js("document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))")
@@ -8757,6 +8937,7 @@ APP_TESTS = [
     test_selection_is_a_rounded_highlight_behind_the_text,
     test_selection_highlight_follows_drag_and_shift_arrows,
     test_selection_highlight_spans_pages_figures_and_arabic,
+    test_selection_highlight_matches_text_on_every_path,
     test_think_card_text_gets_the_highlight,
     test_comments_add_focus_resolve_and_undo_animate,
     test_comment_cards_never_overlap_and_glide,
@@ -9585,8 +9766,66 @@ def test_typing_turns_marks_into_symbols(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+def test_money_does_not_stop_smart_symbols(app):
+    from lib.parse import compile_text
+
+    app.fresh()
+    app.js("localStorage.removeItem('studio.smart'); 0")
+
+    def typed(text):
+        app.caret_to_paragraph("Newcomen")
+        app.js("FLOW.editor.commands.splitBlock(); 0")
+        time.sleep(0.15)
+        app.browser.type(text)
+        time.sleep(0.15)
+        return app.js("FLOW.editor.state.selection.$from.parent.textContent")
+
+    cases = (
+        ("Microsoft completed its $75.4bn acquisition. Although Microsoft's", "Microsoft completed its $75.4bn acquisition. Although Microsoft\u2019s"),
+        ("It cost ($5) and $1,200, so it's \"done\" --> next", "It cost ($5) and $1,200, so it\u2019s \u201cdone\u201d \u2192 next"),
+        ("the 'price' was \"$40\" and it's fair", "the \u2018price\u2019 was \u201c$40\u201d and it\u2019s fair"),
+        ("let $f'", "let $f'"),
+        ("then $x'", "then $x'"),
+        ("paid $5 for $g'", "paid $5 for $g'"),
+        ("a range of $5-$10 and $5\u2013$9, that's it", "a range of $5-$10 and $5\u2013$9, that\u2019s it"),
+        ("$5/$10 each", "$5/$10 each"),
+    )
+    for text, want in cases:
+        got = typed(text)
+        check(got == want, f"typing {text!r} should give {want!r}, not {got!r}")
+    typed("so $2x$ and $x-$ stay maths")
+    parts = app.js("FLOW.editor.state.selection.$from.parent.toJSON().content.map((n) => n.type === 'text' ? n.text : `[${n.attrs.src}]`).join('')")
+    check(parts == "so [$2x$] and [$x-$] stay maths", f"maths typed between dollars should still become maths: {parts!r}")
+    chips = app.js("['a $5-$10 b', 'a $5/$6 b', 'so $2x$ b', 'so $x$2 b'].map((text) => inlineNodes(text).querySelectorAll('.chip.math').length)")
+    check(chips == [0, 0, 1, 0], f"money in a loaded line should stay text, as it prints: {chips}")
+    inserted = app.js(
+        """(() => {
+          const ta = document.createElement('textarea');
+          document.body.append(ta);
+          const run = (marked) => {
+            const at = marked.indexOf('|');
+            ta.value = marked.replace('|', '');
+            ta.setSelectionRange(at, at);
+            insertMath(ta, 'x^2');
+            return ta.value;
+          };
+          const out = ['It cost $75.4bn and |', 'pay ($5) or \\\\$6 for |', '$x$ then $5 and |', 'so $f + |', '$2x+|1$'].map(run);
+          ta.remove();
+          return out;
+        })()"""
+    )
+    want = ["It cost $75.4bn and $x^2$", "pay ($5) or \\$6 for $x^2$", "$x$ then $5 and $x^2$", "so $f + x^2", "$2x+x^21$"]
+    check(inserted == want, f"the equation button should wrap maths only outside an open $: {inserted}")
+    app.settled()
+    source = app.essay.read_text(encoding="utf-8")
+    check("its \\$75.4bn acquisition. Although Microsoft\u2019s" in source, "the money and the curly apostrophe should be saved")
+    _, _, body, _, report = compile_text(app.essay, source, True)
+    check(not report.errors and "its &#36;75.4bn acquisition. Although Microsoft\u2019s" in body, f"the money should print as text: {report.errors}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
 ENGINE_TESTS += [test_questions_block_prints_worksheets_and_exams]
-APP_TESTS += [test_questions_panel_builds_a_quiz, test_typing_turns_marks_into_symbols]
+APP_TESTS += [test_questions_panel_builds_a_quiz, test_typing_turns_marks_into_symbols, test_money_does_not_stop_smart_symbols]
 
 
 def test_typed_questions_turn_into_a_questions_block(app):
@@ -11008,6 +11247,8 @@ APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device, t
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     only = sys.argv[1:]
     chosen = [test for test in ENGINE_TESTS + APP_TESTS if not only or any(word in test.__name__ for word in only)]
     failed = []

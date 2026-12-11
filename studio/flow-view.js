@@ -106,8 +106,9 @@ function flowRemember() {
       y = null;
     }
     const all = flowWhereAll();
+    const paper = (all[S.path] || {}).paper;
     delete all[S.path];
-    all[S.path] = { pos, y, top: scroll.scrollTop, tab: TABS.index, peek: flowPeekAt(pos) };
+    all[S.path] = { pos, y, top: scroll.scrollTop, tab: TABS.index, peek: flowPeekAt(pos), paper };
     const keys = Object.keys(all);
     keys.slice(0, Math.max(0, keys.length - 40)).forEach((key) => delete all[key]);
     localStorage.setItem('studio.where', JSON.stringify(all));
@@ -610,15 +611,16 @@ function flowHook() {
     const items = baseItems();
     const open = Boolean(S.name) && !document.documentElement.classList.contains('home');
     const add = (label, group, run, words, iconName) => items.unshift({ label, group, run, words: `${label} ${group} ${words}`.toLowerCase(), icon: iconName });
-    add('Keyboard shortcuts', 'Help', flowShortcuts, 'keys hotkeys help', 'textIcon');
-    if (typeof whatsNew === 'function') add("What's new", 'Help', () => whatsNew(true), 'update version release changes', 'sparkle');
+    add('Keyboard shortcuts', 'Help', flowShortcuts, 'keys hotkeys help', 'keyboard');
+    if (typeof whatsNew === 'function') add("What's new", 'Help', () => whatsNew(true), 'update version release changes', 'news');
     if (typeof helpOpen === 'function') add('Help', 'Help', helpOpen, 'questions faq how support guide f1', 'info');
     if (open && typeof saveAsTemplate === 'function') add('Save as template', 'Document', saveAsTemplate, 'reuse my own starter layout', 'copy');
     if (open) {
       add('Find and replace', 'Edit', () => flowFindOpen(true), 'search replace swap ctrl h', 'search');
       add('Focus mode', 'View', () => flowFocusMode(), 'zen distraction free typewriter', 'eye');
-      add(`Effects: ${{ auto: 'Auto', full: 'Full', lite: 'Light' }[tierPick()]}`, 'View', () => tierCycle(), 'performance speed slow fast device laptop light lite full blur lag smooth battery', 'sparkle');
+      add(`Effects: ${{ auto: 'Auto', full: 'Full', lite: 'Light' }[tierPick()]}`, 'View', () => tierCycle(), 'performance speed slow fast device laptop light lite full blur lag smooth battery', 'gauge');
       if (typeof quizCanConvert === 'function' && quizCanConvert()) add('Turn selection into questions', 'Edit', () => quizFromSelection(), 'quiz worksheet convert mcq multiple choice exam answers', 'quiz');
+      if (typeof spellOn === 'function' && spellOn()) add(`Spelling: ${{ auto: 'Automatic', 'en-GB': 'British', 'en-US': 'American' }[spellMode()]}`, 'Edit', () => spellPick({ auto: 'en-GB', 'en-GB': 'en-US', 'en-US': 'auto' }[spellMode()]), 'spell check british american english uk us dictionary language', 'check');
       add(flowSmartOn() ? 'Turn off smart symbols' : 'Turn on smart symbols', 'Edit', () => flowSmartToggle(), 'auto correct substitution arrows dashes quotes fractions typography typing', 'textIcon');
       add(FLOW.on ? 'Print preview' : 'Back to writing', 'View', () => flowShow(!FLOW.on), 'pages view layout exact pdf image', 'page');
     }
@@ -686,7 +688,28 @@ function flowLeaveBlock(uid, dir) {
   }
   view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
   view.focus();
+  flowCaretStays();
   return true;
+}
+
+function flowCaretStays(tries = 4) {
+  const scroll = document.getElementById('scroll');
+  const at = FLOW.editor.state.selection.from;
+  const settle = (left) => {
+    if (!FLOW.editor || !FLOW.on || FLOW.editor.state.selection.from !== at) return;
+    let spot = null;
+    try {
+      spot = FLOW.editor.view.coordsAtPos(at);
+    } catch (error) {
+      return;
+    }
+    const box = scroll.getBoundingClientRect();
+    const pad = 96;
+    if (spot.top < box.top + pad) glideScroll(scroll, scroll.scrollTop + spot.top - box.top - pad);
+    else if (spot.bottom > box.bottom - pad) glideScroll(scroll, scroll.scrollTop + spot.bottom - box.bottom + pad);
+    if (left > 0) setTimeout(() => settle(left - 1), 240);
+  };
+  setTimeout(() => settle(tries), 140);
 }
 
 document.addEventListener('beforeinput', (event) => {

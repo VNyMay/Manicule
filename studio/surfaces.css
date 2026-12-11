@@ -387,7 +387,6 @@ html.bar-out :is(#statusPill, #dock) {
 
 .stat-tile,
 .stat-chip,
-.news-item,
 .hv-chip {
   transition:
     box-shadow 260ms var(--ease-out),
@@ -396,7 +395,6 @@ html.bar-out :is(#statusPill, #dock) {
 
 .stat-tile:hover,
 .stat-chip:hover,
-.news-item:hover,
 .hv-chip:hover {
   box-shadow:
     inset 0 0 0 1px rgb(var(--shadow) / 0.05),
@@ -417,7 +415,7 @@ html.bar-out :is(#statusPill, #dock) {
 
 @keyframes glide-pulse {
   30% {
-    filter: drop-shadow(0 0 1px rgb(var(--accent-rgb) / 0.55)) drop-shadow(0 0 14px rgb(var(--accent-rgb) / 0.35));
+    background-color: rgb(var(--accent-rgb) / 0.14);
   }
 }
 
@@ -489,29 +487,20 @@ html.bar-out :is(#statusPill, #dock) {
   margin: 0 0 2px 9px;
 }
 
-.split > #export,
-.split > #exportMore,
 #newEssay,
 #openEssay,
-#dock .round,
 #dock .drop,
 #statusbar .drop.zoom,
 #fbar[data-floating] .fpick.addmenu,
 .fpick.addmenu,
 #gallery .g-close,
-#think .tk-go,
-#think .tk-tool,
-#think .tk-zoom-btn,
-.view-opt,
-.pill,
-.pill.solid {
+.view-opt {
   transition: var(--t-ctl);
 }
 
 #export svg,
 #insertBtn svg,
-#searchBtn svg,
-#coverBtn svg {
+#searchBtn svg {
   transition: transform 240ms var(--ease-out);
 }
 
@@ -541,45 +530,17 @@ button.colour-swatch {
     translate var(--mid) var(--ease);
 }
 
-#proof .pf-big {
-  transition:
-    background-color var(--fast) ease,
-    color var(--fast) ease,
-    box-shadow 140ms ease,
-    translate 140ms ease,
-    scale 140ms var(--ease-out);
-}
-
 :where(.flow-doc) > * {
   transition: opacity 260ms ease;
 }
 
-.pill.solid,
-#proof .pf-big,
-#shape .sh-go {
-  box-shadow: 0 3px 0 var(--press), 0 10px 18px -8px rgb(var(--accent-rgb) / 0), inset 0 1px 0 rgb(255 255 255 / 0.16);
-}
-
-.split:hover > .pill.solid {
-  box-shadow: 0 4px 0 var(--press), 0 10px 18px -8px rgb(var(--accent-rgb) / 0), inset 0 1px 0 rgb(255 255 255 / 0.2);
-}
-
-.pill.solid:hover,
-#proof .pf-big:hover,
-#shape .sh-go:hover {
-  box-shadow: 0 4px 0 var(--press), 0 10px 18px -8px rgb(var(--accent-rgb) / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.2);
-}
-
-.pill.solid:active,
-.split > .pill.solid:active,
-#proof .pf-big:active,
-#shape .sh-go:active {
-  box-shadow: 0 0 0 var(--press), 0 4px 8px -6px rgb(var(--accent-rgb) / 0), inset 0 1px 0 rgb(255 255 255 / 0.1);
-}
-
 .flow-doc .fchip.ref,
 .flow-doc .fchip.cite {
-  box-shadow: inset 0 -1.5px 0 rgb(var(--accent-rgb) / 0.45), 0 0 0 0 rgb(var(--accent-rgb) / 0);
+  box-shadow: inset 0 -1px 0 rgb(var(--accent-rgb) / 0), 0 0 0 0 rgb(var(--accent-rgb) / 0);
+}
+
+.flow-doc.ProseMirror-focused .has-caret .fchip:is(.ref, .cite):not(:hover, .ProseMirror-selectednode) {
+  box-shadow: inset 0 -1px 0 rgb(var(--accent-rgb) / 0.5), 0 0 0 0 rgb(var(--accent-rgb) / 0);
 }
 
 .flow-doc .fchip:hover,
@@ -611,10 +572,8 @@ button.colour-swatch {
 
 #recent button.sheet.home-card:active {
   box-shadow:
-    inset 0 0 0 1px rgb(0 0 0 / 0.04),
-    inset 0 -26px 30px -28px rgb(80 60 30 / 0.18),
-    0 1px 1px rgb(var(--shadow) / 0.14),
-    0 10px 16px -8px rgb(var(--shadow) / 0.4),
+    var(--page-shadow),
+    0 8px 12px -8px rgb(var(--shadow) / 0.4),
     0 0 0 0 rgb(var(--shadow) / 0);
   transition:
     rotate 520ms cubic-bezier(0.3, 0.7, 0.2, 1.35),
@@ -623,51 +582,6 @@ button.colour-swatch {
     transform 110ms linear,
     box-shadow 120ms ease-out,
     border-color var(--fast) ease;
-}
-
-#shape .sh-format,
-#shape .sh-go,
-#shape .sh-sq {
-  transition:
-    background-color var(--fast) ease,
-    color var(--fast) ease,
-    border-color var(--fast) ease,
-    box-shadow var(--mid) var(--ease),
-    translate 300ms cubic-bezier(0.3, 0.7, 0.2, 1.4),
-    transform 300ms var(--ease-out),
-    scale 140ms var(--ease-out);
-}
-
-#proof .pf-card {
-  transition:
-    transform 480ms var(--ease-out),
-    translate 320ms var(--ease-spring),
-    rotate 320ms var(--ease-spring),
-    scale 200ms var(--ease-out),
-    box-shadow 300ms ease;
-}
-
-.sh-seg .sh-seg-thumb {
-  top: 0;
-  bottom: auto;
-}
-
-.sh-format-mark {
-  transition:
-    transform 340ms var(--ease-spring),
-    width 340ms var(--ease-out),
-    height 340ms var(--ease-out),
-    opacity 160ms ease;
-}
-
-.sh-format .sh-sq,
-.sh-format .sh-name b,
-.sh-format .sh-name small {
-  transition:
-    background-color 240ms var(--ease-out),
-    color 240ms var(--ease-out),
-    box-shadow 240ms var(--ease-out),
-    transform 300ms var(--ease-out);
 }
 
 .cvb {
@@ -722,23 +636,6 @@ button.colour-swatch {
   }
 }
 
-.cvs .cvtool,
-.cvt {
-  transition: var(--t-ctl);
-}
-
-.cvs .cvtool:active,
-.cvt:active {
-  scale: 0.94;
-  transition-duration: 70ms;
-}
-
-html:not(.home) body #statusbar {
-  background: transparent !important;
-  border-top-color: transparent !important;
-  pointer-events: none;
-}
-
 html:not(.home):not(.focus-mode) body #scroll {
   bottom: 0 !important;
 }
@@ -746,14 +643,8 @@ html:not(.home):not(.focus-mode) body #scroll {
 html:not(.home) body :is(#statusPill, #dock) {
   bottom: 12px !important;
   height: 40px !important;
-  border: 1px solid var(--edge) !important;
   border-radius: 14px !important;
   background-color: var(--surface) !important;
-  background-image: linear-gradient(180deg, var(--surface-hi), transparent 46px) !important;
-  box-shadow:
-    inset 0 1px 0 var(--hi-line),
-    0 1px 1px rgb(var(--shadow) / 0.08),
-    0 14px 30px -12px rgb(var(--shadow) / 0.4) !important;
   translate: 0 0 !important;
   transition:
     left 300ms var(--ease-out),
@@ -776,25 +667,6 @@ html:not(.home) body #dock {
 
 html:not(.home) body #statusPill:hover {
   translate: 0 -2px !important;
-  box-shadow:
-    inset 0 1px 0 var(--hi-line),
-    0 2px 3px rgb(var(--shadow) / 0.08),
-    0 18px 34px -12px rgb(var(--shadow) / 0.45) !important;
-}
-
-html:not(.home) body #statusPill span {
-  padding: 7px 12px;
-  border-radius: 10px;
-}
-
-html:not(.home) body #statusPill span + span {
-  border-left: 0;
-  box-shadow: inset 1px 0 0 var(--line);
-}
-
-html:not(.home) body #statusPill span[title]:active {
-  scale: 0.96;
-  transition-duration: 70ms;
 }
 
 html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, #dock) {
@@ -811,21 +683,10 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
   animation: state-swap 320ms var(--ease-out);
 }
 
-#statusPill .state.saved::before {
-  animation: dot-pulse 620ms var(--ease-out);
-}
-
 @keyframes state-swap {
   from {
     opacity: 0.15;
     translate: 0 4px;
-  }
-}
-
-@keyframes dot-pulse {
-  30% {
-    scale: 1.9;
-    box-shadow: 0 0 0 5px rgb(var(--accent-rgb) / 0.16);
   }
 }
 
@@ -900,16 +761,10 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
 #outline .flow-outline .ol-text {
   display: block;
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-wrap: nowrap;
+  white-space: normal;
+  text-wrap: pretty;
   -webkit-line-clamp: unset;
   line-height: 1.35;
-}
-
-#outline .flow-outline .ol.now .ol-text {
-  white-space: normal;
-  text-overflow: clip;
 }
 
 #outline .flow-outline .ol-num {
@@ -932,21 +787,6 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
   color: var(--deep);
 }
 
-#zoomVeil {
-  position: fixed;
-  inset: calc(56px * var(--ui)) 0 0 0;
-  z-index: 18;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(130% 95% at 50% 48%, transparent 58%, color-mix(in srgb, var(--mat) 45%, transparent) 100%);
-  transition: opacity 320ms ease;
-}
-
-#zoomVeil.on {
-  opacity: 1;
-  transition-duration: 140ms;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .menu,
   .fmenu,
@@ -955,7 +795,6 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
   .chip-pop,
   #palette:not([hidden]),
   #appearance:not([hidden]),
-  #issueList:not([hidden]),
   #panel:not([hidden]),
   #outline:not([hidden]),
   #checkSheet:not([hidden]),

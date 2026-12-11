@@ -1,8 +1,14 @@
 const FLOW_ACTIONS = [
-  { id: 'cite', label: 'Citation', icon: 'bibliography', group: 'Text', hint: '@', words: 'cite source reference quote', action: () => flowCitePop(flowCaretAnchor()) },
-  { id: 'footnote', label: 'Footnote', icon: 'footnote', group: 'Text', words: 'note endnote', action: () => flowNewChip('note') },
-  { id: 'inline-math', label: 'Maths in a sentence', icon: 'equation', group: 'Text', hint: 'Ctrl+M', words: 'math maths equation formula inline', action: () => flowNewChip('math') },
-  { id: 'ref', label: 'Figure or table reference', icon: 'hash', group: 'Text', hint: '@', words: 'reference refer figure table see', action: () => flowRefPop(flowCaretAnchor()) },
+  { id: 'bullets', line: 'A list with a dot before each point.', look: '&bull; First<br>&bull; Second', label: 'Bulleted list', icon: 'list', group: 'Text', hint: 'Ctrl+Shift+8', replaces: 'list', words: 'bullets bullet points unordered list dots', action: () => insertListAction(false) },
+  { id: 'numbers', line: 'A list that counts its steps.', look: '1. First<br>2. Second', label: 'Numbered list', icon: 'listOrdered', group: 'Text', hint: 'Ctrl+Shift+7', replaces: 'list', words: 'numbers numbered ordered steps list', action: () => insertListAction(true) },
+  { id: 'inline-math', line: 'A formula inside a line of text.', look: 'so <i>x</i>&sup2; + 1 = 5', label: 'Maths in a sentence', icon: 'equation', group: 'Text', hint: 'Ctrl+M', words: 'math maths equation formula inline', action: () => flowNewChip('math') },
+  { id: 'date', line: 'Today\'s date, in the format you pick.', look: () => new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }), label: "Today's date", icon: 'calendar', group: 'Text', words: 'date today time day calendar now', action: () => insertDateMenu() },
+  { id: 'symbol', line: 'Accents, arrows, Greek letters and other characters.', look: '&eacute; &rarr; &pi; &frac12; &copy;', label: 'Symbol', icon: 'omega', group: 'Text', words: 'symbol special character characters accent greek arrow currency punctuation omega', action: () => insertSymbolPicker() },
+  { id: 'cite', line: 'A source named in the text and added to the reference list.', look: '(Smith, 2020)', label: 'Citation', icon: 'bibliography', group: 'References', hint: '@', words: 'cite source reference quote', action: () => flowCitePop(flowCaretAnchor()) },
+  { id: 'ref', line: 'A pointer to a numbered figure or table that stays up to date.', look: 'see Figure 1', label: 'Figure or table reference', icon: 'hash', group: 'References', hint: '@', words: 'reference refer figure table see cross', action: () => flowRefPop(flowCaretAnchor()) },
+  { id: 'footnote', line: 'A numbered note at the foot of the page.', look: 'text<sup>1</sup>', label: 'Footnote', icon: 'footnote', group: 'References', words: 'note endnote', action: () => flowNewChip('note') },
+  { id: 'link', line: 'A web address the reader can click.', look: '<u>example.com</u>', label: 'Link', icon: 'link', group: 'References', hint: 'Ctrl+K', words: 'url web address hyperlink website', action: () => flowLinkPop(flowCaretAnchor()) },
+  { id: 'comment', line: 'A note in the margin that never prints.', look: 'a <mark>word</mark>', label: 'Comment', icon: 'note', group: 'References', hint: 'Ctrl+Alt+M', words: 'comment remark feedback annotate margin', action: () => flowNoteAdd() },
 ];
 
 function flowRunAction(item) {
@@ -16,19 +22,7 @@ function flowRunAction(item) {
 }
 
 function flowPaletteActions() {
-  const head = [...document.querySelectorAll('#palette .palette-group')].find((node) => node.textContent === 'Text');
-  const grid = head && head.nextElementSibling;
-  if (!grid || grid.querySelector('.palette-action')) return;
-  const tint = getComputedStyle(grid.firstElementChild || grid).getPropertyValue('--tint') || '#fbbc04';
-  FLOW_ACTIONS.forEach((item, i) => {
-    const tile = h('button', { class: 'palette-action', html: `${icon(item.icon, 26)}<span>${item.label}</span>`, title: item.label, style: `--tint:${tint};--i:${grid.children.length + i}` });
-    tile.template = item;
-    tile.addEventListener('click', () => {
-      conceal($('#palette'));
-      flowRunAction(item);
-    });
-    grid.append(tile);
-  });
+  if (typeof insertPaletteFill === 'function') insertPaletteFill();
 }
 
 function flowSlashCheck() {
@@ -38,29 +32,29 @@ function flowSlashCheck() {
   if (!sel.empty || !sel.$from.parent.isTextblock || sel.$from.parent.type.name === 'heading') return flowSlashClose();
   const before = sel.$from.parent.textBetween(0, sel.$from.parentOffset, '￼');
   const at = before.match(/(?:^|[\s()\ufffc])@([\w:.-]*)$/);
-  if (at) return flowAtCheck(at[1], sel.from - at[1].length - 1, sel.from);
-  const match = before.match(/(?:^|\s)\/([\w-]*)$/);
-  if (!match) return flowSlashClose();
+  if (at) {
+    const spot = sel.from - at[1].length - 1;
+    if (FLOW.slashShut === spot) return flowSlashClose();
+    return flowAtCheck(at[1], spot, sel.from);
+  }
+  const match = before.match(/(?:^|\s)\/((?:[\w'-]+ ?){0,3})$/);
+  if (!match) {
+    FLOW.slashShut = null;
+    return flowSlashClose();
+  }
   const term = match[1];
   const from = sel.from - term.length - 1;
+  if (FLOW.slashShut === from) return flowSlashClose();
   if (FLOW.slash && FLOW.slash.mode === 'at') flowSlashClose();
-  const low = term.toLowerCase();
-  const rank = (template) => {
-    const label = template.label.toLowerCase();
-    if (!low) return 0;
-    if (label.startsWith(low)) return 0;
-    if (label.split(/[^a-z0-9]+/).some((word) => word.startsWith(low))) return 1;
-    return 2;
-  };
-  const list = [...FLOW_ACTIONS, ...TEMPLATES].map((template, order) => ({ template, order }))
-    .filter(({ template }) => !term || templateMatches(template, term) || (template.words && templateMatches({ label: template.words, group: '' }, term)))
-    .sort((a, b) => rank(a.template) - rank(b.template) || a.order - b.order)
-    .map(({ template }) => template)
-    .slice(0, 12);
-  if (!FLOW.slash) {
-    FLOW.slash = { box: h('div', { class: 'fmenu fslash' }), index: 0 };
-    document.body.append(FLOW.slash.box);
-  }
+  const parent = sel.$from.parent;
+  const rest = `${before.slice(0, before.length - term.length - 1)}${parent.textBetween(sel.$from.parentOffset, parent.content.size, '\ufffc', '\ufffc')}`;
+  const items = insertItems();
+  const turns = insertTurnItems(rest);
+  const look = term.trim();
+  const lead = (name, picked) => picked.map((item) => ({ ...item, group: name, family: name, from: item }));
+  const list = look ? [...insertFind([...turns, ...items], look), ...insertSymbolHits(look)] : [...lead('Starred', insertStarred(items)), ...lead('Recent', insertRecent(items)), ...turns, ...items];
+  if (!list.length && /\s/.test(term)) return flowSlashClose();
+  if (!FLOW.slash) FLOW.slash = flowSlashOpen('');
   Object.assign(FLOW.slash, { from, to: sel.from, list, term });
   FLOW.slash.index = Math.min(FLOW.slash.index, Math.max(0, list.length - 1));
   flowSlashDraw();
@@ -136,47 +130,125 @@ function flowAtCheck(term, from, to) {
   };
   const list = flowAtItems().map((item, order) => ({ item, order, score: rank(item) })).filter((entry) => entry.score < 9).sort((a, b) => a.score - b.score || a.order - b.order).map((entry) => entry.item).slice(0, 11);
   if (low.length >= 2) {
-    const blocks = [...FLOW_ACTIONS, ...TEMPLATES].filter((template) => templateMatches(template, low) || (template.words && templateMatches({ label: template.words, group: '' }, low)));
-    blocks.slice(0, Math.max(3, 9 - list.length)).forEach((template) => list.push({ label: template.label, group: 'Insert', icon: template.icon || 'box', hint: 'Insert', insert: template, words: '' }));
+    insertFind(insertItems(), low, Math.max(3, 9 - list.length)).forEach((template) => list.push({ label: template.label, group: 'Insert', icon: template.icon || 'box', hint: 'Insert', insert: template, words: '' }));
   }
   if (typeof openSourceLookup === 'function') list.push({ label: 'Add a new source', group: 'Source', icon: 'plus', hint: 'New', addSource: true, words: '' });
   if (FLOW.slash && FLOW.slash.mode !== 'at') flowSlashClose();
-  if (!FLOW.slash) {
-    FLOW.slash = { box: h('div', { class: 'fmenu fslash' }), index: 0, mode: 'at' };
-    document.body.append(FLOW.slash.box);
-  }
+  if (!FLOW.slash) FLOW.slash = flowSlashOpen('at');
   Object.assign(FLOW.slash, { from, to, list, term });
   FLOW.slash.index = Math.min(FLOW.slash.index, Math.max(0, list.length - 1));
   flowSlashDraw();
 }
 
+function flowSlashOpen(mode) {
+  const box = h('div', { class: 'fmenu fslash', role: 'listbox' });
+  const slash = { box, index: 0, mode, placed: false };
+  document.body.append(box);
+  if (typeof menuMotion === 'function') menuMotion(box);
+  box.addEventListener('mouseover', (event) => {
+    const row = event.target.closest && event.target.closest('.frow');
+    if (!row || FLOW.slash !== slash) return;
+    slash.index = Number(row.dataset.i);
+    flowSlashMark(slash, false);
+  });
+  box.addEventListener('mouseleave', () => FLOW.slash === slash && flowSlashMark(slash, false));
+  return slash;
+}
+
+function flowSlashMark(slash, reveal = true) {
+  flowSlashFill(slash, slash.index + 1);
+  const on = (slash.rows || [])[slash.index] || null;
+  if (slash.marked && slash.marked !== on) {
+    slash.marked.classList.remove('kb');
+    slash.marked.setAttribute('aria-selected', 'false');
+  }
+  slash.marked = on;
+  if (on) {
+    on.classList.add('kb');
+    on.setAttribute('aria-selected', 'true');
+  }
+  if (slash.box.menuMove) slash.box.menuMove(on);
+  if (!on || !reveal) return;
+  const box = slash.box;
+  if (on.offsetTop < box.scrollTop) box.scrollTop = on.offsetTop - 6;
+  else if (on.offsetTop + on.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = on.offsetTop + on.offsetHeight - box.clientHeight + 6;
+}
+
 function flowSlashDraw() {
   const slash = FLOW.slash;
   const { box, list } = slash;
-  box.replaceChildren(...list.map((template, i) => {
-    const row = h('button', { type: 'button', class: `frow${i === slash.index ? ' on' : ''}` }, h('span', { class: 'frow-icon', html: icon(template.icon || 'box', 17) }), h('span', { class: 'frow-main', text: template.label }), h('span', { class: 'frow-hint', text: template.hint || template.group }));
-    row.addEventListener('mousedown', (event) => {
-      event.preventDefault();
-      flowSlashRun(i);
-    });
-    return row;
-  }));
-  if (!list.length) box.append(h('div', { class: 'fempty', text: slash.mode === 'at' ? 'No figures, tables or sources yet' : 'Nothing found' }));
+  const grouped = slash.mode !== 'at' && !slash.term;
+  const sign = `${slash.mode}|${grouped}|${list.map((item) => item.label).join('|')}`;
+  if (slash.sign !== sign) {
+    slash.sign = sign;
+    slash.rows = [];
+    slash.marked = null;
+    slash.made = 0;
+    slash.group = null;
+    slash.grouped = grouped;
+    cancelAnimationFrame(slash.chunk);
+    const hl = box.querySelector(':scope > .menu-hl');
+    if (hl) hl.classList.remove('on');
+    box.replaceChildren(...(hl ? [hl] : []));
+    if (!list.length) box.append(h('div', { class: 'fempty', text: slash.mode === 'at' ? 'No figures, tables or sources yet' : 'Nothing found' }));
+    flowSlashFill(slash, 40);
+    box.scrollTop = 0;
+    const more = () => {
+      if (FLOW.slash !== slash || slash.made >= slash.list.length) return;
+      flowSlashFill(slash, slash.made + 80);
+      slash.chunk = requestAnimationFrame(more);
+    };
+    slash.chunk = requestAnimationFrame(more);
+  }
   const at = FLOW.editor.view.coordsAtPos(slash.from);
   const zoom = parseFloat(getComputedStyle(box).zoom) || 1;
   const size = box.getBoundingClientRect();
   const below = at.bottom + 6;
-  box.style.left = `${Math.max(8, Math.min(window.innerWidth - size.width - 8, at.left)) / zoom}px`;
-  box.style.top = `${(below + size.height > window.innerHeight - 8 ? Math.max(8, at.top - 6 - size.height) : below) / zoom}px`;
-  const on = box.querySelector('.frow.on');
-  if (on) on.scrollIntoView({ block: 'nearest' });
+  const up = below + size.height > window.innerHeight - 8 && at.top - 6 - size.height > 8;
+  const left = Math.max(8, Math.min(window.innerWidth - size.width - 8, at.left));
+  const top = up ? at.top - 6 - size.height : below;
+  if (!slash.placed) {
+    slash.placed = true;
+    box.classList.toggle('up', up);
+    box.style.transformOrigin = `${(at.left - left) / zoom + 10}px ${up ? '100%' : '0'}`;
+  }
+  box.style.left = `${left / zoom}px`;
+  box.style.top = `${Math.max(8, top) / zoom}px`;
+  flowSlashMark(slash);
+}
+
+function flowSlashFill(slash, upto) {
+  const end = Math.min(slash.list.length, upto);
+  if (slash.made >= end) return;
+  const out = [];
+  for (let i = slash.made; i < end; i += 1) {
+    const template = slash.list[i];
+    const family = template.family || insertFamily(template.group);
+    if (slash.grouped && family !== slash.group) {
+      slash.group = family;
+      out.push(h('div', { class: 'fslash-group', text: family || '' }));
+    }
+    const hint = slash.mode === 'at' ? template.hint || template.group || '' : template.hint || '';
+    const mark = template.glyph ? h('span', { class: 'frow-icon glyph', text: insertSymbolShow(template.glyph) }) : h('span', { class: 'frow-icon', html: icon(template.icon || 'box', 16) });
+    const row = h('button', { type: 'button', class: 'frow', tabindex: '-1', role: 'option', 'data-i': i }, mark, h('span', { class: 'frow-main', text: template.label }), h('span', { class: 'frow-hint', text: hint }));
+    row.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      flowSlashRun(i);
+    });
+    slash.rows.push(row);
+    out.push(row);
+  }
+  slash.made = end;
+  slash.box.append(...out);
 }
 
 function flowSlashRun(i) {
   const slash = FLOW.slash;
   const template = slash && slash.list[i];
   if (!template) return;
+  if (slash.mode !== 'at') insertRemember(template.from || template);
   if (slash.mode === 'at' && template.insert) {
+    insertRemember(template.insert);
     flowSlashClose();
     FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(slash.from, slash.to));
     if (template.insert.action) template.insert.action();
@@ -225,7 +297,7 @@ function flowSlashRun(i) {
     while (cut > 1 && doc.textBetween(cut - 1, cut, '', '￼') === ' ' && doc.textBetween(cut - 2, cut - 1, '', '￼').trim()) cut -= 1;
   }
   FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(cut, slash.to));
-  flowSlashClose(true);
+  flowSlashClose();
   if (template.action) return template.action();
   flowInsertTemplate(template);
 }
@@ -239,14 +311,17 @@ function flowSlashClose() {
 function flowSlashKey(event) {
   if (!FLOW.slash) return false;
   const slash = FLOW.slash;
-  if (event.key === 'ArrowDown') {
-    slash.index = Math.min(slash.list.length - 1, slash.index + 1);
-    flowSlashDraw();
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (!slash.list.length) return true;
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    slash.index = (slash.index + step + slash.list.length) % slash.list.length;
+    flowSlashMark(slash);
     return true;
   }
-  if (event.key === 'ArrowUp') {
-    slash.index = Math.max(0, slash.index - 1);
-    flowSlashDraw();
+  const jumps = { Home: -Infinity, End: Infinity, PageUp: -8, PageDown: 8 };
+  if (event.key in jumps && slash.list.length) {
+    slash.index = Math.max(0, Math.min(slash.list.length - 1, slash.index + jumps[event.key]));
+    flowSlashMark(slash);
     return true;
   }
   if (event.key === 'Enter' || event.key === 'Tab') {
@@ -255,6 +330,8 @@ function flowSlashKey(event) {
     return true;
   }
   if (event.key === 'Escape') {
+    event.stopPropagation();
+    FLOW.slashShut = slash.from;
     flowSlashClose();
     return true;
   }
@@ -265,19 +342,22 @@ function flowFindOpen(replace) {
   if (!FLOW.find) {
     const input = h('input', { type: 'text', class: 'ffind-in', placeholder: 'Find', spellcheck: 'false' });
     const swap = h('input', { type: 'text', class: 'ffind-in', placeholder: 'Replace with', spellcheck: 'false' });
-    const count = h('span', { class: 'ffind-count' });
-    const caseBtn = h('button', { type: 'button', class: 'fbtn small', text: 'Aa', title: 'Match case' });
-    const up = h('button', { type: 'button', class: 'fbtn small', html: icon('up', 15), title: 'Previous (Shift+Enter)' });
-    const down = h('button', { type: 'button', class: 'fbtn small', html: icon('down', 15), title: 'Next (Enter)' });
-    const more = h('button', { type: 'button', class: 'fbtn small', html: icon('chevron', 15), title: 'Replace' });
-    const close = h('button', { type: 'button', class: 'fbtn small', html: icon('close', 15), title: 'Close (Esc)' });
+    const count = h('span', { class: 'ffind-count', 'aria-live': 'polite' });
+    const caseBtn = h('button', { type: 'button', class: 'fbtn small round square', text: 'Aa', title: 'Match case', 'aria-pressed': 'false' });
+    const up = h('button', { type: 'button', class: 'fbtn small round square', html: icon('up', 15), title: 'Previous (Shift+Enter)' });
+    const down = h('button', { type: 'button', class: 'fbtn small round square', html: icon('down', 15), title: 'Next (Enter)' });
+    const more = h('button', { type: 'button', class: 'fbtn small round square', html: icon('chevron', 15), title: 'Replace', 'aria-expanded': 'false' });
+    const close = h('button', { type: 'button', class: 'fbtn small round square', html: icon('close', 15), title: 'Close (Esc)' });
     const one = h('button', { type: 'button', class: 'pill ghost small', text: 'Replace' });
     const all = h('button', { type: 'button', class: 'pill ghost small', text: 'All' });
     const swapRow = h('div', { class: 'ffind-row swap' }, swap, one, all);
-    const box = h('div', { id: 'ffind' }, h('div', { class: 'ffind-row' }, more, input, count, caseBtn, up, down, close), swapRow);
+    const box = h('div', { id: 'ffind', class: 'from-bar', role: 'search' }, h('div', { class: 'ffind-row' }, more, input, count, caseBtn, up, down, close), swapRow);
+    input.setAttribute('aria-label', 'Find');
+    swap.setAttribute('aria-label', 'Replace with');
     document.body.append(box);
     FLOW.find = { box, input, swap, count, caseBtn, swapRow, cs: false };
-    count.addEventListener('mousedown', (event) => {
+    window.addEventListener('resize', flowFindPlace);
+    const jump = (event) => {
       if (!count.dataset.tab) return;
       event.preventDefault();
       tabsOpen(Number(count.dataset.tab));
@@ -285,6 +365,10 @@ function flowFindOpen(replace) {
       flowFindCount();
       flowFindReveal();
       input.focus();
+    };
+    count.addEventListener('mousedown', jump);
+    count.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') jump(event);
     });
     const push = (meta) => {
       FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, meta).setMeta('addToHistory', false));
@@ -304,6 +388,14 @@ function flowFindOpen(replace) {
         step(event.shiftKey ? -1 : 1);
       } else if (event.key === 'Escape') flowFindClose();
     });
+    document.addEventListener('keydown', (event) => {
+      if (box.hidden || box.classList.contains('leaving') || !FLOW.on) return;
+      const again = event.key === 'F3' || ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'g');
+      if (!again) return;
+      event.preventDefault();
+      event.stopPropagation();
+      step(event.shiftKey ? -1 : 1);
+    }, true);
     swap.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (event.key === 'Enter') {
@@ -311,20 +403,19 @@ function flowFindOpen(replace) {
         one.dispatchEvent(new MouseEvent('mousedown'));
       } else if (event.key === 'Escape') flowFindClose();
     });
-    const press = (node, run) => node.addEventListener('mousedown', (event) => {
-      event.preventDefault();
-      run();
-    });
+    const press = (node, run) => flowPress(node, () => run());
     press(up, () => step(-1));
     press(down, () => step(1));
     press(close, flowFindClose);
     press(more, () => {
       box.classList.toggle('with-swap');
+      more.setAttribute('aria-expanded', String(box.classList.contains('with-swap')));
       if (box.classList.contains('with-swap')) setTimeout(() => swap.focus(), 10);
     });
     press(caseBtn, () => {
       FLOW.find.cs = !FLOW.find.cs;
       caseBtn.classList.toggle('on', FLOW.find.cs);
+      caseBtn.setAttribute('aria-pressed', String(FLOW.find.cs));
       push({ cs: FLOW.find.cs, index: 0 });
     });
     press(one, () => {
@@ -353,16 +444,31 @@ function flowFindOpen(replace) {
   }
   const { box, input } = FLOW.find;
   box.classList.toggle('with-swap', replace || box.classList.contains('with-swap'));
+  flowFindPlace();
   reveal(box);
   const { from, to } = FLOW.editor.state.selection;
   FLOW.find.origin = from;
   const picked = FLOW.editor.state.doc.textBetween(from, to, ' ');
   if (picked && picked.length < 80 && !picked.includes('\n')) input.value = picked;
   input.focus();
-  input.select();
+  input.setSelectionRange(0, input.value.length, 'backward');
+  input.scrollLeft = 0;
   FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, { term: input.value, from }).setMeta('addToHistory', false));
   flowFindCount();
   flowFindReveal();
+}
+
+function flowFindPlace() {
+  if (!FLOW.find) return;
+  const bar = FLOW.bar;
+  const box = FLOW.find.box;
+  if (!bar || bar.hidden || !bar.dataset.floating) {
+    box.style.removeProperty('--find-right');
+    return;
+  }
+  const zoom = parseFloat(getComputedStyle(box).zoom) || 1;
+  const rect = bar.getBoundingClientRect();
+  box.style.setProperty('--find-right', `${Math.max(8, window.innerWidth - rect.right) / zoom}px`);
 }
 
 function flowCaseLike(found, word) {
@@ -405,11 +511,26 @@ function flowReplaceInCaptions(tr, term, word) {
 function flowFindCount() {
   if (!FLOW.find || FLOW.find.box.hidden) return;
   const state = FLOW_FIND_KEY.getState(FLOW.editor.state);
-  const elsewhere = state.term && !state.matches.length ? tabsFindElsewhere(state.term, FLOW.find.cs) : null;
-  FLOW.find.count.textContent = state.term ? (state.matches.length ? `${state.index + 1} of ${state.matches.length}` : elsewhere ? `In ${elsewhere.name}` : 'No results') : '';
-  FLOW.find.count.classList.toggle('jump', Boolean(elsewhere));
-  FLOW.find.count.dataset.tab = elsewhere ? String(elsewhere.index) : '';
-  FLOW.find.count.title = elsewhere ? 'Open that tab' : '';
+  const captions = state.term ? flowReplaceInCaptions(FLOW.editor.state.tr, state.term, '').count : 0;
+  const elsewhere = state.term && !state.matches.length && !captions ? tabsFindElsewhere(state.term, FLOW.find.cs) : null;
+  const inCaps = captions ? `${captions} in ${captions === 1 ? 'a caption' : 'captions'}` : '';
+  let text = '';
+  if (state.term && state.matches.length) text = `${state.index + 1} of ${state.matches.length}${inCaps ? `, ${inCaps}` : ''}`;
+  else if (inCaps) text = inCaps;
+  else if (elsewhere) text = `In ${elsewhere.name}`;
+  else if (state.term) text = 'No results';
+  const count = FLOW.find.count;
+  count.textContent = text;
+  count.classList.toggle('jump', Boolean(elsewhere));
+  count.dataset.tab = elsewhere ? String(elsewhere.index) : '';
+  count.title = elsewhere ? 'Open that tab' : text;
+  if (elsewhere) {
+    count.setAttribute('role', 'button');
+    count.tabIndex = 0;
+  } else {
+    count.removeAttribute('role');
+    count.removeAttribute('tabindex');
+  }
 }
 
 function flowFindReveal() {

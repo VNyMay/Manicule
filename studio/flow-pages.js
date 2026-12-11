@@ -123,7 +123,7 @@ function flowAfterRender(sent) {
     if (kind === 'ref') {
       const missing = !(S.labels && S.labels[String(dom.dataset.src || '').replace(/^@/, '')]);
       dom.classList.toggle('missing', missing);
-      dom.title = missing ? 'This figure or table does not exist. Click to pick the right one.' : '';
+      dom.title = missing ? 'Missing figure or table' : '';
     }
   });
   flowStyle();
@@ -155,7 +155,7 @@ function flowRevealInserted() {
     let shift = 0;
     if (rect.bottom > box.bottom - 16) shift = Math.min(rect.bottom - box.bottom + 32, rect.top - box.top - 24);
     else if (rect.top < box.top + 16) shift = rect.top - box.top - 40;
-    if (Math.abs(shift) > 4) scroll.scrollBy({ top: shift, behavior: 'smooth' });
+    if (Math.abs(shift) > 4) scroll.scrollBy({ top: shift, behavior: motionCalm() ? 'auto' : 'smooth' });
   });
 }
 

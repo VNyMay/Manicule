@@ -203,6 +203,13 @@ def move_versions(app, old, new):
             pass
 
 
+def walked(folder):
+    for where, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if not link(Path(where) / name)]
+        for name in files:
+            yield Path(where) / name
+
+
 def carry_assets(source, target):
     if source.parent == target.parent:
         return
@@ -211,11 +218,11 @@ def carry_assets(source, target):
     except OSError:
         return
     count = 0
-    for file in source.parent.rglob("*"):
+    for file in walked(source.parent):
         count += 1
         if count > ASSET_SCAN:
             break
-        if not file.is_file() or essay(file) or file.is_symlink() or file.name.startswith("."):
+        if not file.is_file() or essay(file) or link(file) or file.name.startswith("."):
             continue
         rel = file.relative_to(source.parent)
         if any(part.lower().endswith(SIDECARS) or part.startswith(".") for part in rel.parts):
@@ -292,21 +299,39 @@ def rename(app, raw, name):
 def move(app, paths, dest):
     folder = guarded(app, dest, "dir", allow_root=True)
     picked = [guarded(app, raw) for raw in paths or []]
+    tops = [path for path in picked if not any(other in path.parents for other in picked)]
+    if any(source == folder or source in folder.parents for source in tops):
+        raise Refused("A folder can't go inside itself")
     moved = {}
-    for source in [path for path in picked if not any(other in path.parents for other in picked)]:
+    for source in tops:
         if source.parent == folder:
             continue
-        if source == folder or source in folder.parents:
-            raise Refused("A folder can't go inside itself")
         stem, suffix = split(source)
-        moved.update(relocate(app, source, free(folder, stem, suffix)))
+        try:
+            moved.update(relocate(app, source, free(folder, stem, suffix)))
+        except OSError as error:
+            if not moved:
+                raise
+            return {"moved": moved, "failed": plain(error)}
     return {"moved": moved}
+
+
+def link(path):
+    try:
+        return path.is_symlink() or bool(getattr(path, "is_junction", lambda: False)())
+    except OSError:
+        return True
+
+
+def left_out(where, names):
+    return [name for name in names if name.startswith(".") or unseen(Path(where) / name) or link(Path(where) / name)]
 
 
 def count_files(path):
     total = 0
-    for _ in path.rglob("*"):
-        total += 1
+    for where, folders, files in os.walk(path):
+        folders[:] = [name for name in folders if name not in left_out(where, [name])]
+        total += len(folders) + len(files)
         if total > COPY_CAP:
             raise Refused("That folder is too big to copy here")
     return total
@@ -321,9 +346,11 @@ def copy_one(app, source, folder):
         target = free(folder, stem, suffix)
     if source.is_dir():
         count_files(source)
-        shutil.copytree(
-            source, target, ignore=lambda where, names: [name for name in names if name.startswith(".") or unseen(Path(where) / name)], symlinks=False
-        )
+        try:
+            shutil.copytree(source, target, ignore=left_out, symlinks=True)
+        except OSError:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
         for item in target.rglob("*.txt"):
             app.fresh_versions(item)
     else:
@@ -337,12 +364,17 @@ def copy_one(app, source, folder):
 
 def copy(app, paths, dest):
     folder = guarded(app, dest, "dir", allow_root=True)
+    sources = [readable(raw) for raw in paths or []]
+    if any(source == folder or source in folder.parents for source in sources):
+        raise Refused("A folder can't go inside itself")
     made = []
-    for raw in paths or []:
-        source = readable(raw)
-        if source == folder or source in folder.parents:
-            raise Refused("A folder can't go inside itself")
-        made.append(copy_one(app, source, folder))
+    for source in sources:
+        try:
+            made.append(copy_one(app, source, folder))
+        except OSError as error:
+            if not made:
+                raise
+            return {"made": made, "failed": plain(error)}
     return {"made": made}
 
 
@@ -351,16 +383,20 @@ def hold(app, path):
     token = f"{int(time.time() * 1000)}-{secrets.token_hex(3)}"
     place = Path(app.DATA) / "deleted" / token
     place.mkdir(parents=True, exist_ok=True)
+    (place / "origin.json").write_text(json.dumps({"path": str(path)}), encoding="utf-8")
     found = essays_in(path)
     lone = path.is_file()
     with state.lock, state.save_lock:
-        shutil.move(str(path), str(place / path.name))
+        try:
+            shutil.move(str(path), str(place / path.name))
+        except OSError:
+            shutil.rmtree(place, ignore_errors=True)
+            raise
         if lone and essay(path):
             versions = app.versions_folder(path)
             if versions.is_dir():
                 shutil.move(str(versions), str(place / "versions"))
             app.carry(path, place / "sidecars" / path.name, move=True)
-    (place / "origin.json").write_text(json.dumps({"path": str(path)}), encoding="utf-8")
     gone = {str(item) for item in found}
     if lone and essay(path):
         state.forget(path)
@@ -377,7 +413,15 @@ def trash(app, paths):
         if any(current == path or path in current.parents for path in picked):
             raise Refused("Close this document before deleting it")
     picked = [path for path in picked if not any(other in path.parents for other in picked)]
-    return {"undo": [hold(app, path) for path in picked]}
+    tokens = []
+    for path in picked:
+        try:
+            tokens.append(hold(app, path))
+        except OSError as error:
+            if not tokens:
+                raise
+            return {"undo": tokens, "failed": plain(error)}
+    return {"undo": tokens}
 
 
 def answer(app, handler, route, body):
@@ -402,6 +446,20 @@ def answer(app, handler, route, body):
             return trash(app, body.get("paths")), 200
     except Refused as error:
         return {"error": str(error), "refused": True}, 403
-    except (ValueError, OSError) as error:
+    except OSError as error:
+        return {"error": plain(error)}, 200
+    except ValueError as error:
         return {"error": str(error) or "Could not do that"}, 200
     return {"error": "Unknown"}, 404
+
+
+def plain(error):
+    if isinstance(error, FileNotFoundError):
+        return "That is not there any more"
+    if isinstance(error, FileExistsError):
+        return "There is already something with that name here"
+    if getattr(error, "winerror", None) in (32, 33):
+        return "That is open in another program"
+    if isinstance(error, PermissionError):
+        return "No access to that"
+    return "Could not do that"

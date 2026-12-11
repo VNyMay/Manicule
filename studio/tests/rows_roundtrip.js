@@ -4,7 +4,7 @@ const vm = require('vm');
 
 const STUDIO = path.resolve(__dirname, '..');
 const context = vm.createContext({ console, PANELS: {}, ICON_SET: undefined });
-const files = ['blocks.js', 'kits.js', ...fs.readdirSync(STUDIO).filter((name) => /^kit-.*\.js$/.test(name)).sort(), 'rowkinds.js'];
+const files = ['blocks.js', 'kits.js', 'rowkinds.js', ...fs.readdirSync(STUDIO).filter((name) => /^kit-.*\.js$/.test(name)).sort()];
 files.forEach((name) => vm.runInContext(fs.readFileSync(path.join(STUDIO, name), 'utf8'), context, { filename: name }));
 vm.runInContext('function rowGet(model, key, fallback = "") { const row = model.rows.find((item) => item.key === key); return row ? row.value : fallback; }', context);
 

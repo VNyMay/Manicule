@@ -71,39 +71,19 @@
   }
 }
 
-#bar :is(.pill, .round, .wbtn):not(:disabled):hover,
-#statusbar :is(.pill, .round):not(:disabled):hover,
-#start .hero .pill:not(:disabled):hover {
+#bar .wbtn:not(:disabled):hover {
   translate: 0 -1px;
 }
 
-#bar :is(.pill, .round, .wbtn):active,
-#statusbar :is(.pill, .round):active,
-#dock button:active,
-#think :is(.tk-tool, .tk-zoom-btn, .tk-go):active,
-#shape :is(.sh-sq, .sh-go, .sh-format):active,
-#proof :is(.pf-big, .pf-chip):active,
-.ev-btn:active {
+#bar .wbtn:active,
+#dock button:active {
   translate: 0 0;
   scale: 0.97;
   transition-duration: 70ms;
 }
 
-#think .tk-card,
-#proof .pf-card {
+#think .tk-card {
   transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-}
-
-#proof .pf-card {
-  transition:
-    transform 480ms var(--ease-out),
-    translate 320ms var(--ease-spring),
-    box-shadow 300ms ease;
-}
-
-#proof .pf-card:hover {
-  translate: 0 -2px;
-  box-shadow: 0 0 0 1px rgb(var(--shadow) / 0.06), 0 4px 6px rgb(var(--shadow) / 0.08), 0 30px 40px -22px rgb(var(--shadow) / 0.5);
 }
 
 #think .tk-canvas.tk-moving .tk-card {
@@ -292,8 +272,6 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
   }
 
   .feel-spring,
-  #shape .sh-empty,
-  #shape .sh-frame::after,
   #think .tk-card.tk-drop,
   #think .tk-in,
   #think.tk-enter .tk-wires,
@@ -301,8 +279,7 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
     animation: none !important;
   }
 
-  #think .tk-card,
-  #proof .pf-card {
+  #think .tk-card {
     transform: none;
   }
 
@@ -349,36 +326,6 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
 body.feel-dragging,
 body.feel-dragging * {
   cursor: grabbing !important;
-}
-
-#shape .sh-frame:has(.sh-empty:not(.bad))::after {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 45%;
-  background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.16), transparent);
-  animation: sh-sweep 1500ms var(--ease-soft) infinite;
-  pointer-events: none;
-}
-
-#shape .sh-empty:not(.bad) {
-  animation: sh-breathe 1500ms ease-in-out infinite;
-}
-
-@keyframes sh-sweep {
-  from {
-    translate: -110% 0;
-  }
-  to {
-    translate: 240% 0;
-  }
-}
-
-@keyframes sh-breathe {
-  50% {
-    opacity: 0.45;
-    translate: 0 -2px;
-  }
 }
 
 #title,

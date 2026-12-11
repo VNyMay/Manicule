@@ -8,7 +8,10 @@ from pathlib import Path
 
 KINDS = ("open", "close", "type", "paste", "cite", "milestone")
 GAP = 10 * 60 * 1000
+SLIGHT = 3
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+PREFIX = "RC"
+OLD_PREFIX = "EB"
 LOCK = threading.Lock()
 CLOCK = time.time
 
@@ -50,12 +53,14 @@ def last(target):
         return b"", 0, 0
 
 
-def append(essay_path, event):
+def append(essay_path, event, exists=False, log=False):
     kind = str(event.get("kind") or "")
     if kind not in KINDS:
         raise ValueError(f"Unknown record event: {kind}")
     target = path_for(essay_path)
     with LOCK:
+        if exists and not target.is_file():
+            return None
         line, keep, end = last(target)
         if keep < end:
             with open(target, "r+b") as file:
@@ -80,6 +85,8 @@ def append(essay_path, event):
             file.write(canonical(entry) + "\n")
             file.flush()
             os.fsync(file.fileno())
+        if log:
+            return entry, target.read_bytes()
     return entry
 
 
@@ -209,7 +216,7 @@ def story(essay_path):
                 steps.append([moment, 0, 0, 0, "", "l"])
             known = False
             continue
-        how = "x" if detail.get("outside") else ("c" if cited(items, index) else "p") if event.get("kind") == "paste" else ""
+        how = "x" if detail.get("outside") else ("c" if cited(items, index) else "p") if event.get("kind") == "paste" and not slight(event) else ""
         for op in ops:
             at = whole(op[3]) if len(op) > 3 else 0
             span = whole(op[4]) if len(op) > 4 else 0
@@ -262,16 +269,46 @@ def events(text):
     return found
 
 
+def slight(event):
+    if event.get("kind") != "paste":
+        return False
+    detail = event.get("detail") if isinstance(event.get("detail"), dict) else {}
+    chars = detail.get("chars")
+    size = whole(chars) if isinstance(chars, (int, float)) and not isinstance(chars, bool) else whole(event.get("delta"))
+    if max(0, size) <= SLIGHT:
+        return True
+    ops = detail.get("ops") if isinstance(detail.get("ops"), list) else []
+    added = "".join(op[2] for op in ops if isinstance(op, list) and len(op) > 2 and isinstance(op[2], str))
+    return bool(added.strip()) and not any(char.isalnum() for char in added)
+
+
 def cited(items, index):
     detail = items[index].get("detail")
     if isinstance(detail, dict) and detail.get("ref"):
         return True
     for event in items[index + 1 :]:
-        if event.get("kind") == "paste" or whole(event.get("t")) - whole(items[index].get("t")) > GAP:
+        if (event.get("kind") == "paste" and not slight(event)) or whole(event.get("t")) - whole(items[index].get("t")) > GAP:
             return False
         if event.get("kind") == "cite":
             return True
     return False
+
+
+def stamped(event):
+    detail = event.get("detail")
+    return event.get("kind") == "milestone" and isinstance(detail, dict) and isinstance(detail.get("stamp"), dict)
+
+
+def sealed(event):
+    detail = event.get("detail")
+    return event.get("kind") == "milestone" and isinstance(detail, dict) and bool(detail.get("sealed"))
+
+
+def inserted(event):
+    detail, ops = facts(event)
+    if not detail.get("outside"):
+        return 0
+    return sum(len(op[2]) for op in ops if isinstance(op, list) and len(op) > 2 and isinstance(op[2], str))
 
 
 def summary(essay_path):
@@ -279,15 +316,34 @@ def summary(essay_path):
     state = check(text)
     items = events(text)
     sessions, milestones, points, marks = [], [], [], []
-    typed = pasted = pastes = linked = 0
+    typed = pasted = pastes = linked = outside = changed = 0
+    earlier = before = None
     for index, event in enumerate(items):
+        if stamped(event):
+            continue
         moment, words, delta, kind = whole(event.get("t")), whole(event.get("words")), whole(event.get("delta")), event.get("kind")
+        moved = inserted(event)
+        if earlier is None:
+            earlier = words
+        elif kind == "open" and before is not None and words != before:
+            changed += max(0, words - before)
+            moved = moved or 1
+        before = words
+        outside += inserted(event)
+        points.append([moment, words])
+        if kind == "milestone":
+            milestones.append({"t": moment, "words": words, "detail": event.get("detail"), "code": code(event.get("hash"))})
+            if sealed(event):
+                continue
         if not sessions or moment - sessions[-1]["end"] > GAP:
-            sessions.append({"start": moment, "end": moment, "base": sessions[-1]["words"] if sessions and kind != "open" else words, "words": words})
+            sessions.append({"start": moment, "end": moment, "base": sessions[-1]["words"] if sessions and kind != "open" else words, "words": words, "busy": False, "moved": False})
         sessions[-1]["end"] = moment
         sessions[-1]["words"] = words
-        points.append([moment, words])
-        if kind == "type":
+        if kind in ("type", "paste", "cite"):
+            sessions[-1]["busy"] = True
+        if moved:
+            sessions[-1]["moved"] = True
+        if kind == "type" or slight(event):
             typed += max(0, delta)
         elif kind == "paste":
             pasted += max(0, delta)
@@ -295,20 +351,24 @@ def summary(essay_path):
             hit = cited(items, index)
             linked += hit
             marks.append({"t": moment, "words": words, "chars": max(0, delta), "cited": hit})
-        elif kind == "milestone":
-            milestones.append({"t": moment, "words": words, "detail": event.get("detail"), "code": code(event.get("hash"))})
-    listed = [{"start": item["start"], "minutes": round((item["end"] - item["start"]) / 60000, 1), "words": item["words"] - item["base"]} for item in sessions]
+    busy = [item for item in sessions if item["busy"]]
+    listed = [{"start": item["start"], "minutes": round((item["end"] - item["start"]) / 60000, 1), "words": item["words"] - item["base"]} for item in busy]
     return {
         "ok": state["ok"],
         "bad": state["bad"],
         "events": state["count"],
         "head": state["head"],
         "code": code(state["head"]),
-        "minutes": round(sum((item["end"] - item["start"]) / 60000 for item in sessions), 1),
+        "minutes": round(sum((item["end"] - item["start"]) / 60000 for item in busy), 1),
         "sessions": listed,
+        "spans": [item["start"] for item in sessions if item["busy"] or item["moved"]],
+        "started": whole(items[0].get("t")) if items else None,
         "words": whole(items[-1].get("words")) if items else 0,
+        "earlier": earlier or 0,
+        "changed": changed,
         "typed": typed,
         "pasted": pasted,
+        "outside": outside,
         "pastes": pastes,
         "cited": linked,
         "milestones": milestones,
@@ -324,11 +384,15 @@ def thin(points, most=600):
     return [points[int(index * step)] for index in range(most - 1)] + [points[-1]]
 
 
-def code(head):
+def code(head, prefix=PREFIX):
     try:
         raw = bytes.fromhex(str(head or ""))
     except ValueError:
         raw = b""
     number = int.from_bytes(raw[:5].ljust(5, b"\0"), "big")
     chars = "".join(ALPHABET[(number >> shift) & 31] for shift in range(35, -1, -5))
-    return f"EB-{chars[:4]}-{chars[4:]}"
+    return f"{prefix}-{chars[:4]}-{chars[4:]}"
+
+
+def codes(head):
+    return {code(head), code(head, OLD_PREFIX)}

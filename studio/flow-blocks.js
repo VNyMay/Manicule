@@ -5,13 +5,13 @@ function flowFigureSelected() {
 
 function flowHandleMount() {
   if (FLOW.handle) return;
-  const plus = h('button', { type: 'button', tabindex: '-1', class: 'fh-btn', html: icon('plus', 16), title: 'Add below' });
-  const grip = h('button', { type: 'button', tabindex: '-1', class: 'fh-btn fh-grip', html: icon('grip', 16), title: 'Drag to move, click for options' });
+  const plus = h('button', { type: 'button', tabindex: '-1', class: 'fh-btn round small square', html: icon('plus', 16), title: 'Add below' });
+  const grip = h('button', { type: 'button', tabindex: '-1', class: 'fh-btn fh-grip round small square', html: icon('grip', 16), title: 'Drag to move, click for options (Shift+F10)' });
   FLOW.handle = h('div', { class: 'flow-handle', contenteditable: 'false' }, plus, grip);
   FLOW.sheet.append(FLOW.handle);
   plus.addEventListener('mousedown', (event) => {
     event.preventDefault();
-    const pos = FLOW.handlePos;
+    const pos = flowHandleAt();
     const node = pos == null ? null : FLOW.editor.state.doc.nodeAt(pos);
     if (!node) return;
     const after = pos + node.nodeSize;
@@ -32,60 +32,91 @@ function flowHandleMount() {
   grip.addEventListener('click', (event) => {
     event.preventDefault();
     if (performance.now() - (FLOW.blockDropped || 0) < 400) return;
-    const pos = FLOW.handlePos;
+    const pos = flowHandleAt();
     if (pos == null) return;
-    const node = FLOW.editor.state.doc.nodeAt(pos);
-    if (!node) return;
-    const textLike = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList'].includes(node.type.name);
-    const into = (value) => () => {
-      FLOW.editor.chain().setTextSelection(pos + 1).run();
-      if (value === 'bullet') FLOW.editor.chain().focus().toggleBulletList().run();
-      else if (value === 'ordered') FLOW.editor.chain().focus().toggleOrderedList().run();
-      else flowSetBlock(value);
-    };
-    const items = [];
-    if (textLike) {
-      items.push(
-        { label: 'Text', on: node.type.name === 'paragraph', run: into('p') },
-        { label: 'Heading', cls: 'st-h1', on: node.type.name === 'heading' && node.attrs.level === 1, run: into('h1') },
-        { label: 'Sub-heading', cls: 'st-h2', on: node.type.name === 'heading' && node.attrs.level === 2, run: into('h2') },
-        { label: 'Sub-sub-heading', cls: 'st-h3', on: node.type.name === 'heading' && node.attrs.level === 3, run: into('h3') },
-        { label: 'Bullet list', on: node.type.name === 'bulletList', run: into('bullet') },
-        { label: 'Numbered list', on: node.type.name === 'orderedList', run: into('ordered') },
-        { label: 'Quote', cls: 'st-quote', on: node.type.name === 'blockquote', run: into('quote') },
-      );
-    }
-    if (node.type.name === 'heading') items.push(...flowHeadingItems(pos, node));
-    items.push(
-      { label: 'Move up', cls: 'sep-top', run: () => flowMoveNode(pos, -1) },
-      { label: 'Move down', run: () => flowMoveNode(pos, 1) },
-      { label: 'Duplicate', run: () => flowDuplicate(pos) },
-      { label: 'Delete', cls: 'danger', run: () => flowDelete(pos) },
-    );
-    flowMenu(grip, items);
+    flowBlockMenu(pos, grip);
   });
   FLOW.sheet.addEventListener('mousemove', (event) => {
     if (event.target.closest('.flow-handle, .note-rail')) return;
-    const doc = FLOW.editor.view.dom;
-    const rect = doc.getBoundingClientRect();
-    const spot = FLOW.editor.view.posAtCoords({ left: Math.max(rect.left + 4, Math.min(event.clientX, rect.right - 4)), top: event.clientY });
-    if (!spot) return;
-    const $pos = FLOW.editor.state.doc.resolve(spot.inside >= 0 ? spot.inside : spot.pos);
-    const pos = $pos.depth ? $pos.before(1) : spot.inside >= 0 ? spot.inside : null;
-    if (pos == null) return;
-    const node = FLOW.editor.state.doc.nodeAt(pos);
-    const dom = FLOW.editor.view.nodeDOM(pos);
-    if (!node || !dom || !dom.getBoundingClientRect) return;
-    FLOW.handlePos = pos;
-    const box = dom.getBoundingClientRect();
-    const sheet = FLOW.sheet.getBoundingClientRect();
-    const zoom = flowZoom();
-    const line = node.type.name === 'figureBlock' ? 18 : Math.min(box.height / zoom, parseFloat(getComputedStyle(dom).lineHeight) || 24);
-    FLOW.handle.style.top = `${(box.top - sheet.top) / zoom + line / 2 - 13}px`;
-    FLOW.handle.style.left = `${(box.left - sheet.left) / zoom - 58}px`;
-    FLOW.handle.classList.add('on');
+    FLOW.handle.classList.remove('typing');
+    flowHandleTrack(event);
   });
   FLOW.sheet.addEventListener('mouseleave', () => FLOW.handle.classList.remove('on'));
+  FLOW.root.addEventListener('keydown', (event) => {
+    if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+      if (!FLOW.editor.view.dom.contains(event.target)) return;
+      event.preventDefault();
+      const { selection } = FLOW.editor.state;
+      const pos = selection instanceof TT.NodeSelection && selection.$from.depth === 0 ? selection.from : selection.$from.depth ? selection.$from.before(1) : null;
+      if (pos == null) return;
+      const dom = FLOW.editor.view.nodeDOM(pos);
+      flowBlockMenu(pos, dom && dom.getBoundingClientRect ? dom : flowCaretAnchor());
+      return;
+    }
+    if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Enter' || event.key === 'Delete') FLOW.handle.classList.add('typing');
+  }, true);
+}
+
+function flowHandleAt() {
+  const pos = FLOW.handlePos;
+  if (pos == null || !FLOW.editor) return null;
+  const { doc } = FLOW.editor.state;
+  if (pos < 0 || pos >= doc.content.size) return null;
+  const $pos = doc.resolve(pos);
+  return $pos.depth === 0 && doc.nodeAt(pos) ? pos : null;
+}
+
+function flowBlockMenu(pos, anchor) {
+  const node = FLOW.editor.state.doc.nodeAt(pos);
+  if (!node) return;
+  const textLike = ['paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList'].includes(node.type.name);
+  const into = (value) => () => {
+    FLOW.editor.chain().setTextSelection(pos + 1).run();
+    if (value === 'bullet') FLOW.editor.chain().focus().toggleBulletList().run();
+    else if (value === 'ordered') FLOW.editor.chain().focus().toggleOrderedList().run();
+    else flowSetBlock(value);
+  };
+  const items = [];
+  if (textLike) {
+    items.push(
+      { label: 'Text', on: node.type.name === 'paragraph', run: into('p') },
+      { label: 'Heading', cls: 'st-h1', on: node.type.name === 'heading' && node.attrs.level === 1, run: into('h1') },
+      { label: 'Sub-heading', cls: 'st-h2', on: node.type.name === 'heading' && node.attrs.level === 2, run: into('h2') },
+      { label: 'Sub-sub-heading', cls: 'st-h3', on: node.type.name === 'heading' && node.attrs.level === 3, run: into('h3') },
+      { label: 'Bullet list', on: node.type.name === 'bulletList', run: into('bullet') },
+      { label: 'Numbered list', on: node.type.name === 'orderedList', run: into('ordered') },
+      { label: 'Quote', cls: 'st-quote', on: node.type.name === 'blockquote', run: into('quote') },
+    );
+  }
+  if (node.type.name === 'heading') items.push(...flowHeadingItems(pos, node));
+  items.push(
+    { label: 'Move up', cls: 'sep-top', run: () => flowMoveNode(pos, -1) },
+    { label: 'Move down', run: () => flowMoveNode(pos, 1) },
+    { label: 'Duplicate', run: () => flowDuplicate(pos) },
+    { label: 'Delete', cls: 'danger', run: () => flowDelete(pos) },
+  );
+  flowMenu(anchor, items);
+}
+
+function flowHandleTrack(event) {
+  const doc = FLOW.editor.view.dom;
+  const rect = doc.getBoundingClientRect();
+  const spot = FLOW.editor.view.posAtCoords({ left: Math.max(rect.left + 4, Math.min(event.clientX, rect.right - 4)), top: event.clientY });
+  if (!spot) return;
+  const $pos = FLOW.editor.state.doc.resolve(spot.inside >= 0 ? spot.inside : spot.pos);
+  const pos = $pos.depth ? $pos.before(1) : spot.inside >= 0 ? spot.inside : null;
+  if (pos == null) return;
+  const node = FLOW.editor.state.doc.nodeAt(pos);
+  const dom = FLOW.editor.view.nodeDOM(pos);
+  if (!node || !dom || !dom.getBoundingClientRect) return;
+  FLOW.handlePos = pos;
+  const box = dom.getBoundingClientRect();
+  const sheet = FLOW.sheet.getBoundingClientRect();
+  const zoom = flowZoom();
+  const line = node.type.name === 'figureBlock' ? 18 : Math.min(box.height / zoom, parseFloat(getComputedStyle(dom).lineHeight) || 24);
+  FLOW.handle.style.top = `${(box.top - sheet.top) / zoom + line / 2 - 13}px`;
+  FLOW.handle.style.left = `${(box.left - sheet.left) / zoom - 58}px`;
+  FLOW.handle.classList.add('on');
 }
 
 function flowSelectionChanged(force = false) {
@@ -228,7 +259,7 @@ function flowDelete(pos) {
   closePanel();
   FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(pos, pos + node.nodeSize));
   FLOW.editor.commands.focus();
-  toast('Deleted. Ctrl+Z to undo');
+  toast('Deleted', false, [{ label: 'Undo', run: () => FLOW.editor.chain().focus().undo().run() }]);
 }
 
 function flowWithId(lines) {
@@ -344,17 +375,26 @@ function flowInsertBlocks(lines, kind) {
   const $from = state.selection.$from;
   let at;
   let replace = null;
+  let split = null;
   if (state.selection instanceof TT.NodeSelection && $from.depth === 0) at = state.selection.to;
   else {
     const top = $from.node(1);
     const start = $from.before(1);
-    if (top && top.type.name === 'paragraph' && !top.textContent.trim() && !top.childCount) replace = { from: start, to: start + top.nodeSize };
     at = start + (top ? top.nodeSize : 0);
+    if (top && top.type.name === 'paragraph' && !top.textContent.trim() && !top.childCount) replace = { from: start, to: start + top.nodeSize };
+    else if (top && top.type.name === 'paragraph' && $from.depth === 1 && state.selection.empty) {
+      if ($from.parentOffset === 0) at = start;
+      else if ($from.parentOffset < top.content.size) split = $from.pos;
+    }
   }
   let tr = state.tr;
   if (replace) {
     tr = tr.replaceWith(replace.from, replace.to, nodes);
     at = replace.from;
+  } else if (split !== null) {
+    tr = tr.split(split);
+    at = split + 1;
+    tr = tr.insert(at, nodes);
   } else tr = tr.insert(at, nodes);
   const first = nodes[0];
   const last = nodes[nodes.length - 1];
@@ -411,7 +451,8 @@ function flowChartTable(rows) {
 
 async function flowInsertTemplate(template) {
   conceal($('#palette'));
-  flowSlashClose(true);
+  flowSlashClose();
+  if (template.action) return insertRun(template);
   if (template.upload) {
     const [file] = (await chooseFiles({ accept: 'image/*', title: 'Insert an image', action: 'Insert', bytes: true })) || [];
     if (!file) return;
@@ -566,11 +607,13 @@ function flowPasteFiles(event) {
   const files = [...((event.clipboardData && event.clipboardData.files) || [])].filter((file) => file.type.startsWith('image/'));
   if (!files.length) return false;
   event.preventDefault();
-  files.forEach(async (file) => {
-    const path = await upload(file);
-    if (path) flowInsertBlocks([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure');
-  });
+  flowInsertImages(files);
   return true;
+}
+
+async function flowInsertImages(files) {
+  const paths = await Promise.all(files.map((file) => upload(file).catch(() => null)));
+  paths.filter(Boolean).forEach((path) => setTimeout(() => flowInsertBlocks([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure'), 0));
 }
 
 function flowDropFiles(view, event) {
@@ -579,10 +622,7 @@ function flowDropFiles(view, event) {
   event.preventDefault();
   const spot = view.posAtCoords({ left: event.clientX, top: event.clientY });
   if (spot) FLOW.editor.commands.setTextSelection(spot.pos);
-  files.forEach(async (file) => {
-    const path = await upload(file);
-    if (path) flowInsertBlocks([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure');
-  });
+  flowInsertImages(files);
   return true;
 }
 
@@ -697,7 +737,7 @@ function flowGripCalm() {
 
 function flowGripDown(event) {
   if (event.button !== 0 || FLOW.blockDrag) return;
-  const pos = FLOW.handlePos;
+  const pos = flowHandleAt();
   const view = FLOW.editor && FLOW.editor.view;
   const node = pos == null || !view ? null : view.state.doc.nodeAt(pos);
   const dom = node && view.nodeDOM(pos);

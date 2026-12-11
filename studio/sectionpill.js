@@ -192,13 +192,23 @@ function sectionPill(sections, { key = '', label = 'Sections' } = {}) {
     const button = event.target.closest('.tk-mode');
     if (button && !event.detail) show(button.dataset.section);
   });
-  const watch = new ResizeObserver(() => {
-    if (!pill.offsetWidth || !measure()) return;
-    watch.disconnect();
+  let measured = false;
+  let seen = -1;
+  const settle = () => {
+    if (!pill.isConnected || !pill.offsetWidth || !measure()) return;
     glide();
+    if (measured) return;
+    measured = true;
     requestAnimationFrame(() => requestAnimationFrame(() => pill.classList.remove('mode-snap')));
+  };
+  const watch = new ResizeObserver((entries) => {
+    const wide = Math.round(entries[entries.length - 1].contentRect.width);
+    if (wide === seen) return;
+    seen = wide;
+    requestAnimationFrame(settle);
   });
   watch.observe(pill);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => requestAnimationFrame(settle));
   stage.pill = pill;
   pill.stage = stage;
   pill.show = show;

@@ -85,7 +85,7 @@ function pagerSwipe(box, turn, lean, allow) {
 
 function pagerArrows(host, frameOf, go, labels = ['Previous', 'Next']) {
   const make = (dir) => {
-    const button = h('button', { type: 'button', class: `pg-arrow ${dir < 0 ? 'prev' : 'next'}`, title: labels[dir < 0 ? 0 : 1], 'aria-label': labels[dir < 0 ? 0 : 1], html: icon('chevron', 20) });
+    const button = h('button', { type: 'button', class: `pg-arrow round large ${dir < 0 ? 'prev' : 'next'}`, title: labels[dir < 0 ? 0 : 1], 'aria-label': labels[dir < 0 ? 0 : 1], html: icon('chevron', 20) });
     button.addEventListener('click', (event) => {
       event.stopPropagation();
       go(dir);
@@ -187,7 +187,7 @@ function pageNavAt() {
 function pageNavBox() {
   if (PAGE_NAV.box) return PAGE_NAV.box;
   const make = (dir) => {
-    const button = h('button', { type: 'button', class: `pg-step ${dir < 0 ? 'prev' : 'next'}`, title: dir < 0 ? 'Previous page' : 'Next page', 'aria-label': dir < 0 ? 'Previous page' : 'Next page', html: icon('chevron', 16) });
+    const button = h('button', { type: 'button', class: `pg-step round small ${dir < 0 ? 'prev' : 'next'}`, title: dir < 0 ? 'Previous page' : 'Next page', 'aria-label': dir < 0 ? 'Previous page' : 'Next page', html: icon('chevron', 16) });
     button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('pointerdown', (event) => button.setPointerCapture(event.pointerId));
     button.addEventListener('click', () => pageNavStep(dir));

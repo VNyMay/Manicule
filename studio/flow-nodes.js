@@ -83,6 +83,9 @@ const FlowChip = () => TT.Node.create({
         const full = end - body.length - 2;
         const typed = full >= 0 && state.doc.textBetween(full, end, '￼') === `$${body}$`;
         const start = typed ? full : end - body.length - 1;
+        const $start = state.doc.resolve(start);
+        const before = `${$start.parent.textBetween(0, $start.parentOffset, undefined, '￼')}$${body}`;
+        if (/[-\u2013\u2014/]$/.test(body) && !mathOpenAt(before, before.length)) return null;
         state.tr.replaceWith(start, end, this.type.create({ kind: 'math', src: `$${body}$`, label: body }));
       },
     })];
@@ -181,7 +184,7 @@ function flowDrawView(view, node) {
     if (kind === 'sources') {
       const keys = lines.filter((line) => /^\s*@[\w:-]+/.test(line));
       const titles = lines.filter((line) => /^\s*title\s*:/i.test(line)).map((line) => inlinePlain(line.replace(/^\s*title\s*:\s*/i, '')));
-      summary = `${keys.length ? `${keys.length} ${keys.length === 1 ? 'source' : 'sources'}${titles.length ? ` · ${titles.slice(0, 3).join(' · ')}${titles.length > 3 ? ' …' : ''}` : ''}` : 'No sources yet'}. Not printed: your reference list is made from these.`;
+      summary = `${keys.length ? `${keys.length} ${keys.length === 1 ? 'source' : 'sources'}${titles.length ? ` · ${titles.slice(0, 3).join(' · ')}${titles.length > 3 ? ' …' : ''}` : ''}` : 'No sources yet'}. Not printed`;
     } else if (kind === 'overlay' || kind === 'design') {
       const texts = lines.filter((line) => /^\s*box\s*:\s*text\b/i.test(line)).map((line) => inlinePlain(line.split('|').slice(2).join('|').replace(/\\n/g, ' '))).filter(Boolean);
       summary = texts.length ? texts.slice(0, 3).join(' · ') : '';
@@ -241,10 +244,10 @@ const FlowFigure = () => TT.Node.create({
         { class: 'fb-bar', contenteditable: 'false' },
         h('span', { class: 'fb-grip', html: icon('grip', 15), title: 'Drag to move' }),
         label,
-        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn', html: icon('up', 15), title: 'Move up', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), -1)) }),
-        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn', html: icon('down', 15), title: 'Move down', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), 1)) }),
-        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn', html: icon('copy', 15), title: 'Duplicate', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
-        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn danger', html: icon('trash', 15), title: 'Delete', onmousedown: (event) => flowBtn(event, () => flowDelete(getPos())) }),
+        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('up', 15), title: 'Move up', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), -1)) }),
+        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('down', 15), title: 'Move down', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), 1)) }),
+        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('copy', 15), title: 'Duplicate', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
+        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square danger', html: icon('trash', 15), title: 'Delete', onmousedown: (event) => flowBtn(event, () => flowDelete(getPos())) }),
       );
       bar.querySelector('.fb-grip').addEventListener('pointerdown', (event) => {
         FLOW.handlePos = getPos();
@@ -356,12 +359,18 @@ function flowResizeStart(event, dom, getPos, side) {
     pct = Math.max(15, Math.min(100, Math.round((start + delta) / 5) * 5));
     paint();
   };
-  const up = () => {
+  const end = (keep) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('blur', cancel);
     frame.remove();
     dom.classList.remove('sizing');
-    if (pct === start) return;
+    return keep;
+  };
+  const cancel = () => end(false);
+  const up = () => {
+    if (!end(true) || pct === start) return;
     const current = FLOW.editor.state.doc.nodeAt(pos);
     if (!current) return;
     const src = flowWithWidth(current.attrs.src, pct);
@@ -372,6 +381,8 @@ function flowResizeStart(event, dom, getPos, side) {
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('blur', cancel);
 }
 
 function flowBtn(event, run) {

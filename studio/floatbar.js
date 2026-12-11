@@ -90,12 +90,12 @@ function floatbarSplit(key) {
   const wrap = h('span', { class: `fsplit ${mark ? 'fmark' : 'fink'}` });
   const main = h('button', {
     type: 'button',
-    class: 'fbtn fpaint',
+    class: 'fbtn fpaint round small square',
     title: mark ? 'Highlight (Ctrl+Shift+H)' : 'Text colour',
     html: `${icon(mark ? 'fbMark' : 'fbInk', mark ? 16 : 17)}<span class="fpaint-bar"></span>`,
   });
   main.dataset.cmd = mark ? 'highlight' : 'textColor';
-  const caret = h('button', { type: 'button', class: 'fbtn fcaret', title: mark ? 'Highlight colours' : 'Text colours', html: icon('chevron', 12) });
+  const caret = h('button', { type: 'button', class: 'fbtn fcaret round small square', title: mark ? 'Highlight colours' : 'Text colours', html: icon('chevron', 12) });
   main.addEventListener('mousedown', (event) => {
     event.preventDefault();
     flowPopClose();
@@ -114,7 +114,7 @@ function floatbarBuild(bar) {
   bar.dataset.floating = '1';
   const cmd = (name) => bar.querySelector(`.fbtn[data-cmd="${name}"]`);
   const make = (name, title, run) => {
-    const button = h('button', { type: 'button', class: 'fbtn', html: icon(name, 17), title });
+    const button = h('button', { type: 'button', class: 'fbtn round small square', html: icon(name, 17), title });
     button.dataset.cmd = name;
     button.addEventListener('mousedown', (event) => {
       event.preventDefault();
@@ -126,7 +126,7 @@ function floatbarBuild(bar) {
   more.classList.add('more');
   const add = bar.querySelector('.fpick.addmenu');
   add.innerHTML = `${icon('plus', 16)}<span>Insert</span>`;
-  add.title = 'Insert anything: maths, citation, footnote, table, chart, image...';
+  add.title = 'Insert (/)';
   const titles = { link: 'Link (Ctrl+K)', note: 'Comment (Ctrl+Alt+M)', list: 'Bullets (Ctrl+Shift+8)', listOrdered: 'Numbered list (Ctrl+Shift+7)' };
   Object.entries(titles).forEach(([name, title]) => cmd(name) && (cmd(name).title = title));
   const lists = h('span', { class: 'fseg' }, h('span', { class: 'fglide' }), cmd('list'), cmd('listOrdered'));
@@ -162,6 +162,7 @@ function floatbarBuild(bar) {
   ].filter(Boolean);
   bar.replaceChildren(...shown, h('span', { class: 'fkept', hidden: true }, ...kept, bar.querySelector('.fbtn.align')));
   shown.forEach((node) => node.dataset.fold && node.classList.add('ffold'));
+  bar.addEventListener('transitionend', (event) => event.target === bar && typeof flowFindPlace === 'function' && flowFindPlace());
   floatbarShow();
 }
 
@@ -251,8 +252,7 @@ function floatbarPalette(anchor, key) {
     button.classList.toggle('on', value ? value === now : !now);
     button.classList.toggle('last', Boolean(value) && value === remembered);
     button.style.setProperty('--i', index);
-    button.addEventListener('mousedown', (event) => {
-      event.preventDefault();
+    flowPress(button, () => {
       flowPopClose();
       if (value) floatbarRemember(key, value);
       floatbarSet(key, value);
@@ -263,10 +263,7 @@ function floatbarPalette(anchor, key) {
   if (now && !list.includes(now) && !own.includes(now) && /^#[0-9a-f]{6}$/.test(now)) own.unshift(now);
   const add = h('button', { type: 'button', class: 'fdot add', title: 'Custom colour', html: icon('plus', 13) });
   add.style.setProperty('--i', list.length + Math.min(5, own.length) + 1);
-  add.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    floatbarCustom(anchor, key, now);
-  });
+  flowPress(add, () => floatbarCustom(anchor, key, now));
   box.append(dot('', 0), ...[...list, ...own.slice(0, 5)].map((value, index) => dot(value, index + 1)), add);
   flowPlacePop(box, anchor);
 }
@@ -373,6 +370,7 @@ function floatbarFit(bar) {
     item.node.inert = folded;
   });
   floatbarShow();
+  if (typeof flowFindPlace === 'function') flowFindPlace();
 }
 
 function floatbarKeys(event) {

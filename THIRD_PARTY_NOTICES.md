@@ -21,6 +21,15 @@ Manicule uses these open source projects. Each keeps its own licence.
 | abcjs | sheet music | MIT |
 | smiles-drawer | molecule drawings | MIT |
 | Lucide | interface icons (`studio/icons.js`) | ISC |
+| segno | QR codes | BSD-3-Clause |
+| zxing-cpp (includes Zint) | barcodes and Data Matrix, PDF417 and Aztec codes | Apache-2.0 (Zint: BSD-3-Clause) |
+| Tabler Icons | printed icons (`engine/data/media-icons.json`) | MIT |
+| flag-icons | country flags (`engine/data/media-flags.json`) | MIT |
+| railroad-diagrams (Tab Atkins Jr.) | regex and grammar syntax diagrams | MIT |
+| nspell | spell checking (`studio/vendor/spell.js`) | MIT |
+| dictionary-en, dictionary-en-gb | American and British word lists from SCOWL, inside `studio/vendor/spell.js` | MIT and BSD |
+| GHS hazard pictograms (UN GHS), SVG files from Wikimedia Commons | hazard symbols (`engine/lib/kits/sciences_ghs.json`) | public domain |
+| NASA Planetary Fact Sheet | planet data table (`engine/lib/kits/sciences_lab.py`) | public domain (US government work) |
 | Fontsource packages | fonts downloaded on demand | the font licences, mostly SIL OFL 1.1 |
 | Chromium / Chrome / Edge | turning pages into PDFs (not included) | their own licences |
 

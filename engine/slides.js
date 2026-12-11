@@ -3,11 +3,36 @@ window.deckReady = (async () => {
   await Promise.all([...document.images].map((img) => (img.complete ? null : new Promise((done) => { img.onload = done; img.onerror = done; }))));
 
   const over = (el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  const lastText = (el, mark) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let found = null;
+    while (walk.nextNode()) if (walk.currentNode !== mark && walk.currentNode.textContent.trim()) found = walk.currentNode;
+    return found;
+  };
+  const wordsIn = (el, mark) => el.textContent.replace(mark ? mark.textContent : '', '').trim().split(/\s+/).filter(Boolean).length;
   const clip = (el, test) => {
-    let words = el.textContent.trim().split(/\s+/);
-    while (test() && words.length > 1) {
-      words = words.slice(0, -1);
-      el.textContent = `${words.join(' ').replace(/[\s,;:.…-]+$/, '')}…`;
+    if (!test()) return;
+    const mark = document.createTextNode('…');
+    el.append(mark);
+    let guard = 600;
+    while (test() && wordsIn(el, mark) > 1 && guard > 0) {
+      guard -= 1;
+      const node = lastText(el, mark);
+      if (!node) break;
+      const math = node.parentElement && node.parentElement.closest('.katex');
+      if (math && math !== el && el.contains(math)) {
+        math.remove();
+      } else {
+        const words = node.textContent.replace(/\s+$/, '').split(/(\s+)/);
+        words.splice(-2, 2);
+        node.textContent = words.join('');
+        if (!node.textContent.trim()) node.remove();
+      }
+      const tail = lastText(el, mark);
+      if (tail) tail.textContent = tail.textContent.replace(/[\s,;:.…-]+$/, '');
+      el.querySelectorAll('em, i, strong, b, u, sub, sup, span:not(.katex *)').forEach((item) => {
+        if (!item.textContent.trim() && !item.querySelector('img, svg')) item.remove();
+      });
     }
   };
   const lines = (el) => Math.round(el.getBoundingClientRect().height / (parseFloat(getComputedStyle(el).lineHeight) || 1));

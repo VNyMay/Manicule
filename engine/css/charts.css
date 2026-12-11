@@ -1,0 +1,20 @@
+figure.fig.chart svg { overflow: visible; }
+figure.tbl.ck-tbl td, figure.tbl.ck-tbl th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+table.data td.ck-num, table.data th.r { font-variant-numeric: tabular-nums lining-nums; }
+table.data td.ck-sp { padding-top: 1pt; padding-bottom: 1pt; vertical-align: middle; width: 1%; }
+table.data td.ck-sp svg { display: block; width: 23mm; height: auto; }
+table.data tr.ck-avg td { font-style: italic; border-top: 0.5pt solid var(--hair); }
+table.data th.ck-best { border-bottom-width: 1.6pt; }
+table.data td.ck-best, table.data th.ck-best { background: var(--soft); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+table.data td.c .ck-mark { display: inline-block; vertical-align: -0.2em; }
+.ck-mark, .ck-arrow { display: inline-block; vertical-align: baseline; }
+.ck-arrow { margin-right: 0.15em; }
+.ck-key .ck-mark { vertical-align: -0.2em; margin-right: 0.2em; }
+figure.fig.ck-figs { margin-left: auto; margin-right: auto; }
+.ck-kfs { display: grid; grid-template-columns: repeat(var(--ck-cols), minmax(0, 1fr)); border-top: 0.8pt solid var(--rule); border-bottom: 0.8pt solid var(--rule); text-align: left; break-inside: avoid; }
+.ck-kf { padding: 9pt 10pt 10pt; border-left: 0.5pt solid var(--hair); }
+.ck-kf.ck-start { border-left: none; padding-left: 0; }
+.ck-kf.ck-under { border-top: 0.5pt solid var(--hair); }
+.ck-big { font-size: 2.15em; line-height: 1.1; font-weight: 600; font-variant-numeric: lining-nums; color: var(--ck-accent); letter-spacing: -0.01em; }
+.ck-lab { margin-top: 3pt; font-size: 0.92em; line-height: 1.3; }
+.ck-chg { margin-top: 2pt; font-size: 0.82em; color: #5d5d58; font-variant-numeric: tabular-nums; }

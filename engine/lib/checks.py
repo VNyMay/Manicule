@@ -925,7 +925,12 @@ def heading_titles(lines):
     return found
 
 
-def detect(cfg, lines, known):
+GENERAL = {"essay", "report", "lab-report", "research-paper", "letter", "worksheet"}
+
+
+def detect(cfg, lines, known, ib=True):
+    if not ib:
+        return None
     titles = set(heading_titles(lines))
     text = normal(" ".join(lines))
     words = " ".join(str(cfg.get(key, "")) for key in ("title", "subject", "question"))
@@ -1010,7 +1015,7 @@ def plain_message(text):
     return text[:1].upper() + text[1:] if text else text
 
 
-def run(path, source, pages=None, task=None, extra=None):
+def run(path, source, pages=None, task=None, extra=None, ib=True):
     path = Path(path).resolve()
     import build
 
@@ -1031,8 +1036,8 @@ def run(path, source, pages=None, task=None, extra=None):
     page = f'<!doctype html>\n<html lang="en">\n{head}\n<body>\n{body}\n</body>\n</html>\n'
     words = build.word_count(page)
     known = starters()
-    detected = detect(cfg, lines, known)
-    chosen = task if task in TASKS else detected
+    detected = detect(cfg, lines, known, ib)
+    chosen = None if task == "none" else task if task in TASKS else detected
     spec = TASKS.get(chosen, {})
 
     def add(level, text, line=None):
@@ -1340,7 +1345,7 @@ def run(path, source, pages=None, task=None, extra=None):
 
 
 def tasks():
-    return [{"id": ident, "name": task["name"]} for ident, task in TASKS.items()]
+    return [{"id": ident, "name": task["name"], "ib": ident not in GENERAL} for ident, task in TASKS.items()]
 
 
 def criteria(task):
@@ -1377,7 +1382,7 @@ def save(file, essay, task=None, ticks=None, own=None):
     entry = saved.get(str(essay), {})
     entry = entry if isinstance(entry, dict) else {}
     if task is not None:
-        entry["task"] = task if task in TASKS else ""
+        entry["task"] = task if task in TASKS or task == "none" else ""
     if ticks is not None:
         current = entry.get("task") or ""
         marks = entry.get("ticks") if isinstance(entry.get("ticks"), dict) else {}
@@ -1395,9 +1400,9 @@ def save(file, essay, task=None, ticks=None, own=None):
     return entry
 
 
-def essay_report(file, essay, source, pages=None, extra=None):
+def essay_report(file, essay, source, pages=None, extra=None, ib=False):
     entry = load_saved(file, essay)
-    result = run(essay, source, pages, entry.get("task") or None, extra)
+    result = run(essay, source, pages, entry.get("task") or None, extra, ib)
     task = result["task"]
     marks = entry.get("ticks") if isinstance(entry.get("ticks"), dict) else {}
     result.update(

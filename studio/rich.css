@@ -69,9 +69,9 @@
   min-width: 240px;
   padding: 10px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 14px;
-  box-shadow: 0 10px 30px rgb(var(--shadow) / 0.28);
+  box-shadow: var(--lift-shadow);
 }
 
 .chip-input {
@@ -96,13 +96,6 @@
 
 .chip-remove {
   align-self: flex-start;
-  padding: 5px 12px;
-  border-radius: 999px;
-  color: var(--danger);
-}
-
-.chip-remove:hover {
-  background: var(--danger-bg);
 }
 
 .fmt-btn.danger:hover {

@@ -128,8 +128,8 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
   });
   const tops = seen.map((row) => Math.round(row.getBoundingClientRect().top));
   const lines = [...new Set(tops)].sort((a, b) => (side === 'up' ? b - a : a - b));
-  const count = Math.min(10, lines.length);
-  node.style.setProperty('--mstep', `${Math.round(Math.min(16, 120 / Math.max(1, count - 1)) * 10) / 10}ms`);
+  const count = Math.min(8, lines.length);
+  node.style.setProperty('--mstep', `${Math.round(Math.min(16, 84 / Math.max(1, count - 1)) * 10) / 10}ms`);
   const rows = seen.map((row, index) => {
     row.style.setProperty('--mi', String(Math.min(count - 1, lines.indexOf(tops[index]))));
     row.classList.add('mrow');
@@ -450,20 +450,8 @@ function glideMark(box, target, kind, before = null) {
   return mark;
 }
 
-const ZOOM_FEEL = { said: '', veil: null, timer: 0 };
-
 function zoomSay(text) {
   zoomPick.setLabel(text);
-  const was = ZOOM_FEEL.said;
-  ZOOM_FEEL.said = text;
-  if (!was || was === text || motionCalm() || !S.name || document.documentElement.classList.contains('home')) return;
-  if (!ZOOM_FEEL.veil) {
-    ZOOM_FEEL.veil = h('div', { id: 'zoomVeil', 'aria-hidden': 'true' });
-    document.body.append(ZOOM_FEEL.veil);
-  }
-  ZOOM_FEEL.veil.classList.add('on');
-  clearTimeout(ZOOM_FEEL.timer);
-  ZOOM_FEEL.timer = setTimeout(() => ZOOM_FEEL.veil.classList.remove('on'), 120);
 }
 
 function shut(node) {
@@ -496,12 +484,27 @@ function applyAppearance() {
   localStorage.setItem('studio.size', String(UI.size));
 }
 
+function popState(anchor, on) {
+  if (!anchor || !anchor.setAttribute) return;
+  anchor.setAttribute('aria-expanded', on ? 'true' : 'false');
+}
+
 function closeMenu() {
   if (!openMenu) return;
-  conceal(openMenu.node, true);
-  openMenu.button.classList.remove('open');
+  const { node, button, move } = openMenu;
   openMenu = null;
+  if (move) button.removeEventListener('keydown', move);
+  conceal(node, true);
+  button.classList.remove('open');
+  popState(button, false);
 }
+
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !openMenu) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  closeMenu();
+}, true);
 
 function menuItems(choices) {
   return choices.map((choice) => (typeof choice === 'object' ? choice : { value: choice, label: choice === '' ? 'auto' : choice }));
@@ -519,26 +522,34 @@ function popLayer(trigger, base = 90) {
 function showMenu(button, choices, current, onPick, up) {
   closeMenu();
   const items = menuItems(choices);
-  const node = h('div', { class: 'menu' });
-  const list = h('div', { class: 'menu-list' });
-  let active = Math.max(0, items.findIndex((item) => item.value === current));
+  const node = h('div', { class: 'menu', role: 'menu' });
+  const list = h('div', { class: 'menu-list', role: 'none' });
+  const radio = items.some((item) => item.value === current);
+  const usable = (index) => index >= 0 && !items[index].disabled;
+  let active = items.findIndex((item) => item.value === current);
+  if (!usable(active)) active = Math.max(0, items.findIndex((item) => !item.disabled));
   const buttons = items.map((item, index) => {
     const entry = h(
       'button',
       {
         type: 'button',
-        class: item.value === current ? 'on' : '',
-        html: `<span style="${item.style || ''}">${item.label}</span><span class="tick">${icon('check', 15)}</span>`,
+        class: `list-row${item.value === current ? ' on' : ''}${item.rule ? ' ruled' : ''}`,
+        role: radio ? 'menuitemradio' : 'menuitem',
+        'aria-checked': radio ? String(item.value === current) : null,
+        disabled: item.disabled ? 'disabled' : null,
+        html: `<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${item.hint}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`,
         onclick: () => {
+          if (item.disabled) return;
           closeMenu();
           onPick(item.value);
         },
-        onmouseenter: () => highlight(index, false),
+        onmouseenter: () => !item.disabled && highlight(index, false),
       },
     );
     return entry;
   });
   const highlight = (index, reveal = true) => {
+    if (!buttons[index]) return;
     active = index;
     buttons.forEach((entry, i) => entry.classList.toggle('active', i === index));
     if (!reveal) return;
@@ -576,20 +587,29 @@ function showMenu(button, choices, current, onPick, up) {
   node.style.left = `${Math.max(12, Math.min(leftEdge, window.innerWidth - menuWidth - 16)) / k}px`;
   node.style.top = `${(above ? Math.max(8, rect.top - height - 8) : rect.bottom + 8) / k}px`;
   button.classList.add('open');
-  openMenu = { node, button };
-  buttons[active].classList.add('active');
+  popState(button, true);
+  if (buttons[active]) buttons[active].classList.add('active');
   menuGrow(node, button);
   const move = (event) => {
-    const visible = buttons.map((entry, i) => (entry.hidden ? -1 : i)).filter((i) => i >= 0);
+    if (!openMenu || openMenu.node !== node) return;
+    if (event.target !== search && event.target.matches && event.target.matches('input, textarea')) {
+      if (event.key === 'Enter') closeMenu();
+      return;
+    }
+    const visible = buttons.map((entry, i) => (entry.hidden || items[i].disabled ? -1 : i)).filter((i) => i >= 0);
     if (!visible.length) return;
-    const at = Math.max(0, visible.indexOf(active));
-    if (event.key === 'ArrowDown') highlight(visible[Math.min(visible.length - 1, at + 1)]);
-    else if (event.key === 'ArrowUp') highlight(visible[Math.max(0, at - 1)]);
-    else if (event.key === 'Enter') buttons[buttons[active].hidden ? visible[0] : active].click();
+    const at = visible.indexOf(active);
+    const last = visible.length - 1;
+    if (event.key === 'ArrowDown') highlight(visible[at < 0 || at === last ? 0 : at + 1]);
+    else if (event.key === 'ArrowUp') highlight(visible[at <= 0 ? last : at - 1]);
+    else if (event.key === 'Home') highlight(visible[0]);
+    else if (event.key === 'End') highlight(visible[last]);
+    else if (event.key === 'Enter' || (event.key === ' ' && event.target !== search)) buttons[at < 0 ? visible[0] : active].click();
     else return;
     event.preventDefault();
     event.stopPropagation();
   };
+  openMenu = { node, button, move };
   node.addEventListener('keydown', move);
   button.addEventListener('keydown', move);
   if (search) search.focus();
@@ -726,6 +746,13 @@ function tweenSize(target) {
   tweenSize.frame = requestAnimationFrame(step);
 }
 
+function openColours(from) {
+  const box = document.getElementById('appearance');
+  if (!box) return;
+  toggleShown(box);
+  if (!shut(box)) menuGrow(box, from, '.theme, .panel-body > :not(.themes)');
+}
+
 function buildAppearance() {
   const box = h('div', { id: 'appearance', hidden: true });
   const render = () => {
@@ -765,6 +792,8 @@ function buildAppearance() {
     );
   };
   render();
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'App colours');
   document.body.append(box);
   document.addEventListener('mousedown', (event) => {
     if (!event.target.closest('#appearance, #themeBtn')) conceal(box);

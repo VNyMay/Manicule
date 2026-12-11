@@ -156,7 +156,7 @@ function proofStart() {
   if (!PR.open) return;
   const path = PR.path;
   PR.chain = PR.chain.then(async () => {
-    for (let tries = 0; tries < 50 && typeof S.lastSent !== 'string' && PR.open && PR.path === path; tries += 1) await sleep(200);
+    for (let tries = 0; tries < 50 && (typeof S.lastSent !== 'string' || typeof S.wordsOf !== 'string') && PR.open && PR.path === path; tries += 1) await sleep(200);
   });
   proofSend('open');
 }

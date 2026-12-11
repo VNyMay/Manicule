@@ -103,6 +103,40 @@ function rowsInput(item, field, ctx) {
   return h('div', { class: cls, style: `${field.grow ? `flex-grow:${field.grow};` : ''}${field.min ? `min-width:${field.min}px` : ''}` }, input);
 }
 
+function rowsCalm() {
+  return typeof motionCalm === 'function' && motionCalm();
+}
+
+function rowsScale(list) {
+  const rect = list.getBoundingClientRect();
+  return list.offsetWidth ? rect.width / list.offsetWidth : 1;
+}
+
+function rowsSettle(list, before, leaving) {
+  const scale = rowsScale(list);
+  const ease = typeof MOTION_EASE === 'string' ? MOTION_EASE : 'cubic-bezier(0.16, 1, 0.3, 1)';
+  list.querySelectorAll(':scope > .rw-row[data-i]:not(.rw-ghost)').forEach((node) => {
+    const was = before.get(node.rowItem);
+    if (!was) {
+      node.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: ease });
+      return;
+    }
+    const now = node.getBoundingClientRect();
+    const dx = (was.left - now.left) / scale;
+    const dy = (was.top - now.top) / scale;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 300, easing: ease });
+  });
+  const frame = list.getBoundingClientRect();
+  leaving.forEach(({ node, rect }) => {
+    node.classList.add('rw-ghost');
+    node.inert = true;
+    Object.assign(node.style, { position: 'absolute', left: `${(rect.left - frame.left) / scale}px`, top: `${(rect.top - frame.top) / scale}px`, width: `${rect.width / scale}px`, transform: '' });
+    list.append(node);
+    node.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-10px) scale(0.98)' }], { duration: 200, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }).finished.then(() => node.remove(), () => node.remove());
+  });
+}
+
 function rowsEditor({ items, spec, model, onChange }) {
   const box = h('div', { class: `rw${spec.inline ? ' rw-inline' : ''}${spec.outline ? ' rw-outline' : ''}${spec.lead ? ' rw-boxes' : ''}` });
   const list = h('div', { class: 'rw-list' });
@@ -111,7 +145,7 @@ function rowsEditor({ items, spec, model, onChange }) {
   box.append(list, foot, lists);
   const changed = (structural) => onChange(structural);
   const focusRow = (index, which = 0, atEnd = true) => {
-    const row = list.querySelector(`.rw-row[data-i="${index}"]`);
+    const row = list.querySelector(`.rw-row[data-i="${index}"]:not(.rw-ghost)`);
     if (!row) return;
     const inputs = [...row.querySelectorAll('input[type=text],input[type=number],button.drop,button.rw-file')];
     const blank = which === 'empty' ? inputs.find((input) => input.tagName === 'INPUT' && !input.value && !input.closest('.rw-arrow')) : null;
@@ -174,9 +208,10 @@ function rowsEditor({ items, spec, model, onChange }) {
   };
   const remove = (index) => {
     const end = rowsShape(spec, items[index]).group ? rowsEnd(spec, items, index) : index + 1;
+    const leaving = [...list.querySelectorAll(':scope > .rw-row[data-i]:not(.rw-ghost)')].slice(index, end).map((node) => ({ node, rect: node.getBoundingClientRect() }));
     items.splice(index, end - index);
     changed(true);
-    render();
+    render(leaving);
     focusRow(Math.max(0, index - 1), -1);
   };
   const keys = (event, index, which) => {
@@ -221,16 +256,24 @@ function rowsEditor({ items, spec, model, onChange }) {
     const grip = event.currentTarget;
     grip.setPointerCapture(event.pointerId);
     const end = rowsEnd(spec, items, index);
-    const rows = [...list.querySelectorAll('.rw-row[data-i]')];
-    rows.slice(index, end).forEach((row) => row.classList.add('rw-dragging'));
+    const rows = [...list.querySelectorAll(':scope > .rw-row[data-i]:not(.rw-ghost)')];
+    rows.forEach((row) => row.getAnimations().forEach((anim) => anim.finish()));
+    const rects = rows.map((row) => row.getBoundingClientRect());
+    const scale = rowsScale(list);
+    const lifted = rows.slice(index, end);
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const span = lifted.reduce((total, row) => total + row.offsetHeight + gap, 0);
+    const x0 = event.clientX;
+    const y0 = event.clientY;
+    lifted.forEach((row) => row.classList.add('rw-dragging', 'rw-lifted'));
     box.classList.add('rw-sorting');
-    const marker = h('div', { class: `rw-drop${spec.inline ? ' rw-drop-v' : ''}` });
-    list.append(marker);
+    const marker = h('div', { class: `rw-drop${spec.inline ? ' rw-drop-v' : ''}`, hidden: true });
+    if (spec.inline) list.append(marker);
     let slot = -1;
     const move = (e) => {
       slot = items.length;
       for (let j = 0; j < rows.length; j += 1) {
-        const rect = rows[j].getBoundingClientRect();
+        const rect = rects[j];
         const before = spec.inline ? e.clientY < rect.top || (e.clientY < rect.bottom && e.clientX < rect.left + rect.width / 2) : e.clientY < rect.top + rect.height / 2;
         if (before) {
           slot = j;
@@ -238,23 +281,45 @@ function rowsEditor({ items, spec, model, onChange }) {
         }
       }
       if (spec.lead && slot === 0 && items[index].type !== spec.lead) slot = 1;
-      const inside = slot > index && slot < end;
-      marker.hidden = inside || slot === index || slot === end;
-      const ref = rows[slot] || rows[rows.length - 1];
+      const still = (slot >= index && slot <= end) || slot < 0;
+      const dx = spec.inline ? (e.clientX - x0) / scale : 0;
+      const dy = (e.clientY - y0) / scale;
+      lifted.forEach((row) => {
+        row.style.transform = `translate(${dx}px, ${dy}px)`;
+      });
       if (spec.inline) {
+        marker.hidden = still;
+        const ref = rows[slot] || rows[rows.length - 1];
         marker.style.left = `${rows[slot] ? ref.offsetLeft - 4 : ref.offsetLeft + ref.offsetWidth + 2}px`;
         marker.style.top = `${ref.offsetTop}px`;
         marker.style.height = `${ref.offsetHeight}px`;
-      } else marker.style.top = `${rows[slot] ? ref.offsetTop - 2 : ref.offsetTop + ref.offsetHeight + 1}px`;
+        return;
+      }
+      rows.forEach((row, j) => {
+        if (j >= index && j < end) return;
+        const shift = still ? 0 : slot > end && j >= end && j < slot ? -span : slot < index && j >= slot && j < index ? span : 0;
+        row.style.transform = shift ? `translateY(${shift}px)` : '';
+      });
     };
     const up = () => {
       grip.removeEventListener('pointermove', move);
       grip.removeEventListener('pointerup', up);
       grip.removeEventListener('pointercancel', up);
-      box.classList.remove('rw-sorting');
       marker.remove();
-      rows.forEach((row) => row.classList.remove('rw-dragging'));
-      if (slot >= 0 && !(slot >= index && slot <= end)) moveBlock(index, end, slot);
+      const moving = slot >= 0 && !(slot >= index && slot <= end);
+      if (moving) {
+        moveBlock(index, end, slot);
+        box.classList.remove('rw-sorting');
+        return;
+      }
+      rows.forEach((row) => {
+        row.classList.remove('rw-lifted');
+        row.style.transform = '';
+      });
+      setTimeout(() => {
+        box.classList.remove('rw-sorting');
+        rows.forEach((row) => row.classList.remove('rw-dragging'));
+      }, rowsCalm() ? 0 : 220);
     };
     grip.addEventListener('pointermove', move);
     grip.addEventListener('pointerup', up);
@@ -265,6 +330,7 @@ function rowsEditor({ items, spec, model, onChange }) {
     const shape = rowsShape(spec, item);
     const depth = rowsDepth(spec, item);
     const node = h('div', { class: `rw-row${shape.cls ? ` rw-${shape.cls}` : ''}`, 'data-i': String(index), style: `--d:${depth}` });
+    node.rowItem = item;
     const grip = h('span', { class: 'rw-grip', title: 'Drag to move', html: icon('grip', 14) });
     grip.addEventListener('pointerdown', (event) => drag(event, index));
     const cells = h('div', { class: 'rw-cells' });
@@ -284,7 +350,7 @@ function rowsEditor({ items, spec, model, onChange }) {
     node.addEventListener('focusin', () => {
       current = index;
     });
-    tools.append(h('button', { type: 'button', class: 'rw-tool rw-cut', tabindex: '-1', title: shape.group ? 'Remove with its items' : 'Remove', html: icon('close', 12), onclick: () => remove(index) }));
+    tools.append(h('button', { type: 'button', class: 'round small danger rw-tool rw-cut', tabindex: '-1', title: shape.group ? 'Remove with its items' : 'Remove', html: icon('close', 12), onclick: () => remove(index) }));
     node.append(grip, cells, tools);
     return node;
   };
@@ -299,7 +365,8 @@ function rowsEditor({ items, spec, model, onChange }) {
     });
     return h('div', { class: 'rw-row rw-labels', style: '--d:0' }, h('span', { class: 'rw-grip' }), cells, h('span', { class: 'rw-tools' }, h('span', { class: 'rw-tool' })));
   };
-  const render = () => {
+  const render = (leaving = []) => {
+    const before = rowsCalm() || !list.isConnected ? null : new Map([...list.querySelectorAll(':scope > .rw-row[data-i]:not(.rw-ghost)')].filter((node) => node.rowItem).map((node) => [node.rowItem, node.getBoundingClientRect()]));
     lists.replaceChildren();
     list.replaceChildren();
     const top = heads();
@@ -314,13 +381,14 @@ function rowsEditor({ items, spec, model, onChange }) {
       if (!shape.child || index !== end - 1) return;
       list.append(h('button', {
         type: 'button',
-        class: 'rw-addin',
+        class: 'pill quiet small rw-addin',
         style: '--d:1',
         html: `${icon('plus', 13)}<span>${shape.childLabel || 'Item'}</span>`,
         onclick: () => insert(end, shape.child, items[end - 1]),
       }));
     });
     if (!items.length) list.append(h('div', { class: 'rw-empty', text: 'Nothing yet' }));
+    if (before && before.size) rowsSettle(list, before, leaving);
   };
   const rowsOwner = (index) => {
     for (let j = index; j >= 0; j -= 1) if (rowsShape(spec, items[j]).group) return j;
@@ -335,8 +403,8 @@ function rowsEditor({ items, spec, model, onChange }) {
       focusRow(at);
     };
     foot.append(h('span', { class: 'rw-nudge' },
-      h('button', { type: 'button', class: 'rw-tool', 'data-dir': 'out', title: 'Move out (Alt+Left)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(-1) }),
-      h('button', { type: 'button', class: 'rw-tool', 'data-dir': 'in', title: 'Move in (Alt+Right)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(1) }),
+      h('button', { type: 'button', class: 'round small rw-tool', 'data-dir': 'out', title: 'Move out (Alt+Left)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(-1) }),
+      h('button', { type: 'button', class: 'round small rw-tool', 'data-dir': 'in', title: 'Move in (Alt+Right)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(1) }),
     ));
   }
   (spec.add || []).forEach((entry) => {
@@ -380,7 +448,7 @@ function rowsSection(model, kind, title, { placeholder = '', rows = 9, mono = tr
   const items = spec && !ROWS_AS_TEXT.has(kind) ? rowItems(kind, model.body) : null;
   const toggle = spec ? h('button', {
     type: 'button',
-    class: `rw-mode${items ? '' : ' on'}`,
+    class: `pill ghost small rw-mode${items ? '' : ' on'}`,
     title: items ? 'Edit as text' : 'Edit as a list',
     html: `${icon(items ? 'code' : 'list', 14)}<span>${items ? 'Text' : 'List'}</span>`,
     onclick: () => {

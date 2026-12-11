@@ -54,8 +54,42 @@ function bboxPolygon(box) {
   return geoGraticule().extent([[west, south], [east, north]]).outline();
 }
 
+function polygonsOf(item) {
+  if (!item) return [];
+  if (item.type === 'FeatureCollection') return item.features.flatMap(polygonsOf);
+  if (item.type === 'Feature') return polygonsOf(item.geometry);
+  if (item.type === 'Polygon') return [item];
+  if (item.type === 'MultiPolygon') return item.coordinates.map((coordinates) => ({ type: 'Polygon', coordinates }));
+  return [];
+}
+
+function tightSpan(extent) {
+  const spans = polygonsOf(extent).map((polygon) => {
+    const [[w], [e]] = geoBounds(polygon);
+    const span = e >= w ? [w, e] : [w, e + 360];
+    if (span[1] - span[0] <= 180) return span;
+    const shifted = polygon.coordinates[0].map(([lon]) => (lon < 0 ? lon + 360 : lon));
+    return [Math.min(...shifted), Math.max(...shifted)];
+  });
+  if (spans.length < 2 || spans.some(([w, e]) => e - w > 180)) return null;
+  const starts = spans.sort((a, b) => a[0] - b[0]);
+  let best = null;
+  for (let i = 0; i < starts.length; i += 1) {
+    const reach = Math.max(...starts.slice(0, i + 1).map((s) => s[1]));
+    const next = i + 1 < starts.length ? starts[i + 1][0] : starts[0][0] + 360;
+    const gap = next - reach;
+    if (!best || gap > best.gap) best = { gap, west: next, east: reach };
+  }
+  if (!best || best.gap <= 0) return null;
+  return [wrap(best.west), wrap(best.east)];
+}
+
 function boundsInfo(extent) {
-  const [[west, south], [east, north]] = geoBounds(extent);
+  let [[west, south], [east, north]] = geoBounds(extent);
+  if (east - west >= 359.5) {
+    const tight = tightSpan(extent);
+    if (tight) [west, east] = tight;
+  }
   const width = east >= west ? east - west : east - west + 360;
   return { west, south, east, north, width, height: north - south, lon: wrap(west + width / 2), lat: (south + north) / 2 };
 }
@@ -105,7 +139,9 @@ function buildProjection(name, info, spec) {
     projection.rotate([-turn[0], -turn[1]]);
   } else if (name === 'transverse-mercator') {
     projection.rotate([-lon, 0]);
-  } else if (WORLDISH.has(name) && info && info.width < 300) {
+  } else if (WORLDISH.has(name)) {
+    if (info && info.width < 300) projection.rotate([-lon, 0]);
+  } else if (info && name !== 'albers-usa') {
     projection.rotate([-lon, 0]);
   }
   return projection.precision(0.2);
@@ -271,7 +307,7 @@ function legendSizes(layer) {
 }
 
 function arrowDef(defs, color, size) {
-  const id = `arrow-${defs.size}`;
+  const id = `${defs.tag}-arrow-${defs.size}`;
   const key = `${color}-${size}`;
   if (!defs.has(key)) {
     defs.set(key, { id, svg: `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="${size}" markerHeight="${size}" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9Z" fill="${color}"/></marker>` });
@@ -308,7 +344,15 @@ function collectExtent(resolved, focusPoints) {
   return points;
 }
 
+function mapTag(spec) {
+  const text = JSON.stringify(spec);
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return `map${(hash >>> 0).toString(36)}`;
+}
+
 export async function renderMap(spec) {
+  const tag = mapTag(spec);
   const ctx = makeContext(spec);
   const width = Math.max(320, Math.round(spec.width));
   const tile = isTileStyle(spec.basemap);
@@ -425,7 +469,7 @@ export async function renderMap(spec) {
   const base = [];
   const over = [];
   const top = [];
-  const defs = new Map();
+  const defs = Object.assign(new Map(), { tag });
   const legends = [];
   const inView = (feature) => {
     const bounds = path.bounds(feature);
@@ -831,11 +875,11 @@ export async function renderMap(spec) {
   const groups = legends.filter(Boolean);
   const layout = spec.legend === 'none' ? { svg: '', height: 0 } : legendLayout(groups, width);
 
-  const clip = sphereMode ? `<clipPath id="mapclip"><path d="${spherePath}"/></clipPath>` : `<clipPath id="mapclip"><rect width="${width}" height="${height}"/></clipPath>`;
+  const clip = sphereMode ? `<clipPath id="${tag}-clip"><path d="${spherePath}"/></clipPath>` : `<clipPath id="${tag}-clip"><rect width="${width}" height="${height}"/></clipPath>`;
   const arrows = [...defs.values()].map((d) => d.svg).join('');
   const frame = sphereMode ? `<path d="${spherePath}" fill="none" stroke="${THEME.frame}" stroke-width="1"/>` : `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" fill="none" stroke="${THEME.frame}" stroke-width="1"/>`;
   const total = height + (layout.height ? layout.height + 8 : 0);
-  const svg = `<svg viewBox="0 0 ${width} ${r2(total)}" width="${width}" height="${r2(total)}" role="img" style="width:100%;height:auto;display:block;font-size:12px;font-family:inherit"><title>${esc(spec.alt || 'Map')}</title><defs>${clip}${arrows}</defs><g${sphereMode ? '' : ' clip-path="url(#mapclip)"'}>${base.join('')}${over.join('')}${top.join('')}${labels.join('')}${furniture.join('')}</g>${frame}<g transform="translate(0 ${height + 8})">${layout.svg}</g></svg>`;
+  const svg = `<svg viewBox="0 0 ${width} ${r2(total)}" width="${width}" height="${r2(total)}" role="img" style="width:100%;height:auto;display:block;font-size:12px;font-family:inherit"><title>${esc(spec.alt || 'Map')}</title><defs>${clip}${arrows}</defs><g${sphereMode ? '' : ` clip-path="url(#${tag}-clip)"`}>${base.join('')}${over.join('')}${top.join('')}${labels.join('')}${furniture.join('')}</g>${frame}<g transform="translate(0 ${height + 8})">${layout.svg}</g></svg>`;
   return { svg, warnings: ctx.warnings };
 }
 

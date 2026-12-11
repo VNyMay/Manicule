@@ -15,6 +15,13 @@ const CV_FIELDS = [
 
 CV_FIELDS.unshift(CV_FIELDS.pop());
 
+const CV_IB_FIELDS = ['candidate', 'supervisor', 'session'];
+
+function cvFieldChoices() {
+  const ib = typeof whoIB === 'function' && whoIB();
+  return CV_FIELDS.filter(([value]) => ib || !CV_IB_FIELDS.includes(value) || headerValue(value)).map(([value, label]) => ({ value, label }));
+}
+
 const CV_NUMBERS = ['x', 'y', 'w', 'h', 'size', 'spacing', 'bw', 'radius', 'line', 'weight', 'opacity', 'rot'];
 const CV_TEXTS = ['color', 'bg', 'border', 'font', 'align', 'valign', 'fit'];
 const CV_FLAGS = ['bold', 'italic', 'underline', 'upper'];
@@ -245,59 +252,6 @@ function cvElement(box, index) {
     if (box.kind === 'text') cvEditText(index);
   });
   return el;
-}
-
-function cvEditText(index) {
-  const box = CV.boxes[index];
-  const el = CV.page.querySelector(`.cvb[data-i="${index}"]`);
-  if (!el) return;
-  const only = box.text.trim().match(/^\{(\w+)\}$/);
-  const field = only && only[1] !== 'words' && CV_FIELDS.some((item) => item[0] === only[1]) ? only[1] : null;
-  const fieldKey = field === 'question' && !headerValue('question') ? 'title' : field;
-  CV.editing = index;
-  el.classList.add('typing');
-  el.classList.remove('empty');
-  el.contentEditable = 'plaintext-only';
-  el.textContent = field ? cvFieldValue(field) || '' : box.text;
-  el.focus();
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-  el.onblur = () => {
-    const value = el.innerText.replace(/\r/g, '').replace(/\n+$/, '');
-    CV.editing = null;
-    if (field) {
-      const clean = value.replace(/\s*\n\s*/g, ' ').trim();
-      if (clean !== (cvFieldValue(field) || '')) setHeader(fieldKey, clean);
-      cvDraw();
-      return;
-    }
-    if (value !== box.text) {
-      cvSnapshot();
-      box.text = value;
-      cvSave();
-    }
-    cvDraw();
-  };
-}
-
-function cvDraw() {
-  if (!CV.root) return;
-  const page = cvPage();
-  const stage = CV.root.querySelector('.cvs-stage');
-  const room = { w: stage.clientWidth - 60, h: stage.clientHeight - 60 };
-  const scale = Math.max(0.2, Math.min(room.h / page.h, room.w / page.w));
-  CV.scale = scale;
-  const canvas = CV.page;
-  canvas.style.width = `${page.w * scale}px`;
-  canvas.style.height = `${page.h * scale}px`;
-  canvas.style.background = headerValue('cover-color') || '#ffffff';
-  canvas.replaceChildren();
-  CV.boxes.forEach((box, index) => canvas.append(cvElement(box, index)));
-  cvSelection();
-  cvInspect();
 }
 
 function cvBounds(index) {
@@ -871,51 +825,6 @@ function cvSet(key, value) {
   cvSelection();
 }
 
-const CV_TEMPLATES = [
-  {
-    name: 'Question',
-    boxes: () => [cvTextBox('{question}', { x: '12', y: '34', w: '76', size: '30', bold: '1', font: '' })],
-  },
-  {
-    name: 'Classic',
-    boxes: () => [
-      cvTextBox('{subject}', { x: '10', y: '10', w: '80', size: '15', bold: '1', spacing: '0.5' }),
-      cvTextBox('{question}', { x: '10', y: '38', w: '80', size: '26', bold: '1' }),
-      cvTextBox('{author}\n{session}', { x: '10', y: '82', w: '80', size: '12', color: '#5d5d58' }),
-    ],
-  },
-  {
-    name: 'Banner',
-    boxes: () => [
-      { kind: 'rect', p: { x: '0', y: '0', w: '100', h: '46', bg: '#1f4e79' }, text: '' },
-      cvTextBox('{subject}', { x: '9', y: '8', w: '82', size: '12', color: '#ffffff', align: 'left', upper: '1', spacing: '1.5' }),
-      cvTextBox('{question}', { x: '9', y: '20', w: '82', h: '22', size: '28', bold: '1', color: '#ffffff', align: 'left', valign: 'bottom' }),
-      cvTextBox('{author}\n{school}\n{session}', { x: '9', y: '78', w: '82', size: '12', align: 'left' }),
-    ],
-  },
-  {
-    name: 'Side bar',
-    boxes: () => [
-      { kind: 'rect', p: { x: '0', y: '0', w: '30', h: '100', bg: '#1f4e79' }, text: '' },
-      cvTextBox('{subject}', { x: '4', y: '8', w: '22', size: '13', bold: '1', color: '#ffffff', align: 'left' }),
-      cvTextBox('{question}', { x: '36', y: '30', w: '57', size: '26', bold: '1', align: 'left' }),
-      cvTextBox('{author}\n{session}', { x: '4', y: '82', w: '22', size: '11', color: '#ffffff', align: 'left' }),
-    ],
-  },
-  {
-    name: 'Blank',
-    boxes: () => [],
-  },
-];
-
-function cvApplyTemplate(template) {
-  cvSnapshot();
-  CV.boxes = typeof cvKeepContent === 'function' ? cvKeepContent(template.boxes()) : template.boxes();
-  CV.sel = -1;
-  cvSave();
-  cvDraw();
-}
-
 function cvMm(points) {
   return Math.round((points * 25.4) / 72 * 10) / 10;
 }
@@ -954,12 +863,6 @@ function cvInspect() {
           cvDraw();
         })),
       ),
-      section('Layouts', h('div', { class: 'cv-templates' }, ...CV_TEMPLATES.map((template) => h('button', {
-        type: 'button',
-        class: 'pill ghost small',
-        text: template.name,
-        onclick: () => cvApplyTemplate(template),
-      })))),
     );
     return;
   }
@@ -993,7 +896,8 @@ function cvInspect() {
               ['upper', 'AA', 'Capitals'],
             ].map(([flag, label, title]) => h('button', {
               type: 'button',
-              class: `cvt ${box.p[flag] ? 'on' : ''} ${flag}`,
+              class: `cvt round square ${box.p[flag] ? 'on' : ''} ${flag}`,
+              'aria-pressed': String(Boolean(box.p[flag])),
               text: label,
               title,
               onclick: () => {
@@ -1023,7 +927,7 @@ function cvInspect() {
         label: 'Field',
         icon: 'braces',
         kids: [dropdown({
-          choices: [{ value: '', label: 'Insert field' }, ...CV_FIELDS.map(([value, label]) => ({ value, label }))],
+          choices: [{ value: '', label: 'Insert field' }, ...cvFieldChoices()],
           value: '',
           label: 'Insert field',
           keep: true,
@@ -1110,139 +1014,22 @@ function cvInspect() {
   root.append(...sections.map((part) => section(part.label, ...part.kids)));
 }
 
-function cvKeys(event) {
-  if (!CV.root) return;
-  const typing = CV.editing !== null || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-  const key = event.key;
-  if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'z' && !typing) {
-    event.preventDefault();
-    cvRestore(CV.history, CV.future);
-    return;
-  }
-  if ((event.ctrlKey || event.metaKey) && (key.toLowerCase() === 'y' || (event.shiftKey && key.toLowerCase() === 'z')) && !typing) {
-    event.preventDefault();
-    cvRestore(CV.future, CV.history);
-    return;
-  }
-  if (typing) {
-    if (key === 'Escape' && CV.editing !== null) {
-      event.preventDefault();
-      document.activeElement.blur();
-    }
-    return;
-  }
-  if (key === 'Escape') {
-    if (CV.sel >= 0) {
-      CV.sel = -1;
-      cvDraw();
-    } else cvClose();
-    return;
-  }
-  if (CV.sel < 0) return;
-  if (key === 'Delete' || key === 'Backspace') {
-    event.preventDefault();
-    cvDelete();
-  } else if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'd') {
-    event.preventDefault();
-    cvDuplicate();
-  } else if (key === 'Enter') {
-    event.preventDefault();
-    if (CV.boxes[CV.sel].kind === 'text') cvEditText(CV.sel);
-  } else if (key.startsWith('Arrow')) {
-    event.preventDefault();
-    const step = event.shiftKey ? 2 : 0.25;
-    const box = CV.boxes[CV.sel];
-    cvSnapshot();
-    if (key === 'ArrowLeft') box.p.x = String(cvNum(box, 'x', 10) - step);
-    if (key === 'ArrowRight') box.p.x = String(cvNum(box, 'x', 10) + step);
-    if (key === 'ArrowUp') box.p.y = String(cvNum(box, 'y', 10) - step);
-    if (key === 'ArrowDown') box.p.y = String(cvNum(box, 'y', 10) + step);
-    cvSave();
-    cvDraw();
-  }
-}
-
-function cvTool(iconName, title, onclick) {
-  return h('button', { type: 'button', class: 'cvtool', html: icon(iconName, 20), title, onclick });
-}
-
 function cvShapeMenu(anchor) {
   showMenu(anchor, [
     { value: 'rect', label: 'Rectangle' },
     { value: 'ellipse', label: 'Circle' },
     { value: 'line', label: 'Line' },
   ], '', (value) => {
-    if (value === 'line') cvAdd({ kind: 'line', p: { x: '15', y: '50', w: '30', bw: '2', border: '#1f4e79' }, text: '' });
-    else cvAdd({ kind: value, p: { x: '30', y: '30', w: value === 'rect' ? '40' : '28', h: value === 'rect' ? '12' : '20', bg: '#1f4e79' }, text: '' });
+    const ink = cvInk();
+    if (value === 'line') cvAdd({ kind: 'line', p: { x: '15', y: '50', w: '30', bw: '2', border: ink }, text: '' });
+    else cvAdd({ kind: value, p: { x: '30', y: '30', w: value === 'rect' ? '40' : '28', h: value === 'rect' ? '12' : '20', bg: ink }, text: '' });
   }, false);
 }
 
 function cvFieldMenu(anchor) {
-  showMenu(anchor, CV_FIELDS.map(([value, label]) => ({ value, label })), '', (value) => {
+  showMenu(anchor, cvFieldChoices(), '', (value) => {
     const big = value === 'question' || value === 'title';
     const text = value === 'words' ? 'Word count: {words}' : `{${value}}`;
     cvAdd(cvTextBox(text, { x: '15', y: value === 'words' ? '88' : '40', w: '70', size: big ? '28' : '14', bold: big ? '1' : '' }));
   }, false);
-}
-
-function openCoverFree() {
-  if (CV.root) return;
-  CV.essay = S.path;
-  cvLoad();
-  if (!CV.boxes.length && !headerValue('cover-box')) CV.boxes = CV_TEMPLATES[1].boxes();
-  closeEditor(true);
-  S.sel = null;
-  CV.sel = -1;
-  CV.history = [];
-  CV.future = [];
-  CV.editing = null;
-  if (headerValue('cover-style') !== 'free') setHeader('cover-style', 'free');
-  if (headerValue('cover') === 'no') setHeader('cover', 'yes');
-  cvSave();
-  const stage = h('div', { class: 'cvs-stage' });
-  CV.page = h('div', { class: 'cvs-page' });
-  CV.page.addEventListener('pointerdown', (event) => {
-    if (event.target !== CV.page) return;
-    if (CV.editing !== null) document.activeElement.blur();
-    CV.sel = -1;
-    cvDraw();
-  });
-  stage.append(CV.page);
-  CV.inspector = h('div', { class: 'cvs-side' });
-  const shape = cvTool('shapes', 'Shape', () => cvShapeMenu(shape));
-  const field = cvTool('braces', 'Fields: title, author, word count', () => cvFieldMenu(field));
-  const bar = h(
-    'div',
-    { class: 'cvs-bar' },
-    h('span', { class: 'cvs-title', text: 'Cover' }),
-    h('div', { class: 'cvs-spacer' }),
-    h('button', { type: 'button', class: 'pill ghost small', text: 'Undo', onclick: () => cvRestore(CV.history, CV.future) }),
-    h('button', { type: 'button', class: 'pill', text: 'Done', onclick: cvClose }),
-  );
-  const rail = h(
-    'div',
-    { class: 'cvs-rail' },
-    cvTool('textIcon', 'Text', () => cvAdd(cvTextBox('Text', { x: '20', y: '40', w: '60', size: '20' }), true)),
-    field,
-    shape,
-    cvTool('image', 'Picture', cvAddImage),
-  );
-  CV.root = h('div', { class: 'cvs' }, bar, h('div', { class: 'cvs-body' }, rail, stage, CV.inspector));
-  document.body.append(CV.root);
-  document.addEventListener('keydown', cvKeys, true);
-  window.addEventListener('resize', cvDraw);
-  cvDraw();
-  requestAnimationFrame(cvDraw);
-}
-
-function cvClose() {
-  if (!CV.root) return;
-  if (CV.editing !== null && document.activeElement) document.activeElement.blur();
-  document.removeEventListener('keydown', cvKeys, true);
-  window.removeEventListener('resize', cvDraw);
-  conceal(CV.root, true);
-  CV.root = null;
-  CV.page = null;
-  CV.inspector = null;
-  if (S.coverOpen) openCover();
 }

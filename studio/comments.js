@@ -489,7 +489,7 @@ function notesSync() {
       if (FLOW.noteOn === note.id) FLOW.noteOn = null;
       changed = true;
       const back = FLOW.editor.can().undo();
-      toast('Comment closed with its text', false, back ? [{ label: 'Undo', run: () => FLOW.editor.chain().focus().undo().run() }] : []);
+      toast('Comment removed with its text', false, back ? [{ label: 'Undo', run: () => FLOW.editor.chain().focus().undo().run() }] : []);
     } else later = true;
   });
   const gone = NOTES.all.filter((note) => note.done && note.gone);
@@ -608,13 +608,30 @@ function notesReveal(id) {
   if (scroll && top !== null) glideScroll(scroll, scroll.scrollTop + top - scroll.getBoundingClientRect().top - scroll.clientHeight * 0.32);
 }
 
+function flowWordAt($pos) {
+  const parent = $pos.parent;
+  if (!parent.isTextblock) return null;
+  const text = parent.textBetween(0, parent.content.size, '\ufffc', '\ufffc');
+  const word = (ch) => /[\p{L}\p{N}'\u2019-]/u.test(ch || '');
+  let a = $pos.parentOffset;
+  let b = a;
+  while (a > 0 && word(text[a - 1])) a -= 1;
+  while (b < text.length && word(text[b])) b += 1;
+  if (a === b) return null;
+  return { from: $pos.start() + a, to: $pos.start() + b };
+}
+
 function flowNoteAdd() {
   if (!FLOW.editor) return;
   const { state } = FLOW.editor;
-  const { from, to, empty } = state.selection;
+  let { from, to, empty } = state.selection;
   if (empty) {
-    toast('Select some text first');
-    return;
+    const word = flowWordAt(state.selection.$from);
+    if (!word) {
+      toast('Select some text first');
+      return;
+    }
+    ({ from, to } = word);
   }
   const { text, at } = flowTextIndex(state.doc);
   const start = notesIndexOf(at, from);
@@ -770,6 +787,7 @@ function notesLayout(items) {
     for (let i = focus + 1; i < items.length; i += 1) tops[i] = Math.max(goals[i], tops[i - 1] + heights[i - 1] + NOTE_GAP);
     for (let i = focus - 1; i >= 0; i -= 1) tops[i] = Math.min(goals[i], tops[i + 1] - NOTE_GAP - heights[i]);
   }
+  items.forEach((item, i) => item.card.el.classList.toggle('level', Math.abs(tops[i] - goals[i]) < 3));
   const changed = items.some((item, i) => item.card.y === undefined || Math.abs(item.card.ty - tops[i]) >= 0.25 || Math.abs(item.card.th - heights[i]) >= 0.25);
   if (!changed) return;
   let far = 0;
@@ -829,8 +847,8 @@ function notesMake(note, rail) {
   const dot = h('button', { type: 'button', class: 'note-dot' });
   const quote = h('span', { class: 'note-quote' });
   const when = h('span', { class: 'note-when' });
-  const done = h('button', { type: 'button', class: 'note-done', html: icon('check', 14), title: 'Resolve' });
-  const drop = h('button', { type: 'button', class: 'note-del', html: icon('trash', 13), title: 'Delete' });
+  const done = h('button', { type: 'button', class: 'note-done round small', html: icon('check', 14), title: 'Resolve' });
+  const drop = h('button', { type: 'button', class: 'note-del round small danger', html: icon('trash', 13), title: 'Delete' });
   const body = h('div', { class: 'note-body swipe-text', contenteditable: 'true', spellcheck: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Comment', 'data-ph': 'Comment' });
   const replies = h('div', { class: 'note-replies' });
   const reply = h('div', { class: 'note-reply-box swipe-text', contenteditable: 'true', spellcheck: 'true', role: 'textbox', 'aria-label': 'Reply', 'data-ph': 'Reply' });
@@ -876,20 +894,13 @@ function notesMake(note, rail) {
     field.addEventListener('keydown', (event) => notesFieldKey(event, card, field));
     field.addEventListener('focusout', () => setTimeout(() => notesLeft(card), 0));
   });
-  dot.addEventListener('mousedown', (event) => {
-    event.preventDefault();
+  flowPress(dot, () => {
     notesFocus(card.id);
     if (card.picking) notesPickClose(card);
     else notesPickOpen(card);
   });
-  done.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    notesResolve(card.id);
-  });
-  drop.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    notesDelete(card.id);
-  });
+  flowPress(done, () => notesResolve(card.id));
+  flowPress(drop, () => notesDelete(card.id));
   rail.append(el);
   return card;
 }
@@ -1125,10 +1136,7 @@ function notesPickSync(card, fresh = false) {
       const button = h('button', { type: 'button', class: 'fdot note-swatch', title: noteName(value) || value, 'data-c': value });
       button.style.setProperty('--dot', value);
       button.style.setProperty('--i', index);
-      button.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        notesColour(card.id, value);
-      });
+      flowPress(button, () => notesColour(card.id, value));
       return button;
     }), notesPlus(card, list.length));
   }
@@ -1143,8 +1151,7 @@ function notesPickSync(card, fresh = false) {
 function notesPlus(card, index) {
   const plus = h('button', { type: 'button', class: 'fdot note-swatch-add', title: 'Custom colour', html: icon('plus', 13) });
   plus.style.setProperty('--i', index);
-  plus.addEventListener('mousedown', (event) => {
-    event.preventDefault();
+  flowPress(plus, () => {
     const note = noteById(card.id);
     if (!note) return;
     let custom = null;
@@ -1284,10 +1291,7 @@ function notesChips(box, used) {
       chip.style.setProperty('--nc', noteRgb(hex));
       chip.style.setProperty('--i', index);
       chip.addEventListener('animationend', () => chip.classList.remove('enter'));
-      [dot, num].forEach((button) => button.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        notesFilter(chip.dataset.c);
-      }));
+      [dot, num].forEach((button) => flowPress(button, () => notesFilter(chip.dataset.c)));
       notesNameField(name, () => chip.dataset.c);
       chip.nameEl = name;
       chip.numEl = num;
@@ -1324,12 +1328,9 @@ function notesFilter(hex) {
 function notesCount() {
   const dock = document.getElementById('dock');
   if (!NOTES.chip) {
-    NOTES.chip = h('button', { type: 'button', id: 'noteCount', hidden: true, title: 'Comments (Alt+PgDn for the next)' });
+    NOTES.chip = h('button', { type: 'button', id: 'noteCount', class: 'pill quiet small', hidden: true, title: 'Comments (Alt+PgDn for the next)' });
     NOTES.chipSep = h('span', { class: 'sep note-count-sep', hidden: true });
-    NOTES.chip.addEventListener('mousedown', (event) => {
-      event.preventDefault();
-      notesListOpen(NOTES.chip);
-    });
+    flowPress(NOTES.chip, () => notesListOpen(NOTES.chip));
   }
   if (dock && NOTES.chip.parentElement !== dock) dock.prepend(NOTES.chip, NOTES.chipSep);
   const chip = NOTES.chip;

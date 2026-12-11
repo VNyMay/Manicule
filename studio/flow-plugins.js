@@ -192,6 +192,22 @@ const FlowDir = () => TT.Extension.create({
   },
 });
 
+const FlowCaretLine = () => TT.Extension.create({
+  name: 'flowCaretLine',
+  addProseMirrorPlugins() {
+    return [new TT.Plugin({
+      props: {
+        decorations(state) {
+          const { $from } = state.selection;
+          if (!$from.depth) return null;
+          const start = $from.before(1);
+          return TT.DecorationSet.create(state.doc, [TT.Decoration.node(start, start + $from.node(1).nodeSize, { class: 'has-caret' })]);
+        },
+      },
+    })];
+  },
+});
+
 const FlowFocus = () => TT.Extension.create({
   name: 'flowFocus',
   addProseMirrorPlugins() {
@@ -280,6 +296,13 @@ function flowHeadingWordDecos(doc) {
   const mode = String((S.settings || {})['heading-words'] || '').toLowerCase();
   const all = mode === 'all';
   const sections = ['sections', 'yes', 'on', 'true'].includes(mode);
+  if (!all && !sections) {
+    let asked = false;
+    doc.forEach((node) => {
+      if (!asked && node.type.name === 'heading' && /(^|[\s{])showwords(?=[\s}])/.test(node.attrs.tail || '')) asked = true;
+    });
+    if (!asked) return [];
+  }
   const out = [];
   flowSections(doc).forEach((item) => {
     const node = doc.nodeAt(item.offset);
@@ -333,16 +356,18 @@ function flowExtensions() {
     FlowUnits(),
     FlowNumbers(),
     FlowFocus(),
+    FlowCaretLine(),
     FlowDir(),
     FlowNotes(),
     FlowPages(),
     FlowSwipe(),
     FlowSmart(),
+    FlowSpell(),
     TT.Placeholder.configure({
       placeholder: ({ node, editor }) => {
         if (node.type.name === 'heading') return 'Heading';
-        if (editor.state.doc.childCount === 1) return 'Start writing, or type / to insert';
-        return 'Type / to insert';
+        if (editor.state.doc.childCount === 1) return 'Start writing';
+        return '';
       },
       showOnlyCurrent: true,
     }),
@@ -401,7 +426,8 @@ function flowMount() {
         .replace(/color\s*:\s*(#1155cc|rgb\(17,\s*85,\s*204\)|#0563c1)\s*;?/gi, ''),
       handleDrop: (view, event) => flowDropFiles(view, event),
     },
-    onUpdate: () => {
+    onUpdate: ({ transaction }) => {
+      if (FLOW.handlePos != null && transaction) FLOW.handlePos = transaction.mapping.map(FLOW.handlePos, 1);
       flowCommit();
       swipeFlowSoon(true);
       flowSlashCheck();
@@ -417,6 +443,7 @@ function flowMount() {
       }
     },
     onTransaction: () => {
+      if (typeof caretSoon === 'function') caretSoon();
       if (FLOW.barQueued) return;
       FLOW.barQueued = true;
       requestAnimationFrame(() => {

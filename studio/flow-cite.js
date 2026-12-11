@@ -96,9 +96,8 @@ function flowCiteCard(anchor, pos, focusPage = false) {
   };
   const inputs = [];
   const rows = parts.items.map((item, index) => {
-    const source = h('button', { type: 'button', class: 'fcite-source', title: 'Change the source' }, h('span', { class: 'fcite-icon', html: icon('bibliography', 16) }), h('span', { class: 'fcite-name', text: flowCiteTitle(item.key) }), h('span', { class: 'fcite-change', text: 'Change' }));
-    source.addEventListener('mousedown', (event) => {
-      event.preventDefault();
+    const source = h('button', { type: 'button', class: 'fcite-source list-row', title: 'Change the source' }, h('span', { class: 'fcite-icon', html: icon('bibliography', 16) }), h('span', { class: 'fcite-name', text: flowCiteTitle(item.key) }), h('span', { class: 'fcite-change', text: 'Change' }));
+    flowPress(source, () => {
       pick((key) => {
         item.key = key;
         write();
@@ -125,9 +124,8 @@ function flowCiteCard(anchor, pos, focusPage = false) {
     });
     const row = h('div', { class: 'fcite-item' }, source, page);
     if (typeof openSourcePeek === 'function' && item.key) {
-      const peek = h('button', { type: 'button', class: 'fcite-peek', title: 'Open the source', html: icon('eye', 14) });
-      peek.addEventListener('mousedown', (event) => {
-        event.preventDefault();
+      const peek = h('button', { type: 'button', class: 'fcite-peek round small', title: 'Open the source', html: icon('eye', 14) });
+      flowPress(peek, () => {
         const from = row.getBoundingClientRect();
         flowPopClose();
         openSourcePeek(item.key, from);
@@ -135,9 +133,8 @@ function flowCiteCard(anchor, pos, focusPage = false) {
       row.append(peek);
     }
     if (parts.items.length > 1) {
-      const drop = h('button', { type: 'button', class: 'fcite-drop', title: 'Take this source out', html: icon('close', 14) });
-      drop.addEventListener('mousedown', (event) => {
-        event.preventDefault();
+      const drop = h('button', { type: 'button', class: 'fcite-drop round small danger', title: 'Take this source out', html: icon('close', 14) });
+      flowPress(drop, () => {
         parts.items.splice(index, 1);
         write();
         reopen(false);
@@ -146,9 +143,8 @@ function flowCiteCard(anchor, pos, focusPage = false) {
     }
     return row;
   });
-  const more = h('button', { type: 'button', class: 'fcite-more', html: `${icon('plus', 14)}<span>Add another source</span>` });
-  more.addEventListener('mousedown', (event) => {
-    event.preventDefault();
+  const more = h('button', { type: 'button', class: 'fcite-more pill quiet small', html: `${icon('plus', 14)}<span>Add another source</span>` });
+  flowPress(more, () => {
     pick((key) => {
       if (!parts.items.some((item) => item.key === key)) parts.items.push({ key, page: '' });
       parts.sentence = false;
@@ -171,9 +167,8 @@ function flowCiteCard(anchor, pos, focusPage = false) {
         { sentence: false, text: style === 'chicago-notes' ? 'As a footnote' : 'In brackets', example: plain(brackets) },
         { sentence: true, text: 'Name in my sentence', example: plain(sentence) },
       ].map((form) => {
-        const button = h('button', { type: 'button', class: `fcite-form${parts.sentence === form.sentence ? ' on' : ''}` }, h('b', { text: form.text }), h('span', { text: form.example }));
-        button.addEventListener('mousedown', (event) => {
-          event.preventDefault();
+        const button = h('button', { type: 'button', class: `fcite-form list-row${parts.sentence === form.sentence ? ' on' : ''}`, 'aria-pressed': String(parts.sentence === form.sentence) }, h('b', { text: form.text }), h('span', { text: form.example }));
+        flowPress(button, () => {
           parts.sentence = form.sentence;
           if (form.sentence) parts.hideName = false;
           write();
@@ -183,9 +178,8 @@ function flowCiteCard(anchor, pos, focusPage = false) {
       }),
     );
   paintForms();
-  const remove = h('button', { type: 'button', class: 'fcite-remove', html: `${icon('trash', 14)}<span>Remove citation</span>` });
-  remove.addEventListener('mousedown', (event) => {
-    event.preventDefault();
+  const remove = h('button', { type: 'button', class: 'fcite-remove pill ghost small danger', html: `${icon('trash', 14)}<span>Remove citation</span>` });
+  flowPress(remove, () => {
     flowPopClose();
     flowCiteRemove(pos);
   });

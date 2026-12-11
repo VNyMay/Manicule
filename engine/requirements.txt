@@ -4,4 +4,7 @@ openpyxl
 websockets
 Pillow
 python-docx
+segno
+zxing-cpp
+railroad-diagrams<4
 pywebview; sys_platform == "win32"

@@ -22,6 +22,7 @@ ENGINE = ROOT / "engine"
 DATA = Path(os.environ.get("MANICULE_DATA") or os.environ.get("ESSAY_BUILDER_DATA") or STUDIO)
 RECENT = DATA / "recent.json"
 HIDDEN = DATA / "hidden.json"
+REVEAL_OFF = os.environ.get("MANICULE_REVEAL") == "off"
 BACKUPS = DATA / "backups"
 PREFS = DATA / "prefs.json"
 THUMBS = DATA / "thumbs"
@@ -58,6 +59,7 @@ STARTERS = (
 )
 PNG_DPI = 144
 SLIDE_DPI = 120
+SLIDE_KEEP = 8
 PINNED = {"/api/render", "/api/save", "/api/record_event", "/api/capture_clipboard", "/api/capture_pdf"}
 EVIDENCE = {"/api/capture_clipboard", "/api/capture_url", "/api/capture_pdf", "/api/capture_snapshot", "/api/source_view", "/api/source_quote", "/api/evidence", "/api/evidence_match"}
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -70,6 +72,7 @@ SMOOTH = [
 
 sys.path.insert(0, str(ENGINE))
 
+import anchor  # noqa: E402
 import browse  # noqa: E402
 import build  # noqa: E402
 import capture  # noqa: E402
@@ -250,7 +253,8 @@ class State:
             shutil.move(str(hold / "versions"), versions_folder(target))
         carry(hold / "sidecars" / Path(origin["path"]).name, target, move=True)
         shutil.rmtree(hold, ignore_errors=True)
-        self.remember(target)
+        if target.is_file() and target.suffix.lower() == ".txt":
+            self.remember(target)
         return str(target)
 
     def purge_held(self, age=2 * 24 * 3600):
@@ -306,6 +310,56 @@ class State:
             if self.path is not None and Path(self.path) == source:
                 self.path = target
         return str(target)
+
+    def retitle(self, path):
+        source = Path(path) if path else None
+        if source is None or source.suffix.lower() != ".txt" or not UNTITLED.match(source.stem) or not source.is_file():
+            return None
+        if ESSAYS.resolve() not in source.resolve().parents:
+            return None
+        try:
+            with source.open(encoding="utf-8-sig", errors="replace") as handle:
+                name = title_stem(handle.read(8192))
+        except OSError:
+            return None
+        target = free_stem(source, name) if name else None
+        if target is None:
+            return None
+        versions, thumb = versions_folder(source), THUMBS / thumb_name(source)
+        made = ebfile.sidecars(target)
+        moves = [(source, target)] + [(item, made[key]) for key, item in ebfile.sidecars(source).items() if item.exists() and not item.is_symlink()]
+        moves += [(source.with_suffix(extension), target.with_suffix(extension)) for extension in ebfile.EXTENSIONS if source.with_suffix(extension).is_file()]
+        done = []
+        with self.save_lock, record.LOCK:
+            try:
+                for old, new in moves:
+                    if new.exists() or new.is_symlink():
+                        raise FileExistsError(str(new))
+                    os.rename(old, new)
+                    done.append((old, new))
+            except OSError:
+                for old, new in reversed(done):
+                    try:
+                        os.rename(new, old)
+                    except OSError:
+                        pass
+                return None
+            if self.path is not None and same_file(self.path, source):
+                self.path = target
+        if versions.is_dir() and not versions_folder(target).exists():
+            try:
+                shutil.move(str(versions), versions_folder(target))
+            except OSError:
+                pass
+        if thumb.is_file():
+            try:
+                thumb.replace(THUMBS / thumb_name(target))
+            except OSError:
+                pass
+        shift_paths({str(source): str(target)})
+        anchor.move(source, target)
+        self.retitled = getattr(self, "retitled", []) + [[str(source), str(target)]]
+        return target
 
     def backup_folder(self):
         folder = versions_folder(self.path)
@@ -555,6 +609,9 @@ class State:
         elif ebfile.is_bundle(path):
             path = open_bundle(path)[0]
         with self.save_lock:
+            if self.path is not None and not same_file(self.path, path):
+                self.retitle(self.path)
+            path = self.retitle(path) or path
             self.path = path
             self.mine = []
             self.stamp = 0
@@ -605,11 +662,13 @@ class State:
         self.open(path)
 
     def snapshot(self):
+        moved, self.retitled = getattr(self, "retitled", []), []
         if self.path is None:
             recent = self.recent()
-            return {"open": False, "recent": recent, "details": details(recent)}
+            return {"open": False, "recent": recent, "details": details(recent), **({"retitled": moved} if moved else {})}
         notice, self.notice = getattr(self, "notice", None), None
         return {
+            **({"retitled": moved} if moved else {}),
             "open": True,
             "notice": notice,
             "path": str(self.path),
@@ -780,67 +839,96 @@ class State:
             return {"error": "no Word document was produced"}
         return {"name": target.name}
 
-    def export_slides(self, path=None, theme="midnight", density="balanced"):
+    def slides_args(self, path, theme, density):
         import slides
 
         essay = Path(path).resolve() if path else self.path
         if essay is None or not essay.is_file():
-            return {"error": "Open a document first."}
-        saved = load_links()
-        linked = saved["links"].get(str(essay), "")
-        folder = essay.parent
-        if linked and Path(linked).parent.is_dir():
-            folder = Path(linked).parent
-        elif saved["folder"] and Path(saved["folder"]).is_dir():
-            folder = Path(saved["folder"])
-        with self.lock:
-            try:
-                done = slides.build_slides(essay, folder / f"{essay.stem} - Slides.pdf", theme or "midnight", density or "balanced")
-            except (SystemExit, ValueError) as error:
-                return {"error": str(error)}
-            except Exception as error:
-                return {"error": f"{type(error).__name__}: {error}"}
-        return {"path": str(done["path"]), "slides": done["slides"]}
+            return None, None, None
+        return essay, theme if theme in slides.THEMES else "midnight", density if density in slides.DENSITIES else "balanced"
 
-    def slides_preview(self, path=None, theme="midnight", density="balanced"):
+    def slides_key(self, essay, theme, density):
         import hashlib
 
-        import pymupdf
-        import slides
-
-        essay = Path(path).resolve() if path else self.path
-        if essay is None or not essay.is_file():
-            return {"error": "Open a document first."}
-        theme = theme if theme in slides.THEMES else "midnight"
-        density = density if density in slides.DENSITIES else "balanced"
         digest = hashlib.sha1(essay.read_bytes())
         board = board_file(essay)
         if board.is_file():
             digest.update(board.read_bytes())
         digest.update(f"|{essay}|{theme}|{density}|{SLIDE_DPI}".encode())
-        key = digest.hexdigest()[:16]
+        return digest.hexdigest()[:16]
+
+    def slides_built(self, essay, theme, density):
+        import slides
+
+        key = self.slides_key(essay, theme, density)
+        folder = self.work / "slides"
+        folder.mkdir(exist_ok=True)
+        pdf, notes = folder / f"{key}.pdf", folder / f"{key}.notes.txt"
+        if not (pdf.is_file() and notes.is_file()):
+            slides.build_slides(essay, pdf, theme, density, notes)
+        return key, pdf, notes
+
+    def slides_trim(self, keep):
+        order = [key for key in getattr(self, "slide_order", []) if key != keep] + [keep]
+        while len(order) > SLIDE_KEEP:
+            old = order.pop(0)
+            self.slide_cache.pop(old, None)
+            for file in [*(self.work / "slides").glob(f"{old}.*"), *self.work.glob(f"s{old}-*.png")]:
+                file.unlink(missing_ok=True)
+        self.slide_order = order
+
+    def export_slides(self, path=None, theme="midnight", density="balanced"):
+        import pymupdf
+
+        essay, theme, density = self.slides_args(path, theme, density)
+        if essay is None:
+            return {"error": "Open a document first."}
+        target = self.work / "export" / f"{essay.stem} - Slides.pdf"
+        target.parent.mkdir(exist_ok=True)
         with self.slides_lock:
+            try:
+                key, pdf, notes = self.slides_built(essay, theme, density)
+                self.slides_trim(key)
+                shutil.copyfile(pdf, target)
+                shutil.copyfile(notes, target.with_name(f"{essay.stem}.slides-notes.txt"))
+            except (SystemExit, ValueError) as error:
+                return {"error": str(error)}
+            except Exception as error:
+                return {"error": f"{type(error).__name__}: {error}"}
+        with pymupdf.open(target) as doc:
+            count = len(doc)
+        return {"name": target.name, "slides": count}
+
+    def slides_preview(self, path=None, theme="midnight", density="balanced"):
+        import pymupdf
+
+        essay, theme, density = self.slides_args(path, theme, density)
+        if essay is None:
+            return {"error": "Open a document first."}
+        with self.slides_lock:
+            key = self.slides_key(essay, theme, density)
             found = self.slide_cache.get(key)
             if found and all((self.work / Path(page["url"]).name).is_file() for page in found["pages"]):
+                self.slides_trim(key)
                 return found
-            folder = self.work / "slides"
-            folder.mkdir(exist_ok=True)
             try:
-                done = slides.build_slides(essay, folder / f"{key}.pdf", theme, density)
+                key, pdf, notes = self.slides_built(essay, theme, density)
             except (SystemExit, ValueError) as error:
                 return {"error": str(error)}
             except Exception as error:
                 return {"error": f"{type(error).__name__}: {error}"}
             pages, jobs = [], []
-            with pymupdf.open(done["path"]) as doc:
+            with pymupdf.open(pdf) as doc:
+                outline = [entry[1] for entry in doc.get_toc()]
                 for index, page in enumerate(doc):
                     name = f"s{key}-{index}.png"
                     jobs.append(self.pool.submit(self.save_png, page.get_pixmap(dpi=SLIDE_DPI), self.work / name))
                     pages.append({"url": f"/pages/{name}", "w": page.rect.width, "h": page.rect.height})
             for job in jobs:
                 job.result()
-            found = {"key": key, "theme": theme, "density": density, "slides": len(pages), "pages": pages, "outline": done["outline"]}
+            found = {"key": key, "theme": theme, "density": density, "slides": len(pages), "pages": pages, "outline": outline}
             self.slide_cache[key] = found
+            self.slides_trim(key)
             return found
 
     def upload(self, name, data):
@@ -917,6 +1005,32 @@ def unique_path(target):
         candidate = target.with_name(f"{target.stem} ({number}){target.suffix}")
         number += 1
     return candidate
+
+
+CLIENT_EVENTS = {"open", "close", "type", "paste", "cite"}
+UNTITLED = re.compile(r"(?i)^untitled document(?: \d+)?$")
+RESERVED = re.compile(r"(?i)^(?:con|prn|aux|nul|com\d|lpt\d)$")
+
+
+def title_stem(text):
+    head = text.replace("\r\n", "\n").partition("\n---")[0]
+    found = re.search(r"^title[ \t]*:[ \t]*(.+?)[ \t]*$", head, re.M)
+    title = plain(found.group(1)) if found else ""
+    clean = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "", title)).strip().rstrip(". ")[:80].strip()
+    if not clean or UNTITLED.match(clean) or RESERVED.match(clean) or PLACEHOLDER_TITLE.search(clean):
+        return ""
+    return clean
+
+
+def free_stem(source, name):
+    for number in range(1, 1000):
+        target = source.with_name(f"{name}.txt" if number == 1 else f"{name} {number}.txt")
+        if same_file(target, source):
+            return None
+        taken = [target, *ebfile.sidecars(target).values(), *(target.with_suffix(extension) for extension in ebfile.EXTENSIONS)]
+        if not any(item.exists() or item.is_symlink() for item in taken) and not versions_folder(target).exists():
+            return target
+    return None
 
 
 def versions_folder(path):
@@ -1002,6 +1116,7 @@ def recycle(path):
 def open_bundle(path):
     checked = ebfile.verify(path)
     essay = ebfile.unpack(path, ESSAYS)
+    ebfile.receive(path, essay, checked)
     fresh_versions(essay)
     return essay, checked
 
@@ -1475,8 +1590,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(200, file.read_bytes(), "image/png", {"Cache-Control": "max-age=31536000"})
             return self.send_bytes(404, b"not found", "text/plain")
         if route.startswith("/previews/"):
-            file = (STUDIO / "previews" / Path(route).name).resolve()
-            if file.is_file() and file.suffix == ".webp":
+            folder = (STUDIO / "previews").resolve()
+            if route.startswith("/previews/thumbs/"):
+                folder = folder / "thumbs"
+            file = (folder / Path(route).name).resolve()
+            if file.parent == folder and file.is_file() and file.suffix == ".webp":
                 return self.send_bytes(200, file.read_bytes(), "image/webp", {"Cache-Control": "max-age=86400"})
         if route.startswith("/mytemplates/"):
             file = (OWN_TEMPLATES / Path(unquote(route)).name).resolve()
@@ -1510,6 +1628,7 @@ class Handler(BaseHTTPRequestHandler):
                     if prefs_stamp(clean) < prefs_stamp(load_prefs()):
                         return self.send_json({"ok": True, "stale": True})
                     PREFS.write_text(json.dumps(clean, indent=1), encoding="utf-8")
+                anchor.WANTED = clean.get("studio.stamps") != "off"
                 return self.send_json({"ok": True})
             if route == "/api/link":
                 url = str(body.get("url", ""))
@@ -1528,19 +1647,39 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/record_event":
                 if STATE.path is None:
                     return self.send_json({"ok": False})
+                if body.get("kind") not in CLIENT_EVENTS:
+                    return self.send_json({"ok": False, "error": "Not a writing event"})
+                if ebfile.sidecars(STATE.path)["received.json"].is_file():
+                    return self.send_json({"ok": True, "received": True})
                 record.append(STATE.path, {key: body.get(key) for key in ("kind", "words", "delta", "detail")})
+                anchor.nudge(STATE.path, body.get("kind"))
                 return self.send_json({"ok": True})
             if route == "/api/record":
-                return self.send_json(record.summary(STATE.path) if STATE.path else {"ok": False})
+                if not STATE.path:
+                    return self.send_json({"ok": False})
+                got = ebfile.received(STATE.path)
+                stamps = {**got["verify"].get("stamps", anchor.blank("none")), "pending": False, "offline": False, "off": False} if got else anchor.report(STATE.path)
+                return self.send_json({**record.summary(STATE.path), "stamps": stamps, "received": got, "thumb": thumb_url(STATE.path)})
             if route == "/api/record_story":
                 return self.send_json(record.story(STATE.path) if STATE.path else {"steps": [], "from": None})
             if route == "/api/eb_export":
                 essay = Path(str(body.get("path") or STATE.path or ""))
                 if essay.suffix.lower() != ".txt" or not essay.is_file():
                     raise ValueError("Open a document first")
-                target = essay.with_suffix(ebfile.EXTENSION)
+                if ebfile.sidecars(essay)["received.json"].is_file():
+                    raise ValueError("A received file cannot be sealed again")
+                chosen = str(body.get("target") or "").strip()
+                target = Path(chosen) if chosen else essay.with_suffix(ebfile.EXTENSION)
+                if chosen and (not target.is_absolute() or not target.parent.is_dir()):
+                    raise ValueError("Choose a folder that exists")
+                if target.suffix.lower() != ebfile.EXTENSION:
+                    target = target.with_name(f"{target.name}{ebfile.EXTENSION}")
                 seal = ebfile.pack(essay, target)
                 ebfile.retire(essay.with_suffix(".eb"), target)
+                if chosen:
+                    saved = load_links()
+                    saved["links"][f"{essay}#manicule"] = str(target.resolve())
+                    save_links(saved)
                 return self.send_json({"path": str(target), "seal": seal})
             if route == "/api/eb_open":
                 essay, checked = open_bundle(body["path"])
@@ -1584,7 +1723,9 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/peek_page":
                 return self.send_json(STATE.peek_page(int(body.get("page") or 0)))
             if route == "/api/close":
-                STATE.path = None
+                with STATE.save_lock:
+                    STATE.retitle(STATE.path)
+                    STATE.path = None
                 return self.send_json(STATE.snapshot())
             if route == "/api/sample":
                 source = STUDIO / "sample" / "The Carbon Cycle"
@@ -1613,6 +1754,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send_json(browse.listing(body.get("path")))
                     except ValueError as error:
                         return self.send_json({"error": str(error)})
+                    except OSError as error:
+                        return self.send_json({"error": fileops.plain(error)})
                 if route == "/api/browse_places":
                     return self.send_json({**browse.places(ESSAYS), "recent": browse.recent(PICKS)})
                 return self.send_json({"recent": browse.remember(PICKS, body.get("paths"))})
@@ -1649,13 +1792,21 @@ class Handler(BaseHTTPRequestHandler):
                         if token:
                             tokens.append(token)
                     except Exception as error:
-                        failed.append(str(error))
+                        failed.append(fileops.plain(error) if isinstance(error, OSError) else str(error))
                 if failed and not body.get("paths"):
                     raise ValueError(failed[0])
                 return self.send_json({**STATE.snapshot(), "failed": len(failed), "undo": tokens})
             if route == "/api/untrash":
-                restored = [STATE.untrash(token) for token in body.get("tokens") or []]
-                return self.send_json({**STATE.snapshot(), "restored": restored})
+                restored = []
+                lost = 0
+                for token in body.get("tokens") or []:
+                    try:
+                        restored.append(STATE.untrash(token))
+                    except (OSError, ValueError, KeyError):
+                        lost += 1
+                if lost and not restored:
+                    return self.send_json({"error": "That can no longer be brought back"})
+                return self.send_json({**STATE.snapshot(), "restored": restored, "failed": lost})
             if route == "/api/rename_file":
                 renamed = STATE.rename_file(str(body.get("path", "")), str(body.get("name", "")))
                 return self.send_json({**STATE.snapshot(), "renamed": renamed})
@@ -1672,16 +1823,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(STATE.slides_preview(body.get("path"), body.get("theme"), body.get("density")))
             if route == "/api/copy_export":
                 source = STATE.work / "export" / Path(body["name"]).name
-                shutil.copyfile(source, body["path"])
+                slides = body.get("kind") == "slides"
+                try:
+                    shutil.copyfile(source, body["path"])
+                    notes = source.with_name(f"{STATE.path.stem}.slides-notes.txt")
+                    if slides and notes.is_file():
+                        shutil.copyfile(notes, Path(body["path"]).with_name(notes.name))
+                except OSError:
+                    return self.send_json({"error": f"Could not save {Path(body['path']).name}. Is it open in another app?"})
                 saved = load_links()
-                key = str(STATE.path) + ("#docx" if source.suffix.lower() == ".docx" else "")
+                key = str(STATE.path) + ("#docx" if source.suffix.lower() == ".docx" else "#slides" if slides else "")
                 saved["links"][key] = str(Path(body["path"]).resolve())
                 save_links(saved)
                 return self.send_json({"ok": True})
             if route == "/api/export_target":
                 saved = load_links()
-                key = str(STATE.path) + ("#docx" if body.get("kind") == "docx" else "")
-                return self.send_json({"path": saved["links"].get(key, ""), "folder": saved.get("folder", "")})
+                key = str(STATE.path) + (f"#{body.get('kind')}" if body.get("kind") in {"docx", "manicule", "slides"} else "")
+                last = saved["links"].get(key, "")
+                return self.send_json({"path": last, "folder": saved.get("folder", ""), "exists": bool(last) and Path(last).is_file()})
             if route == "/api/pdf_folder":
                 saved = load_links()
                 saved["folder"] = str(body.get("folder") or "")
@@ -1699,6 +1858,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if route == "/api/upload":
                 return self.send_json({"path": STATE.upload(body["name"], body["data"])})
+            if re.fullmatch(r"/api/kit/[a-z]+/[a-z]+", route) and (STUDIO / f"kit_{route.split('/')[3]}.py").is_file():
+                import importlib
+
+                return self.send_json(importlib.import_module(f"kit_{route.split('/')[3]}").handle(route.split("/")[4], body, STATE.path))
             if route == "/api/check":
                 from lib import checks
 
@@ -1710,7 +1873,7 @@ class Handler(BaseHTTPRequestHandler):
                 pages = body.get("pages")
                 pages = int(pages) if isinstance(pages, (int, float)) and pages > 0 else None
                 extra = [item for item in body.get("issues") or [] if isinstance(item, dict)]
-                return self.send_json(checks.essay_report(CHECKS, STATE.path, source, pages, extra))
+                return self.send_json(checks.essay_report(CHECKS, STATE.path, source, pages, extra, body.get("who") == "ib"))
             if route == "/api/check_save":
                 from lib import checks
 
@@ -1734,9 +1897,16 @@ class Handler(BaseHTTPRequestHandler):
 
                 return self.send_json(lookup.preview(body.get("fields") or {}, body.get("style") or "apa"))
             if route == "/api/open_path":
-                target = Path(str(body.get("path") or ""))
+                if not browse.local(self):
+                    return self.send_json({"error": "Not allowed"}, 403)
+                try:
+                    target = browse.clean(body.get("path") or "")
+                except ValueError:
+                    return self.send_json({"error": "File not found"})
                 if not target.is_file() or target.suffix.lower() not in {".pdf", ".docx"}:
                     return self.send_json({"error": "File not found"})
+                if REVEAL_OFF:
+                    return self.send_json({"ok": True, "path": str(target)})
                 if sys.platform == "win32":
                     os.startfile(str(target))
                 elif sys.platform == "darwin":
@@ -1745,8 +1915,18 @@ class Handler(BaseHTTPRequestHandler):
                     subprocess.Popen(["xdg-open", str(target)])
                 return self.send_json({"ok": True})
             if route == "/api/reveal" and (STATE.path or body.get("path")):
-                target = body.get("path") or str(STATE.path)
-                subprocess.Popen(["explorer", "/select,", str(Path(target))])
+                if not browse.local(self):
+                    return self.send_json({"error": "Not allowed"}, 403)
+                try:
+                    target = browse.clean(body.get("path") or str(STATE.path))
+                except ValueError as error:
+                    return self.send_json({"error": str(error)})
+                if REVEAL_OFF:
+                    return self.send_json({"ok": True, "path": str(target)})
+                if sys.platform == "win32":
+                    subprocess.Popen(["explorer", "/select,", str(target)])
+                else:
+                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target.parent)])
                 return self.send_json({"ok": True})
         except Exception as error:
             return self.send_json({"error": f"{type(error).__name__}: {error}"}, 500)
@@ -1869,7 +2049,7 @@ def shift_paths(moved):
 
     def shift(item):
         for old, new in moved.items():
-            if item == old or item.startswith(old + os.sep):
+            if item == old or item.startswith(old + os.sep) or item.startswith(old + "#"):
                 return new + item[len(old) :]
         return item
 
@@ -1954,6 +2134,8 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     setup.ensure()
+    anchor.ENABLED = os.environ.get("MANICULE_STAMPS") != "off"
+    anchor.WANTED = load_prefs().get("studio.stamps") != "off"
     server, url = create(args.essay, args.port, args.host, not args.keep_running)
     print(f"Manicule: {url}", flush=True)
     if not args.no_window:
@@ -1961,6 +2143,7 @@ def main():
     try:
         server.serve_forever()
     finally:
+        anchor.drain()
         shutil.rmtree(STATE.folder, ignore_errors=True)
 
 

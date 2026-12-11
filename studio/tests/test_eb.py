@@ -14,7 +14,7 @@ STUDIO = HERE.parent
 FIXTURE = STUDIO / "tests" / "demo" / "Demo Essay"
 ESSAY_NAME = "Industrial Revolution Essay.txt"
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
-CODE = re.compile(r"^EB-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$")
+CODE = re.compile(r"^RC-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$")
 
 sys.path.insert(0, str(STUDIO))
 
@@ -268,6 +268,38 @@ def test_tamper_eb(folder, clock):
     return failures
 
 
+def test_old_codes_still_verify(folder, clock):
+    failures = []
+    essay = demo(folder)
+    writing(essay, clock)
+    out = essay.with_suffix(ebfile.EXTENSION)
+    seal = ebfile.pack(essay, out)
+    old_code = record.code(seal["head"], record.OLD_PREFIX)
+    if "EB" in seal["code"].split("-")[0] or not old_code.startswith("EB-"):
+        failures.append(f"new codes should not carry the old name: {seal['code']}")
+
+    def relabel(code):
+        def change(name, data):
+            if name != "seal.json":
+                return data
+            sealed = json.loads(data)
+            sealed["code"] = code
+            return json.dumps(sealed).encode("utf-8")
+
+        return change
+
+    older = folder / "older.manicule"
+    rewrite(out, older, relabel(old_code))
+    checked = ebfile.verify(older)
+    if not checked["ok"] or checked["code"] != old_code:
+        failures.append(f"a file sealed with an old code should still verify and keep its code: {checked}")
+    forged = folder / "forged.manicule"
+    rewrite(out, forged, relabel("EB-AAAA-AAAA"))
+    if ebfile.verify(forged)["ok"]:
+        failures.append("a code that does not match the record must fail")
+    return failures
+
+
 def test_traversal(folder, clock):
     failures = []
     manifest = json.dumps({"format": "eb", "version": 1, "title": "Evil", "created": "", "app": ""})
@@ -511,6 +543,7 @@ TESTS = [
     test_summary,
     test_round_trip,
     test_tamper_eb,
+    test_old_codes_still_verify,
     test_traversal,
     test_manicule_round_trip,
     test_eb_resaves_as_manicule,

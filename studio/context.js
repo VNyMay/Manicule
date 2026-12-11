@@ -7,7 +7,7 @@ function ctxOpen(event, items) {
   if (typeof flowPopClose === 'function' && typeof FLOW !== 'undefined' && FLOW.pop) flowPopClose();
   const anchor = h('span', { class: 'ctx-anchor', style: `left:${event.clientX}px;top:${event.clientY}px` });
   document.body.append(anchor);
-  showMenu(anchor, shown.map((item, at) => ({ value: String(at), label: item.label, style: item.danger ? 'color:var(--danger)' : '' })), '', (value) => shown[Number(value)].run());
+  showMenu(anchor, shown.map((item, at) => ({ value: String(at), label: item.label, hint: item.hint, disabled: item.disabled, rule: item.rule, style: item.danger ? 'color:var(--danger)' : item.strong ? 'font-weight:700' : '' })), '', (value) => shown[Number(value)].run());
   anchor.remove();
   const node = openMenu && openMenu.node;
   if (!node) return;
@@ -42,14 +42,39 @@ async function ctxPaste() {
   }
 }
 
+function ctxWordPart(ch) {
+  return Boolean(ch) && (/[\p{L}\p{N}_'-]/u.test(ch) || ch.charCodeAt(0) === 0x2019);
+}
+
+function ctxWordEdge(ch) {
+  return ch === "'" || ch === '-' || ch.charCodeAt(0) === 0x2019;
+}
+
+function ctxWord(doc, pos) {
+  const spot = doc.resolve(pos);
+  const block = spot.parent;
+  if (!block.isTextblock) return null;
+  const leaf = String.fromCharCode(0xfffc);
+  const text = block.textBetween(0, block.content.size, leaf, leaf);
+  let a = spot.parentOffset;
+  let b = spot.parentOffset;
+  while (a > 0 && ctxWordPart(text[a - 1])) a -= 1;
+  while (b < text.length && ctxWordPart(text[b])) b += 1;
+  while (a < b && ctxWordEdge(text[a])) a += 1;
+  while (b > a && ctxWordEdge(text[b - 1])) b -= 1;
+  if (a === b) return null;
+  return { from: spot.start() + a, to: spot.start() + b };
+}
+
 function ctxEditor(event) {
   if (!FLOW.on || !FLOW.editor || event.target.closest('.fb-bar, .sheet, .fchip, input, textarea')) return null;
   const { view } = FLOW.editor;
   const { from, to, empty } = view.state.selection;
   const spot = view.posAtCoords({ left: event.clientX, top: event.clientY });
-  const inside = spot && spot.pos >= from && spot.pos <= to;
-  if (!empty && !inside && spot) FLOW.editor.chain().setTextSelection(spot.pos).run();
-  else if (empty && spot) FLOW.editor.chain().setTextSelection(spot.pos).run();
+  const inside = !empty && spot && spot.pos >= from && spot.pos <= to;
+  const miss = spot && typeof flowSpellAt === 'function' ? flowSpellAt(spot.pos) : null;
+  if (miss) FLOW.editor.chain().setTextSelection({ from: miss.from, to: miss.to }).run();
+  else if (spot && !inside) FLOW.editor.chain().setTextSelection(ctxWord(view.state.doc, spot.pos) || spot.pos).run();
   FLOW.editor.commands.focus(null, { scrollIntoView: false });
   const picked = !FLOW.editor.state.selection.empty;
   const copy = (kind) => () => {
@@ -57,11 +82,12 @@ function ctxEditor(event) {
     document.execCommand(kind);
   };
   return [
-    picked && { label: 'Cut', run: copy('cut') },
-    picked && { label: 'Copy', run: copy('copy') },
-    { label: 'Paste', run: ctxPaste },
+    ...(miss ? flowSpellMenu(miss) : []),
+    { label: 'Cut', hint: 'Ctrl+X', rule: Boolean(miss), disabled: !picked, run: copy('cut') },
+    { label: 'Copy', hint: 'Ctrl+C', disabled: !picked, run: copy('copy') },
+    { label: 'Paste', hint: 'Ctrl+V', run: ctxPaste },
     picked && typeof flowNoteAdd === 'function' && { label: 'Comment', run: () => flowNoteAdd() },
-    picked && typeof flowLinkPop === 'function' && { label: 'Link', run: () => flowLinkPop(flowCaretAnchor()) },
+    picked && typeof flowLinkPop === 'function' && { label: 'Link', hint: 'Ctrl+K', run: () => flowLinkPop(flowCaretAnchor()) },
     picked && typeof quizCanConvert === 'function' && quizCanConvert() && { label: 'Turn into questions', run: () => quizFromSelection() },
   ];
 }
@@ -94,7 +120,7 @@ function ctxShape(event) {
           const blob = await (await fetch(page.url)).blob();
           const png = blob.type === 'image/png' ? blob : await ctxPng(page.url);
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-          toast('Copied');
+          toast('Copied', 'ok');
         } catch (error) {
           toast('Could not copy the image', true);
         }
@@ -129,6 +155,8 @@ function ctxInit() {
     const target = event.target;
     if (!target.closest) return;
     if (target.closest('input, textarea, [contenteditable=true]:not(.ProseMirror), .ProseMirror [contenteditable=true]')) return;
+    const chosen = window.getSelection();
+    if (!target.closest('.ProseMirror') && chosen && !chosen.isCollapsed && chosen.containsNode(target, true)) return;
     const items = (target.closest('#recent') && ctxCard(event)) || (target.closest('.tk-card') && ctxThink(event)) || (target.closest('.sh-thumb') && ctxShape(event)) || (target.closest('.ProseMirror') && ctxEditor(event));
     if (items) ctxOpen(event, items);
     else event.preventDefault();
