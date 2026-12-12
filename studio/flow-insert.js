@@ -202,9 +202,18 @@ function flowSlashDraw() {
   }
   const at = FLOW.editor.view.coordsAtPos(slash.from);
   const zoom = parseFloat(getComputedStyle(box).zoom) || 1;
-  const size = box.getBoundingClientRect();
+  box.style.maxHeight = '';
+  const natural = box.getBoundingClientRect();
+  const bar = document.getElementById('fbar');
+  const ceiling = bar && !bar.hidden && bar.getClientRects().length ? bar.getBoundingClientRect().bottom + 6 : 12;
   const below = at.bottom + 6;
-  const up = below + size.height > window.innerHeight - 8 && at.top - 6 - size.height > 8;
+  const roomBelow = window.innerHeight - 12 - below;
+  const roomAbove = at.top - 6 - ceiling;
+  if (slash.up === undefined) slash.up = natural.height > roomBelow && roomAbove > roomBelow;
+  const up = slash.up;
+  const room = Math.max(120, up ? roomAbove : roomBelow);
+  if (natural.height > room) box.style.maxHeight = `${room / zoom}px`;
+  const size = box.getBoundingClientRect();
   const left = Math.max(8, Math.min(window.innerWidth - size.width - 8, at.left));
   const top = up ? at.top - 6 - size.height : below;
   if (!slash.placed) {

@@ -91,12 +91,13 @@ function feelRadius(el, scale) {
     .join(' ');
 }
 
-const FEEL_SHAPES = { '#start .home-desk': '.home-sheet.front' };
+const FEEL_SHAPES = { '#start .home-desk': '.home-sheet.front', '#start .home-tile': '.home-tile-page' };
 
 function feelQuad(target) {
   const pick = Object.keys(FEEL_SHAPES).find((selector) => target.matches(selector));
   const body = pick && target.querySelector(FEEL_SHAPES[pick]);
   if (!body) return null;
+  if (getComputedStyle(body).position === 'static') body.style.position = 'relative';
   if (!body.feelProbes || body.feelProbes.some((probe) => probe.parentNode !== body)) {
     body.feelProbes = [[0, 0], [100, 0], [100, 100], [0, 100]].map(([x, y]) => {
       const probe = h('i', { class: 'feel-probe', 'aria-hidden': 'true', style: `left:${x}%;top:${y}%` });

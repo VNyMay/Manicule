@@ -182,7 +182,7 @@ function checkScore(findings) {
   const state = errors ? 'bad' : warns ? 'warn' : 'good';
   const count = errors || warns;
   const label = errors ? 'to fix' : warns ? 'to check' : 'Nothing to fix';
-  const tally = [errors && warns ? `${warns} to check` : '', `${passed} passed`].filter(Boolean).join(' · ');
+  const tally = [errors && warns ? `${warns} to check` : '', `${passed} automatic ${passed === 1 ? 'check' : 'checks'} passed`].filter(Boolean).join(' · ');
   const num = count ? h('b', { class: 'check-score-num', text: String(count) }) : null;
   const was = CHECK.count;
   CHECK.count = count;

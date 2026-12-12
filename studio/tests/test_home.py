@@ -412,6 +412,26 @@ def test_cursor_light_hugs_the_tilted_page(app):
     check(app.js("!document.querySelector('.feel-light.feel-item.on')"), "the light should fade once the pointer leaves the page")
 
 
+def test_cursor_light_stays_on_the_tile_paper(app):
+    app.fresh()
+    home(app)
+    paper = "(() => { const p = document.querySelector('#startTiles .home-tile:not(.more) .home-tile-page'); const r = p.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()"
+    app.js("document.querySelector('#startTiles .home-tile:not(.more)').scrollIntoView({ block: 'center' }); 0")
+    time.sleep(0.6)
+    box = app.js(paper)
+    cx, cy = (box[0] + box[2]) / 2, box[3] - 12
+    for step in range(6):
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": cx - 20 + step * 4, "y": cy})
+        time.sleep(0.05)
+    time.sleep(0.6)
+    light = app.js("(() => { const l = document.querySelector('.feel-light.feel-item.on'); if (!l) return null; const r = l.getBoundingClientRect(); return [l.style.clipPath.slice(0, 8), r.left, r.top, r.right, r.bottom]; })()")
+    box = app.js(paper)
+    check(light and light[0] == "polygon(", f"the light on a New tile should be cut to its paper: {light}")
+    check(all(abs(a - b) <= 3 for a, b in zip(light[1:], box)), f"the light should stop at the paper, not spill over the name below: {light[1:]} against {box}")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 6, "y": 500})
+    time.sleep(0.5)
+
+
 def test_the_sample_is_not_kept_unless_asked(app):
     app.fresh()
     home(app)
@@ -473,6 +493,7 @@ TESTS = [
     test_show_all_has_a_close_button,
     test_home_can_change_colours,
     test_cursor_light_hugs_the_tilted_page,
+    test_cursor_light_stays_on_the_tile_paper,
     test_the_sample_is_not_kept_unless_asked,
     test_first_run_has_a_blank_page_and_one_primary_action,
     test_closing_the_gallery_does_not_replay_home,

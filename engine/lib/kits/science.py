@@ -382,8 +382,18 @@ def draw_fbd(self, body, line):
     top_size = max(sized) if sized else None
     proportional = opts.flag("scale", True) and top_size is not None
     show_net = opts.flag("resultant", True) and len(sized) == len(forces)
-    canvas = Canvas(480 if show_net else 400, 320, accent_of(self))
     cx, cy = 190 if show_net else 200, 160
+    reach = 0.0
+    for force in forces:
+        theta = math.radians(force["angle"])
+        dx = math.cos(theta)
+        length = 28 + 80 * force["magnitude"] / top_size if proportional and force["magnitude"] else 78
+        label = force["name"] + (f" {shown(force['magnitude'])} {force['unit']}".rstrip() if force["magnitude"] else "")
+        tip = cx + dx * (edge_distance(shape, force["angle"]) + length + 8)
+        wide = len(label) * 6.6
+        reach = max(reach, tip + 3 + wide if dx > 0.3 else tip + wide / 2 if dx >= -0.3 else tip)
+    push = max(0.0, reach + 24 - 335) if show_net else 0.0
+    canvas = Canvas((480 if show_net else 400) + push, 320, accent_of(self))
     if shape == "box":
         canvas.rect(cx - 30, cy - 20, 60, 40, canvas.tint, INK, 1.8)
     else:
@@ -417,7 +427,7 @@ def draw_fbd(self, body, line):
             nx += force["magnitude"] * math.cos(theta)
             ny += force["magnitude"] * math.sin(theta)
     if show_net:
-        x0 = 395
+        x0 = 395 + push
         canvas.line(x0 - 60, 30, x0 - 60, 290, "#bdbdbd", 1, "4 4")
         net = math.hypot(nx, ny)
         canvas.text(x0, 36, "Resultant", 11.5, weight="bold")

@@ -80,7 +80,7 @@ function proofLedger(data) {
   }
   const days = new Set(sessions.map((item) => new Date(item.start).toDateString())).size;
   const seen = (data.typed || 0) + (data.pasted || 0) + (data.outside || 0);
-  const share = seen ? Math.round(((data.typed || 0) / seen) * 100) : null;
+  const share = seen >= 5 ? Math.round(((data.typed || 0) / seen) * 100) : null;
   const pastes = data.pastes || 0;
   return h(
     'p',
