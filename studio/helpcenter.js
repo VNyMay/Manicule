@@ -150,6 +150,16 @@ window.addEventListener('DOMContentLoaded', () => {
 
 async function openSample() {
   const state = await api('/api/sample').catch((error) => ({ error: String(error) }));
-  if (state.error) toast(state.error, true);
-  else load(state);
+  if (state.error) return toast(state.error, true);
+  load(state);
+  setTimeout(() => S.sample && toast('Sample. Changes here are not kept.', false, [{ label: 'Keep a copy', run: keepSample }]), 900);
+}
+
+async function keepSample() {
+  if (!S.sample) return;
+  if (typeof settle === 'function') await settle();
+  const state = await api('/api/sample_keep').catch((error) => ({ error: String(error) }));
+  if (state.error) return toast(state.error, true);
+  load(state);
+  toast('Kept in your documents', 'ok');
 }

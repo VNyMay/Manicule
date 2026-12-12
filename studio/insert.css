@@ -163,6 +163,10 @@ html.flow-mode #palette.ins-vis {
   display: none;
 }
 
+.iv-scroll.searching > .iv-sec:not(.iv-results) {
+  display: none;
+}
+
 .iv-head {
   position: sticky;
   top: 0;

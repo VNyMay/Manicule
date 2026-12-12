@@ -850,3 +850,39 @@ html.booting #bar > * {
   translate: 12px -16px;
   rotate: -4deg;
 }
+
+#coloursBtn {
+  display: none;
+  place-items: center;
+}
+
+html.home #bar .right > #coloursBtn {
+  display: inline-grid;
+}
+
+html:is(.bar-out, .bar-hold).home #bar .right > #coloursBtn {
+  opacity: 1;
+  transform: none;
+  animation: none;
+}
+
+#recentClose:not([hidden]) {
+  animation: pop-in 280ms var(--ease-spring) backwards;
+}
+
+html.home #appearance {
+  z-index: 60;
+}
+
+.feel-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #recentClose:not([hidden]) {
+    animation: none;
+  }
+}

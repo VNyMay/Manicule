@@ -13,11 +13,31 @@ function menuMotion(node, pick = '.frow', list = false) {
   const hl = h('div', { class: 'menu-hl snap' });
   node.prepend(hl);
   node.classList.add('has-hl');
+  let held = null;
+  const hold = (row) => {
+    if (held === row) return;
+    if (held && sizes) sizes.unobserve(held);
+    held = row;
+    if (held && sizes) sizes.observe(held);
+  };
+  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    if (!held || !held.isConnected || !hl.classList.contains('on')) return;
+    const wide = `${held.offsetWidth}px`;
+    const tall = `${held.offsetHeight}px`;
+    if (hl.style.width === wide && hl.style.height === tall) return;
+    hl.classList.add('snap');
+    hl.style.width = wide;
+    hl.style.height = tall;
+    clearTimeout(node.hlSnap);
+    node.hlSnap = setTimeout(() => hl.classList.remove('snap'), 90);
+  }) : null;
   node.menuMove = (row) => {
     if (!row || (list && menuPicked(row))) {
       hl.classList.remove('on');
+      hold(null);
       return;
     }
+    hold(row);
     let x = 0;
     let y = 0;
     for (let el = row; el && el !== node; el = el.offsetParent) {

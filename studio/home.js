@@ -515,7 +515,16 @@ function homeKeys(event) {
   homeContinue();
 }
 
+function homeColours() {
+  const bar = document.querySelector('#bar .right');
+  if (!bar || document.getElementById('coloursBtn') || typeof openColours !== 'function') return;
+  const button = h('button', { id: 'coloursBtn', type: 'button', class: 'round', title: 'App colours', 'aria-label': 'App colours', html: icon('palette', 18) });
+  button.addEventListener('click', () => openColours(button));
+  bar.prepend(button);
+}
+
 function homeInit() {
+  homeColours();
   layer(() => document.documentElement.classList.contains('home') && $('#start').classList.contains('home-all') && !S.recentPick, () => {
     S.showAll = false;
     S.recentQuery = '';

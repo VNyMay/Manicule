@@ -3939,6 +3939,7 @@ def test_tabs_new_tab_opens_and_undo_is_safe(app):
     check("%% tab: Copy of Bib {print=no}" in marks, f"a copy should not be printed twice: {marks}")
     app.js("tabsRenameTo(3, 'Bib')")
     check(len(set(line.split('{')[0].strip() for line in app.js("S.source").splitlines() if line.startswith("%% tab"))) == 4, "tab names should stay unique")
+    app.wait("![...document.querySelectorAll('#outline .tab-row')].some((r) => r.getAnimations().length)", 5, "the tab rows to come to rest")
     row = app.js("(() => { const r = document.querySelector('.tab-row[data-i=\"1\"] .tab-name').getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()")
     for count in (1, 2):
         for kind in ("mousePressed", "mouseReleased"):

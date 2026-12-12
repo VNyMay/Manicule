@@ -24,6 +24,7 @@ RECENT = DATA / "recent.json"
 HIDDEN = DATA / "hidden.json"
 REVEAL_OFF = os.environ.get("MANICULE_REVEAL") == "off"
 BACKUPS = DATA / "backups"
+TRYOUT = DATA / "tryout"
 PREFS = DATA / "prefs.json"
 THUMBS = DATA / "thumbs"
 LINKS = DATA / "exports.json"
@@ -598,7 +599,7 @@ class State:
         save_links(saved)
         return texts[0]
 
-    def open(self, path):
+    def open(self, path, keep=True):
         path = Path(path).resolve()
         if not path.is_file():
             raise FileNotFoundError(f"File not found: {path}")
@@ -616,7 +617,8 @@ class State:
             self.mine = []
             self.stamp = 0
             self.known = self.disk()
-        self.remember(path)
+        if keep:
+            self.remember(path)
         try:
             self.backup(path.read_text(encoding="utf-8-sig"), force=True)
         except OSError:
@@ -670,6 +672,7 @@ class State:
         return {
             **({"retitled": moved} if moved else {}),
             "open": True,
+            "sample": TRYOUT.resolve() in self.path.resolve().parents,
             "notice": notice,
             "path": str(self.path),
             "name": self.path.name,
@@ -1729,11 +1732,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(STATE.snapshot())
             if route == "/api/sample":
                 source = STUDIO / "sample" / "The Carbon Cycle"
-                target = ESSAYS / "The Carbon Cycle"
-                essay = target / "The Carbon Cycle.txt"
-                if not essay.is_file():
-                    shutil.copytree(source, target, dirs_exist_ok=True)
-                STATE.open(essay)
+                target = TRYOUT / "The Carbon Cycle"
+                shutil.rmtree(TRYOUT, ignore_errors=True)
+                shutil.copytree(source, target)
+                STATE.open(target / "The Carbon Cycle.txt", keep=False)
+                return self.send_json(STATE.snapshot())
+            if route == "/api/sample_keep":
+                if STATE.path is None or TRYOUT.resolve() not in STATE.path.resolve().parents:
+                    return self.send_json({"error": "Open the sample first"}, 400)
+                source = STATE.path.parent
+                target, number = ESSAYS / source.name, 2
+                while target.exists():
+                    target, number = ESSAYS / f"{source.name} {number}", number + 1
+                ESSAYS.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(source, target)
+                STATE.open(target / STATE.path.name)
                 return self.send_json(STATE.snapshot())
             if route == "/api/new":
                 STATE.create(body.get("template") or None)

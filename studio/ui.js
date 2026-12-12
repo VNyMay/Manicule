@@ -796,7 +796,7 @@ function buildAppearance() {
   box.setAttribute('aria-label', 'App colours');
   document.body.append(box);
   document.addEventListener('mousedown', (event) => {
-    if (!event.target.closest('#appearance, #themeBtn')) conceal(box);
+    if (!event.target.closest('#appearance, #themeBtn, #coloursBtn')) conceal(box);
     if (openMenu && !event.target.closest('.menu') && !openMenu.button.contains(event.target)) closeMenu();
   });
   return box;

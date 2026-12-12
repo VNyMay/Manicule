@@ -194,8 +194,24 @@ async function openGallery(focusGroup = '') {
     const open = more.getAttribute('aria-expanded') !== 'true';
     more.setAttribute('aria-expanded', String(open));
     more.firstElementChild.outerHTML = icon(open ? 'minus' : 'plus', 15);
+    const calm = motionCalm() || document.documentElement.classList.contains('lite');
+    if (!calm) more.firstElementChild.animate([{ rotate: open ? '-90deg' : '90deg', opacity: 0.3 }, { rotate: '0deg', opacity: 1 }], { duration: 260, easing: MOTION_EASE });
     tucked.forEach((section) => {
-      section.hidden = !open;
+      section.getAnimations().forEach((anim) => anim.cancel());
+      if (open) {
+        section.hidden = false;
+        if (calm) return;
+        section.animate([{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: `${section.offsetHeight}px`, opacity: 1, overflow: 'hidden' }], { duration: 380, easing: MOTION_EASE });
+        [...section.querySelectorAll('.g-card')].slice(0, 16).forEach((card, index) => card.animate([{ opacity: 0, translate: '0 10px' }, { opacity: 1, translate: '0 0' }], { duration: 300, delay: 60 + index * 22, easing: MOTION_EASE, fill: 'backwards' }));
+        return;
+      }
+      if (calm || section.hidden) {
+        section.hidden = true;
+        return;
+      }
+      section.animate([{ height: `${section.offsetHeight}px`, opacity: 1, overflow: 'hidden' }, { height: '0px', opacity: 0, overflow: 'hidden' }], { duration: 260, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }).onfinish = () => {
+        section.hidden = true;
+      };
     });
     if (open) requestAnimationFrame(() => more.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   });

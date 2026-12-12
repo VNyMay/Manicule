@@ -13,11 +13,13 @@ It is for anyone who writes: school, university, teaching, work. On first launch
 ## What's in it
 
 - **Write** on the page exactly as it will print. Tables, charts, equations, maps, code and footnotes go in with **/**.
+- **Insert** over 400 ready-made blocks: charts, diagrams, maths, science, planning, forms, puzzles and code, all drawn for print. Browse them as a gallery, a side sheet or a dropdown, and right-click any block to see it bigger.
+- **Spelling** in British or American English, with suggestions when you right-click a word.
 - **Cite** with **@** in APA, MLA, Harvard, Chicago or IEEE. The reference list builds itself.
 - **Comment** in six colours, name what each colour means, reply, and keep it all inside the document file.
 - **Files** (Ctrl+O) to browse, open, rename, move and organise your documents.
 - **Check** your word count and anything left to fix, including sources missing details their style needs.
-- **Questions** for worksheets, quizzes and exam papers, with marks, answer lines and an answer key.
+- **Questions** for worksheets, quizzes and exam papers, with marks, answer lines and an answer key. Word searches, crosswords and sudoku are built for you from your own words.
 - **Open Word files** and keep their headings, lists, tables, notes and equations.
 - **Think**, **Shape** and **Proof**: an evidence board, slides made by rules, and a writing record that helps show the work is yours.
 - **Export** a print-ready PDF, or a Word document.
@@ -36,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | b
 
 ## Quick tips
 
-- Type **/** or press **Add** for tables, charts, equations and footnotes.
+- Type **/** or press **Insert** for tables, charts, equations and footnotes.
 - Type **@** to cite a source.
 - Press **Ctrl+O** to find any document.
 - Press **Check** before you send it.

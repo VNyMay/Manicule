@@ -2112,6 +2112,14 @@ function syncTitle() {
   if (typeof thinkFitTitle === 'function') requestAnimationFrame(thinkFitTitle);
   const tag = $('#fileTag');
   if (!tag) return;
+  tag.classList.toggle('sample', Boolean(S.sample));
+  tag.onclick = S.sample && typeof keepSample === 'function' ? keepSample : null;
+  if (S.sample) {
+    tag.hidden = false;
+    tag.textContent = 'Sample';
+    tag.title = 'Keep a copy';
+    return;
+  }
   const name = String(S.name || '');
   const dated = name.match(/\((\d{1,2} \w+ \d{4}) (\d+)\.(\d+)\)(?: \d+)?\.txt$/);
   const copy = / copy( \d+)?\.txt$/i.test(name);
@@ -2956,6 +2964,15 @@ function showStart(state) {
     flipKeyed('#recent [data-path]', 'data-path', () => showStart(state));
   });
   document.querySelector('#recentBox .recent-title').textContent = S.showAll && !query ? 'All documents' : query ? 'Search' : 'Recent';
+  const back = $('#recentClose');
+  if (back) {
+    back.innerHTML = icon('close', 16);
+    back.hidden = !S.showAll || Boolean(query);
+    back.onclick = () => {
+      S.showAll = false;
+      homeSwap(() => showStart(state));
+    };
+  }
   S.shownRecent = items;
   $('#recentBox').hidden = false;
   const search = $('#recentSearch');
@@ -3015,7 +3032,7 @@ function showStart(state) {
     ...(!query && (S.showAll || (state.recent || []).length >= 1) ? [h('button', {
       type: 'button',
       class: 'sheet-more-all pill ghost',
-      html: `${icon(S.showAll ? 'up' : 'folder', 18)}<span>${S.showAll ? 'Show less' : 'Show all documents'}</span>`,
+      html: `${icon(S.showAll ? 'arrowLeft' : 'folder', 18)}<span>${S.showAll ? 'Back to home' : 'Show all documents'}</span>`,
       onclick: async () => {
         if (!S.showAll && !(await homeLibrary())) return;
         S.showAll = !S.showAll;
@@ -3278,6 +3295,7 @@ function load(state) {
   S.source = state.source;
   S.name = state.name;
   S.path = state.path || state.name;
+  S.sample = Boolean(state.sample);
   const peek = peekRead(S.path);
   if (typeof SRC !== 'undefined') SRC.draft = null;
   S.sectionWords = peek.sectionWords || [];

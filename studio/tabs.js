@@ -204,6 +204,20 @@ function tabsReload() {
   return restored;
 }
 
+function tabsShown(change, way) {
+  if (motionCalm() || document.documentElement.classList.contains('lite')) return change();
+  let out;
+  flipKeyed('#outline .tab-row', 'data-key', () => {
+    out = change();
+  });
+  if (!way || !FLOW.sheet) return out;
+  FLOW.sheet.getAnimations().filter((anim) => anim.id === 'tab-turn').forEach((anim) => anim.cancel());
+  const turn = FLOW.sheet.animate([{ opacity: 0, translate: `${way * 28}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 360, easing: MOTION_EASE });
+  turn.id = 'tab-turn';
+  document.querySelectorAll('#outline .tabs-box .ol').forEach((row, index) => row.animate([{ opacity: 0, translate: '-6px 0' }, { opacity: 1, translate: '0 0' }], { duration: 260, delay: Math.min(index, 10) * 16, easing: MOTION_EASE, fill: 'backwards' }));
+  return out;
+}
+
 function tabsKeep() {
   const tab = tabsActive();
   if (!tab || !FLOW.editor) return;
@@ -221,8 +235,9 @@ function tabsOpen(index) {
   }
   flowCommit();
   tabsKeep();
+  const way = target > TABS.index ? 1 : -1;
   TABS.index = target;
-  const restored = tabsReload();
+  const restored = tabsShown(() => tabsReload(), way);
   const keep = TABS.where[tabs[target].name];
   if (keep) {
     if (!restored) FLOW.editor.commands.setTextSelection(Math.min(keep.pos, FLOW.editor.state.doc.content.size - 1));
@@ -307,6 +322,7 @@ function tabsWrite(model, active, undo) {
   const wasLook = look();
   const kept = model.chunks.indexOf(active);
   const same = kept >= 0 && active === model.open;
+  const way = Math.max(0, kept) < TABS.index ? -1 : 1;
   S.source = `${lines.join('\n')}\n`;
   TABS.index = Math.max(0, kept);
   if (same) {
@@ -320,9 +336,9 @@ function tabsWrite(model, active, undo) {
       FLOW.front.replaceChildren();
       flowMarkers();
     }
-    renderOutline();
+    tabsShown(() => renderOutline(), 0);
   } else {
-    tabsReload();
+    tabsShown(() => tabsReload(), way);
     schedule(300);
     flowFocusStart();
   }
@@ -528,7 +544,7 @@ function tabsMenu(index, anchor) {
 
 function tabsRow(tab, index, active, kids, closed, box) {
   const settle = TABS.settle && TABS.settle.index === index && performance.now() < TABS.settle.until;
-  const row = h('div', { class: `tab-row${index === active ? ' now' : ''}${tab.print ? '' : ' off'}${settle ? ' settle' : ''}`, 'data-i': String(index), 'data-level': String(tab.level), role: 'button' });
+  const row = h('div', { class: `tab-row${index === active ? ' now' : ''}${tab.print ? '' : ' off'}${settle ? ' settle' : ''}`, 'data-i': String(index), 'data-key': tab.name, 'data-level': String(tab.level), role: 'button' });
   row.style.paddingLeft = `${4 + (tab.level - 1) * 18}px`;
   const twist = h('button', { type: 'button', class: `tab-twist${kids ? '' : ' none'}${closed ? ' closed' : ''}`, tabindex: '-1', html: kids ? icon('chevron', 14) : '' });
   twist.addEventListener('click', (event) => {

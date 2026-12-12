@@ -208,7 +208,7 @@ const FLOW_SHORTCUTS = [
   ]],
   ['Document', [
     ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+K', 'Add a link'], ['Ctrl+Shift+K', 'Search actions'], ['Ctrl+Shift+P', 'Print preview'], ['Ctrl+Shift+F', 'Focus mode'],
-    ['Ctrl+= / Ctrl+−', 'Zoom in / out'], ['Ctrl+/', 'Shortcuts'],
+    ['Ctrl+= / Ctrl+−', 'Zoom in / out'], ['Ctrl+Enter', 'New page'], ['Ctrl+Alt+M', 'Comment'], ['Ctrl+O', 'Files'], ['F1', 'Help'], ['Ctrl+/', 'Shortcuts'],
   ]],
 ];
 

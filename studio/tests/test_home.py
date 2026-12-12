@@ -310,6 +310,136 @@ def test_home_area_rules(app):
     check(app.js("getComputedStyle(document.querySelector('#gallery') || document.body).backdropFilter") in ("none", None), "no backdrop blur")
 
 
+def test_help_highlight_follows_an_open_answer(app):
+    app.fresh()
+    app.js("helpOpen(); 0")
+    app.wait("document.querySelectorAll('#helpSheet .help-q').length > 3", 8, "the Help questions")
+    time.sleep(0.8)
+    spot = app.js("(() => { const r = document.querySelector('#helpSheet .help-q summary').getBoundingClientRect(); return [r.left + 80, r.top + r.height / 2]; })()")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0] - 6, "y": spot[1] - 2})
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0], "y": spot[1]})
+    time.sleep(0.6)
+    sizes = "(() => { const row = document.querySelector('#helpSheet .help-q'); const hl = document.querySelector('#helpSheet .help-list > .menu-hl'); return [Math.round(row.getBoundingClientRect().height), Math.round(hl.getBoundingClientRect().height), hl.classList.contains('on')]; })()"
+    shut = app.js(sizes)
+    check(shut[2] and abs(shut[0] - shut[1]) <= 2, f"the highlight should cover the question under the pointer: {shut}")
+    app.browser.click(*spot)
+    time.sleep(0.9)
+    opened = app.js(sizes)
+    check(opened[0] > shut[0] + 10 and abs(opened[0] - opened[1]) <= 2, f"the highlight should grow with an open answer: {opened} after {shut}")
+    app.browser.click(*spot)
+    time.sleep(0.9)
+    closed = app.js(sizes)
+    check(abs(closed[0] - shut[0]) <= 2 and abs(closed[0] - closed[1]) <= 2, f"the highlight should shrink back when the answer closes: {closed}")
+    app.js("helpClose(); 0")
+    time.sleep(0.4)
+
+
+def test_template_group_folds_with_motion(app):
+    app.fresh()
+    home(app)
+    app.js("openGallery(); 0")
+    app.wait("!!document.querySelector('#gallery .g-more') && !document.getElementById('gallery').hidden", 8, "the template gallery")
+    time.sleep(0.9)
+    if app.js("document.querySelector('#gallery .g-more').hidden"):
+        app.js("closeGallery(); 0")
+        return
+    state = "(() => { const s = [...document.querySelectorAll('#gallery [data-quiet=\"1\"]')][0]; return [s.hidden, s.getAnimations().length, Math.round(s.getBoundingClientRect().height)]; })()"
+    app.js("document.querySelector('#gallery .g-more').click(); 0")
+    time.sleep(0.08)
+    opening = app.js(state)
+    check(not opening[0] and opening[1] > 0, f"the tucked templates should unfold with motion: {opening}")
+    time.sleep(0.7)
+    full = app.js(state)
+    app.js("document.querySelector('#gallery .g-more').click(); 0")
+    time.sleep(0.08)
+    closing = app.js(state)
+    check(not closing[0] and closing[1] > 0 and closing[2] <= full[2], f"the tucked templates should fold away with motion, not vanish: {closing} from {full}")
+    time.sleep(0.6)
+    check(app.js(state)[0], "the tucked templates should be hidden once folded")
+    app.js("closeGallery(); 0")
+    time.sleep(0.5)
+
+
+def test_show_all_has_a_close_button(app):
+    app.fresh()
+    home(app)
+    check(app.js("document.getElementById('recentClose').hidden"), "the close button belongs to the All documents view only")
+    app.js("homeLibrary().then(() => { S.showAll = true; showStart(S.startState); }); 0")
+    app.wait("document.getElementById('start').classList.contains('home-all')", 8, "the All documents view")
+    time.sleep(0.5)
+    seen = app.js("(() => { const b = document.getElementById('recentClose'); return [b.hidden, b.getClientRects().length, [...document.querySelectorAll('#recent .sheet-more-all span')].map((s) => s.textContent)]; })()")
+    check(not seen[0] and seen[1] > 0, f"All documents should show a close button: {seen}")
+    check(seen[2] == ["Back to home"], f"the way back should say where it goes: {seen[2]}")
+    app.js("document.getElementById('recentClose').click(); 0")
+    app.wait("!document.getElementById('start').classList.contains('home-all')", 8, "home after closing All documents")
+    check(app.js("document.getElementById('recentClose').hidden"), "the close button should leave with the view")
+
+
+def test_home_can_change_colours(app):
+    app.fresh()
+    check(app.js("!document.getElementById('coloursBtn') || !document.getElementById('coloursBtn').getClientRects().length"), "the colours button is for the home screen, a document has Design")
+    home(app)
+    check(app.js("document.getElementById('coloursBtn').getClientRects().length") > 0, "home should offer App colours")
+    spot = app.js("(() => { const r = document.getElementById('coloursBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    app.browser.click(*spot)
+    app.wait("!document.getElementById('appearance').hidden && !document.getElementById('appearance').classList.contains('leaving')", 5, "the colours panel")
+    check(app.js("document.getElementById('appearance').classList.contains('mg')"), "the colours panel should grow from its button")
+    time.sleep(0.5)
+    on_top = app.js("(() => { const r = document.getElementById('appearance').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && !!el.closest('#appearance'); })()")
+    check(on_top, "the colours panel should sit above the home screen, not behind it")
+    time.sleep(0.5)
+    app.browser.click(*spot)
+    app.wait("document.getElementById('appearance').hidden || document.getElementById('appearance').classList.contains('leaving')", 5, "the colours panel to close")
+    time.sleep(0.4)
+
+
+def test_cursor_light_hugs_the_tilted_page(app):
+    app.fresh()
+    home(app)
+    check(app.js("!!document.querySelector('#start .home-desk .home-sheet.front')"), "home should show the last document as a tilted page")
+    box = app.js("(() => { const r = document.querySelector('#start .home-desk .home-sheet.front').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()")
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    for step in range(6):
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": cx - 30 + step * 6, "y": cy})
+        time.sleep(0.05)
+    time.sleep(0.5)
+    light = app.js("(() => { const l = document.querySelector('.feel-light.feel-item.on'); if (!l) return null; const r = l.getBoundingClientRect(); return [l.style.clipPath.slice(0, 8), r.left, r.top, r.right, r.bottom]; })()")
+    check(light and light[0] == "polygon(", f"the light on the home page should be cut to the tilted sheet: {light}")
+    box = app.js("(() => { const r = document.querySelector('#start .home-desk .home-sheet.front').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()")
+    check(all(abs(a - b) <= 3 for a, b in zip(light[1:], box)), f"the light should sit on the sheet, not on a bigger box: {light[1:]} against {box}")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 6, "y": 500})
+    time.sleep(0.6)
+    check(app.js("!document.querySelector('.feel-light.feel-item.on')"), "the light should fade once the pointer leaves the page")
+
+
+def test_the_sample_is_not_kept_unless_asked(app):
+    app.fresh()
+    home(app)
+    kept = app.essays / "The Carbon Cycle"
+    check(not kept.exists(), "the test needs a library without the sample")
+    app.js("openSample(); 0")
+    app.wait("S.sample === true && !document.documentElement.classList.contains('home')", 15, "the sample to open")
+    time.sleep(1.2)
+    where = Path(app.js("S.path"))
+    check(app.essays.resolve() not in where.resolve().parents and not kept.exists(), f"looking at the sample must not put it in the documents folder: {where}")
+    tag = app.js("(() => { const t = document.getElementById('fileTag'); return [t.hidden, t.textContent]; })()")
+    check(tag == [False, "Sample"], f"the sample should say what it is: {tag}")
+    check("Keep a copy" in app.js("[...document.querySelectorAll('#toast .toast-act')].map((b) => b.textContent).join('|')"), "the sample should offer to keep a copy")
+    home_open(app)
+    recent = app.js("(S.startState.recent || []).join('|')")
+    check("Carbon Cycle" not in recent, f"the sample must not join the recent documents: {recent}")
+    app.js("openSample(); 0")
+    app.wait("S.sample === true && !document.documentElement.classList.contains('home')", 15, "the sample to open again")
+    app.js("keepSample(); 0")
+    app.wait("S.sample === false && S.name", 15, "the kept copy to open")
+    time.sleep(0.6)
+    where = Path(app.js("S.path"))
+    check(app.essays.resolve() in where.resolve().parents and where.is_file(), f"Keep a copy should save the sample with the documents: {where}")
+    check(app.js("document.getElementById('fileTag').textContent") != "Sample", "a kept copy is an ordinary document")
+    home_open(app)
+    check("Carbon Cycle" in app.js("(S.startState.recent || []).join('|')"), "a kept copy should be among the recent documents")
+
+
 def test_launch_draws_home_once(app):
     app.fresh()
     home(app)
@@ -338,6 +468,12 @@ def test_launch_draws_home_once(app):
 
 
 TESTS = [
+    test_help_highlight_follows_an_open_answer,
+    test_template_group_folds_with_motion,
+    test_show_all_has_a_close_button,
+    test_home_can_change_colours,
+    test_cursor_light_hugs_the_tilted_page,
+    test_the_sample_is_not_kept_unless_asked,
     test_first_run_has_a_blank_page_and_one_primary_action,
     test_closing_the_gallery_does_not_replay_home,
     test_going_home_animates_once_and_the_page_lands,

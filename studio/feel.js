@@ -91,6 +91,25 @@ function feelRadius(el, scale) {
     .join(' ');
 }
 
+const FEEL_SHAPES = { '#start .home-desk': '.home-sheet.front' };
+
+function feelQuad(target) {
+  const pick = Object.keys(FEEL_SHAPES).find((selector) => target.matches(selector));
+  const body = pick && target.querySelector(FEEL_SHAPES[pick]);
+  if (!body) return null;
+  if (!body.feelProbes || body.feelProbes.some((probe) => probe.parentNode !== body)) {
+    body.feelProbes = [[0, 0], [100, 0], [100, 100], [0, 100]].map(([x, y]) => {
+      const probe = h('i', { class: 'feel-probe', 'aria-hidden': 'true', style: `left:${x}%;top:${y}%` });
+      body.append(probe);
+      return probe;
+    });
+  }
+  return body.feelProbes.map((probe) => {
+    const box = probe.getBoundingClientRect();
+    return [box.left, box.top];
+  });
+}
+
 function feelLight(kind) {
   const pool = FEEL.lights[kind];
   let light = pool.find((item) => !item.target);
@@ -169,8 +188,17 @@ function feelPlace(light, fresh = false) {
     light.target = null;
     return;
   }
-  const { rect, scale } = feelScale(target);
-  if (fresh || FEEL.reclip || !light.clipped) {
+  const whole = feelScale(target);
+  const scale = whole.scale;
+  const quad = feelQuad(target);
+  let rect = whole.rect;
+  if (quad) {
+    const xs = quad.map((point) => point[0]);
+    const ys = quad.map((point) => point[1]);
+    rect = { left: Math.min(...xs), top: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    light.el.style.clipPath = `polygon(${quad.map(([x, y]) => `${(x - rect.left).toFixed(1)}px ${(y - rect.top).toFixed(1)}px`).join(', ')})`;
+    light.clipped = false;
+  } else if (fresh || FEEL.reclip || !light.clipped) {
     light.el.style.clipPath = feelClip(target, rect);
     light.clipped = true;
   }

@@ -272,8 +272,31 @@ def test_insert_and_page_quiet(app):
     check("Caveat" not in tile["font"], f"palette group names should use the UI face: {tile}")
 
 
+def test_tabs_arrive_with_motion(app):
+    app.fresh()
+    app.settled(30)
+    state = """(() => { const turn = FLOW.sheet.getAnimations().find((a) => a.id === 'tab-turn'); const from = turn ? turn.effect.getKeyframes()[0].translate : '';
+        const rows = [...document.querySelectorAll('#outline .tab-row')]; return { turn: !!turn, from, rows: rows.length, moving: rows.filter((r) => r.getAnimations().length).map((r) => r.dataset.key), now: TABS.index }; })()"""
+    app.js("tabsAdd(); 0")
+    time.sleep(0.12)
+    added = app.js(state)
+    check(added["turn"] and added["from"].startswith("28px"), f"a new tab should slide its page in from the right: {added}")
+    check(added["rows"] >= 2 and added["moving"], f"the new tab should ease into the outline: {added}")
+    app.browser.key("Escape")
+    time.sleep(0.7)
+    check(not app.js("FLOW.sheet.getAnimations().some((a) => a.id === 'tab-turn')"), "the page should come to rest")
+    app.js("tabsOpen(0); 0")
+    time.sleep(0.12)
+    back = app.js(state)
+    check(back["turn"] and back["from"].startswith("-28px") and back["now"] == 0, f"going back to an earlier tab should slide the other way: {back}")
+    time.sleep(0.6)
+    box = app.js("(() => { const s = getComputedStyle(FLOW.sheet); return [s.opacity, s.translate]; })()")
+    check(box[0] == "1" and box[1] in ("none", "0px"), f"the page should end exactly in place: {box}")
+
+
 STATIC = [test_sheets_have_no_dead_font_shorthands, test_sheets_have_no_glass]
 LIVE = [
+    test_tabs_arrive_with_motion,
     test_slash_escape_keeps_the_panel_and_stays_shut,
     test_slash_menu_rows_are_plain_and_the_highlight_glides,
     test_find_and_comment_buttons_answer_the_keyboard,

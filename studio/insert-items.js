@@ -716,7 +716,7 @@ function insertEdges() {
 function insertSizeSections() {
   const palette = document.getElementById('palette');
   const scroll = palette && palette.querySelector('.iv-scroll');
-  if (!scroll || !scroll.clientWidth) return;
+  if (!scroll || !scroll.clientWidth || scroll.classList.contains('searching')) return;
   const grid = [...scroll.querySelectorAll(':scope > .iv-sec:not(.ins-deep):not([hidden]) .iv-grid')].find((node) => node.getClientRects().length);
   if (!grid) return;
   const style = getComputedStyle(grid);
@@ -960,6 +960,13 @@ function insertAiming(event, palette) {
   return !((one < 0 || two < 0 || three < 0) && (one > 0 || two > 0 || three > 0));
 }
 
+function insertBigger(card) {
+  const sheet = card && card.classList.contains('iv-card') && card.template && !card.template.action ? card.querySelector('.iv-sheet') : null;
+  if (!sheet) return;
+  INSERT_PAL.bigger = INSERT_PAL.bigger || h('span', { class: 'iv-zoom', title: 'Bigger', html: icon('expand', 13) });
+  if (INSERT_PAL.bigger.parentNode !== sheet) sheet.append(INSERT_PAL.bigger);
+}
+
 function insertBig(item, from = 0) {
   if (!item || item.action || typeof openHelpView !== 'function') return;
   const help = typeof HELP !== 'undefined' ? HELP[item.id] || HELP[item.kind] : null;
@@ -1023,10 +1030,17 @@ function insertPaletteBind(palette, main) {
     const aiming = insertAiming(event, palette);
     const card = event.target.closest && event.target.closest('.iv-card, .iv-chip');
     clearTimeout(INSERT_PAL.aim);
+    if (card && card === INSERT_PAL.active) insertBigger(card);
     if (!card || card === INSERT_PAL.active || INSERT_PAL.drag) return;
-    if (!aiming) return insertPaletteActive(card, false);
+    if (!aiming) {
+      insertPaletteActive(card, false);
+      insertBigger(card);
+      return;
+    }
     INSERT_PAL.aim = setTimeout(() => {
-      if (!INSERT_PAL.drag && card.isConnected && card.matches(':hover')) insertPaletteActive(card, false);
+      if (INSERT_PAL.drag || !card.isConnected || !card.matches(':hover')) return;
+      insertPaletteActive(card, false);
+      insertBigger(card);
     }, INSERT_AIM_REST);
   });
   scroll.addEventListener('pointerleave', () => {
@@ -1205,11 +1219,6 @@ function insertPaletteActive(card, reveal = true) {
     return;
   }
   card.classList.add('on');
-  const sheet = card.classList.contains('iv-card') && !card.template.action ? card.querySelector('.iv-sheet') : null;
-  if (sheet) {
-    INSERT_PAL.bigger = INSERT_PAL.bigger || h('span', { class: 'iv-zoom', title: 'Bigger', html: icon('expand', 13) });
-    if (INSERT_PAL.bigger.parentNode !== sheet) sheet.append(INSERT_PAL.bigger);
-  }
   if (reveal) {
     const scroll = card.closest('.iv-scroll');
     if (scroll) {
@@ -1463,12 +1472,9 @@ function insertPaletteSearch(value) {
   const term = String(value || '').trim();
   const box = scroll.querySelector('.iv-results');
   cancelAnimationFrame(INSERT_PAL.more);
-  const sections = [...scroll.querySelectorAll(':scope > .iv-sec:not(.iv-results)')];
   if (!term) {
     INSERT_PAL.results = false;
-    sections.forEach((node) => {
-      node.hidden = false;
-    });
+    scroll.classList.remove('searching');
     box.hidden = true;
     box.replaceChildren();
     scroll.scrollTop = 0;
@@ -1477,9 +1483,7 @@ function insertPaletteSearch(value) {
     return true;
   }
   INSERT_PAL.results = true;
-  sections.forEach((node) => {
-    node.hidden = true;
-  });
+  scroll.classList.add('searching');
   const items = insertItems();
   let found = insertFind(items, term, 60);
   let head = 'Results';
