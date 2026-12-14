@@ -824,10 +824,8 @@ html.flow-mode #palette.ins-vis {
   width: 96px;
 }
 
-html.phone #palette.ins-vis .iv-peek {
-  gap: 12px;
-  min-height: 0;
-  padding: 10px 2px 12px;
+html.phone #palette.ins-vis .iv-main .iv-peek {
+  display: none;
 }
 
 html.phone #palette.ins-vis .iv-look {
@@ -842,6 +840,16 @@ html.phone #palette.ins-vis .iv-title {
 
 html.phone #palette.ins-vis .iv-line {
   -webkit-line-clamp: 1;
+}
+
+html.phone #palette.ins-vis .iv-scroll .iv-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 10px;
+}
+
+html.phone #palette.ins-vis .iv-scroll .iv-card {
+  gap: 5px;
+  font-size: 12.5px;
 }
 
 #palette.ins-vis.helping .palette-grid button {
@@ -1006,8 +1014,12 @@ body.iv-dragging * {
 }
 
 html:not(.home) body.iv-dragging :is(#statusPill, #dock) {
-  pointer-events: none;
   opacity: 0.3;
+}
+
+html:not(.home) body.iv-dragging :is(#statusPill, #dock),
+html:not(.home) body.iv-dragging :is(#statusPill, #dock) * {
+  pointer-events: none !important;
 }
 
 ::view-transition-group(iv-pal) {

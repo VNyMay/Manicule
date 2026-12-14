@@ -1,0 +1,315 @@
+:root {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
+html:not(.phone) body #bar {
+  padding-left: calc(14px + var(--safe-l) / var(--ui));
+  padding-right: calc(14px + var(--safe-r) / var(--ui));
+}
+
+html.phone body #bar {
+  padding-left: calc(2px + var(--safe-l) / var(--ui));
+  padding-right: calc(4px + var(--safe-r) / var(--ui));
+}
+
+html:not(.home):not(.phone) body :is(#statusPill, #dock) {
+  bottom: calc(12px + max(var(--kb, 0px), var(--safe-b)) / var(--ui)) !important;
+}
+
+#start {
+  padding-left: calc(var(--safe-l) / var(--ui));
+  padding-right: calc(var(--safe-r) / var(--ui));
+  padding-bottom: calc(var(--safe-b) / var(--ui));
+}
+
+html.phone.phone-edit.flow-mode body #fbar[data-floating]:not([hidden]) {
+  padding-left: calc(8px + var(--safe-l) / var(--ui));
+  padding-right: calc(8px + var(--safe-r) / var(--ui));
+}
+
+html.phone body #scroll {
+  padding-left: var(--safe-l);
+  padding-right: var(--safe-r);
+}
+
+html.phone:not(.home) body #dock {
+  left: calc(8px + var(--safe-l) / var(--ui)) !important;
+}
+
+html.phone:not(.home) body #statusPill {
+  right: calc(8px + var(--safe-r) / var(--ui)) !important;
+  max-width: calc((100vw - var(--safe-l) - var(--safe-r)) / var(--ui) - 132px);
+}
+
+:is(#bar, #dock, #start, #appearance, #phoneSheet, #toast, .ah-card, .ah-offer) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+:is(#bar, #dock, #start, #appearance, #phoneSheet) :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+:is(#bar, #dock, #start, .ah-card, .ah-offer) img {
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+.ah-card,
+.ah-offer {
+  position: fixed;
+  z-index: 70;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px rgb(var(--shadow) / 0.07),
+    0 4px 12px rgb(var(--shadow) / 0.1),
+    0 22px 48px -14px rgb(var(--shadow) / 0.4);
+  animation: ah-rise var(--slow) var(--ease) backwards;
+  transform-origin: bottom center;
+}
+
+.ah-card {
+  --ah-blue: #007aff;
+  width: min(312px, calc(100vw / var(--ui) - 24px));
+  padding: 12px 12px 12px 14px;
+  border-radius: 20px;
+}
+
+[data-theme='dark'] .ah-card,
+[data-theme='ink'] .ah-card {
+  --ah-blue: #0a84ff;
+}
+
+.ah-bottom,
+.ah-free {
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  bottom: calc(14px + var(--safe-b) / var(--ui));
+}
+
+.ah-corner {
+  right: calc(10px + var(--safe-r) / var(--ui));
+  bottom: calc(14px + var(--safe-b) / var(--ui));
+  transform-origin: bottom right;
+}
+
+.ah-top {
+  --ah-from: calc(var(--rise) * -1);
+  top: calc(10px + var(--safe-t) / var(--ui));
+  right: calc(10px + var(--safe-r) / var(--ui));
+  transform-origin: top right;
+}
+
+.ah-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ah-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  box-shadow: 0 0 0 0.5px rgb(var(--shadow) / 0.18);
+}
+
+.ah-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ah-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -4px -4px -4px 0;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--fast) ease, scale var(--fast) var(--ease);
+}
+
+.ah-close:active {
+  background: var(--panel);
+  scale: 0.92;
+}
+
+.ah-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ah-steps li {
+  display: grid;
+  grid-template-columns: 14px auto 1fr;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 12px 0 10px;
+  border-radius: 13px;
+  background: var(--panel);
+}
+
+.ah-n {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ah-glyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--ah-blue);
+}
+
+.ah-glyph svg {
+  display: block;
+}
+
+.ah-then {
+  display: inline-flex;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.ah-label {
+  font-size: 14.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ah-tail {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  background: var(--surface);
+  rotate: 45deg;
+  border-radius: 3px;
+}
+
+.ah-bottom .ah-tail,
+.ah-corner .ah-tail {
+  bottom: -6px;
+  box-shadow: 3px 3px 5px -2px rgb(var(--shadow) / 0.14);
+}
+
+.ah-bottom .ah-tail {
+  left: calc(50% - 8px);
+}
+
+.ah-corner .ah-tail {
+  right: 22px;
+}
+
+.ah-top .ah-tail {
+  top: -6px;
+  right: 22px;
+  box-shadow: -3px -3px 5px -2px rgb(var(--shadow) / 0.1);
+}
+
+.ah-top.ah-ipad .ah-tail {
+  right: 71px;
+}
+
+.ah-offer {
+  left: 0;
+  right: 0;
+  bottom: calc(16px + var(--safe-b) / var(--ui));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw / var(--ui) - 24px);
+  margin: 0 auto;
+  padding: 7px 7px 7px 8px;
+  border-radius: 999px;
+}
+
+.ah-offer .ah-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.ah-offer .ah-title {
+  flex: none;
+  padding-right: 4px;
+}
+
+.ah-offer .ah-close {
+  margin: 0;
+}
+
+html:not(.home) .ah-offer {
+  display: none;
+}
+
+@keyframes ah-rise {
+  from {
+    opacity: 0;
+    translate: 0 var(--ah-from, var(--rise));
+    scale: 0.98;
+  }
+}
+
+#appearance .ah-group {
+  margin-top: 4px;
+}
+
+#appearance .ah-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-weight: 560;
+  text-align: left;
+  color: var(--text);
+  background: var(--panel);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--fast) ease, scale var(--fast) var(--ease);
+}
+
+#appearance .ah-row svg {
+  flex: none;
+  color: rgb(var(--accent-rgb));
+}
+
+#appearance .ah-row:active {
+  scale: 0.985;
+}

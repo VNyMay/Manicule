@@ -165,6 +165,7 @@ async function modeSet(mode, remember = true) {
   void root.offsetWidth;
   root.classList.add('mode-in');
   modeLetGo(ghosts);
+  if (ghosts.length) motionAfter([...document.querySelectorAll('#scroll, #fbar, #think, #proof, #shape')].filter((el) => !el.classList.contains('mode-ghost')), 70);
   MODE.timer = setTimeout(() => {
     root.classList.remove('mode-in');
     if (THINK.root) THINK.root.classList.remove('tk-enter');

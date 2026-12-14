@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e import NOTE_STATE, App, add_comment, check, home_open
+from e2e import NOTE_STATE, App, add_comment, check, files_close, files_go, files_open, home_open
 
 STUDIO = Path(__file__).resolve().parent.parent
 
@@ -611,7 +611,180 @@ def test_design_button_drops_its_label_when_narrow(app):
     check(got.get("skipped") or not got["label"], f"at 420px the Design button should drop to its icon: {got}")
 
 
+LAYERS = r"""(async (roots, ghosts, run, span) => {
+  const frame = () => new Promise((done) => requestAnimationFrame(done));
+  const texts = (scope) => {
+    const out = new Set();
+    scope.forEach((root) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode()) && out.size < 500) {
+        const el = node.parentElement;
+        if (el && node.textContent.trim() && !el.closest('[hidden], script, style, title')) out.add(el);
+      }
+    });
+    return out;
+  };
+  const live = () => [...document.querySelectorAll(roots)].filter((el) => !el.closest(ghosts));
+  const alpha = (el, memo) => {
+    if (!el || el.nodeType !== 1) return 1;
+    if (memo.has(el)) return memo.get(el);
+    const value = parseFloat(getComputedStyle(el).opacity) * alpha(el.parentElement, memo);
+    memo.set(el, value);
+    return value;
+  };
+  const sample = (els, memo) => [...els].map((el) => {
+    if (!el.isConnected) return null;
+    const box = el.getBoundingClientRect();
+    if (box.width < 2 || box.height < 2 || box.bottom < 0 || box.top > innerHeight || box.right < 0 || box.left > innerWidth) return null;
+    if (getComputedStyle(el).visibility !== 'visible') return null;
+    const a = alpha(el, memo);
+    return a > 0.02 ? { el, box, a, text: el.textContent.trim().slice(0, 24) } : null;
+  }).filter(Boolean);
+  const before = new Set(sample(texts(live()), new Map()).map((one) => one.el));
+  const words = new Map([...before].map((el) => [el, el.textContent]));
+  const bare = (el) => {
+    const box = el.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return Boolean(top) && (top === el || el.contains(top) || top.contains(el));
+  };
+  const began = performance.now();
+  const going = Promise.resolve().then(run);
+  const out = [];
+  while (performance.now() - began < span) {
+    await frame();
+    const memo = new Map();
+    const kept = [...before].filter((el) => el.isConnected && words.get(el) === el.textContent && !el.closest(ghosts) && bare(el));
+    const old = sample(new Set([...kept, ...texts([...document.querySelectorAll(ghosts)])]), memo);
+    const fresh = sample([...texts(live())].filter((el) => !before.has(el) || words.get(el) !== el.textContent), memo);
+    let worst = 0;
+    let pair = null;
+    old.forEach((a) => fresh.forEach((b) => {
+      const wide = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+      const tall = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+      if (wide < 4 || tall < 4 || Math.min(a.a, b.a) <= worst) return;
+      worst = Math.min(a.a, b.a);
+      pair = [a.text, b.text];
+    }));
+    const top = (list) => Math.round(Math.max(0, ...list.map((one) => one.a)) * 100) / 100;
+    out.push({ t: Math.round(performance.now() - began), old: top(old), fresh: top(fresh), worst: Math.round(worst * 100) / 100, pair });
+  }
+  await going;
+  return out;
+})"""
+
+FOLDERS = {
+    "Apps": ["Folder", "Budget plan.txt", "Calendar.txt", "Letters.txt", "Minutes.txt", "Notes on travel.txt", "Recipes.txt", "Reading list.txt", "Shopping.txt", "Timetable.txt"],
+    "AI Art": ["Folder", "Brushes.txt", "Captions.txt", "Gallery notes.txt", "Ideas.txt", "Ink studies.txt", "Moodboard.txt", "Palette.txt", "Prompts.txt", "Sketches.txt"],
+}
+
+
+def folders(app):
+    made = {}
+    for name, items in FOLDERS.items():
+        base = app.temp / "switch" / name
+        for item in items:
+            if "." in item:
+                base.mkdir(parents=True, exist_ok=True)
+                (base / item).write_text(f"{item}\n", encoding="utf-8")
+            else:
+                (base / item).mkdir(parents=True, exist_ok=True)
+        made[name] = str(base)
+    return made
+
+
+def picker_open(app, where):
+    app.js(f"chooseFiles({{ accept: '.txt,.manicule,.eb,.docx,.pdf', title: 'Open a document', purpose: 'essay', start: {json.dumps(where)} }}); 0")
+    app.wait(f"FP.node && FP.listing && fpSame(FP.here, {json.dumps(where)}) && FP.cards.length > 5", 15, "the picker to list the folder")
+    time.sleep(0.7)
+
+
+def picker_close(app):
+    if app.js("!!FP.node"):
+        app.js("fpDone(null)")
+    app.wait("!FP.node", 10, "the picker to close")
+    time.sleep(0.4)
+
+
+def tabs_two(app):
+    app.js("localStorage.setItem('studio.outline', '1'); renderOutline()")
+    app.js("tabsAdd()")
+    app.wait("TABS.renaming && document.activeElement.classList.contains('tab-rename')", 5, "the new tab name to be editable")
+    app.js("document.activeElement.blur()")
+    app.js("FLOW.editor.commands.insertContent('<h1>Planning notes</h1><p>Visit the mill museum on Tuesday and copy the engine diagrams into the appendix before the draft is due.</p>')")
+    time.sleep(0.8)
+    app.js("tabsOpen(0)")
+    time.sleep(0.9)
+
+
+SWITCHES = {
+    "picker-folder": ".fp-grid",
+    "files-folder": ".fv-sheet .fp-grid",
+    "mode-think": "#scroll, #think, #fbar",
+    "mode-write": "#scroll, #think, #fbar",
+    "tab-switch": "#scroll",
+    "write-preview": "#scroll, #fbar",
+}
+
+GHOSTS = ".fp-ghost, .mode-ghost, .view-ghost"
+
+
+def layers(app, name, run, span=700):
+    return app.js(f"{LAYERS}({json.dumps(SWITCHES[name])}, {json.dumps(GHOSTS)}, async () => {{ {run} }}, {span})")
+
+
+def stacked(frames, limit=0.3):
+    return [frame for frame in frames if frame["worst"] > limit]
+
+
+def test_switches_never_show_two_layers_at_once(app):
+    app.fresh()
+    awake(app)
+    where = folders(app)
+    a, b = json.dumps(where["Apps"]), json.dumps(where["AI Art"])
+    found = {}
+    picker_open(app, where["Apps"])
+    try:
+        for there, back in ((b, a), (a, b)):
+            frames = layers(app, "picker-folder", f"await fpGo({there});")
+            check(any(frame["fresh"] > 0.95 for frame in frames), f"picker: the new folder should finish showing: {frames}")
+            found[f"picker to {there}"] = stacked(frames)
+            time.sleep(0.4)
+    finally:
+        picker_close(app)
+    files_open(app)
+    try:
+        files_go(app, where["Apps"])
+        for there in (b, a):
+            frames = layers(app, "files-folder", f"await fvGo({there});")
+            check(any(frame["fresh"] > 0.95 for frame in frames), f"Files: the new folder should finish showing: {frames}")
+            found[f"Files to {there}"] = stacked(frames)
+            time.sleep(0.4)
+    finally:
+        files_close(app)
+    for mode in ("think", "write"):
+        frames = layers(app, f"mode-{mode}", f"await modeSet('{mode}');", 800)
+        check(any(frame["fresh"] > 0.95 for frame in frames), f"{mode}: the new view should finish showing: {frames}")
+        found[f"mode {mode}"] = stacked(frames)
+        time.sleep(0.6)
+    tabs_two(app)
+    for index in (1, 0):
+        frames = layers(app, "tab-switch", f"tabsOpen({index});")
+        check(any(frame["fresh"] > 0.95 for frame in frames), f"tab {index}: the tab should finish showing: {frames}")
+        found[f"tab {index}"] = stacked(frames)
+        time.sleep(0.5)
+    for leg in ("preview", "write"):
+        frames = layers(app, "write-preview", "document.querySelector('#dock .view-opt:not(.on)').click();")
+        found[leg] = stacked(frames)
+        time.sleep(0.6)
+    bad = {name: frames[:3] for name, frames in found.items() if frames}
+    check(not bad, f"old and new content must never both be readable in the same place: {bad}")
+    errors = [error for error in json.loads(app.errors()) if "ResizeObserver loop" not in error]
+    check(not errors, f"page errors: {errors}")
+
+
 TESTS = [
+    test_switches_never_show_two_layers_at_once,
     test_design_button_drops_its_label_when_narrow,
     test_comments_on_the_same_words_all_show_and_taps_focus_them,
     test_held_bar_shows_no_document_controls,

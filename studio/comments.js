@@ -731,11 +731,25 @@ function notesTap(event) {
   if (marks.length && FLOW.noteOn !== marks[0].dataset.note) flowNoteFocus(marks[0].dataset.note);
 }
 
+function notesHost() {
+  const root = document.documentElement.classList;
+  if (!root.contains('notes-float') || root.contains('phone')) return FLOW.sheet;
+  let host = document.getElementById('noteFloat');
+  if (!host) {
+    host = h('div', { id: 'noteFloat' });
+    document.body.append(host);
+  }
+  return host;
+}
+
 function notesRail() {
+  const host = notesHost();
   let rail = NOTES.rail;
-  if (!rail || rail.parentElement !== FLOW.sheet) {
-    rail = FLOW.sheet.querySelector('.note-rail') || h('div', { class: 'note-rail', contenteditable: 'false' });
-    FLOW.sheet.append(rail);
+  const from = rail && rail.parentElement;
+  if (rail && from !== host && (from === FLOW.sheet || (from && from.id === 'noteFloat'))) host.append(rail);
+  if (!rail || rail.parentElement !== host) {
+    rail = (host === FLOW.sheet && FLOW.sheet.querySelector('.note-rail')) || h('div', { class: 'note-rail', contenteditable: 'false' });
+    host.append(rail);
     NOTES.rail = rail;
   }
   return rail;
@@ -781,9 +795,24 @@ function flowNotesPlace() {
   notesLayout(items);
 }
 
+function notesLegendTop() {
+  const legend = NOTES.legend;
+  if (!legend) return 0;
+  const bar = document.getElementById('fbar');
+  const scroll = document.getElementById('scroll');
+  let top = 0;
+  if (matchMedia('(pointer: coarse)').matches && legend.parentElement === FLOW.sheet.querySelector(':scope > .note-rail') && bar && bar.dataset.floating && bar.getClientRects().length && scroll) {
+    const start = FLOW.sheet.getBoundingClientRect().top + scroll.scrollTop * scrollZoom(scroll);
+    top = Math.max(0, Math.ceil((bar.getBoundingClientRect().bottom + 8 - start) / (flowZoom() || 1)));
+  }
+  const want = top ? `${top}px` : '';
+  if (legend.style.marginTop !== want) legend.style.marginTop = want;
+  return top;
+}
+
 function notesLayout(items) {
   items.sort((a, b) => a.y - b.y || a.card.order - b.card.order);
-  const floor = NOTES.legend && NOTES.legend.childElementCount ? NOTES.legend.offsetHeight + NOTE_GAP : 0;
+  const floor = NOTES.legend && NOTES.legend.childElementCount ? notesLegendTop() + NOTES.legend.offsetHeight + NOTE_GAP : 0;
   const goals = items.map((item) => Math.max(floor, item.y - 5));
   const heights = items.map((item) => item.card.inner.offsetHeight);
   const tops = new Array(items.length);

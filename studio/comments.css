@@ -587,3 +587,112 @@ html:not(.flow-mode) .note-count-sep {
     animation: none;
   }
 }
+
+#noteFloat {
+  display: none;
+}
+
+html.notes-float.flow-mode:not(.phone, .home, .focus-mode) #noteFloat {
+  display: block;
+  position: fixed;
+  right: 0;
+  bottom: calc(var(--kb, 0px) / var(--ui));
+  left: 0;
+  height: 0;
+  z-index: 61;
+  pointer-events: none;
+}
+
+html.notes-float:not(.phone) #noteFloat .note-rail {
+  position: absolute;
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  height: 0;
+}
+
+html.notes-float:not(.phone) #noteFloat .note-rail > :not(.note-card) {
+  display: none;
+}
+
+html.notes-float:not(.phone) #noteFloat .note-card {
+  display: none;
+  top: auto !important;
+  right: 0;
+  bottom: 96px;
+  left: 0;
+  width: min(560px, 100vw / var(--ui) - 32px);
+  height: auto !important;
+  max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - 200px);
+  margin-inline: auto;
+  overflow-y: auto;
+  border-radius: 16px;
+  translate: none;
+  transform-origin: 50% 100%;
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+
+html.kb-up.kb-tall.notes-float:not(.phone) #noteFloat .note-card {
+  bottom: 12px;
+}
+
+html.notes-float:not(.phone) #noteFloat .note-card.on {
+  display: block;
+  animation: note-sheet-in var(--slow) var(--ease) backwards;
+}
+
+@keyframes note-sheet-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--shift);
+    scale: 0.96;
+  }
+}
+
+html.notes-float:not(.phone) #noteFloat .note-in {
+  padding: 10px 12px 12px 18px;
+}
+
+html.notes-float:not(.phone) #noteFloat :is(.note-body, .note-reply-box) {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+html.notes-float:not(.phone) #noteFloat :is(.note-quote, .note-when) {
+  font-size: 14px;
+}
+
+html.notes-float:not(.phone) #noteFloat .note-quote {
+  opacity: 1;
+}
+
+html.notes-float:not(.phone) #noteFloat :is(.note-done, .note-del) {
+  width: 44px;
+  height: 44px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+html.notes-float:not(.phone).flow-mode:has(.flow-sheet.has-notes) #flow {
+  padding-right: 0;
+}
+
+@media (pointer: coarse) {
+  html:not(.phone, .notes-float) .note-rail :is(.note-done, .note-del) {
+    width: var(--hit, 44px);
+    height: var(--hit, 44px);
+  }
+
+  html:not(.phone, .notes-float) .note-rail :is(.note-body, .note-reply-box) {
+    font-size: max(13.5px, calc(15px / var(--doc-zoom, 1)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.notes-float:not(.phone) #noteFloat .note-card.on {
+    animation: fade-in 150ms ease;
+  }
+}

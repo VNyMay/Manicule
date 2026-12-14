@@ -212,6 +212,16 @@ function motionCalm() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function motionAfter(roots, wait) {
+  roots.filter(Boolean).forEach((root) => root.getAnimations({ subtree: true }).forEach((anim) => {
+    const timing = anim.effect && anim.effect.getComputedTiming();
+    if (!timing || !Number.isFinite(timing.endTime) || (anim.currentTime || 0) > 40) return;
+    if (timing.fill === 'none') anim.effect.updateTiming({ fill: 'backwards' });
+    if (timing.fill === 'forwards') anim.effect.updateTiming({ fill: 'both' });
+    anim.currentTime = (anim.currentTime || 0) - wait;
+  }));
+}
+
 function motionSettle(runs, done) {
   const live = runs().filter((run) => run instanceof CSSAnimation && run.playState === 'running' && run.effect && run.effect.getComputedTiming().iterations !== Infinity);
   if (!live.length) {
@@ -377,12 +387,16 @@ function flipKeyed(selector, key, change) {
   const before = new Map([...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length).map((node) => [node.getAttribute(key), node.getBoundingClientRect()]));
   change();
   if (motionCalm()) return;
-  [...document.querySelectorAll(selector)].forEach((node, index) => {
-    const now = node.getBoundingClientRect();
+  const nodes = [...document.querySelectorAll(selector)].map((node) => [node, node.getBoundingClientRect()]);
+  const moved = nodes.some(([node, now]) => {
+    const rect = now.width && before.get(node.getAttribute(key));
+    return rect && Math.abs(rect.left - now.left) + Math.abs(rect.top - now.top) >= 1;
+  });
+  nodes.forEach(([node, now], index) => {
     if (!now.width) return;
     const rect = before.get(node.getAttribute(key));
     if (!rect) {
-      node.animate([{ opacity: 0, transform: 'translateY(8px) scale(0.98)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: Math.min(index, 8) * 18, easing: MOTION_EASE, fill: 'backwards' });
+      node.animate([{ opacity: 0, transform: 'translateY(8px) scale(0.98)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: (moved ? 120 : 0) + Math.min(index, 8) * 18, easing: MOTION_EASE, fill: 'backwards' });
       return;
     }
     const dx = rect.left - now.left;

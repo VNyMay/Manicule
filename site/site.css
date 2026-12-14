@@ -2395,6 +2395,36 @@ html:not(.js) .ss-hand {
   font-size: 15px;
 }
 
+.mobile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  margin-top: 40px;
+  padding: clamp(24px, 4vw, 36px);
+  border-radius: 26px;
+  background: var(--peri-soft);
+}
+
+.mobile-copy p {
+  margin: 6px 0 18px;
+  color: var(--ink-2);
+}
+
+.mobile-qr {
+  flex: none;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 10px 30px -18px rgb(var(--shadow) / 0.45);
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .mobile-qr {
+    display: none;
+  }
+}
+
 .copy {
   display: inline-block;
   margin: 8px 0 0;

@@ -297,11 +297,12 @@ function shellFitTween() {
   layout = function () {
     const scroll = $('#scroll');
     const side = FLOW.on && FLOW.zoomer && S.scale ? flowSideWidth(false) : 0;
-    if (side && !FLOW.sideMemo && FLOW.on && FLOW.styled) FLOW.sideMemo = { zoom: S.zoom, scale: S.scale, top: scroll.scrollTop, left: scroll.scrollLeft, width: innerWidth };
+    const notes = Boolean(FLOW.notes && FLOW.notes.length) && !document.documentElement.classList.contains('notes-float');
+    if (side && !FLOW.sideMemo && FLOW.on && FLOW.styled) FLOW.sideMemo = { zoom: S.zoom, scale: S.scale, top: scroll.scrollTop, left: scroll.scrollLeft, width: innerWidth, notes };
     if (!side && FLOW.sideMemo) {
       const memo = FLOW.sideMemo;
       FLOW.sideMemo = null;
-      if (FLOW.on && FLOW.zoomer && memo.width === innerWidth && !FLOW.resizing) return shellZoomBack(memo);
+      if (FLOW.on && FLOW.zoomer && memo.width === innerWidth && !FLOW.resizing && (memo.notes || !notes)) return shellZoomBack(memo);
     }
     if (!FLOW.on || !FLOW.zoomer || S.zoom !== 'fit' || !FLOW.styled || FLOW.resizing || !S.scale || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       cancelAnimationFrame(FLOW.fitAnim);

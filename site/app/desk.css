@@ -1,0 +1,407 @@
+:root {
+  --rail-ink: var(--on-mat);
+  --rail-ink-2: color-mix(in srgb, var(--on-mat) 76%, var(--mat));
+  --tool: color-mix(in srgb, var(--mat) 80%, rgb(var(--shadow)));
+  --tool-deep: color-mix(in srgb, var(--mat) 58%, rgb(var(--shadow)));
+  --tool-ink: color-mix(in srgb, var(--mat) 26%, rgb(var(--shadow)));
+  --desk:
+    linear-gradient(var(--mat-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mat-major) 1px, transparent 1px),
+    linear-gradient(var(--mat-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--mat-line) 1px, transparent 1px);
+  --desk-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  --page-shadow:
+    0 0 0 1px rgb(var(--shadow) / 0.1),
+    0 1px 1px rgb(var(--shadow) / 0.26),
+    0 3px 5px -1px rgb(var(--shadow) / 0.2),
+    0 14px 22px -14px rgb(var(--shadow) / 0.46);
+  --lift-shadow:
+    0 1px 1px rgb(var(--shadow) / 0.3),
+    0 8px 14px -8px rgb(var(--shadow) / 0.55);
+}
+
+[data-theme='periwinkle'] {
+  --mat: #444e98;
+  --mat-line: rgb(255 255 255 / 0.05);
+  --mat-major: rgb(255 255 255 / 0.1);
+  --shadow: 12 15 52;
+}
+
+:is([data-theme='light'], [data-theme='docs'], [data-theme='aqua'], [data-theme='notebook'], [data-theme='paper'], [data-theme='contrast']) {
+  --tool: color-mix(in srgb, var(--mat) 92%, rgb(var(--shadow)));
+  --tool-deep: color-mix(in srgb, var(--mat) 84%, rgb(var(--shadow)));
+  --tool-ink: var(--surface);
+}
+
+:is([data-theme='dark'], [data-theme='ink']) {
+  --tool: color-mix(in srgb, var(--mat) 88%, #ffffff);
+  --tool-deep: color-mix(in srgb, var(--mat) 80%, #ffffff);
+  --tool-ink: var(--surface);
+}
+
+html body :is(#scroll, #start, #bar) {
+  background-color: var(--mat);
+  background-image: var(--desk);
+  background-size: var(--desk-size);
+  background-position: -1px -1px;
+  background-attachment: local;
+}
+
+html body :is(#start, #bar) {
+  background-attachment: scroll;
+}
+
+html body :is(#scroll, #start)::before {
+  display: none;
+}
+
+html body .pg-sheet,
+html body .page,
+html body .flow-page-sheet {
+  box-shadow: var(--page-shadow);
+}
+
+html body #bar {
+  color: var(--rail-ink);
+  border: 0;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 -1px 0 rgb(var(--shadow) / 0.3),
+    0 1px 0 color-mix(in srgb, var(--on-mat) 9%, transparent);
+  gap: 6px;
+  padding: 0 14px;
+}
+
+html body #bar::after {
+  display: none;
+}
+
+html body #bar .wbtn {
+  color: var(--rail-ink-2);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+html body #bar .wbtn:not(:disabled):hover {
+  color: var(--rail-ink);
+  background: var(--tool);
+}
+
+html body #bar .wbtn:active {
+  color: var(--rail-ink);
+  background: var(--tool-deep);
+}
+
+html body #bar .wbtn.close:hover {
+  color: #ffffff;
+  background: #e5484d;
+}
+
+html body #bar .brand {
+  color: var(--rail-ink);
+  margin-left: 4px;
+}
+
+html body #bar .brand .word {
+  color: var(--rail-ink);
+}
+
+html:not(.home) body #bar .brand .word {
+  display: none;
+}
+
+html body #bar .brand .home-arrow {
+  color: var(--rail-ink-2);
+}
+
+html body #bar .brand .logo {
+  border-radius: 8px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--on-mat) 30%, transparent),
+    0 1px 1px rgb(var(--shadow) / 0.4),
+    0 4px 6px -3px rgb(var(--shadow) / 0.6);
+}
+
+html body #bar .title-wrap {
+  margin-left: 16px;
+}
+
+html body #bar .title-wrap::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 50%;
+  width: 1px;
+  height: 18px;
+  translate: 0 -50%;
+  background: color-mix(in srgb, var(--on-mat) 22%, transparent);
+}
+
+html body #bar .title-wrap .title-view {
+  display: block;
+  inset: 0;
+  align-content: center;
+  padding: 0 12px;
+  font-family: var(--f-display);
+  font-size: 15.5px;
+  font-weight: 560;
+  letter-spacing: 0.005em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--rail-ink);
+}
+
+html body #bar .title-wrap.two .title-view {
+  display: -webkit-box;
+  inset: auto 0;
+  top: 50%;
+  font-size: 13.5px;
+  line-height: 1.22;
+  white-space: normal;
+}
+
+html:not(.home) body #bar .title-wrap.two {
+  container-type: inline-size;
+}
+
+@container (max-width: 80px) {
+  html body #bar .title-wrap.two .title-view {
+    display: block;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+}
+
+html body #bar .title-wrap #title {
+  font-family: var(--f-display);
+  font-size: 15.5px;
+  font-weight: 560;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  caret-color: var(--cta);
+}
+
+html body #bar .title-wrap #title::placeholder {
+  color: var(--rail-ink-2);
+  opacity: 1;
+}
+
+html body #bar .title-wrap:hover #title {
+  background: var(--tool);
+}
+
+html body #bar .title-wrap:focus-within #title {
+  color: var(--rail-ink);
+  background: var(--tool-deep);
+  box-shadow: none;
+}
+
+html body #bar #title::selection {
+  background: color-mix(in srgb, var(--cta) 55%, transparent);
+  color: var(--rail-ink);
+}
+
+html body #bar #status {
+  display: none;
+}
+
+html body #modeSwitch.tk-modes {
+  background: var(--tool-deep);
+  box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.45);
+}
+
+html body #modeSwitch .tk-mode:not(.on) {
+  color: var(--rail-ink-2);
+}
+
+html body #modeSwitch .tk-mode:hover:not(.on) {
+  color: var(--rail-ink);
+}
+
+html[data-theme='periwinkle'] body #modeSwitch .tk-mode.on,
+html[data-theme='periwinkle']:not(.home) body #dock .view-opt.on {
+  color: var(--cta-ink);
+}
+
+html[data-theme='periwinkle'] body #modeSwitch .mode-thumb,
+html[data-theme='periwinkle']:not(.home) body #dock .view-thumb {
+  background: #ffffff;
+  box-shadow:
+    0 1px 1px rgb(var(--shadow) / 0.4),
+    0 3px 6px -2px rgb(var(--shadow) / 0.5);
+}
+
+html:not(.home) body :is(#statusPill, #dock) {
+  border: 0 !important;
+  background-image: none !important;
+  box-shadow: var(--lift-shadow) !important;
+}
+
+html:not(.home) body #statusPill span {
+  font-variant-numeric: tabular-nums;
+}
+
+html:not(.home) body #statusPill:hover {
+  box-shadow: var(--lift-shadow) !important;
+}
+
+html[data-theme='periwinkle']:not(.home) body :is(#statusPill, #dock) {
+  color: var(--rail-ink) !important;
+  background-color: var(--tool-ink) !important;
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill :is(.state, .words, span),
+html[data-theme='periwinkle']:not(.home) body #dock :is(.view-opt:not(.on), .drop-chevron, .drop-chevron svg) {
+  color: var(--rail-ink-2);
+}
+
+html[data-theme='periwinkle']:not(.home) body #dock .round {
+  --b-ink: var(--rail-ink-2);
+  --b-ink-hover: var(--rail-ink);
+  --b-bg-hover: rgb(255 255 255 / 0.12);
+  --b-bg-press: rgb(255 255 255 / 0.18);
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill .state {
+  color: var(--rail-ink);
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill :is(.words, span) {
+  transition: color var(--fast) ease;
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill :is(.words, span):hover,
+html[data-theme='periwinkle']:not(.home) body #dock .view-opt:not(.on):hover {
+  color: var(--rail-ink);
+}
+
+html[data-theme='periwinkle']:not(.home) body #dock .view-switch {
+  background: rgb(0 0 0 / 0.28);
+  box-shadow: none;
+}
+
+html[data-theme='periwinkle']:not(.home) body #dock .drop.zoom {
+  color: var(--rail-ink);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+html[data-theme='periwinkle']:not(.home) body #dock .drop.zoom:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill span.words::after {
+  --tone: var(--cta);
+  background: linear-gradient(90deg, var(--tone) var(--fill), rgb(255 255 255 / 0.2) var(--fill));
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill span.words.near::after {
+  --tone: #ffa94d;
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill span.words.over {
+  color: #ffb3ba;
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill span.words.over::after {
+  --tone: #ff7c88;
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill.ok .state::before {
+  background: #8fe3b0;
+  box-shadow: none;
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill:is(.busy, .stalled) .state::before {
+  background: var(--cta);
+  box-shadow: none;
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill.bad .state::before {
+  background: #ff7c88;
+  box-shadow: none;
+}
+
+html.flow-mode {
+  --pad-l: 0px;
+  --pad-r: 0px;
+}
+
+html.flow-mode:has(#outline:not([hidden], .leaving)) {
+  --pad-l: calc(276px * var(--ui));
+}
+
+html.flow-mode:has(#panel:not([hidden], .leaving)),
+html.flow-mode:has(#checkSheet:not([hidden], .leaving)) {
+  --pad-r: calc(350px * var(--ui));
+}
+
+html.flow-mode body #fbar[data-floating] {
+  left: var(--pad-l);
+  right: var(--pad-r);
+  max-width: calc(100vw / var(--ui) - 40px - var(--pad-l) - var(--pad-r));
+  transition:
+    left 320ms var(--ease-out),
+    right 320ms var(--ease-out);
+}
+
+html.flow-mode:has(#checkSheet:not([hidden], .leaving)) {
+  --pad-r: calc(350px * var(--ui));
+}
+
+html.flow-mode body #fbar[data-floating] {
+  left: var(--pad-l);
+  right: var(--pad-r);
+  max-width: calc(100vw / var(--ui) - 40px - var(--pad-l) - var(--pad-r));
+  transition:
+    left 320ms var(--ease-out),
+    right 320ms var(--ease-out);
+}
+
+html body #bar .wbtn.close:hover {
+  color: #ffffff;
+  background: #e5484d;
+}
+
+html.flow-mode:has(#checkSheet:not([hidden], .leaving)) {
+  --pad-r: calc(360px * var(--ui));
+}
+
+html.focus-mode body :is(#statusPill, #dock) {
+  opacity: 0 !important;
+  transition: opacity 260ms ease;
+}
+
+html.focus-mode body :is(#statusPill, #dock):hover {
+  opacity: 1 !important;
+}
+
+html:not(.home) body :is(#panel, #checkSheet) {
+  max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - (56px * var(--ui) + 58px) - 66px);
+}
+
+html.focus-mode body #checkSheet {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+@media (max-width: 520px) {
+  html:not(.phone) #bar #designBtn > span {
+    display: none;
+  }
+
+  html:not(.phone) #bar #designBtn {
+    padding-left: 11px !important;
+    padding-right: 11px !important;
+  }
+}
+
+html.bar-hold:not(.home) #bar :is(.title-wrap, #filesBtn) {
+  display: none !important;
+}

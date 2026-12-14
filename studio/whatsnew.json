@@ -1,42 +1,22 @@
 {
-  "version": "4.1.0",
+  "version": "4.1.1",
   "name": "Fleuron",
   "items": [
     [
-      "Write with AI",
-      "A new hub with a guide for every kind of document. Copy it or drag it into any AI chat, then paste the reply back."
+      "On iPad, iPhone and Android",
+      "Open Manicule in the browser and add it to your Home Screen. It works offline."
     ],
     [
-      "Files",
-      "Pinned folders and your drives in the sidebar, with clearer views, crumbs and thumbnails."
+      "Smoother switches",
+      "Folders, modes and pages change without old and new text showing on top of each other."
     ],
     [
-      "Colour in tables and charts",
-      "Fill cells, rows and series with colour."
+      "Tablets",
+      "Comments and panels float over the page, tables can be edited, and every control is easy to tap."
     ],
     [
-      "Tables that match print",
-      "The table you edit looks like the printed one, and the data editor shows exactly which rows and columns change."
-    ],
-    [
-      "Smoother motion",
-      "Every animation recalibrated: calmer, with nothing lighting up under a still cursor."
-    ],
-    [
-      "Touch screens",
-      "Long press, pinch to zoom and larger targets everywhere."
-    ],
-    [
-      "Covers",
-      "Long titles keep their spacing when you customise a cover."
-    ],
-    [
-      "First steps",
-      "A short tour on your first document, and clear messages if a save fails."
-    ],
-    [
-      "Fixes",
-      "US maps draw again, numbered lists carry on after bullets, and the top bar never overlaps."
+      "Phones",
+      "A compact layout sized for phones, with tables you can type in and the keyboard kept out of the way."
     ]
   ]
 }

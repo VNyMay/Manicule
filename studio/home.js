@@ -120,8 +120,15 @@ function homeDesk(path, info, where) {
   return desk;
 }
 
+function homeToastClear() {
+  const node = document.getElementById('toast');
+  if (!node || node.hidden || node.classList.contains('bad') || !matchMedia('(pointer: coarse)').matches) return;
+  clearTimeout(toast.timer);
+  conceal(node);
+}
+
 function homeQuote(peek) {
-  const text = `${peek.cut ? '…' : ''}${peek.line}`;
+  const text = `${peek.cut ? '…' : ''}${String(peek.line).replace(/\s+/g, ' ').trim()}`;
   const words = text.split(' ');
   let tail = '';
   while (words.length > 1 && (tail.length < 22 || words.length > 14)) tail = `${words.pop()}${tail ? ` ${tail}` : ''}`;
@@ -584,11 +591,13 @@ function homeInit() {
   window.addEventListener('keydown', homeKeys);
   const baseHome = goHome;
   goHome = async function () {
+    homeToastClear();
     await homeCapture();
     return baseHome.apply(this, arguments);
   };
   const baseLoad = load;
   load = function (state) {
+    if (state && state.open) homeToastClear();
     const path = state && state.open ? state.path || state.name : '';
     if (path && S.library && !S.library.some((item) => item.path === path)) S.library = null;
     const result = baseLoad.apply(this, arguments);

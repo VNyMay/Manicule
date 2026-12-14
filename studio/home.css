@@ -1040,3 +1040,25 @@ html.home #appearance {
     font-size: 38px;
   }
 }
+
+@media (pointer: coarse) {
+  html:not(.phone) .home-sheet.front img {
+    object-fit: contain;
+    object-position: top center;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (min-width: 1100px) {
+  html:not(.phone) #start .home-desk {
+    zoom: 1.2;
+  }
+
+  html:not(.phone) #start .home-title {
+    max-width: none;
+    font-size: clamp(30px, 4.4cqi, 46px);
+  }
+
+  html:not(.phone) #start .home-tile:not(.more) {
+    width: 118px;
+  }
+}

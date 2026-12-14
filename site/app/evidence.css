@@ -1,0 +1,383 @@
+:root {
+  --ev-ok: var(--ok);
+  --ev-ok-ink: color-mix(in srgb, var(--ok) 60%, var(--text));
+  --ev-warn: var(--warn);
+  --ev-off: color-mix(in srgb, var(--muted) 55%, var(--surface));
+  --ev-mark: var(--mark-soft);
+  --ev-mark-ink: var(--tk-ink);
+}
+
+[data-theme='dark'],
+[data-theme='ink'] {
+  --ev-ok-ink: var(--ok);
+  --ev-mark: var(--mark);
+  --ev-mark-ink: var(--doc-ink);
+}
+
+.ev-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ev-off);
+  cursor: pointer;
+}
+
+.ev-dot.ev-exact {
+  background: var(--ev-ok);
+}
+
+.ev-dot.ev-changed {
+  background: var(--ev-warn);
+}
+
+.ev-dot.ev-wait {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ev-off);
+}
+
+.tk-tag .ev-dot {
+  margin-left: auto;
+}
+
+.tk-item > .ev-dot {
+  margin: 4px 0 0 auto;
+}
+
+.ev-snap {
+  margin-top: 9px;
+  max-height: 64px;
+  overflow: hidden;
+  border: 1px solid var(--tk-line);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--panel) 55%, var(--surface));
+  cursor: pointer;
+}
+
+.ev-snap img {
+  display: block;
+  width: 100%;
+  pointer-events: none;
+}
+
+.ev-snap .ev-page {
+  padding: 7px 9px;
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--tk-ink-3);
+}
+
+.ev-page mark {
+  background: var(--ev-mark);
+  color: var(--ev-mark-ink);
+  border-radius: var(--r0);
+}
+
+.ev-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.ev-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 9px;
+  cursor: default;
+  user-select: text;
+}
+
+.ev-form-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.ev-form input,
+.ev-form textarea {
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--tk-line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--tk-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+  resize: none;
+  transition: border-color 160ms ease;
+}
+
+.ev-form input:hover,
+.ev-form textarea:hover {
+  border-color: var(--line-strong);
+}
+
+.ev-form input:focus,
+.ev-form textarea:focus {
+  border-color: var(--green);
+}
+
+.ev-page-no {
+  width: 52px;
+  flex: none;
+}
+
+.ev-quote {
+  flex: 1;
+}
+
+.ev-form-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ev-error {
+  flex: 1;
+  font-size: 11.5px;
+  color: var(--danger, var(--tk-rose));
+}
+
+.ev-panel {
+  position: relative;
+  z-index: 6;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  max-width: 45%;
+  margin: 16px 16px 16px 0;
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: var(--surface);
+  box-shadow: var(--lift-shadow);
+  transform-origin: 100% 50%;
+  animation: ev-panel-in 380ms var(--ease-out) backwards;
+  user-select: text;
+}
+
+.ev-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 12px 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ev-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ev-head-text b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--f-ui);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.ev-head-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--tk-ink-3);
+}
+
+.ev-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+}
+
+.ev-shot {
+  border-radius: 2px;
+  background: var(--doc-paper);
+  box-shadow: var(--page-shadow);
+  overflow: hidden;
+}
+
+.ev-shot img {
+  display: block;
+  width: 100%;
+}
+
+.ev-shot .ev-page {
+  padding: 14px 16px;
+  font-family: var(--f-serif);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #3c4043;
+}
+
+.ev-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 60%, var(--surface));
+  animation: pop-up 360ms 120ms var(--ease-lift) backwards;
+}
+
+.ev-result .ev-dot {
+  width: 10px;
+  height: 10px;
+  cursor: default;
+}
+
+.ev-result b {
+  display: block;
+  font-size: 13px;
+}
+
+.ev-result small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--tk-ink-3);
+}
+
+.ev-result.ev-exact {
+  background: color-mix(in srgb, var(--ev-ok) 7%, var(--surface));
+}
+
+.ev-result.ev-exact b {
+  color: var(--ev-ok-ink);
+}
+
+.ev-result.ev-changed {
+  background: color-mix(in srgb, var(--ev-warn) 8%, var(--surface));
+}
+
+.ev-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.ev-diff-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.ev-diff-name {
+  width: 52px;
+  color: var(--tk-ink-3);
+}
+
+.ev-missing,
+.ev-extra {
+  padding: 1px 6px;
+  border-radius: var(--r0);
+}
+
+.ev-missing {
+  background: color-mix(in srgb, var(--ev-ok) 14%, transparent);
+}
+
+.ev-extra {
+  background: color-mix(in srgb, var(--ev-warn) 20%, transparent);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ev-warn) 70%, transparent);
+}
+
+.ev-meta {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 6px 10px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.ev-meta dt {
+  color: var(--tk-ink-3);
+}
+
+.ev-meta dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ev-link {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-fg);
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: underline transparent;
+  text-underline-offset: 2px;
+  transition:
+    text-decoration-color var(--fast) ease,
+    opacity var(--fast) ease;
+}
+
+.ev-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.ev-link:active {
+  opacity: 0.65;
+  transition-duration: 70ms;
+}
+
+.flow-doc .fchip[data-ev] {
+  position: relative;
+}
+
+.flow-doc .fchip > .ev-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 0 1.5px var(--doc-paper);
+  pointer-events: none;
+}
+
+@keyframes ev-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.985);
+  }
+}
+
+.ev-panel.ev-kept,
+.ev-kept .ev-result {
+  animation: none;
+}
+
+.ev-tools .ev-btn {
+  max-width: 100%;
+}
+
+.ev-form-foot .ev-btn {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ev-panel,
+  .ev-result {
+    animation: none;
+  }
+}

@@ -185,7 +185,7 @@ html:not(.mode-never) body:not(.mode-never) :is(#scroll, #fbar, #think, #proof, 
   visibility: visible !important;
   pointer-events: none !important;
   z-index: 60 !important;
-  animation: mode-ghost-out 240ms var(--ease-out) both !important;
+  animation: mode-ghost-out 100ms ease-out both !important;
 }
 
 html:not(.mode-never) body:not(.mode-never) :is(#scroll, #think, #proof, #shape).mode-ghost.mode-ghost {
@@ -237,12 +237,9 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
 }
 
 @keyframes mode-ghost-out {
-  55% {
-    opacity: 0;
-  }
   to {
     opacity: 0;
-    translate: calc(var(--mode-dir, 1) * var(--shift) * -0.8) 0;
+    translate: calc(var(--mode-dir, 1) * var(--shift) * -0.5) 0;
   }
 }
 
@@ -269,7 +266,7 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
 }
 
 html:not(.mode-never) body:not(.mode-never) #fbar.mode-ghost.view-ghost {
-  animation: view-bar-out 180ms var(--ease-in) both !important;
+  animation: view-bar-out 100ms ease-out both !important;
 }
 
 html.view-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > :not([hidden]) {

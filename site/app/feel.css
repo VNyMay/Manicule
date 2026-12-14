@@ -1,0 +1,394 @@
+.feel-light {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483000;
+  zoom: 1 !important;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.07), transparent 72%);
+  mix-blend-mode: multiply;
+  transition: opacity 140ms var(--ease-out);
+  will-change: transform, opacity;
+}
+
+.feel-light.on {
+  opacity: 1;
+  transition-duration: 160ms;
+}
+
+.feel-light.feel-panel {
+  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.045), transparent 75%);
+}
+
+:root:is([data-theme='dark'], [data-theme='ink']) .feel-light {
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.15), rgb(var(--accent-rgb) / 0.045) 45%, transparent 72%);
+  mix-blend-mode: screen;
+}
+
+:root:is([data-theme='dark'], [data-theme='ink']) .feel-light.feel-panel {
+  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.07), transparent 70%);
+}
+
+.feel-page {
+  position: fixed;
+  z-index: 60;
+  zoom: 1 !important;
+  border-radius: 2px;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 22px, rgb(20 20 20 / 0.07) 22px 26px) 12% 18% / 76% 70% no-repeat,
+    #fff;
+  box-shadow:
+    0 0 0 1px rgb(12 31 24 / 0.05),
+    0 10px 18px -6px rgb(12 31 24 / 0.16),
+    0 32px 60px -28px rgb(12 31 24 / 0.38);
+  pointer-events: none;
+  animation: feel-paper-in 180ms ease backwards;
+}
+
+@keyframes feel-paper-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.feel-spring {
+  animation: feel-spring 380ms var(--ease-out);
+}
+
+@keyframes feel-spring {
+  0% {
+    scale: 0.97;
+  }
+  45% {
+    scale: 1.012;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+#bar .wbtn:not(:disabled):hover {
+  translate: 0 -1px;
+}
+
+#bar .wbtn:active,
+#dock button:active {
+  translate: 0 0;
+  scale: 0.97;
+  transition-duration: 70ms;
+}
+
+#think .tk-card {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+}
+
+#think .tk-canvas.tk-moving .tk-card {
+  --rx: 0deg;
+  --ry: 0deg;
+}
+
+#think .tk-card.tk-pressed {
+  z-index: 40;
+  scale: 1.015;
+  translate: 0 -3px;
+  box-shadow:
+    0 0 0 2px var(--accent-fg),
+    0 3px 6px rgb(var(--shadow) / 0.1),
+    0 26px 38px -18px rgb(var(--shadow) / 0.55);
+  transition:
+    box-shadow 120ms var(--ease-out),
+    translate 140ms var(--ease-out),
+    scale 140ms var(--ease-out);
+}
+
+#think .tk-card.tk-lifted {
+  z-index: 50;
+  scale: 1.025;
+  rotate: -0.4deg;
+  translate: 0 -3px;
+  box-shadow:
+    0 0 0 2px var(--accent-fg),
+    0 2px 4px rgb(var(--shadow) / 0.1),
+    0 14px 24px -8px rgb(var(--shadow) / 0.28),
+    0 46px 60px -26px rgb(var(--shadow) / 0.6);
+  transition:
+    box-shadow 220ms var(--ease-out),
+    translate 260ms var(--ease-spring),
+    rotate 320ms var(--ease-spring),
+    scale 260ms var(--ease-spring);
+}
+
+#think .tk-card.tk-lifted:not(.tk-sel) {
+  box-shadow:
+    0 2px 4px rgb(var(--shadow) / 0.1),
+    0 14px 24px -8px rgb(var(--shadow) / 0.28),
+    0 46px 60px -26px rgb(var(--shadow) / 0.6);
+}
+
+#think .tk-card.tk-drop {
+  animation: tk-drop 440ms var(--ease-out);
+}
+
+@keyframes tk-drop {
+  0% {
+    scale: 1.025;
+    rotate: -0.4deg;
+    translate: 0 -3px;
+    box-shadow:
+      0 2px 4px rgb(var(--shadow) / 0.1),
+      0 14px 24px -8px rgb(var(--shadow) / 0.28),
+      0 46px 60px -26px rgb(var(--shadow) / 0.6);
+  }
+  50% {
+    scale: 0.996;
+    rotate: 0.08deg;
+    translate: 0 0.5px;
+  }
+}
+
+#think .tk-card.tk-in {
+  animation: tk-card-in 340ms var(--ease-out) calc(var(--i, 0) * 24ms + 30ms) backwards;
+}
+
+#think.tk-enter .tk-wires {
+  animation: tk-wires-in 300ms ease calc(var(--n, 6) * 24ms + 90ms) backwards;
+}
+
+#think .tk-item.tk-in {
+  animation: tk-item-in 320ms var(--ease-out) calc(var(--i, 0) * 22ms + 60ms) backwards;
+}
+
+@keyframes tk-card-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--rise);
+    scale: 0.97;
+  }
+}
+
+@keyframes tk-wires-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes tk-item-in {
+  from {
+    opacity: 0;
+    translate: var(--rise) 0;
+  }
+}
+
+html:not(.mode-never) body:not(.mode-never) :is(#scroll, #fbar, #think, #proof, #shape).mode-ghost.mode-ghost {
+  visibility: visible !important;
+  pointer-events: none !important;
+  z-index: 60 !important;
+  animation: mode-ghost-out 100ms ease-out both !important;
+}
+
+html:not(.mode-never) body:not(.mode-never) :is(#scroll, #think, #proof, #shape).mode-ghost.mode-ghost {
+  background: transparent !important;
+}
+
+html:not(.mode-never) body:not(.mode-never) #think.mode-ghost.mode-ghost {
+  position: fixed;
+  inset: var(--bar-h) 0 0 0;
+  display: flex !important;
+}
+
+html body .mode-ghost::before,
+html body .mode-ghost .tk-canvas {
+  background-image: none !important;
+}
+
+html body .mode-ghost *,
+html body .mode-ghost *::before,
+html body .mode-ghost *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+html body .mode-ghost::before {
+  display: none;
+}
+
+html.mode-in #think:not(.mode-ghost) .tk-world,
+html.mode-in :is(#shape:not(.sh-enter), #proof:not(.pf-enter)):not(.mode-ghost) > *,
+html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > * {
+  animation: mode-in 340ms var(--ease-out) backwards;
+}
+
+html.mode-in #think:not(.mode-ghost) > .tk-inbox {
+  animation:
+    tk-inbox-back 320ms var(--ease-out) backwards,
+    mode-side-in 380ms var(--ease-out) 40ms backwards;
+}
+
+html.mode-in #think:not(.mode-ghost) :is(.tk-rail, .tk-dock) {
+  animation: mode-bar-in 340ms var(--ease-out) 40ms backwards;
+}
+
+html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-floating]:not(.mode-ghost) {
+  animation:
+    fbar-in 360ms var(--ease-out) backwards,
+    mode-bar-in 340ms var(--ease-out) 40ms backwards;
+}
+
+@keyframes mode-ghost-out {
+  to {
+    opacity: 0;
+    translate: calc(var(--mode-dir, 1) * var(--shift) * -0.5) 0;
+  }
+}
+
+@keyframes mode-in {
+  from {
+    opacity: 0;
+    translate: calc(var(--mode-dir, 1) * var(--shift)) 0;
+  }
+}
+
+@keyframes mode-side-in {
+  from {
+    opacity: 0;
+    translate: calc(var(--shift) * 0.75) 0;
+  }
+}
+
+@keyframes mode-bar-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+    scale: 0.985;
+  }
+}
+
+html:not(.mode-never) body:not(.mode-never) #fbar.mode-ghost.view-ghost {
+  animation: view-bar-out 100ms ease-out both !important;
+}
+
+html.view-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > :not([hidden]) {
+  animation: view-in 240ms var(--ease-out) backwards;
+}
+
+@keyframes view-bar-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--rise) * 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feel-light {
+    display: none;
+  }
+
+  .feel-spring,
+  #think .tk-card.tk-drop,
+  #think .tk-in,
+  #think.tk-enter .tk-wires,
+  html.mode-in *,
+  html.view-in * {
+    animation: none !important;
+  }
+
+  #think .tk-card {
+    transform: none;
+  }
+
+  #think .tk-card.tk-lifted,
+  .flow-doc.flow-ghost.up {
+    scale: 1;
+    rotate: 0deg;
+    translate: 0 0;
+  }
+}
+
+.flow-doc.flow-ghost {
+  position: absolute;
+  z-index: 6;
+  box-sizing: content-box;
+  min-height: 0;
+  margin: -6px 0 0 -14px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(12 31 24 / 0.05);
+  pointer-events: none;
+  transition:
+    scale 280ms var(--ease-spring),
+    rotate 340ms var(--ease-spring),
+    box-shadow 240ms var(--ease-out);
+}
+
+.flow-doc.flow-ghost.up {
+  scale: 1.018;
+  rotate: -0.35deg;
+  box-shadow:
+    0 0 0 1px rgb(12 31 24 / 0.05),
+    0 12px 24px -10px rgb(12 31 24 / 0.22),
+    0 36px 60px -30px rgb(12 31 24 / 0.42);
+}
+
+.flow-doc.flow-ghost > * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+.flow-doc.flow-moving,
+body.feel-dragging,
+body.feel-dragging * {
+  cursor: grabbing !important;
+}
+
+#title,
+.numbox-in {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    box-shadow var(--mid) var(--ease);
+}
+
+.fh-btn {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    scale 360ms var(--ease-spring);
+}
+
+.fh-btn:active {
+  scale: 0.9;
+  transition-duration: 70ms;
+}
+
+#start.feel-keep {
+  pointer-events: none;
+}
+
+#scroll.feel-flying {
+  z-index: 51;
+  background: transparent !important;
+  pointer-events: none;
+}
+
+.feel-page.shot {
+  background-size: 100% 100%;
+  animation: none;
+}
+
+#start.home-landing .home-sheet {
+  animation: none !important;
+}
+
+#start.home-landing .home-sheet.front {
+  opacity: 0;
+}

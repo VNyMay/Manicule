@@ -1,12 +1,14 @@
 const PHONE = {
   query: matchMedia('(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)'),
-  sheets: '#phoneSheet, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu, .keys-back > .keys-card, .cmd-back > .cmd-box, .fp-back > .fp-sheet, #flow .note-card.on',
-  bare: '#phoneSheet, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu',
+  sheets: '#phoneSheet, #aiHub, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu, .keys-back > .keys-card, .cmd-back > .cmd-box, .fp-back > .fp-sheet, #flow .note-card.on',
+  bare: '#phoneSheet, #aiHub, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu',
   drag: null,
   pinch: null,
   frame: 0,
   text: 0,
   grow: null,
+  calm: false,
+  kb: 0,
 };
 
 function phoneOn() {
@@ -30,6 +32,13 @@ function phoneCrop() {
   const room = FLOW.editor.view.dom.clientWidth;
   if (!inner || !room) return;
   root.style.setProperty('--phone-crop', String(Math.min(1, room / inner)));
+  root.style.setProperty('--phone-crop-table', String(Math.max(Math.min(1, room / inner), 0.92)));
+  requestAnimationFrame(() => root.querySelectorAll('.fb:is([data-kind=table], [data-kind=pipetable]) > .fb-view').forEach((view) => {
+    if (!view.phoneCentred && view.scrollWidth > view.clientWidth + 4) {
+      view.phoneCentred = true;
+      view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2;
+    }
+  }));
 }
 
 function phoneTextAt(size, y) {
@@ -63,6 +72,7 @@ function phoneApply() {
   root.classList.toggle('phone-wide', on && innerWidth > innerHeight);
   if (root.classList.contains('phone') === on) return;
   root.classList.toggle('phone', on);
+  if (typeof applyAppearance === 'function' && typeof UI !== 'undefined') applyAppearance();
   phoneWatch();
   if (!on) phoneSheetClose(true);
   requestAnimationFrame(() => {
@@ -74,6 +84,60 @@ function phoneApply() {
       flowMarkers();
     }
   });
+}
+
+function phoneSize() {
+  if (typeof UI === 'undefined' || PHONE.sized) return;
+  PHONE.sized = true;
+  let raw = Number(UI.size) || 1.12;
+  PHONE.raw = () => raw;
+  Object.defineProperty(UI, 'size', {
+    configurable: true,
+    enumerable: true,
+    get: () => (phoneOn() ? Math.round((raw / 1.12) * 1000) / 1000 : raw),
+    set: (value) => {
+      raw = Number(value) || raw;
+    },
+  });
+  if (typeof applyAppearance === 'function') {
+    const baseLook = applyAppearance;
+    applyAppearance = function () {
+      const out = baseLook.apply(this, arguments);
+      if (phoneOn()) localStorage.setItem('studio.size', String(raw));
+      return out;
+    };
+  }
+  if (typeof tweenSize === 'function') {
+    const baseTween = tweenSize;
+    tweenSize = function (target) {
+      if (!phoneOn()) return baseTween.apply(this, arguments);
+      const root = document.documentElement;
+      const from = UI.size;
+      UI.size = target;
+      const to = UI.size;
+      localStorage.setItem('studio.size', String(target));
+      const begin = performance.now();
+      cancelAnimationFrame(PHONE.tween);
+      const step = (now) => {
+        const t = typeof motionCalm === 'function' && motionCalm() ? 1 : Math.max(0, Math.min(1, (now - begin) / 320));
+        root.style.setProperty('--ui', String(from + (to - from) * (1 - (1 - t) ** 4)));
+        if (t < 1) PHONE.tween = requestAnimationFrame(step);
+        else {
+          applyAppearance();
+          if (typeof layout === 'function' && typeof S !== 'undefined' && S.pages.length) layout();
+        }
+      };
+      PHONE.tween = requestAnimationFrame(step);
+    };
+  }
+  if (typeof segmented === 'function') {
+    const baseSeg = segmented;
+    segmented = function (options, value) {
+      const args = [...arguments];
+      if (phoneOn() && value === UI.size && options.some((option) => option.value === raw)) args[1] = raw;
+      return baseSeg.apply(this, args);
+    };
+  }
 }
 
 function phoneWatch() {
@@ -156,12 +220,198 @@ function phoneFit() {
       return phoneOn() ? 'side' : baseLayout.apply(this, arguments);
     };
   }
+  ['flowResume', 'flowFocusStart'].forEach((name) => {
+    if (typeof window[name] !== 'function') return;
+    const base = window[name];
+    window[name] = function () {
+      if (phoneOn() && typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.trim().length > 40) phoneCalm();
+      return base.apply(this, arguments);
+    };
+  });
+  if (typeof openPanel === 'function') {
+    const basePanel = openPanel;
+    openPanel = function () {
+      const out = basePanel.apply(this, arguments);
+      phoneGrid();
+      return out;
+    };
+  }
+  if (typeof closePanel === 'function') {
+    const baseClose = closePanel;
+    closePanel = function () {
+      document.documentElement.classList.remove('phone-grid');
+      return baseClose.apply(this, arguments);
+    };
+  }
+  if (typeof openSettings === 'function') {
+    const baseSettings = openSettings;
+    openSettings = function () {
+      document.documentElement.classList.remove('phone-grid');
+      return baseSettings.apply(this, arguments);
+    };
+  }
+  if (typeof flowSheetIntoView === 'function') {
+    const baseInto = flowSheetIntoView;
+    flowSheetIntoView = function (sheet) {
+      if (!phoneReflow()) return baseInto.apply(this, arguments);
+      if (typeof SHEET !== 'undefined' && SHEET.root === sheet && SHEET.mode !== 'below') phoneLift(sheet);
+    };
+  }
+  if (typeof flowSheetBarSide === 'function') {
+    const baseSide = flowSheetBarSide;
+    flowSheetBarSide = function () {
+      if (!phoneReflow()) return baseSide.apply(this, arguments);
+      if (typeof SHEET !== 'undefined' && SHEET.root && SHEET.mode !== 'below') phoneBarSide(SHEET.root);
+    };
+  }
+  if (typeof flowBlockMenu === 'function') {
+    const baseMenu = flowBlockMenu;
+    flowBlockMenu = function () {
+      const out = baseMenu.apply(this, arguments);
+      if (phoneOn()) phoneMenuComment();
+      return out;
+    };
+  }
   if (typeof fitScale === 'function') {
     const basePages = fitScale;
     fitScale = function () {
       return phoneOn() ? fit(document.getElementById('scroll').clientWidth) : basePages.apply(this, arguments);
     };
   }
+}
+
+function phoneCalm() {
+  const dom = FLOW.editor.view.dom;
+  PHONE.calm = true;
+  if (!dom.phoneFocus) {
+    dom.phoneFocus = true;
+    dom.focus = function () {
+      if (PHONE.calm && phoneOn()) return;
+      return HTMLElement.prototype.focus.apply(this, arguments);
+    };
+  }
+  const wake = (event) => {
+    if (event.type === 'keydown' && !event.key) return;
+    PHONE.calm = false;
+    ['touchstart', 'mousedown', 'keydown'].forEach((name) => window.removeEventListener(name, wake, true));
+  };
+  ['touchstart', 'mousedown', 'keydown'].forEach((name) => window.addEventListener(name, wake, true));
+  clearTimeout(PHONE.calmTimer);
+  PHONE.calmTimer = setTimeout(() => wake({ type: 'timeout' }), 3200);
+  if (document.activeElement === dom) dom.blur();
+}
+
+function phoneGrid() {
+  const root = document.documentElement;
+  const sheet = typeof SHEET !== 'undefined' && SHEET.root && SHEET.root.isConnected ? SHEET.root : null;
+  root.classList.toggle('phone-grid', Boolean(phoneOn() && phoneReflow() && sheet));
+  if (!root.classList.contains('phone-grid')) return;
+  [0, 160, 480].forEach((wait) => setTimeout(() => requestAnimationFrame(() => phoneLift(sheet)), wait));
+  [0, 160, 480, 900].forEach((wait) => setTimeout(() => requestAnimationFrame(() => phoneCell(sheet)), wait));
+}
+
+function phoneCell(sheet) {
+  const cell = sheet.querySelector('td[data-r]');
+  if (!cell || !sheet.isConnected || !document.documentElement.classList.contains('phone-grid') || (typeof SHEET !== 'undefined' && SHEET.root !== sheet)) return;
+  if (sheet.contains(document.activeElement)) return;
+  cell.focus({ preventScroll: true });
+  const pick = getSelection();
+  if (!pick) return;
+  const range = document.createRange();
+  range.selectNodeContents(cell);
+  range.collapse(false);
+  pick.removeAllRanges();
+  pick.addRange(range);
+}
+
+function phoneLift(sheet) {
+  if (!sheet || !sheet.isConnected) return;
+  const scroll = document.getElementById('scroll');
+  const bar = sheet.querySelector('.sheet-bar');
+  phoneBarSide(sheet);
+  const box = sheet.getBoundingClientRect();
+  const head = bar && !sheet.classList.contains('bar-below') ? bar.getBoundingClientRect().height + 14 : 0;
+  const top = (document.getElementById('bar') || scroll).getBoundingClientRect().bottom + 16 + head;
+  if (scroll && Math.abs(box.top - top) > 24) scroll.scrollTop += box.top - top;
+}
+
+function phoneBarSide(sheet) {
+  const bar = sheet && sheet.querySelector('.sheet-bar');
+  const top = document.getElementById('bar');
+  if (!bar || !top) return;
+  sheet.classList.remove('bar-below');
+  const room = sheet.getBoundingClientRect().top - bar.getBoundingClientRect().height - 12;
+  sheet.classList.toggle('bar-below', room < top.getBoundingClientRect().bottom + 8 && sheet.getBoundingClientRect().bottom + bar.getBoundingClientRect().height + 80 < innerHeight);
+}
+
+function phoneMenuComment() {
+  const menu = [...document.querySelectorAll('body > .fmenu')].find((node) => !node.classList.contains('leaving'));
+  if (!menu || menu.querySelector('.phone-comment') || typeof flowNoteAdd !== 'function') return;
+  const row = h('button', { type: 'button', class: 'frow phone-comment', role: 'menuitem', html: `<span class="frow-icon small">${icon('note', 16)}</span><span>Comment</span>` });
+  row.addEventListener('mousedown', (event) => event.preventDefault());
+  row.addEventListener('click', () => {
+    if (typeof flowPopClose === 'function') flowPopClose();
+    setTimeout(() => flowNoteAdd(), 60);
+  });
+  const rows = [...menu.querySelectorAll('.frow')];
+  const gone = rows.find((node) => node.textContent.trim() === 'Delete');
+  if (gone) gone.before(row);
+  else (rows.length ? rows[rows.length - 1].parentElement : menu).append(row);
+}
+
+function phoneCaret() {
+  const kb = (typeof UI !== 'undefined' && UI.kb) || 0;
+  if (kb === PHONE.kb) return;
+  PHONE.kb = kb;
+  if (!kb || !phoneReflow() || typeof FLOW === 'undefined' || !FLOW.editor || !FLOW.editor.view.hasFocus()) return;
+  requestAnimationFrame(() => {
+    const scroll = document.getElementById('scroll');
+    const bar = document.getElementById('fbar');
+    if (!scroll || !FLOW.editor) return;
+    let spot;
+    try {
+      spot = FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.head);
+    } catch (error) {
+      return;
+    }
+    const floor = (bar && bar.getClientRects().length ? bar.getBoundingClientRect().top : innerHeight - kb) - 16;
+    const roof = scroll.getBoundingClientRect().top + 16;
+    if (spot.bottom > floor) scroll.scrollTop += spot.bottom - floor;
+    else if (spot.top < roof) scroll.scrollTop -= roof - spot.top;
+  });
+}
+
+function phoneFade() {
+  const bar = document.getElementById('fbar');
+  let fade = document.querySelector('body > .phone-fade');
+  if (!bar || !phoneOn()) return fade && fade.classList.remove('on');
+  if (!fade) {
+    fade = h('span', { class: 'phone-fade', 'aria-hidden': 'true' });
+    document.body.append(fade);
+  }
+  if (!bar.phoneFade) {
+    bar.phoneFade = true;
+    bar.addEventListener('scroll', phoneFade, { passive: true });
+  }
+  const on = document.documentElement.classList.contains('phone-edit') && bar.scrollWidth > bar.clientWidth + 4;
+  fade.classList.toggle('on', on);
+  if (!on) return;
+  const paint = getComputedStyle(bar).backgroundColor;
+  if (paint && !/rgba\(0, 0, 0, 0\)|transparent/.test(paint)) fade.style.setProperty('--fade', paint);
+  fade.classList.toggle('end', bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 4);
+}
+
+function phoneWords() {
+  const pill = document.getElementById('statusPill');
+  if (!pill) return;
+  const tight = phoneOn() && innerWidth <= 360;
+  pill.querySelectorAll('.pill > span').forEach((span) => {
+    const text = span.textContent;
+    if (tight && / words?$/.test(text)) {
+      span.dataset.phoneFull = text;
+      span.textContent = text.replace(/ words?$/, '');
+    }
+  });
 }
 
 function phoneTap(id, kind = 'click') {
@@ -252,6 +502,7 @@ function phoneScrim() {
 function phoneCloseSheet(node) {
   if (!node) return;
   if (node.id === 'phoneSheet') return phoneSheetClose();
+  if (node.id === 'aiHub' && typeof aiClose === 'function') return aiClose();
   if (node.matches('.note-card')) return phoneNoteClose();
   if (node.id === 'checkSheet' && typeof checkClose === 'function') return checkClose();
   if (node.id === 'outline' && typeof toggleOutline === 'function') return toggleOutline();
@@ -333,9 +584,13 @@ function phoneEditing() {
   const root = document.documentElement;
   const here = document.activeElement;
   const typing = root.classList.contains('kb-up') || Boolean(here && here.closest && here.closest('.ProseMirror, #fbar'));
+  const was = root.classList.contains('phone-edit');
   root.classList.toggle('phone-edit', phoneOn() && typing && root.classList.contains('flow-mode'));
+  const bar = document.getElementById('fbar');
+  if (!was && bar && root.classList.contains('phone-edit')) bar.scrollLeft = 0;
   root.classList.toggle('phone-note', phoneReflow() && typeof FLOW !== 'undefined' && Boolean(FLOW.noteOn) && Boolean(document.querySelector('#flow .note-card.on')));
   phoneBlockButton();
+  requestAnimationFrame(phoneFade);
 }
 
 function phoneBlockPos() {
@@ -424,7 +679,9 @@ function phonePinchEnd() {
 }
 
 function phoneInit() {
+  phoneSize();
   phoneApply();
+  if (phoneOn() && typeof applyAppearance === 'function') applyAppearance();
   if (phoneOn() && localStorage.getItem('studio.outline') === '1') localStorage.setItem('studio.outline', '0');
   PHONE.query.addEventListener('change', phoneApply);
   addEventListener('resize', phoneApply);
@@ -469,7 +726,13 @@ function phoneInit() {
     list.forEach((item) => item.addedNodes.forEach(track));
     phoneScrim();
   }).observe(document.body, { childList: true });
-  new MutationObserver(phoneEditing).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(() => {
+    phoneEditing();
+    phoneCaret();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => requestAnimationFrame(phoneCaret));
+  const pill = document.getElementById('statusPill');
+  if (pill) new MutationObserver(phoneWords).observe(pill, { childList: true, subtree: true, characterData: true });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', phoneInit);

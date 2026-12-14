@@ -1,0 +1,34 @@
+title: Worksheet
+look: compact
+heading-numbers: no
+cover: no
+contents: no
+---
+
+:::quiz
+title: Worksheet title
+subtitle: Class or topic
+fields: Name, Date
+show: blank
+---
+Answer every question.
+
+? Write your first question here. [1]
+( ) First option
+(x) The correct option
+( ) Third option
+( ) Fourth option
+
+? Tick every statement that is true. [2]
+[x] A true statement
+[ ] A false statement
+[x] Another true statement
+
+? Ask for a short written answer. [2]
+= The answer you expect.
+lines: 2
+
+? Ask for a longer answer. [4]
+= The points a full answer makes.
+lines: 5
+:::

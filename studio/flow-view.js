@@ -212,15 +212,49 @@ function flowFocusStart() {
   setTimeout(stop, 2800);
 }
 
+const TOUCH_SIDE = matchMedia('(pointer: coarse)');
+
+function flowSideFits(side) {
+  const scroll = $('#scroll');
+  const width = scroll && scroll.clientWidth ? scroll.clientWidth : innerWidth;
+  const page = typeof S !== 'undefined' && S.pages && S.pages.length ? S.pages[0].w : 595;
+  return (width - 90 - side) / page >= 0.75 * (96 / 72) - 0.001;
+}
+
+function flowSideRoom() {
+  const root = document.documentElement;
+  const touch = TOUCH_SIDE.matches && !root.classList.contains('phone');
+  const ui = (typeof UI !== 'undefined' && UI.size) || 1;
+  const sheet = touch && !flowSideFits(350 * ui);
+  const float = touch && !flowSideFits(260);
+  if (root.classList.contains('side-sheet') !== sheet) root.classList.toggle('side-sheet', sheet);
+  if (root.classList.contains('notes-float') !== float) {
+    root.classList.toggle('notes-float', float);
+    if (typeof notesPlaceSoon === 'function') notesPlaceSoon();
+  }
+}
+
 function flowSideWidth(notes = true) {
   const shown = (node) => Boolean(node && !node.hidden && !node.classList.contains('leaving'));
-  const panel = shown($('#panel')) || shown(document.getElementById('checkSheet'));
+  const check = shown(document.getElementById('checkSheet'));
+  const panel = shown($('#panel')) || check;
+  flowSideRoom();
+  const root = document.documentElement.classList;
   let side = 0;
   const ui = (typeof UI !== 'undefined' && UI.size) || 1;
   if (shown($('#outline'))) side += 276 * ui;
-  if (panel) side += 350 * ui;
-  else if (notes && FLOW.notes && FLOW.notes.length) side += 260;
+  if (panel) side += root.contains('side-sheet') && !check ? 0 : 350 * ui;
+  else if (notes && FLOW.notes && FLOW.notes.length && !root.contains('notes-float')) side += 260;
   return side;
+}
+
+function flowOpenFit() {
+  FLOW.openFit = false;
+  const again = () => requestAnimationFrame(() => FLOW.on && FLOW.pageInfo && flowFitPages());
+  again();
+  const images = FLOW.root ? [...FLOW.root.querySelectorAll('img')] : [];
+  Promise.all(images.map((img) => (img.decode ? img.decode().catch(() => 0) : 0))).then(again);
+  [350, 900, 1800].forEach((wait) => setTimeout(again, wait));
 }
 
 function zoomRound(scale) {
@@ -264,6 +298,7 @@ function flowHook() {
     FLOW.gaps = null;
     FLOW.paintSign = null;
     FLOW.pageSign = null;
+    FLOW.openFit = TOUCH_SIDE.matches;
     if (FLOW.marks) FLOW.marks.replaceChildren();
     if (FLOW.sheet) FLOW.sheet.classList.remove('paged');
     if (FLOW.front) FLOW.front.replaceChildren();
@@ -297,6 +332,7 @@ function flowHook() {
     if (FLOW.on) {
       flowPull();
       flowAfterRender(sent);
+      if (FLOW.openFit && FLOW.pageInfo) flowOpenFit();
     }
   };
   const baseInsert = insertTemplate;
@@ -552,6 +588,7 @@ function flowHook() {
     clearTimeout(sideTimer);
     sideTimer = setTimeout(() => {
       if (FLOW.on && S.zoom === 'fit') layout();
+      if (Number.isFinite(flowPanelFloor())) [0, 320].forEach((wait) => setTimeout(flowPanelReveal, wait));
     }, 60);
   };
   const sides = new MutationObserver(sideChanged);
@@ -648,6 +685,27 @@ function flowHook() {
 let FLOW_HOOKED = false;
 flowHook();
 
+function flowPanelFloor() {
+  const panel = $('#panel');
+  if (!document.documentElement.classList.contains('side-sheet') || !panel || panel.hidden || panel.classList.contains('leaving')) return Infinity;
+  return innerHeight - ((typeof UI !== 'undefined' && UI.kb) || 0) - panel.getBoundingClientRect().height;
+}
+
+function flowPanelReveal() {
+  const floor = flowPanelFloor() - 16;
+  if (!Number.isFinite(floor) || !FLOW.on || !FLOW.editor || (typeof SHEET !== 'undefined' && SHEET.root)) return;
+  const sel = FLOW.editor.state.selection;
+  const dom = sel.node ? FLOW.editor.view.nodeDOM(sel.from) : null;
+  if (!dom || !dom.getBoundingClientRect) return;
+  const scroll = $('#scroll');
+  const bar = document.getElementById('fbar');
+  const top = (bar && bar.getClientRects().length ? bar.getBoundingClientRect().bottom : scroll.getBoundingClientRect().top) + 16;
+  const box = dom.getBoundingClientRect();
+  const shift = box.top < top ? box.top - top : box.bottom > floor ? Math.min(box.top - top, box.bottom - floor) : 0;
+  if (Math.abs(shift) < 2) return;
+  scroll.scrollBy({ top: shift / scrollZoom(scroll), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
 function flowSheetIntoView(root) {
   if (typeof SHEET === 'undefined' || SHEET.root !== root || !root.isConnected) return;
   const host = root.parentNode;
@@ -658,7 +716,7 @@ function flowSheetIntoView(root) {
   const barH = bar && SHEET.mode !== 'below' && !root.classList.contains('bar-below') ? bar.getBoundingClientRect().height + 14 : 0;
   const want = top.getBoundingClientRect().bottom + barH + 16;
   const box = (SHEET.mode === 'below' ? root : host).getBoundingClientRect();
-  const floor = flowFloor(24);
+  const floor = Math.min(flowFloor(24), flowPanelFloor() - 24);
   if (box.top < want) scroll.scrollTop -= (want - box.top) / scrollZoom(scroll);
   else if (box.top > floor - 140) scroll.scrollTop += Math.min(box.top - want, box.bottom - floor) / scrollZoom(scroll);
   flowSheetBarSide();

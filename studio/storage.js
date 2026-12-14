@@ -14,17 +14,16 @@ async function storageLine() {
     return;
   }
   STORE.info = info;
-  const best = info.options.find((item) => item.kind !== 'local');
+  const best = (info.options || []).find((item) => item.kind !== 'local');
   line.hidden = false;
   line.className = `storage-line ${info.cloud ? 'safe' : best ? 'nudge' : 'plain'}`;
   const text = info.cloud ? `Backed up in <b>${info.service}</b>` : 'Saved only on this computer';
-  line.replaceChildren(
-    h('span', { class: 'storage-icon', html: icon(info.cloud ? 'cloud' : 'laptop', 16) }),
-    h('span', { class: 'storage-text', html: text }),
-    !info.cloud && best
-      ? h('button', { type: 'button', class: 'storage-link pill quiet small', text: `Back up with ${best.name}`, onclick: () => storageSheet(best.path) })
-      : h('button', { type: 'button', class: 'storage-link pill quiet small', text: 'Change', onclick: () => storageSheet() }),
-  );
+  const mark = info.cloud ? 'cloud' : info.icon || 'laptop';
+  const say = !info.cloud && info.label ? h('span', { class: 'storage-text', text: info.label }) : h('span', { class: 'storage-text', html: text });
+  const change = !info.cloud && best
+    ? h('button', { type: 'button', class: 'storage-link pill quiet small', text: `Back up with ${best.name}`, onclick: () => storageSheet(best.path) })
+    : h('button', { type: 'button', class: 'storage-link pill quiet small', text: 'Change', onclick: () => storageSheet() });
+  line.replaceChildren(h('span', { class: 'storage-icon', html: icon(mark, 16) }), say, ...(info.folders === false ? [] : [change]));
 }
 
 function storageShort(path) {
@@ -43,7 +42,7 @@ function storageSheet(preferred) {
   if (!info) return;
   storageClose();
   let picked = preferred || info.current;
-  const options = [...info.options];
+  const options = [...(info.options || [])];
   if (!options.some((item) => item.path === info.current)) options.unshift({ kind: info.cloud || 'other', name: info.service || 'Current folder', path: info.current, exists: true });
   const list = h('div', { class: 'storage-list' });
   const move = h('input', { type: 'checkbox', checked: true });

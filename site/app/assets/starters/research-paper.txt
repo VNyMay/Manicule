@@ -1,0 +1,66 @@
+title: Title of your paper
+look: document
+citations: apa
+cover: no
+contents: no
+section-breaks: no
+---
+
+:::text
+align: center
+style: bold
+size: 18
+---
+Title of your paper
+:::
+
+:::text
+align: center
+size: 10.5
+---
+Author name · Department, Institution · Date
+:::
+
+:::abstract
+Summarise the question, the method, the main result and why it matters in about 150 words.
+:::
+
+# Introduction
+
+Set out the problem, why it matters and the question this paper answers. End with a short outline of the paper.
+
+# Background
+
+Review what is already known [@source2024] and show the gap your work fills.
+
+# Method
+
+Describe what you did in enough detail for someone else to repeat it.
+
+# Results
+
+Report what you found, with tables and figures where they help.
+
+# Discussion
+
+Interpret the results, compare them with earlier work and state the limits of the study.
+
+# Conclusion
+
+Answer the question and say what should be studied next.
+
+# References
+
+:::sources
+@source2024
+type: article
+author: Surname, Name
+year: 2024
+title: Title of the article
+journal: Journal Name
+volume: 12
+pages: 34-56
+:::
+
+:::bibliography
+:::

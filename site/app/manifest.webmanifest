@@ -1,0 +1,55 @@
+{
+ "name": "Manicule",
+ "short_name": "Manicule",
+ "id": "/Manicule/app/",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "display_override": [
+  "standalone"
+ ],
+ "orientation": "any",
+ "lang": "en",
+ "dir": "ltr",
+ "categories": [
+  "productivity",
+  "education"
+ ],
+ "background_color": "#444e98",
+ "theme_color": "#444e98",
+ "launch_handler": {
+  "client_mode": "focus-existing"
+ },
+ "icons": [
+  {
+   "src": "icons/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icons/maskable-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "icons/maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "icons/brand-mark.svg",
+   "sizes": "any",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  }
+ ]
+}

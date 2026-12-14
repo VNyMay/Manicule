@@ -283,7 +283,18 @@ def run_device(desk, play, browser, device):
             ("help", "#helpBtn"),
             ("document tabs", "#outlineBtn"),
         ]:
-            pad.tap_on(trigger)
+            folded = trigger in ("#searchBtn", "#helpBtn", "#outlineBtn") and not pad.js("(css) => { const el = document.querySelector(css); return Boolean(el && el.getClientRects().length); }", trigger)
+            if folded:
+                pad.tap_on("#barMore")
+                pad.measure(f"{state} in more")
+                row = pad.js(
+                    "(label) => { const row = [...document.querySelectorAll('body > .menu .list-row')].find((el) => el.textContent.trim() === label); if (!row) return null; const r = row.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }",
+                    {"#searchBtn": "Search", "#helpBtn": "Help", "#outlineBtn": "Document tabs"}[trigger],
+                )
+                check(row, f"{device}: {state} is missing from the header More menu")
+                pad.tap(*row)
+            else:
+                pad.tap_on(trigger)
             pad.measure(state)
             pad.close_all()
             if state in ("check", "document tabs") and pad.js("() => !document.querySelector('#outline').hidden"):

@@ -1184,3 +1184,282 @@ html.phone body .cover-toggle::after {
 html.phone body #pages .page::before {
   display: none;
 }
+
+html.phone body .page-nav .pg-step {
+  width: 44px;
+  height: 44px;
+}
+
+html.phone body .page-nav .pg-step svg {
+  width: 18px;
+  height: 18px;
+}
+
+html.phone body .page .cover-toggle::after {
+  inset: -9px -6px;
+}
+
+html.phone body .welcome-foot .welcome-link {
+  min-height: 44px;
+  padding-inline: 16px;
+}
+
+html.phone body #appearance .segments button {
+  height: 44px;
+}
+
+html.phone body .tour > .tour-note.phone {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  padding: 22px max(20px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -12px 40px rgb(10 14 30 / 0.22);
+  rotate: none;
+}
+
+html.phone body .tour > .tour-note.phone.dock-top {
+  padding-top: calc(16px + env(safe-area-inset-top));
+  padding-bottom: 16px;
+  border-radius: 0 0 20px 20px;
+  box-shadow: 0 12px 40px rgb(10 14 30 / 0.22);
+}
+
+html.phone body .tour > .tour-note.phone.welcome .tour-title {
+  font-size: 24px;
+}
+
+html.phone body .tour > .tour-note.phone .tour-text {
+  font-size: 15px;
+}
+
+html.phone body .tour > .tour-note.phone .tour-foot .pill {
+  min-height: 44px;
+  padding-inline: 18px;
+  font-size: 15px;
+}
+
+html.phone.phone-wide body .tour > .tour-note.phone {
+  width: min(100%, 640px);
+}
+
+html.phone.phone-edit body #fbar[data-floating] :is(.fsep, .fgrow) {
+  display: none;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fpick.addmenu {
+  order: -20;
+}
+
+html.phone.phone-edit body #fbar[data-floating] [data-cmd=bold] {
+  order: -19;
+}
+
+html.phone.phone-edit body #fbar[data-floating] [data-cmd=italic] {
+  order: -18;
+}
+
+html.phone.phone-edit body #fbar[data-floating] [data-cmd=underline] {
+  order: -17;
+}
+
+html.phone.phone-edit body #fbar[data-floating] :is([data-cmd=list], .ffold:has([data-cmd=list])) {
+  order: -16;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fpick.style {
+  order: -15;
+}
+
+html.phone.phone-edit body #fbar[data-floating] [data-cmd=note] {
+  order: -14;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fpick.font {
+  order: -13;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fpick.size {
+  order: -12;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .phone-block {
+  order: -11;
+}
+
+html.phone.phone-edit body #fbar[data-floating]::after {
+  content: '';
+  flex: none;
+  width: 24px;
+  order: 99;
+}
+
+html.phone body .phone-fade {
+  display: none;
+}
+
+html.phone.phone-edit.flow-mode:not(.phone-note) body .phone-fade.on {
+  display: block;
+  position: fixed;
+  right: 0;
+  bottom: var(--phone-kb);
+  width: 36px;
+  height: calc(var(--phone-tools) - env(safe-area-inset-bottom) / var(--ui));
+  margin-bottom: calc(env(safe-area-inset-bottom) / var(--ui));
+  background: linear-gradient(to right, transparent, var(--fade, #fff) 80%);
+  pointer-events: none;
+  z-index: 41;
+  transition: opacity var(--fast) ease;
+}
+
+html.phone.phone-edit.flow-mode body .phone-fade.on.end {
+  opacity: 0;
+}
+
+html.phone.phone-edit body #scroll {
+  scroll-padding-bottom: calc(var(--phone-tools) + var(--phone-kb) + 24px);
+}
+
+html.phone.phone-grid body #panel {
+  display: none !important;
+}
+
+html.phone.flow-mode body #flow .fb:is([data-kind=table], [data-kind=pipetable]) .fb-view {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+html.phone.flow-mode body #flow .fb:is([data-kind=table], [data-kind=pipetable]) .fb-crop {
+  zoom: var(--phone-crop-table, var(--phone-crop, 1));
+  align-self: flex-start;
+}
+
+html.phone.flow-mode body #flow div.sheet {
+  max-width: calc(100vw / var(--ui) - 8px);
+}
+
+html.phone.flow-mode body #flow .sheet .sheet-bar {
+  max-width: calc(100vw / var(--ui) - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html.phone.flow-mode body #flow .sheet .sheet-scroll {
+  max-width: calc(100vw / var(--ui) - 40px);
+}
+
+html.phone.flow-mode body #flow .sheet-table {
+  font-size: 15px;
+}
+
+html.phone.flow-mode body #flow .sheet-table td {
+  min-width: 72px;
+  height: 40px;
+}
+
+@media (max-width: 360px) {
+  html.phone body #bar #export {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+
+  html.phone:not(.home) body #dock .view-opt:not(.on) {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  html.phone:not(.home) body #dock .view-opt.on {
+    padding: 0 10px;
+  }
+
+  html.phone:not(.home) body #statusPill > .pill:not(:first-child) {
+    padding-inline: 10px;
+  }
+
+  html.phone:not(.home) body #statusPill > .pill:first-child:not(:only-child) {
+    display: none;
+  }
+
+  html.phone:not(.home) body #statusPill > .pill:nth-child(2)::before {
+    display: none;
+  }
+}
+
+html.phone.phone-wide #start .hero {
+  padding: 10px 28px calc(20px + env(safe-area-inset-bottom) / var(--ui));
+}
+
+html.phone.phone-wide .home-hello {
+  font-size: 28px;
+}
+
+html.phone.phone-wide .home-hero {
+  flex-direction: row;
+  align-items: center;
+  gap: 32px;
+  margin-top: 6px;
+}
+
+html.phone.phone-wide .home-desk {
+  flex: none;
+  zoom: 0.52;
+}
+
+html.phone.phone-wide #start .home-hero .home-info {
+  flex: 1 1 0 !important;
+  min-width: 0;
+  max-width: 100%;
+}
+
+html.phone.phone-wide .home-hero,
+html.phone.phone-wide #start .hero {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+html.phone.phone-wide .home-title {
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+
+html.phone.phone-wide .home-go {
+  flex: 0 1 auto;
+  min-width: 200px;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fpick.addmenu {
+  height: 44px;
+  padding: 0 12px;
+  border: 5px solid transparent !important;
+  border-radius: 22px;
+  background-clip: padding-box;
+  font-size: 15px;
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.16) !important;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fpick.addmenu svg {
+  width: 17px;
+  height: 17px;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fbtn svg {
+  width: 21px;
+  height: 21px;
+}
+
+html.phone.phone-edit body #fbar[data-floating] .fpick:is(.style, .font) {
+  font-size: 15px;
+}
+
+html.phone #aiHub .ai-card .ai-actions .pill,
+html.phone #aiHub .ai-foot .pill,
+html.phone body .tour > .tour-note.phone .tour-foot .pill {
+  min-height: 44px;
+  border: 4px solid transparent !important;
+  background-clip: padding-box;
+  font-size: 15px;
+}

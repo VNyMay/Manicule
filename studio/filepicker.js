@@ -869,8 +869,8 @@ function fpSwap(ui, oldGrid, fresh, { direction = 0, into = null, back = null } 
   if (back) back.scrollIntoView({ block: 'nearest' });
   settle();
   const gone = () => oldGrid.remove();
-  const out = { duration: 180, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' };
-  const enter = { duration: 300, delay: 20, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' };
+  const out = { duration: 100, easing: 'ease-out', fill: 'forwards' };
+  const enter = { duration: 300, delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' };
   if (into && direction > 0) {
     const centre = fpCentre(into, stage);
     const [x, y] = centre.split(' ').map(parseFloat);

@@ -296,8 +296,16 @@ function shapeFade(holder, old) {
   ghost.setAttribute('aria-hidden', 'true');
   if (ghost.tagName === 'IMG') ghost.alt = '';
   holder.append(ghost);
-  const run = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' });
-  run.finished.catch(() => null).then(() => ghost.remove());
+  const fresh = [...holder.querySelectorAll('img, .sh-standin')].find((node) => node !== ghost && !ghost.contains(node));
+  const go = () => {
+    if (!ghost.isConnected) return;
+    const run = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out', fill: 'forwards' });
+    run.finished.catch(() => null).then(() => ghost.remove());
+    if (fresh && fresh.isConnected) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' });
+  };
+  const waiting = fresh && fresh.tagName === 'IMG' && !(fresh.complete && fresh.naturalWidth);
+  if (!waiting) return go();
+  Promise.race([fresh.decode().catch(() => null), new Promise((done) => setTimeout(done, 1200))]).then(go);
 }
 
 function shapePaint() {
@@ -489,7 +497,7 @@ async function shapeSwap(from, to, rush) {
       ghost.style.zIndex = '2';
       frame.dataset.lean = '0';
       await Promise.race([img.decode().catch(() => null), new Promise((resolve) => setTimeout(resolve, 1500))]);
-      if (ghost.isConnected) await pagerMove(ghost, null, dir, 'fade', 0, rush);
+      if (ghost.isConnected) await pagerMove(ghost, frame, dir, 'fade', 0, rush);
     } else {
       const box = SHAPE.root.querySelector('.sh-centre').getBoundingClientRect();
       const rect = frame.getBoundingClientRect();

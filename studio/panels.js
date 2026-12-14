@@ -154,6 +154,58 @@ function imagePanel(model, body, range) {
   moreSection(body, model, 'figure', ['src', 'caption', 'source', 'border', 'width', 'align', 'wrap']);
 }
 
+function tableCsvRows(text, sep) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (quoted) {
+      if (char === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"' && !cell.trim()) {
+      quoted = true;
+      cell = '';
+    } else if (char === sep) {
+      row.push(cell.trim());
+      cell = '';
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(cell.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += char;
+  }
+  row.push(cell.trim());
+  if (row.some(Boolean)) rows.push(row);
+  return rows.map((items) => items.map((item) => item.replace(/\|/g, '/').replace(/\s+/g, ' ')));
+}
+
+async function tableEditData(model, range) {
+  const src = rowGet(model, 'src');
+  let text = '';
+  try {
+    const answer = await fetch(fileUrl(src));
+    if (!answer.ok) throw new Error(String(answer.status));
+    text = await answer.text();
+  } catch (error) {
+    toast('Could not open the data', true);
+    return;
+  }
+  const rows = tableCsvRows(text.replace(/^\uFEFF/, ''), /\.tsv$/i.test(src) || (!text.includes(',') && text.includes('\t')) ? '\t' : ',');
+  if (!rows.length || !S.panel || S.panel.model !== model) return;
+  model.body = serializeGrid({ rows, sep: null, csv: false });
+  rowSet(model, 'src', '', range);
+  commitPanel(150);
+  renderPanel();
+  if (typeof openSheet === 'function') openSheet(S.panel.range);
+}
+
 function tablePanel(model, body, range) {
   const src = rowGet(model, 'src');
   const looks = [
@@ -167,7 +219,7 @@ function tablePanel(model, body, range) {
     commitPanel(150);
   }, 4)));
   if (src) {
-    body.append(section('Data', fileChooser({
+    const chooser = fileChooser({
       value: src,
       accept: '.csv,.tsv,.xlsx,.json',
       onPick: (path) => {
@@ -175,7 +227,13 @@ function tablePanel(model, body, range) {
         commitPanel(150);
         renderPanel();
       },
-    })));
+    });
+    const edit = fileUrl(src) && /\.(csv|tsv|txt)$/i.test(src)
+      ? h('button', { type: 'button', class: 'pill ghost small table-edit-data', html: `${icon('table', 15)}<span>Edit data</span>`, onclick: () => tableEditData(model, range) })
+      : null;
+    const tools = chooser.querySelector('.chooser-text');
+    if (edit && tools) tools.append(edit);
+    body.append(section('Data', chooser));
   }
   const decimals = rowGet(model, 'decimals');
   const numeric = decimals === '' || /^\d+$/.test(decimals);

@@ -1,0 +1,912 @@
+const THEMES = [
+  { id: 'periwinkle', name: 'Periwinkle', mat: '#6271bb', paper: '#ffffff', ink: '#ffe45c' },
+  { id: 'light', name: 'Daylight', mat: '#eceff1', paper: '#ffffff', ink: '#188038' },
+  { id: 'docs', name: 'Sky', mat: '#f0f4f9', paper: '#ffffff', ink: '#0b57d0' },
+  { id: 'aqua', name: 'Cloud', mat: '#f5f5f7', paper: '#ffffff', ink: '#007aff' },
+  { id: 'notebook', name: 'Notebook', mat: '#e6ebf3', paper: '#fbfcff', ink: '#2848a8' },
+  { id: 'paper', name: 'Kraft', mat: '#cdb48c', paper: '#fffaf0', ink: '#2f6b45' },
+  { id: 'dark', name: 'Graphite', mat: '#111113', paper: '#2c2c2e', ink: '#0a84ff' },
+  { id: 'ink', name: 'Midnight', mat: '#080c14', paper: '#111a29', ink: '#94b2ff' },
+  { id: 'contrast', name: 'High contrast', mat: '#ffffff', paper: '#ffffff', ink: '#005c3f' },
+];
+
+const SIZES = [
+  { value: 1, label: 'S' },
+  { value: 1.12, label: 'M' },
+  { value: 1.25, label: 'L' },
+  { value: 1.4, label: 'XL' },
+];
+
+const UI = {
+  theme: localStorage.getItem('studio.theme') || 'periwinkle',
+  size: Number(localStorage.getItem('studio.size')) || 1.12,
+  kb: 0,
+  touch: false,
+};
+
+const KEYS_APPLE = /mac|iphone|ipad|ipod/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+const KEYS_MAC = { Alt: '⌥', Shift: '⇧', Ctrl: '⌘' };
+const KEYS_SIGNS = { Enter: '↩', Up: '↑', Down: '↓', Left: '←', Right: '→' };
+
+function keyLabel(text) {
+  if (!KEYS_APPLE || !text) return text;
+  return String(text).replace(/(?:(?:Ctrl|Alt|Shift)\+)+([A-Za-z0-9]+|[^\s/A-Za-z0-9])?/g, (chord, key = '') => {
+    const mods = chord.split('+').slice(0, -1);
+    const marks = Object.keys(KEYS_MAC).filter((mod) => mods.includes(mod)).map((mod) => KEYS_MAC[mod]).join('');
+    return key === 'click' ? `${marks}-click` : `${marks}${KEYS_SIGNS[key] || key}`;
+  });
+}
+
+function pasteHint() {
+  return matchMedia('(pointer: coarse)').matches ? 'Touch and hold to paste' : keyLabel('Press Ctrl+V to paste');
+}
+
+function viewHigh() {
+  return UI.kb ? document.documentElement.clientHeight - UI.kb : window.innerHeight;
+}
+
+function viewKeyboard() {
+  const view = window.visualViewport;
+  if (!view) return;
+  const root = document.documentElement;
+  const fit = () => {
+    const cover = Math.abs(view.scale - 1) < 0.01 ? Math.round(root.clientHeight - view.height - view.offsetTop) : 0;
+    const kb = cover > 40 ? cover : 0;
+    if (kb === UI.kb) return;
+    UI.kb = kb;
+    if (kb) root.style.setProperty('--kb', `${kb}px`);
+    else root.style.removeProperty('--kb');
+    root.classList.toggle('kb-up', kb > 0);
+    if (typeof insertPlace === 'function') insertPlace();
+    if (!kb || typeof FLOW === 'undefined' || !FLOW.editor || !FLOW.editor.isFocused) return;
+    requestAnimationFrame(() => FLOW.editor && FLOW.editor.commands.scrollIntoView());
+  };
+  view.addEventListener('resize', fit);
+  view.addEventListener('scroll', fit);
+}
+
+viewKeyboard();
+
+window.addEventListener('pointerdown', (event) => (UI.touch = event.pointerType === 'touch'), true);
+
+if (!localStorage.getItem('studio.periwinkled')) {
+  if (UI.theme === 'light') UI.theme = 'periwinkle';
+  localStorage.setItem('studio.periwinkled', '1');
+}
+
+if (!THEMES.some((theme) => theme.id === UI.theme)) UI.theme = 'periwinkle';
+
+let openMenu = null;
+
+function reveal(node) {
+  if (!node) return;
+  clearTimeout(node.leaveTimer);
+  const leaving = node.classList.contains('leaving');
+  node.classList.remove('leaving');
+  node.inert = false;
+  node.hidden = false;
+  if (leaving) {
+    node.style.animationName = 'none';
+    void node.offsetWidth;
+    node.style.animationName = '';
+  }
+}
+
+function leaveTime(node) {
+  let longest = 0;
+  node.getAnimations({ subtree: true }).forEach((anim) => {
+    const timing = anim.effect && anim.effect.getComputedTiming();
+    if (!timing || timing.iterations === Infinity || anim.playState !== 'running') return;
+    longest = Math.max(longest, timing.endTime - (timing.localTime || 0));
+  });
+  return Math.max(90, Math.min(420, longest || 130));
+}
+
+function focusKeep(node) {
+  const back = document.activeElement;
+  node.focusBack = back && back !== document.body && !node.contains(back) ? back : null;
+}
+
+function focusReturn(node) {
+  const back = node && node.focusBack;
+  if (!back) return;
+  node.focusBack = null;
+  const here = document.activeElement;
+  if (here && here !== document.body && !node.contains(here)) return;
+  if (!back.isConnected || back.closest('[inert], [hidden]')) return;
+  if (typeof FLOW !== 'undefined' && FLOW.editor && back === FLOW.editor.view.dom) FLOW.editor.commands.focus(null, { scrollIntoView: false });
+  else back.focus({ preventScroll: true });
+}
+
+function conceal(node, remove = false) {
+  if (!node) return;
+  if (node.hidden || node.classList.contains('leaving')) {
+    if (remove && !node.classList.contains('leaving')) node.remove();
+    return;
+  }
+  if (node.focusBack) focusReturn(node);
+  if (!node.isConnected || !node.getClientRects().length) {
+    if (remove) node.remove();
+    else node.hidden = true;
+    return;
+  }
+  node.classList.add('leaving');
+  node.inert = true;
+  clearTimeout(node.leaveTimer);
+  node.leaveTimer = setTimeout(() => {
+    node.classList.remove('leaving');
+    node.inert = false;
+    if (remove) node.remove();
+    else node.hidden = true;
+  }, leaveTime(node));
+}
+
+const MENU_ROWS = '.frow, .menu-list > button, .fpop-item, .hv-menu > button, .fx-toggle, .swatch, .tab-emo, .palette-grid button, .swatch-dot, .swatch-reset, .mathpal > button';
+
+function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
+  if (!node || !node.isConnected) return;
+  node.style.animationName = 'none';
+  node.querySelectorAll('.mrow').forEach((row) => row.classList.remove('mrow'));
+  const box = node.getBoundingClientRect();
+  const scale = node.offsetWidth ? box.width / node.offsetWidth : 1;
+  const raw = anchor && anchor.getBoundingClientRect ? (typeof anchor.getClientRects !== 'function' || anchor.getClientRects().length ? anchor.getBoundingClientRect() : null) : anchor;
+  const right = raw && (Number.isFinite(raw.right) ? raw.right : raw.left + (raw.width || 0));
+  const bottom = raw && (Number.isFinite(raw.bottom) ? raw.bottom : raw.top + (raw.height || 0));
+  const spot = raw && Number.isFinite(raw.left) && Number.isFinite(raw.top) ? { left: raw.left, top: raw.top, right, bottom, width: right - raw.left, height: bottom - raw.top } : null;
+  const edge = 14 * scale;
+  const clamp = (value, size) => Math.max(Math.min(edge, size / 2), Math.min(size - Math.min(edge, size / 2), value));
+  let side = 'down';
+  let x = box.width / 2;
+  let y = 0;
+  if (spot && Number.isFinite(spot.left)) {
+    const cx = spot.left + spot.width / 2 - box.left;
+    const cy = spot.top + spot.height / 2 - box.top;
+    if (spot.bottom <= box.top + 4) {
+      x = clamp(cx, box.width);
+    } else if (spot.top >= box.bottom - 4) {
+      side = 'up';
+      x = clamp(cx, box.width);
+      y = box.height;
+    } else if (spot.right <= box.left + 4) {
+      side = 'right';
+      x = 0;
+      y = clamp(cy, box.height);
+    } else if (spot.left >= box.right - 4) {
+      side = 'left';
+      x = box.width;
+      y = clamp(cy, box.height);
+    } else {
+      side = cy > box.height / 2 ? 'up' : 'down';
+      x = clamp(cx, box.width);
+      y = clamp(cy, box.height);
+    }
+  }
+  const spell = (value, size) => (value >= size - 0.5 ? '100%' : value <= 0.5 ? '0' : `${Math.round(value / scale)}px`);
+  node.style.transformOrigin = `${spell(x, box.width)} ${spell(y, box.height)}`;
+  node.dataset.from = side;
+  node.classList.add('mg');
+  const seen = [...node.querySelectorAll(pick)].filter((row) => {
+    if (row.hidden || !row.getClientRects().length) return false;
+    const rect = row.getBoundingClientRect();
+    return rect.bottom > box.top && rect.top < box.bottom;
+  });
+  const tops = seen.map((row) => Math.round(row.getBoundingClientRect().top));
+  const lines = [...new Set(tops)].sort((a, b) => (side === 'up' ? b - a : a - b));
+  const count = Math.min(8, lines.length);
+  node.style.setProperty('--mstep', `${Math.round(Math.min(12, 60 / Math.max(1, count - 1)) * 10) / 10}ms`);
+  const rows = seen.map((row, index) => {
+    row.style.setProperty('--mi', String(Math.min(count - 1, lines.indexOf(tops[index]))));
+    row.classList.add('mrow');
+    return row;
+  });
+  void node.offsetWidth;
+  node.style.animationName = '';
+  if (!rows.length && retry) requestAnimationFrame(() => node.isConnected && !node.classList.contains('leaving') && menuGrow(node, anchor, pick, false));
+}
+
+const MOTION_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+
+const TILT = { sheet: [5, 4], desk: [3, 2], card: [1.6, 1.2], other: [4, 3] };
+
+function motionCalm() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function motionAfter(roots, wait) {
+  roots.filter(Boolean).forEach((root) => root.getAnimations({ subtree: true }).forEach((anim) => {
+    const timing = anim.effect && anim.effect.getComputedTiming();
+    if (!timing || !Number.isFinite(timing.endTime) || (anim.currentTime || 0) > 40) return;
+    if (timing.fill === 'none') anim.effect.updateTiming({ fill: 'backwards' });
+    if (timing.fill === 'forwards') anim.effect.updateTiming({ fill: 'both' });
+    anim.currentTime = (anim.currentTime || 0) - wait;
+  }));
+}
+
+function motionSettle(runs, done) {
+  const live = runs().filter((run) => run instanceof CSSAnimation && run.playState === 'running' && run.effect && run.effect.getComputedTiming().iterations !== Infinity);
+  if (!live.length) {
+    done();
+    return;
+  }
+  Promise.allSettled(live.map((run) => run.finished)).then(() => motionSettle(runs, done));
+}
+
+const FRAME_MS = 1000 / 60;
+const FRAME_SUB_MS = 1000 / 720;
+
+function frameBlend(k, ms) {
+  return 1 - Math.pow(1 - k, ms / FRAME_MS);
+}
+
+function frameFade(k, ms) {
+  return Math.pow(k, ms / FRAME_MS);
+}
+
+function frameSteps(ms) {
+  return Math.max(1, Math.ceil(ms / FRAME_SUB_MS - 1e-6));
+}
+
+function scrollNudge(scroller, step) {
+  const exact = scroller.scrollExact;
+  const from = exact !== undefined && Math.abs(scroller.scrollTop - exact) < 1.5 ? exact : scroller.scrollTop;
+  scroller.scrollExact = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, from + step));
+  scroller.scrollTop = scroller.scrollExact;
+}
+
+function springStep(at, goal, k, z, dt) {
+  const c = 2 * Math.sqrt(k) * z;
+  const n = frameSteps(dt * 1000);
+  const h = dt / n;
+  for (let i = 0; i < n; i += 1) {
+    at.vx += (-k * (at.x - goal.x) - c * at.vx) * h;
+    at.vy += (-k * (at.y - goal.y) - c * at.vy) * h;
+    at.x += at.vx * h;
+    at.y += at.vy * h;
+  }
+}
+
+function countText(node, from, to, format = (value) => Math.round(value).toLocaleString()) {
+  if (!node) return;
+  cancelAnimationFrame(node.countFrame);
+  node.style.minWidth = '';
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from === to || motionCalm()) return;
+  const final = format(to);
+  const text = node.textContent;
+  const at = text.indexOf(final);
+  if (at < 0) return;
+  const head = text.slice(0, at);
+  const tail = text.slice(at + final.length);
+  const began = performance.now();
+  const span = Math.min(720, 280 + Math.abs(to - from) * 1.5);
+  const end = node.offsetWidth;
+  const step = (now) => {
+    const t = Math.max(0, Math.min(1, (now - began) / span));
+    const eased = 1 - Math.pow(1 - t, 3);
+    node.textContent = head + format(from + (to - from) * eased) + tail;
+    if (t < 1) node.countFrame = requestAnimationFrame(step);
+    else node.style.minWidth = '';
+  };
+  node.textContent = head + format(from) + tail;
+  if (end > node.offsetWidth) node.style.minWidth = `${end}px`;
+  node.countFrame = requestAnimationFrame(step);
+}
+
+function growIn(node) {
+  if (!node || !node.isConnected || motionCalm()) return;
+  const height = node.offsetHeight;
+  if (!height) return;
+  node.animate(
+    [
+      { height: '0px', opacity: 0, overflow: 'hidden' },
+      { height: `${height}px`, opacity: 1, overflow: 'hidden' },
+    ],
+    { duration: 300, easing: MOTION_EASE },
+  );
+}
+
+function growOut(node, done) {
+  if (!node || !node.isConnected || motionCalm() || !node.offsetHeight) {
+    done();
+    return;
+  }
+  const anim = node.animate(
+    [
+      { height: `${node.offsetHeight}px`, opacity: 1, overflow: 'hidden' },
+      { height: '0px', opacity: 0, overflow: 'hidden' },
+    ],
+    { duration: 200, easing: 'cubic-bezier(0.4, 0, 1, 1)' },
+  );
+  anim.onfinish = done;
+}
+
+function flipMove(nodes, change) {
+  const before = new Map(nodes.map((node) => [node, node.getBoundingClientRect()]));
+  change();
+  if (motionCalm()) return;
+  before.forEach((rect, node) => {
+    if (!node.isConnected) return;
+    const now = node.getBoundingClientRect();
+    const dx = rect.left - now.left;
+    const dy = rect.top - now.top;
+    if (Math.abs(dx) + Math.abs(dy) < 1) return;
+    node.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 340, easing: MOTION_EASE });
+  });
+}
+
+function glidePulse(target) {
+  if (!target || !target.classList || motionCalm()) return;
+  target.classList.remove('glide-pulse');
+  void target.offsetWidth;
+  target.classList.add('glide-pulse');
+  clearTimeout(target.pulseTimer);
+  target.pulseTimer = setTimeout(() => target.classList.remove('glide-pulse'), 1000);
+}
+
+function scrollZoom(scroller) {
+  return scroller.getBoundingClientRect().height / Math.max(1, scroller.offsetHeight) || 1;
+}
+
+function scrollAt(scroller, y) {
+  return scroller.scrollTop + (y - scroller.getBoundingClientRect().top) / scrollZoom(scroller);
+}
+
+function glideScroll(scroller, top, target = null) {
+  if (!scroller) return;
+  cancelAnimationFrame(scroller.glideFrame);
+  const goal = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, top));
+  const from = scroller.scrollTop;
+  const far = Math.abs(goal - from);
+  if (motionCalm() || far < 2) {
+    scroller.scrollTop = goal;
+    glidePulse(target);
+    return;
+  }
+  const span = Math.min(720, 260 + Math.sqrt(far) * 12);
+  const began = performance.now();
+  const stop = () => {
+    cancelAnimationFrame(scroller.glideFrame);
+    scroller.removeEventListener('wheel', stop);
+    scroller.removeEventListener('pointerdown', stop);
+  };
+  scroller.addEventListener('wheel', stop, { once: true, passive: true });
+  scroller.addEventListener('pointerdown', stop, { once: true });
+  const step = (now) => {
+    const t = Math.max(0, Math.min(1, (now - began) / span));
+    const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    scroller.scrollTop = from + (goal - from) * eased;
+    if (t < 1) scroller.glideFrame = requestAnimationFrame(step);
+    else {
+      stop();
+      glidePulse(target);
+    }
+  };
+  scroller.glideFrame = requestAnimationFrame(step);
+}
+
+function flipKeyed(selector, key, change) {
+  const before = new Map([...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length).map((node) => [node.getAttribute(key), node.getBoundingClientRect()]));
+  change();
+  if (motionCalm()) return;
+  const nodes = [...document.querySelectorAll(selector)].map((node) => [node, node.getBoundingClientRect()]);
+  const moved = nodes.some(([node, now]) => {
+    const rect = now.width && before.get(node.getAttribute(key));
+    return rect && Math.abs(rect.left - now.left) + Math.abs(rect.top - now.top) >= 1;
+  });
+  nodes.forEach(([node, now], index) => {
+    if (!now.width) return;
+    const rect = before.get(node.getAttribute(key));
+    if (!rect) {
+      node.animate([{ opacity: 0, transform: 'translateY(8px) scale(0.98)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: (moved ? 120 : 0) + Math.min(index, 8) * 18, easing: MOTION_EASE, fill: 'backwards' });
+      return;
+    }
+    const dx = rect.left - now.left;
+    const dy = rect.top - now.top;
+    const sx = rect.width / now.width;
+    if (Math.abs(dx) + Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01) return;
+    node.animate([{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${rect.height / now.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 380, easing: MOTION_EASE });
+  });
+}
+
+function foldTo(node, open) {
+  if (!node) return;
+  node.getAnimations().forEach((anim) => anim.cancel());
+  if (open) {
+    node.hidden = false;
+    growIn(node);
+  } else growOut(node, () => (node.hidden = true));
+}
+
+function filterList(items, keep, after = null) {
+  const show = new Set(items.filter(keep));
+  const box = items[0] && items[0].parentElement;
+  if (!box) return after && after();
+  const token = (box.filterToken = (box.filterToken || 0) + 1);
+  const settle = () => {
+    if (box.filterToken !== token) return;
+    const coming = items.filter((item) => item.hidden && show.has(item));
+    flipMove(items.filter((item) => !item.hidden), () => {
+      items.forEach((item) => {
+        item.style.opacity = '';
+        item.hidden = !show.has(item);
+      });
+      if (after) after();
+    });
+    if (!motionCalm()) coming.forEach((item) => item.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: MOTION_EASE }));
+  };
+  const going = items.filter((item) => !item.hidden && !show.has(item));
+  if (!going.length || motionCalm()) return settle();
+  going.forEach((item) => item.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.97)' }], { duration: 110, easing: 'ease-in', fill: 'forwards' }).finished.then((anim) => anim.cancel(), () => {}));
+  going.forEach((item) => (item.style.opacity = '0'));
+  setTimeout(settle, 110);
+}
+
+function accordionClick(event) {
+  const summary = event.target.closest && event.target.closest('summary');
+  const box = summary && summary.parentElement;
+  if (!box || box.tagName !== 'DETAILS' || motionCalm()) return;
+  event.preventDefault();
+  box.getAnimations().forEach((anim) => anim.cancel());
+  const from = box.offsetHeight;
+  if (box.open && !box.classList.contains('folding')) {
+    box.classList.add('folding');
+    const anim = box.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${summary.offsetHeight}px`, overflow: 'hidden' }], { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+    anim.onfinish = () => {
+      box.classList.remove('folding');
+      box.open = false;
+    };
+    return;
+  }
+  box.classList.remove('folding');
+  box.open = true;
+  box.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${box.offsetHeight}px`, overflow: 'hidden' }], { duration: 300, easing: MOTION_EASE });
+}
+
+document.addEventListener('click', accordionClick);
+
+function edgeStep(scroller, y, zone = 70, dt = 16) {
+  const box = scroller.getBoundingClientRect();
+  const edge = Math.max(18, Math.min(zone, box.height * 0.2));
+  const down = y - (box.bottom - edge);
+  const up = box.top + edge - y;
+  const depth = down > 0 ? Math.min(1.5, down / edge) : up > 0 ? -Math.min(1.5, up / edge) : 0;
+  if (!depth) return 0;
+  return Math.sign(depth) * (0.1 + 1.3 * Math.pow(Math.abs(depth), 1.6)) * dt;
+}
+
+function edgeScroll(scroller, read, onStep = null) {
+  let last = performance.now();
+  let frame = 0;
+  const tick = (now) => {
+    const point = read();
+    const step = point ? edgeStep(scroller, point.y, point.zone || 70, Math.max(1, Math.min(32, now - last))) : 0;
+    last = now;
+    if (!step) {
+      frame = 0;
+      return;
+    }
+    scrollNudge(scroller, step);
+    if (onStep) onStep();
+    frame = requestAnimationFrame(tick);
+  };
+  return {
+    poke() {
+      if (frame) return;
+      last = performance.now();
+      frame = requestAnimationFrame(tick);
+    },
+    stop() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    },
+  };
+}
+
+const LAYERS = [];
+
+function layer(open, close) {
+  LAYERS.push({ open, close });
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
+  const top = [...LAYERS].reverse().find((item) => item.open());
+  if (!top) return;
+  event.preventDefault();
+  top.close();
+});
+
+function glideMark(box, target, kind, before = null) {
+  if (!box) return null;
+  let mark = [...box.children].find((child) => child.classList.contains(kind));
+  if (!target) {
+    if (mark) mark.style.opacity = '0';
+    return mark;
+  }
+  const place = () => {
+    mark.style.opacity = '';
+    mark.style.width = `${target.offsetWidth}px`;
+    mark.style.height = `${target.offsetHeight}px`;
+    mark.style.borderRadius = getComputedStyle(target).borderRadius;
+    mark.style.transform = `translate(${target.offsetLeft}px, ${target.offsetTop}px)`;
+  };
+  const fresh = !mark;
+  if (fresh) {
+    mark = h('span', { class: kind, 'aria-hidden': 'true' });
+    box.prepend(mark);
+  }
+  if (fresh && (!before || !before.width || motionCalm())) {
+    mark.classList.add('snap');
+    place();
+    mark.getBoundingClientRect();
+    mark.classList.remove('snap');
+    return mark;
+  }
+  if (fresh) {
+    mark.classList.add('snap');
+    Object.assign(mark.style, before);
+    mark.getBoundingClientRect();
+    mark.classList.remove('snap');
+  }
+  place();
+  return mark;
+}
+
+function zoomSay(text) {
+  zoomPick.setLabel(text);
+}
+
+function shut(node) {
+  return !node || !node.isConnected || node.hidden || node.classList.contains('leaving');
+}
+
+function tipIfClipped(el, holder = el) {
+  if (!el || !el.isConnected) return;
+  const text = (el.value !== undefined ? el.value : el.textContent || '').trim();
+  const clipped = el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  if (clipped && text) holder.title = text;
+  else if (holder.title === text) holder.removeAttribute('title');
+}
+
+function toggleShown(node) {
+  if (node.hidden || node.classList.contains('leaving')) reveal(node);
+  else conceal(node);
+}
+
+function applyAppearance() {
+  const root = document.documentElement;
+  if (root.dataset.theme && root.dataset.theme !== UI.theme) {
+    root.classList.add('theming');
+    clearTimeout(applyAppearance.timer);
+    applyAppearance.timer = setTimeout(() => root.classList.remove('theming'), 360);
+  }
+  document.documentElement.dataset.theme = UI.theme;
+  document.documentElement.style.setProperty('--ui', UI.size);
+  localStorage.setItem('studio.theme', UI.theme);
+  localStorage.setItem('studio.size', String(UI.size));
+}
+
+function popState(anchor, on) {
+  if (!anchor || !anchor.setAttribute) return;
+  anchor.setAttribute('aria-expanded', on ? 'true' : 'false');
+}
+
+function closeMenu() {
+  if (!openMenu) return;
+  const { node, button, move } = openMenu;
+  openMenu = null;
+  if (move) button.removeEventListener('keydown', move);
+  conceal(node, true);
+  button.classList.remove('open');
+  popState(button, false);
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !openMenu) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  closeMenu();
+}, true);
+
+function menuItems(choices) {
+  return choices.map((choice) => (typeof choice === 'object' ? choice : { value: choice, label: choice === '' ? 'auto' : choice }));
+}
+
+function popLayer(trigger, base = 90) {
+  let top = base;
+  for (let el = trigger; el && el !== document.body; el = el.parentElement) {
+    const z = parseInt(getComputedStyle(el).zIndex, 10);
+    if (Number.isFinite(z) && z >= top) top = z + 1;
+  }
+  return top;
+}
+
+function showMenu(button, choices, current, onPick, up) {
+  closeMenu();
+  const items = menuItems(choices);
+  const node = h('div', { class: 'menu', role: 'menu' });
+  const list = h('div', { class: 'menu-list', role: 'none' });
+  const radio = items.some((item) => item.value === current);
+  const usable = (index) => index >= 0 && !items[index].disabled;
+  let active = items.findIndex((item) => item.value === current);
+  if (!usable(active)) active = Math.max(0, items.findIndex((item) => !item.disabled));
+  const buttons = items.map((item, index) => {
+    const entry = h(
+      'button',
+      {
+        type: 'button',
+        class: `list-row${item.value === current ? ' on' : ''}${item.rule ? ' ruled' : ''}`,
+        role: radio ? 'menuitemradio' : 'menuitem',
+        'aria-checked': radio ? String(item.value === current) : null,
+        disabled: item.disabled ? 'disabled' : null,
+        html: `<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${keyLabel(item.hint)}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`,
+        onclick: () => {
+          if (item.disabled) return;
+          closeMenu();
+          onPick(item.value);
+        },
+        onmouseenter: () => !item.disabled && highlight(index, false),
+      },
+    );
+    return entry;
+  });
+  const highlight = (index, reveal = true) => {
+    if (!buttons[index]) return;
+    active = index;
+    buttons.forEach((entry, i) => entry.classList.toggle('active', i === index));
+    if (!reveal) return;
+    if (typeof feelReveal === 'function') feelReveal(buttons[index]);
+    else buttons[index].scrollIntoView({ block: 'nearest' });
+  };
+  let search = null;
+  if (items.length > 24) {
+    search = h('input', { type: 'text', class: 'menu-search', spellcheck: 'false', placeholder: 'Search' });
+    search.addEventListener('input', () => {
+      const term = search.value.trim().toLowerCase();
+      filterList(buttons, (entry) => term === '' || items[buttons.indexOf(entry)].label.toLowerCase().includes(term), () => {
+        const first = buttons.findIndex((entry) => !entry.hidden);
+        if (buttons[active].hidden && first >= 0) highlight(first);
+      });
+    });
+    node.append(search);
+  }
+  list.append(...buttons);
+  node.append(list);
+  node.addEventListener('mousedown', (event) => {
+    if (event.target.tagName !== 'INPUT') event.preventDefault();
+  });
+  node.style.zIndex = String(popLayer(button));
+  node.style.animationName = 'none';
+  document.body.append(node);
+  const k = UI.size;
+  const rect = button.getBoundingClientRect();
+  node.style.minWidth = `${Math.max(rect.width / k, 150)}px`;
+  const height = node.getBoundingClientRect().height;
+  const room = window.innerHeight - rect.bottom;
+  const above = up || (room < height + 16 && rect.top > room);
+  const space = (above ? rect.top : room) - 16;
+  if (height > space) node.style.maxHeight = `${Math.max(96, space) / k}px`;
+  const menuWidth = node.getBoundingClientRect().width;
+  const leftEdge = rect.left + menuWidth > window.innerWidth - 16 ? rect.right - menuWidth : rect.left;
+  node.style.left = `${Math.max(12, Math.min(leftEdge, window.innerWidth - menuWidth - 16)) / k}px`;
+  node.style.top = `${(above ? Math.max(8, rect.top - node.getBoundingClientRect().height - 8) : rect.bottom + 8) / k}px`;
+  button.classList.add('open');
+  popState(button, true);
+  if (buttons[active] && (radio || search || document.documentElement.classList.contains('kbd'))) buttons[active].classList.add('active');
+  menuGrow(node, button);
+  const move = (event) => {
+    if (!openMenu || openMenu.node !== node) return;
+    if (event.target !== search && event.target.matches && event.target.matches('input, textarea')) {
+      if (event.key === 'Enter') closeMenu();
+      return;
+    }
+    const visible = buttons.map((entry, i) => (entry.hidden || items[i].disabled ? -1 : i)).filter((i) => i >= 0);
+    if (!visible.length) return;
+    const at = visible.indexOf(active);
+    const last = visible.length - 1;
+    const lit = at >= 0 && buttons[active].classList.contains('active');
+    if (!lit && (event.key === 'ArrowDown' || event.key === 'Enter' || (event.key === ' ' && event.target !== search))) highlight(visible[at < 0 ? 0 : at]);
+    else if (event.key === 'ArrowDown') highlight(visible[at < 0 || at === last ? 0 : at + 1]);
+    else if (event.key === 'ArrowUp') highlight(visible[at <= 0 ? last : at - 1]);
+    else if (event.key === 'Home') highlight(visible[0]);
+    else if (event.key === 'End') highlight(visible[last]);
+    else if (event.key === 'Enter' || (event.key === ' ' && event.target !== search)) buttons[at < 0 ? visible[0] : active].click();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  openMenu = { node, button, move };
+  node.addEventListener('keydown', move);
+  button.addEventListener('keydown', move);
+  if (search) search.focus();
+}
+
+function dropdown({ choices, value, onPick, label, className = '', keep = false, up = false, leading = '' }) {
+  const text = h('span', { class: 'drop-text' });
+  const button = h('button', { type: 'button', class: `drop ${className}`.trim() });
+  let current = value;
+  const caption = () => {
+    if (label !== undefined && keep) return label;
+    const hit = menuItems(choices).find((item) => item.value === current);
+    return hit ? hit.label : String(current || 'auto');
+  };
+  const paint = () => {
+    text.textContent = caption();
+  };
+  button.append(leading ? h('span', { class: 'drop-icon', html: leading }) : '', text, h('span', { class: 'drop-chevron', html: icon('chevron', 16) }));
+  button.addEventListener('click', () => {
+    if (openMenu && openMenu.button === button) closeMenu();
+    else {
+      showMenu(button, choices, current, (picked) => {
+        current = picked;
+        paint();
+        onPick(picked);
+      }, up);
+    }
+  });
+  button.addEventListener('keydown', (event) => {
+    if (!openMenu && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      button.click();
+    }
+  });
+  button.setLabel = (next) => {
+    label = next;
+    paint();
+  };
+  paint();
+  return button;
+}
+
+function numberBox({ value = '', choices = [], onPick, min = 1, max = 400, base = () => 11, empty = '', className = '', title = '' }) {
+  const box = h('div', { class: `numbox ${className}`.trim(), title });
+  const input = h('input', { type: 'text', class: 'numbox-in', inputmode: 'decimal', spellcheck: 'false', autocomplete: 'off', 'aria-label': (title || empty || 'Number').split(':')[0] });
+  const arrow = h('button', { type: 'button', class: 'numbox-arrow', tabindex: '-1', 'aria-label': 'Choose from a list', html: icon('chevron', 14) });
+  let current = value === null || value === undefined ? '' : String(value);
+  const paint = () => {
+    input.value = current;
+    input.placeholder = empty;
+  };
+  const clean = (raw) => {
+    const number = parseFloat(String(raw).replace(',', '.'));
+    if (!Number.isFinite(number)) return null;
+    return String(Math.round(Math.min(max, Math.max(min, number)) * 10) / 10);
+  };
+  const pick = (next) => {
+    current = next;
+    paint();
+    onPick(next);
+  };
+  const commit = () => {
+    const raw = input.value.trim();
+    if (!raw) {
+      if (empty && current !== '') pick('');
+      else paint();
+      return;
+    }
+    const next = clean(raw);
+    if (next === null) paint();
+    else if (next !== current) pick(next);
+    else paint();
+  };
+  input.addEventListener('focus', () => setTimeout(() => input.select(), 0));
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      commit();
+      box.dispatchEvent(new Event('numbox-done'));
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      paint();
+      box.dispatchEvent(new Event('numbox-done'));
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const now = parseFloat(input.value) || parseFloat(current) || base();
+      const next = clean(event.key === 'ArrowUp' ? Math.floor(now) + 1 : Math.ceil(now) - 1);
+      if (next !== null) {
+        pick(next);
+        input.select();
+      }
+    }
+  });
+  input.addEventListener('change', commit);
+  arrow.addEventListener('mousedown', (event) => event.preventDefault());
+  arrow.addEventListener('click', () => {
+    if (openMenu && openMenu.button === box) closeMenu();
+    else showMenu(box, choices, current, pick);
+  });
+  box.append(input, arrow);
+  box.input = input;
+  box.setValue = (next) => {
+    current = next === null || next === undefined ? '' : String(next);
+    if (document.activeElement !== input) paint();
+  };
+  paint();
+  return box;
+}
+
+function tweenSize(target) {
+  const from = UI.size;
+  UI.size = target;
+  localStorage.setItem('studio.size', String(target));
+  const root = document.documentElement;
+  const begin = performance.now();
+  const span = 320;
+  cancelAnimationFrame(tweenSize.frame);
+  const step = (now) => {
+    const t = Math.max(0, Math.min(1, (now - begin) / span));
+    const eased = 1 - (1 - t) ** 4;
+    root.style.setProperty('--ui', String(from + (target - from) * eased));
+    if (t < 1) tweenSize.frame = requestAnimationFrame(step);
+    else {
+      applyAppearance();
+      if (typeof layout === 'function' && S.pages.length) layout();
+    }
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    applyAppearance();
+    if (typeof layout === 'function' && S.pages.length) layout();
+    return;
+  }
+  tweenSize.frame = requestAnimationFrame(step);
+}
+
+function openColours(from) {
+  const box = document.getElementById('appearance');
+  if (!box) return;
+  if (shut(box) && box.render) box.render();
+  toggleShown(box);
+  if (!shut(box)) menuGrow(box, from, '.theme, .panel-body > :not(.themes)');
+}
+
+function buildAppearance() {
+  const box = h('div', { id: 'appearance', hidden: true });
+  const render = () => {
+    box.replaceChildren(
+      h('div', { class: 'panel-head' }, h('span', { text: 'App colours' }), h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(box) })),
+      h(
+        'div',
+        { class: 'panel-body' },
+        h('div', { class: 'group-title', text: 'Theme' }),
+        h(
+          'div',
+          { class: 'themes' },
+          THEMES.map((theme) =>
+            h(
+              'button',
+              {
+                class: `theme${theme.id === UI.theme ? ' on' : ''}`,
+                title: theme.name,
+                onclick: (event) => {
+                  UI.theme = theme.id;
+                  applyAppearance();
+                  box.querySelectorAll('.theme').forEach((card) => card.classList.toggle('on', card === event.currentTarget));
+                },
+              },
+              h('span', { class: 'scene', style: `--m:${theme.mat};--p:${theme.paper};--k:${theme.ink}` }, h('i'), h('b')),
+              h('span', { text: theme.name }),
+            ),
+          ),
+        ),
+        h('div', { class: 'group-title', text: 'Interface size' }),
+        segmented(
+          SIZES.map((size) => ({ value: size.value, label: size.label, title: `Interface size ${size.label}` })),
+          UI.size,
+          (value) => tweenSize(value),
+        ),
+      ),
+    );
+  };
+  render();
+  box.render = render;
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-label', 'App colours');
+  document.body.append(box);
+  document.addEventListener('mousedown', (event) => {
+    if (!event.target.closest('#appearance, #themeBtn, #coloursBtn')) conceal(box);
+    if (openMenu && !event.target.closest('.menu') && !openMenu.button.contains(event.target)) closeMenu();
+  });
+  return box;
+}
+
+applyAppearance();

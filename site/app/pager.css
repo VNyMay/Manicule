@@ -1,0 +1,169 @@
+.pg-arrow.round {
+  --b-bg: var(--surface);
+  --b-bg-hover: var(--surface);
+  --b-bg-press: var(--panel);
+  --b-ink: var(--text);
+  --b-line: var(--edge);
+  position: absolute;
+  top: 50%;
+  z-index: 4;
+  margin: -22px 0 0;
+  opacity: 0;
+  scale: 0.82;
+  pointer-events: none;
+}
+
+.pg-arrow.round:disabled {
+  opacity: 0;
+}
+
+.pg-arrow.prev {
+  translate: 8px 0;
+}
+
+.pg-arrow.next {
+  translate: -8px 0;
+}
+
+.pg-arrow.prev svg {
+  rotate: 90deg;
+}
+
+.pg-arrow.next svg {
+  rotate: -90deg;
+}
+
+.pg-arrow svg {
+  transition: transform 300ms var(--ease-pop);
+}
+
+.pg-near-l .pg-arrow.prev,
+.pg-near-r .pg-arrow.next,
+.pg-arrow:hover,
+.pg-arrow:focus-visible {
+  opacity: 1;
+  scale: 1;
+  translate: 0 0;
+  pointer-events: auto;
+}
+
+.pg-arrow.round:not(:disabled):hover {
+  --b-line: var(--line-strong);
+}
+
+.pg-arrow.prev:not(:disabled):hover svg {
+  transform: translateY(2px);
+}
+
+.pg-arrow.next:not(:disabled):hover svg {
+  transform: translateY(2px);
+}
+
+.pg-near-l .pg-arrow.prev:disabled,
+.pg-near-r .pg-arrow.next:disabled,
+.pg-arrow:disabled:hover {
+  opacity: 0.32;
+  scale: 0.92;
+  cursor: default;
+}
+
+.pg-count {
+  display: inline-flex;
+  align-items: baseline;
+  font: 600 12.5px/1 var(--f-ui, inherit);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.pg-at {
+  display: inline-grid;
+  justify-items: end;
+  overflow: hidden;
+  height: 1.3em;
+  line-height: 1.3em;
+  padding: 0 1px;
+  color: var(--text);
+}
+
+.pg-at > span {
+  grid-area: 1 / 1;
+}
+
+.pg-of {
+  line-height: 1.3em;
+  white-space: pre;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pg-arrow.round,
+  .pg-arrow.round.prev,
+  .pg-arrow.round.next,
+  .pg-arrow svg {
+    transition: opacity 160ms ease;
+    translate: 0 0;
+    scale: 1;
+  }
+
+  .pg-near-l .pg-arrow.round.prev:disabled,
+  .pg-near-r .pg-arrow.round.next:disabled,
+  .pg-arrow.round:disabled:hover {
+    scale: 1;
+  }
+
+  .pg-arrow.prev:not(:disabled):hover svg,
+  .pg-arrow.next:not(:disabled):hover svg {
+    transform: none;
+  }
+}
+
+.page-nav {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--status-h, 0px) + 18px + var(--kb, 0px) / var(--ui));
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--lift-shadow);
+  translate: -50% 10px;
+  scale: 0.96;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 240ms var(--ease),
+    translate 360ms var(--ease-spring),
+    scale 360ms var(--ease-spring);
+}
+
+.page-nav.on {
+  translate: -50% 0;
+  scale: 1;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+html:is(.flow-mode, .home, .shape-open, .proof-open, .think-mode) .page-nav {
+  display: none;
+}
+
+.page-nav .pg-count {
+  padding: 0 6px;
+}
+
+.pg-step.prev svg {
+  rotate: 180deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-nav,
+  .page-nav.on {
+    translate: -50% 0;
+    scale: 1;
+    transition: opacity 160ms ease;
+  }
+}

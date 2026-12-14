@@ -876,3 +876,52 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
     animation: fade-out 120ms ease forwards !important;
   }
 }
+
+html.side-sheet:not(.phone) body #panel:not([hidden]) {
+  top: auto;
+  right: 0;
+  bottom: calc(var(--kb, 0px) / var(--ui));
+  left: 0;
+  width: min(720px, 100vw / var(--ui));
+  max-height: min(52dvh, calc((100dvh - var(--kb, 0px)) / var(--ui) - 160px));
+  margin-inline: auto;
+  padding-bottom: calc(env(safe-area-inset-bottom) / var(--ui));
+  border-radius: 20px 20px 0 0;
+  box-shadow: 0 -1px 0 var(--edge), 0 -12px 40px rgb(10 14 30 / 0.22);
+  z-index: 60;
+  animation: side-sheet-in var(--slow) var(--ease);
+}
+
+html.side-sheet:not(.phone) body #panel.leaving {
+  animation: side-sheet-out var(--mid) var(--ease-in) forwards !important;
+}
+
+@keyframes side-sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@keyframes side-sheet-out {
+  to {
+    translate: 0 100%;
+  }
+}
+
+html.side-sheet:not(.phone).flow-mode:has(#panel:not([hidden])) #flow {
+  padding-right: 0;
+}
+
+html.side-sheet:not(.phone).flow-mode:has(#panel:not([hidden], .leaving)) #scroll {
+  scroll-padding-bottom: min(52dvh, calc((100dvh - var(--kb, 0px)) / var(--ui) - 160px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.side-sheet:not(.phone) body #panel:not([hidden]) {
+    animation: fade-in 150ms ease !important;
+  }
+
+  html.side-sheet:not(.phone) body #panel.leaving {
+    animation: fade-out 120ms ease forwards !important;
+  }
+}

@@ -17,6 +17,10 @@ function aiNode() {
   return node;
 }
 
+function aiPhone() {
+  return typeof phoneOn === 'function' && phoneOn();
+}
+
 function aiShown() {
   return Boolean(AIHUB.node) && !AIHUB.node.hidden && !AIHUB.node.classList.contains('leaving');
 }
@@ -35,10 +39,16 @@ async function aiOpen(anchor = null, tab = 'ask') {
   if (anchor && anchor.classList) anchor.classList.add('open');
   aiRender();
   node.style.zIndex = String(popLayer(anchor && anchor.nodeType ? anchor : document.body, 70));
-  node.style.animationName = 'none';
-  reveal(node);
-  aiPlace();
-  menuGrow(node, anchor && anchor.getBoundingClientRect ? anchor : null, AI_ROWS);
+  if (aiPhone()) {
+    ['left', 'top', 'bottom', 'animation-name'].forEach((key) => node.style.removeProperty(key));
+    node.dataset.side = 'up';
+    reveal(node);
+  } else {
+    node.style.animationName = 'none';
+    reveal(node);
+    aiPlace();
+    menuGrow(node, anchor && anchor.getBoundingClientRect ? anchor : null, AI_ROWS);
+  }
   if (AIHUB.tab === 'ask') aiPick(AIHUB.kind, false);
   else aiFocusReply();
 }
@@ -98,7 +108,7 @@ function aiRender() {
   );
   tabs.classList.add('ai-tabs');
   node.replaceChildren(
-    h('div', { class: 'ai-head' }, h('span', { class: 'ai-title', html: `${icon('sparkle', 17)}<span>Write with AI</span>` }), h('button', { type: 'button', class: 'round small', title: 'Close', 'aria-label': 'Close', html: icon('close', 16), onclick: aiClose })),
+    h('div', { class: 'ai-head' }, h('span', { class: 'ai-title', html: `${icon('sparkle', 17)}<span>Write with AI</span>` }), h('button', { type: 'button', class: 'round small ai-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 16), onclick: aiClose })),
     tabs,
     h('div', { class: 'ai-body' }),
   );
@@ -248,7 +258,7 @@ function aiNative() {
 }
 
 function aiDraggable(card) {
-  card.draggable = !aiNative();
+  card.draggable = !aiNative() && !aiPhone();
   card.addEventListener('dragstart', (event) => {
     const made = AIHUB.made[AIHUB.kind];
     if (!made || aiNative()) {

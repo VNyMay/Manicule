@@ -130,11 +130,14 @@ function thinkPaintModes() {
 function thinkFitBar(bar, box, modes, late = 0) {
   const steps = ['fit-check', 'fit-design', 'fit-export', 'fit-caret', 'fit-arrow', 'fit-files'];
   const spare = ['fit-help', 'fit-search'];
-  bar.classList.remove(...steps, ...spare);
+  bar.classList.remove(...steps, ...spare, 'fit-outline');
   bar.style.removeProperty('zoom');
   bar.style.removeProperty('height');
   const right = bar.querySelector('.right');
   if (!right || !modes || !box) return;
+  thinkBarMore(bar);
+  const tablet = matchMedia('(pointer: coarse)').matches && !document.documentElement.classList.contains('phone');
+  const least = tablet ? 180 : 60;
   const tall = bar.offsetHeight;
   const lean = bar.classList.contains('tk-tight') ? modes.offsetWidth : modes.offsetWidth - 50;
   const gap = Math.max(12, 2 * (parseFloat(getComputedStyle(bar).columnGap) || 0)) + 24;
@@ -144,14 +147,14 @@ function thinkFitBar(bar, box, modes, late = 0) {
     const end = bar.clientWidth - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
     const shown = [...right.children].filter((el) => el.getClientRects().length);
     const need = late + shown.reduce((sum, el) => sum + el.offsetWidth, 0) + Math.max(0, shown.length - 1) * (parseFloat(getComputedStyle(right).columnGap) || 0);
-    return 60 - (end - start - need - lean - gap);
+    return least - (end - start - need - lean - gap);
   };
   const fit = () => Math.floor((1000 * bar.clientWidth) / (bar.clientWidth + Math.max(0, short()))) / 1000;
-  for (const step of steps) {
+  for (const step of tablet ? [...spare, ...steps, 'fit-outline'] : steps) {
     if (short() <= 0) return;
     bar.classList.add(step);
   }
-  for (const step of spare) {
+  for (const step of tablet ? [] : spare) {
     if (fit() >= 0.9) break;
     bar.classList.add(step);
   }
@@ -159,6 +162,26 @@ function thinkFitBar(bar, box, modes, late = 0) {
   if (zoom >= 1) return;
   bar.style.zoom = `calc(var(--ui) * ${zoom})`;
   bar.style.height = `${Math.round(tall / zoom)}px`;
+}
+
+function thinkBarMore(bar) {
+  if (document.getElementById('barMore') || !matchMedia('(pointer: coarse)').matches) return;
+  const home = document.getElementById('homeBtn');
+  if (!home || home.parentElement !== bar) return;
+  const more = h('button', { id: 'barMore', class: 'round', type: 'button', title: 'More', 'aria-haspopup': 'menu', html: icon('more', 18) });
+  more.addEventListener('click', () => {
+    const choices = [
+      { value: 'searchBtn', label: 'Search', fit: 'fit-search' },
+      { value: 'helpBtn', label: 'Help', fit: 'fit-help' },
+      { value: 'outlineBtn', label: 'Document tabs', fit: 'fit-outline' },
+    ].filter((item) => document.getElementById(item.value) && bar.classList.contains(item.fit));
+    showMenu(more, choices, null, (id) => {
+      if (id === 'helpBtn' && typeof helpOpen === 'function') return helpOpen();
+      const target = document.getElementById(id);
+      if (target) target.click();
+    });
+  });
+  home.before(more);
 }
 
 function thinkExportGrow() {
@@ -2585,6 +2608,35 @@ function thinkInit() {
     return baseHome.apply(this, arguments);
   };
   if (S.path && !document.documentElement.classList.contains('home')) thinkOpened({ open: true });
+  thinkFitWatch();
+}
+
+function thinkFitWatch() {
+  const root = document.documentElement;
+  const touch = matchMedia('(pointer: coarse)');
+  const names = ['home', 'bar-in', 'bar-out', 'bar-hold', 'flow-mode', 'think-mode'];
+  const flags = () => names.filter((name) => root.classList.contains(name)).join();
+  let was = flags();
+  let timer = 0;
+  let tries = 0;
+  const refit = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const bar = $('#bar');
+      if (!bar || !touch.matches || root.classList.contains('home') || !S.name) return;
+      const busy = root.classList.contains('bar-in') || root.classList.contains('bar-hold') || root.classList.contains('bar-out') || bar.getAnimations({ subtree: true }).some((run) => run.playState === 'running' && Number.isFinite(run.effect.getComputedTiming().endTime));
+      if (busy && (tries += 1) < 40) return refit();
+      tries = 0;
+      delete bar.dataset.fit;
+      thinkFitTitle();
+    }, 140);
+  };
+  new MutationObserver(() => {
+    const now = flags();
+    if (now === was) return;
+    was = now;
+    if (touch.matches) refit();
+  }).observe(root, { attributes: true, attributeFilter: ['class'] });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', thinkInit);

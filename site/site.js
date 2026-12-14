@@ -5,6 +5,18 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const navH = () => $("#nav").offsetHeight;
+  const handheld = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  if (handheld) {
+    $$("a.btn[data-download]").forEach((a) => {
+      a.href = "app/";
+      a.removeAttribute("data-download");
+      const label = $("span", a);
+      if (label) label.textContent = "Open Manicule";
+      const mark = $(".win", a);
+      if (mark) mark.style.display = "none";
+    });
+  }
 
   function damp(state, dt, tau) {
     const k = 1 - Math.exp(-dt / tau);

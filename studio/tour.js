@@ -86,6 +86,81 @@ function tourEdit() {
 
 const TOUR = { index: 0, root: null, demo: null, arrows: 0 };
 
+const TOUR_PHONE = {
+  'This is Manicule': { text: 'Write here. It formats itself.' },
+  'Just type': { text: 'Tap anywhere and write.', show: null, points: [() => (typeof flowTourLine === 'function' ? flowTourLine() : null)], avoid: [] },
+  'Insert anything': { text: 'Tap Insert, or type / on an empty line.', points: [() => $('#palette')] },
+  'Change a chart, table or picture': { text: 'Tap it to edit.' },
+  'Your outline': null,
+  'Word count': { show: () => tourBlur() },
+  'Write or preview': { text: 'Preview shows the printed pages.', show: () => tourBlur(), points: [() => $('#dock .view-switch') || $('#dock')] },
+  Export: { show: () => tourBlur() },
+};
+
+function tourPhone() {
+  return typeof phoneOn === 'function' && phoneOn();
+}
+
+function tourBlur() {
+  const here = document.activeElement;
+  if (here && here.closest && here.closest('.ProseMirror') && here.blur) here.blur();
+}
+
+function tourPhoneSteps() {
+  if (!tourPhone() || typeof FLOW === 'undefined' || !FLOW.on || TOUR_STEPS.every((step) => step.phone)) return;
+  const current = TOUR_STEPS[TOUR.index];
+  const steps = TOUR_STEPS.filter((step) => step.phone || TOUR_PHONE[step.title] !== null).map((step) => (step.phone ? step : { ...step, ...(TOUR_PHONE[step.title] || {}), phone: true }));
+  TOUR_STEPS.splice(0, TOUR_STEPS.length, ...steps);
+  const at = current ? TOUR_STEPS.findIndex((step) => step.title === current.title) : -1;
+  TOUR.index = Math.max(0, Math.min(TOUR_STEPS.length - 1, at < 0 ? TOUR.index : at));
+}
+
+function tourDock(note, union, height) {
+  note.classList.remove('dock-top');
+  note.classList.add('dock-bottom');
+  const low = note.offsetHeight;
+  const under = Math.max(0, union.bottom + 12 - (height - low));
+  note.classList.replace('dock-bottom', 'dock-top');
+  const high = note.offsetHeight;
+  const over = Math.max(0, high + 12 - union.top);
+  const left = Math.max(0, (window.innerWidth - note.offsetWidth) / 2);
+  if (under <= over) {
+    note.classList.replace('dock-top', 'dock-bottom');
+    return [left, height - low];
+  }
+  return [left, 0];
+}
+
+function tourHold() {
+  if (TOUR.held || typeof toast !== 'function') return;
+  TOUR.held = true;
+  const baseToast = toast;
+  toast = function () {
+    TOUR.lastToast = { args: [...arguments], at: performance.now() };
+    if (TOUR.root && tourPhone()) {
+      TOUR.pending = [...arguments];
+      return;
+    }
+    return baseToast.apply(this, arguments);
+  };
+}
+
+function tourHush() {
+  const node = document.getElementById('toast');
+  if (!tourPhone() || !node || node.hidden || node.classList.contains('leaving') || !TOUR.lastToast) return;
+  TOUR.pending = TOUR.lastToast.args;
+  conceal(node, true);
+}
+
+function tourReplay() {
+  const args = TOUR.pending;
+  TOUR.pending = null;
+  if (args) setTimeout(() => !TOUR.root && toast(...args), 420);
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tourHold);
+else setTimeout(tourHold);
+
 function unionOf(items) {
   const rects = items.filter(Boolean).map((item) => item.getBoundingClientRect());
   if (!rects.length) return null;
@@ -389,6 +464,7 @@ function tourMoves(run) {
 }
 
 async function paintTour(fresh = true) {
+  if (TOUR.root) tourPhoneSteps();
   const step = TOUR_STEPS[TOUR.index];
   const root = TOUR.root;
   if (!root) return;
@@ -464,10 +540,10 @@ async function paintTour(fresh = true) {
   const noteWidth = note.offsetWidth;
   const noteHeight = note.offsetHeight;
   const about = (step.avoid || []).map((get) => rectOf(get())).filter(Boolean);
-  const [left, top] = placeNote(union, noteWidth, noteHeight, width, height, holes.filter((r) => !aim.includes(r)), about);
+  const [left, top] = tourPhone() ? tourDock(note, union, height) : placeNote(union, noteWidth, noteHeight, width, height, holes.filter((r) => !aim.includes(r)), about);
   note.style.left = `${left}px`;
   note.style.top = `${top}px`;
-  const noteBox = { left, top, right: left + noteWidth, bottom: top + noteHeight, width: noteWidth, height: noteHeight };
+  const noteBox = { left, top, right: left + noteWidth, bottom: top + note.offsetHeight, width: noteWidth, height: note.offsetHeight };
   const noteCentre = { x: left + noteWidth / 2, y: top + noteHeight / 2 };
   const blocks = tourControls(aim, noteBox);
   aim.forEach((hole, index) => {
@@ -500,7 +576,7 @@ function tourNote(step, extra) {
   const last = TOUR.index === TOUR_STEPS.length - 1;
   return h(
     'div',
-    { class: `tour-note${extra ? ` ${extra}` : ''}`, style: `rotate:${TOUR.index % 2 ? 1.4 : -1.6}deg` },
+    tourPhone() ? { class: `tour-note phone dock-bottom${extra ? ` ${extra}` : ''}` } : { class: `tour-note${extra ? ` ${extra}` : ''}`, style: `rotate:${TOUR.index % 2 ? 1.4 : -1.6}deg` },
     extra ? h('img', { class: 'tour-logo', src: 'brand-mark.png', alt: '' }) : null,
     h('div', { class: 'tour-title', text: step.title }),
     h('div', { class: 'tour-text', text: keyLabel(step.text) }),
@@ -522,8 +598,8 @@ function paintCentre(step) {
   svg.innerHTML = '<rect class="tour-dim" width="100%" height="100%"/>';
   const note = tourNote(step, 'welcome');
   tourSwap(TOUR.root, svg, note);
-  note.style.left = `${(window.innerWidth - note.offsetWidth) / 2}px`;
-  note.style.top = `${(window.innerHeight - note.offsetHeight) / 2}px`;
+  note.style.left = `${Math.max(0, (window.innerWidth - note.offsetWidth) / 2)}px`;
+  note.style.top = tourPhone() ? `${window.innerHeight - note.offsetHeight}px` : `${(window.innerHeight - note.offsetHeight) / 2}px`;
 }
 
 function leaveStep() {
@@ -532,6 +608,7 @@ function leaveStep() {
 }
 
 function nextTour() {
+  if (TOUR.root) tourPhoneSteps();
   if (TOUR.index >= TOUR_STEPS.length - 1) return endTour();
   leaveStep();
   TOUR.index += 1;
@@ -554,6 +631,7 @@ function endTour() {
   clearTimeout(TOUR.later);
   window.removeEventListener('resize', tourResize);
   document.removeEventListener('keydown', tourKeys, true);
+  tourReplay();
 }
 
 function tourMode() {
@@ -571,14 +649,15 @@ function tourSpot() {
   if (typeof FLOW === 'undefined' || !FLOW.on || !FLOW.editor) return null;
   const { from, to } = FLOW.editor.state.selection;
   const scroll = $('#scroll');
-  return { from, to, doc: FLOW.editor.state.doc, top: scroll ? scroll.scrollTop : 0 };
+  return { from, to, doc: FLOW.editor.state.doc, top: scroll ? scroll.scrollTop : 0, focused: FLOW.editor.view.hasFocus() };
 }
 
 function tourReturn(back) {
   if (typeof FLOW === 'undefined' || !FLOW.on || !FLOW.editor || document.documentElement.classList.contains('home')) return;
   const chain = FLOW.editor.chain();
   if (back && back.doc === FLOW.editor.state.doc) chain.setTextSelection({ from: back.from, to: back.to });
-  chain.focus(null, { scrollIntoView: false }).run();
+  if (!tourPhone() || (back && back.focused)) chain.focus(null, { scrollIntoView: false });
+  chain.run();
   const scroll = $('#scroll');
   if (back && scroll && Math.abs(scroll.scrollTop - back.top) > 2) glideScroll(scroll, back.top);
 }
@@ -630,7 +709,9 @@ function startTour(again = false) {
   clearTimeout(TOUR.later);
   TOUR.back = tourSpot();
   TOUR.index = 0;
-  TOUR.root = h('div', { class: 'tour' });
+  tourPhoneSteps();
+  tourHush();
+  TOUR.root = h('div', { class: `tour${tourPhone() ? ' phone' : ''}` });
   TOUR.root.addEventListener('mousedown', (event) => {
     if (!event.target.closest('.tour-note')) event.preventDefault();
   });

@@ -1,0 +1,105 @@
+[aria-expanded] svg.chev {
+  transition: transform var(--mid) var(--ease);
+}
+
+[aria-expanded='true'] svg.chev {
+  transform: rotate(180deg);
+}
+
+.mg {
+  --mx: 0px;
+  --my: -4px;
+}
+
+.mg[data-from='up'] {
+  --my: 4px;
+}
+
+.mg[data-from='right'] {
+  --mx: -5px;
+  --my: 0px;
+}
+
+.mg[data-from='left'] {
+  --mx: 5px;
+  --my: 0px;
+}
+
+.mg:not(.fpalette):not(.ctx-menu):not(.leaving),
+#appearance.mg:not([hidden]):not(.leaving),
+#outline.mg:not([hidden]):not(.leaving),
+#palette.dropped.mg:not([hidden]):not(.leaving) {
+  animation: menu-grow 300ms var(--ease-out) backwards;
+}
+
+@keyframes menu-grow {
+  from {
+    opacity: 0;
+    scale: var(--grow-from);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+.mg .mrow,
+#palette.mg .palette-grid button.mrow {
+  animation: menu-row 260ms var(--ease-spring) backwards;
+  animation-delay: calc(var(--mi, 0) * var(--mstep, 12ms) + 30ms);
+}
+
+#palette.mg .palette-grid button:not(.mrow) {
+  animation: none;
+}
+
+@keyframes menu-row {
+  from {
+    opacity: 0;
+    transform: translate(var(--mx), var(--my)) scale(0.96);
+  }
+}
+
+.mg.leaving,
+#outline.mg.leaving {
+  animation: menu-shrink 150ms var(--ease-in) forwards !important;
+}
+
+@keyframes menu-shrink {
+  to {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+
+.tabs-box .flow-outline .ol-mark {
+  max-width: 2px;
+  border-radius: 2px !important;
+  background: var(--green);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg,
+  .mg.leaving,
+  #outline.mg.leaving,
+  #outline.mg:not([hidden]):not(.leaving),
+  .mg .mrow,
+  #appearance.mg:not([hidden]):not(.leaving),
+  #palette.dropped.mg:not([hidden]):not(.leaving),
+  #palette.mg .palette-grid button.mrow {
+    animation: none !important;
+  }
+}
+
+.menu .list-row.ruled {
+  margin-top: 9px;
+}
+
+.menu .list-row.ruled::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -5px;
+  height: 1px;
+  background: var(--line);
+}

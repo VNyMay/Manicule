@@ -177,7 +177,9 @@ function fvBuild(origin) {
     button.title = index ? 'List' : 'Grid';
     button.setAttribute('aria-label', index ? 'List' : 'Grid');
   });
-  ui.tools = h('div', { class: 'fp-tools' }, ui.filter, h('span', { class: 'fp-space' }), ui.sort, ui.views);
+  ui.flip = h('button', { type: 'button', class: 'round small fp-nav fv-flip', onclick: () => ui.views.querySelectorAll('button')[FV.view === 'grid' ? 1 : 0].click() });
+  fvFlipPaint(ui);
+  ui.tools = h('div', { class: 'fp-tools' }, ui.filter, h('span', { class: 'fp-space' }), ui.sort, ui.views, ui.flip);
   ui.grid = fvGrid();
   ui.glow = h('div', { class: 'fp-glow', 'aria-hidden': 'true' });
   ui.more = h('div', { class: 'fp-more', hidden: true });
@@ -215,6 +217,13 @@ function fvBuild(origin) {
   document.body.append(ui.root);
   fvGrow(origin);
   setTimeout(() => FV.node === ui.root && ui.grid.focus({ preventScroll: true }), 30);
+}
+
+function fvFlipPaint(ui) {
+  const label = FV.view === 'grid' ? 'List' : 'Grid';
+  ui.flip.innerHTML = fpIcon(FV.view === 'grid' ? 'rows' : 'grid', 17);
+  ui.flip.title = label;
+  ui.flip.setAttribute('aria-label', label);
 }
 
 function fvGrid() {
@@ -465,6 +474,7 @@ function fvView(value) {
   const before = new Map(cards.map((card) => [card, card.getBoundingClientRect()]));
   ui.grid.classList.toggle('grid', value === 'grid');
   ui.grid.classList.toggle('list', value === 'list');
+  fvFlipPaint(ui);
   fvGlow(true);
   if (fvCalm()) return;
   const bottom = ui.pane.getBoundingClientRect().bottom + 200;
@@ -544,6 +554,8 @@ function fvCard(item) {
   const thumb = h('div', { class: `fp-thumb${item.dir ? ' folder' : ' loading'}`, 'data-kind': item.dir ? 'folder' : item.kind || 'file' });
   if (item.dir) thumb.innerHTML = FP_FOLDER;
   else thumb.append(fpGlyph(item));
+  const ext = fvIsEssay(item) && thumb.querySelector('.fp-ext');
+  if (ext) ext.textContent = 'Document';
   const name = h('div', { class: 'fp-name', title: fvLabel(item) });
   name.textContent = fvLabel(item);
   const meta = h('div', { class: 'fp-meta' });
@@ -584,7 +596,9 @@ function fvPump() {
     const job = FV.queue.shift();
     if (!job.card.isConnected) continue;
     FV.running += 1;
-    fpThumb(job.card.item, 320)
+    const item = job.card.item;
+    fpThumb(item, 320)
+      .then((made) => made || (item.thumb && fvIsEssay(item) ? { type: 'img', url: item.thumb, paper: true } : null))
       .then((made) => job.card.isConnected && fpPaint(job.card.querySelector('.fp-thumb'), made, false))
       .finally(() => {
         FV.running -= 1;
