@@ -43,12 +43,17 @@
   line-height: 1.5;
   resize: vertical;
   font-family: inherit;
+  transition: border-color var(--fast) ease;
 }
 
 .line textarea.mono {
   font-family: Consolas, 'Cascadia Mono', monospace;
   font-size: 12.5px;
   white-space: pre;
+}
+
+.line textarea:hover {
+  border-color: var(--line-strong);
 }
 
 .line textarea:focus {
@@ -80,6 +85,16 @@
   font-size: 13px;
 }
 
+.segments button:not(.on, .off):hover {
+  color: var(--text);
+  background-color: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.segments button:not(.off):active {
+  scale: 0.96;
+  transition-duration: 70ms;
+}
+
 .segments button.off {
   opacity: 0.4;
   cursor: not-allowed;
@@ -94,6 +109,14 @@
 .slider input[type='range'] {
   flex: 1;
   min-width: 0;
+}
+
+.slider .nf-roll {
+  transition: color var(--fast) ease;
+}
+
+.slider.auto .nf-roll {
+  color: var(--muted);
 }
 
 input[type='range'] {
@@ -135,6 +158,7 @@ input[type='range']::-webkit-slider-thumb {
   padding: 5px 8px;
   background: var(--surface);
   text-align: center;
+  transition: border-color var(--fast) ease;
 }
 
 .num::-webkit-inner-spin-button {
@@ -451,10 +475,19 @@ input[type='range']::-webkit-slider-thumb {
   padding-top: 4px;
 }
 
+.spill-wrap .more {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.spill-wrap .more > .more-body {
+  padding-top: 0;
+}
+
 #palette {
   display: block;
   width: 700px;
-  max-height: calc(100vh / var(--ui) - 160px);
+  max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - 160px);
   overflow: auto;
   padding: 14px 18px 18px;
 }

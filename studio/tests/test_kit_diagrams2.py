@@ -234,7 +234,7 @@ def test_new_blocks_start_empty_in_the_editor(app):
     added = [line for line in app.js("S.source").split("\n") if line not in before.split("\n")]
     for kind in PRINTED:
         check(f":::{kind}" in added, f"inserting {kind} should add a :::{kind} block: {added[:40]}")
-    leaked = [line for line in added if re.search(r"caption\s*:|Maria Lopez|Evaporation|Homework|Scout|Pros:", line)]
+    leaked = [line for line in added if re.search(r"caption\s*:|Maria Lopez|Evaporation|Cities should|Scout|Pros:", line)]
     check(not leaked, f"inserted blocks must not save example text: {leaked}")
     check(not app.js("(S.errors || []).length"), f"empty new blocks are not errors: {app.js('S.errors')}")
 

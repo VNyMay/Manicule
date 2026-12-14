@@ -460,6 +460,23 @@ def test_the_sample_is_not_kept_unless_asked(app):
     check("Carbon Cycle" in app.js("(S.startState.recent || []).join('|')"), "a kept copy should be among the recent documents")
 
 
+def test_show_all_lists_a_document_made_after_it_was_loaded(app):
+    app.fresh()
+    home(app)
+    app.js("S.library = null; homeLibrary(); 0")
+    app.wait("Array.isArray(S.library) && S.library.length > 0", 10, "the library list")
+    app.js("createFrom({ id: '', name: 'Blank' }); 0")
+    app.wait("!document.documentElement.classList.contains('home') && S.path && !GALLERY.busy", 15, "the new document")
+    made = app.js("S.path")
+    home_open(app)
+    home(app)
+    app.js("document.getElementById('homeAll').click(); 0")
+    app.wait("document.getElementById('start').classList.contains('home-all')", 10, "the full list")
+    time.sleep(0.6)
+    shown = app.js("[...document.querySelectorAll('#recent [data-path]')].map((el) => el.dataset.path)")
+    check(made in shown, f"Show all must list a document made after the list was first loaded: {made} not in {shown}")
+
+
 def test_launch_draws_home_once(app):
     app.fresh()
     home(app)
@@ -487,6 +504,233 @@ def test_launch_draws_home_once(app):
     check(seen["chrome"] in ([], ["hidden"]), f"editor controls must not flash before Home: {seen}")
 
 
+def test_failed_requests_show_plain_words(app):
+    app.fresh()
+    home(app)
+    stub(app, {"/api/sample": "reject"})
+    app.js("document.getElementById('toast').textContent = ''; openSample(); 0")
+    app.wait("document.getElementById('toast').textContent.trim()", 5, "the sample failure toast")
+    said = app.js("document.getElementById('toast').textContent")
+    check(said == "Could not open the sample", f"a failed sample should say so in plain words: {said!r}")
+    app.js(UNSTUB)
+    for raw in ["TypeError: Failed to fetch", "Failed to fetch", "Error: offline", "SyntaxError: Unexpected token '<'", "KeyError: 'path'", "[Errno 13] Permission denied", "Cannot read properties of undefined (reading 'x')", "'path'", "'NoneType' object has no attribute 'x'", "JSONDecodeError: Expecting value: line 1 column 1 (char 0)", "PermissionError: [WinError 32] The process cannot access the file"]:
+        app.js(f"toast({json.dumps(raw)}, true); 0")
+        said = app.js("document.getElementById('toast').textContent")
+        check(said == "Something went wrong. Try again.", f"a toast must never show raw error text: {raw!r} became {said!r}")
+    app.js("toast('Could not open the document', true); 0")
+    check(app.js("document.getElementById('toast').textContent") == "Could not open the document", "plain messages should pass through")
+    app.js("aiOpen(null, 'paste'); 0")
+    app.wait("aiShown() && !!AIHUB.node.querySelector('.ai-state')", 5, "the paste pane")
+    app.js("aiShow({ error: \"KeyError: 'text'\" }); 0")
+    chip = app.js("AIHUB.node.querySelector('.ai-state').textContent.trim()")
+    app.js("aiShow(null); aiClose(); 0")
+    check(chip == "Something went wrong. Try again.", f"the reply check must not show raw error text: {chip!r}")
+    leaks = [path.name for path in STUDIO.glob("*.js") if "error: String(error)" in path.read_text(encoding="utf-8")]
+    check(not leaks, f"a failed request should carry a plain message, not String(error): {leaks}")
+
+
+def look_show_all(app, recent, library):
+    stub(app, {"/api/library": {"items": [{"path": path, "name": Path(path).stem, "folder": "x"} for path in library]}})
+    app.js(f"HOME.paths = null; HOME.counting = false; showStart({{ ...S.startState, recent: {json.dumps(recent)} }}); 0")
+    app.wait("(window.__calls || []).includes('/api/library') && !HOME.counting", 5, "the document count")
+    time.sleep(0.3)
+    return app.js("(() => { const a = document.getElementById('homeAll'); return { link: a.getClientRects().length > 0, text: a.textContent.trim(), box: !document.getElementById('recentBox').hidden }; })()")
+
+
+def test_show_all_appears_only_when_home_hides_a_document(app):
+    app.fresh()
+    home(app)
+    one = app.js("S.startState.recent[0]")
+    other = str(Path(one).with_name("Another one.txt"))
+    seen = look_show_all(app, [one], [one])
+    check(not seen["link"] and not seen["box"], f"one document is already the hero, so there is nothing more to show: {seen}")
+    seen = look_show_all(app, [one, other], [one])
+    check(not seen["link"] and seen["box"], f"Show all must not lead to a list that only repeats Home: {seen}")
+    seen = look_show_all(app, [one], [one, other])
+    check(seen["link"] and seen["box"] and seen["text"] == "Show all 2", f"a document Home does not show should be reachable: {seen}")
+    title = app.js("document.querySelector('#recentBox .recent-title').textContent")
+    check(title == "Your documents", f"an empty Recent row should not be titled Recent: {title}")
+    seen = look_show_all(app, [], [one, other])
+    check(not seen["link"] and not seen["box"], f"a first run must not show a documents row: {seen}")
+    seen = app.js("showStart({ ...S.startState, recent: [] }); ({ cached: (HOME.paths || []).length, link: document.getElementById('homeAll').getClientRects().length > 0, box: !document.getElementById('recentBox').hidden })")
+    check(seen["cached"] == 2 and not seen["link"] and not seen["box"], f"known documents must not bring a documents row to a first run: {seen}")
+    app.js(UNSTUB)
+    app.js("HOME.paths = null; showStart(S.startState); 0")
+
+
+def test_toasts_keep_names_and_server_sentences(app):
+    app.fresh()
+    home(app)
+    draft = app.folder / "Null draft.txt"
+    notes = app.folder / "Notes.txt"
+    renamed = app.folder / "Testing of null hypothesis.txt"
+    try:
+        draft.write_text("# Draft\n\nA line.\n", encoding="utf-8")
+        notes.write_text("# Notes\n\nA line.\n", encoding="utf-8")
+        app.js("window.__home = false; fetch('/api/state').then((reply) => reply.json()).then((state) => { showStart(state); window.__home = true; }); 0")
+        app.wait("window.__home === true && !!document.querySelector('#recent [data-path]')", 5, "Home with the new documents")
+        time.sleep(0.6)
+        found = app.js(f"(() => {{ const want = homePathKey({json.dumps(str(draft))}); const card = [...document.querySelectorAll('#recent [data-path]')].find((el) => homePathKey(el.dataset.path) === want); if (!card) return false; document.getElementById('toast').textContent = ''; renameEssayCard(card, card.dataset.path, 'Null draft', S.startState); const input = card.querySelector('.sheet-rename'); input.value = 'Testing of null hypothesis'; input.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true }})); return true; }})()")
+        check(found, "the new document should have a card on Home")
+        app.wait("document.getElementById('toast').textContent.trim()", 5, "the rename toast")
+        said = app.js("document.getElementById('toast').textContent")
+        check(renamed.exists(), "the card rename should reach the server")
+        check(said == "Renamed to Testing of null hypothesis", f"a success toast must keep the name the user chose: {said!r}")
+        for text, bad in [("Made Testing of null hypothesis copy", "ok"), ("Saved Love is not defined.pdf", False), ("Could not open Testing of null hypothesis", True), ("Love is not defined: a novel could not be opened", True)]:
+            app.js(f"toast({json.dumps(text)}, {json.dumps(bad)}); 0")
+            said = app.js("document.getElementById('toast').textContent")
+            check(said == text, f"a toast that only names a document must stay as it is: {text!r} became {said!r}")
+        reply = app.js(f"api('/api/rename_file', {{ path: {json.dumps(str(notes))}, name: 'Testing of null hypothesis' }}).then((answer) => answer.error)")
+        check(reply == "There is already a document called Testing of null hypothesis", f"the server should refuse a taken name with a plain sentence and no error type: {reply!r}")
+        for sent in (reply, f"ValueError: {reply}"):
+            app.js(f"toast({json.dumps(sent)}, true); 0")
+            said = app.js("document.getElementById('toast').textContent")
+            check(said == "There is already a document called Testing of null hypothesis", f"a server sentence should reach the toast without an error type: {sent!r} became {said!r}")
+    finally:
+        for path in (draft, notes, renamed):
+            path.unlink(missing_ok=True)
+        app.js(UNSTUB)
+
+
+def test_show_all_draws_without_waiting_for_the_library(app):
+    app.fresh()
+    home(app)
+    one = app.js("S.startState.recent[0]")
+    many = [one] + [str(Path(one).with_name(f"Doc {index}.txt")) for index in range(6)]
+    look = "(() => { const a = document.getElementById('homeAll'); return { link: a.getClientRects().length > 0, text: a.textContent.trim(), box: !document.getElementById('recentBox').hidden }; })()"
+    try:
+        for rule in ("never", "reject"):
+            stub(app, {"/api/library": rule})
+            seen = app.js(f"HOME.paths = null; HOME.counting = false; showStart({{ ...S.startState, recent: {json.dumps(many)} }}); {look}")
+            check(seen["link"] and seen["text"] == "Show all 7", f"Recent already shows there is more, so Show all should not wait for the library ({rule}): {seen}")
+            time.sleep(0.4)
+            seen = app.js(look)
+            check(seen["link"] and seen["text"] == "Show all 7", f"Show all should stay when the library does not answer ({rule}): {seen}")
+        stub(app, {"/api/library": "never"})
+        seen = app.js(f"HOME.paths = {json.dumps([one, many[1]])}; HOME.counting = false; showStart({{ ...S.startState, recent: {json.dumps([one])} }}); {look}")
+        check(seen["link"] and seen["box"] and seen["text"] == "Show all 2", f"a known library should draw the row with Home, not after it: {seen}")
+    finally:
+        app.js(UNSTUB)
+        app.js("HOME.paths = null; HOME.counting = false; showStart(S.startState); 0")
+
+
+def test_write_with_ai_fits_a_short_window(app):
+    app.fresh()
+    home(app)
+    one = app.js("S.startState.recent[0]")
+    try:
+        for height in (680, 760):
+            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": height, "deviceScaleFactor": 1, "mobile": False})
+            look_show_all(app, [one], [one])
+            time.sleep(0.6)
+            spot = app.js("(() => { const r = document.getElementById('aiStart').getBoundingClientRect(); return [r.bottom, innerHeight]; })()")
+            check(spot[0] <= spot[1], f"Write with AI should be on screen without scrolling at {height}px: {spot}")
+            look_show_all(app, [one, str(Path(one).with_name("Another one.txt"))], [one])
+            time.sleep(0.6)
+            scale = app.js("getComputedStyle(document.querySelector('#homeHero .home-desk')).scale")
+            check(scale == "none", f"with Recent cards the short window cannot reach Write with AI, so the desk should keep its size at {height}px: {scale}")
+    finally:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+        app.js(UNSTUB)
+        app.js("HOME.paths = null; showStart(S.startState); 0")
+
+
+def window_size(app, width, height):
+    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+    time.sleep(0.9)
+
+
+CARDS = """(() => {
+  const list = document.getElementById('recent');
+  const cols = getComputedStyle(list).gridTemplateColumns.split(' ').map(parseFloat);
+  const zoom = list.getBoundingClientRect().width / list.offsetWidth || 1;
+  const cards = [...list.children].filter((item) => item.getClientRects().length).map((item) => item.offsetWidth);
+  return { cols: cols.length, col: cols[0], cards, zoom, hero: getComputedStyle(document.querySelector('.home-hero')).flexDirection };
+})()"""
+
+
+def test_home_keeps_its_shape_in_mid_windows(app):
+    app.fresh()
+    home(app)
+    more = [f"C:/x/Document number {index}.txt" for index in range(6)]
+    try:
+        app.js(f"showStart({{ ...S.startState, recent: [...(S.startState.recent || []), ...{json.dumps(more)}] }}); 0")
+        for width, height in ((820, 760), (700, 760)):
+            window_size(app, width, height)
+            seen = app.js(CARDS)
+            check(seen["hero"] == "row", f"the hero should stay side by side at {width}px: {seen}")
+            check(seen["cols"] >= 3 and max(seen["cards"]) * seen["zoom"] < 240, f"recent cards should stay card sized at {width}px: {seen}")
+        for width, height in ((820, 760), (400, 820)):
+            window_size(app, width, height)
+            seen = app.js(CARDS)
+            check(all(abs(card - seen["col"]) < 2 for card in seen["cards"]), f"recent cards should fill their columns at {width}px: {seen}")
+        window_size(app, 420, 820)
+        check(app.js(CARDS)["hero"] == "column", "a truly narrow window should stack the hero")
+    finally:
+        window_size(app, 1280, 760)
+        app.js("showStart(S.startState); 0")
+
+
+SPLITS = """(() => {
+  const cards = [...document.getElementById('recent').children].filter((item) => item.getClientRects().length);
+  const splits = [];
+  cards.forEach((card) => {
+    const title = card.querySelector('.sheet-title');
+    if (!title) return;
+    const box = title.getBoundingClientRect();
+    const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+    const chars = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) for (let at = 0; at < node.length; at += 1) chars.push([node, at]);
+    let last = null;
+    chars.forEach(([node, at], index) => {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      const r = range.getClientRects()[0];
+      if (!r || r.top >= box.bottom - 2) return;
+      if (last !== null && r.top > last + 4) {
+        const [before, spot] = chars[index - 1];
+        if (!' -'.includes(before.data[spot]) && node.data[at] !== ' ') splits.push(title.textContent);
+      }
+      last = r.top;
+    });
+  });
+  return { shown: cards.length, cols: getComputedStyle(document.getElementById('recent')).gridTemplateColumns.split(' ').length, splits };
+})()"""
+
+
+def test_recent_titles_keep_their_words_whole(app):
+    app.fresh()
+    home(app)
+    names = ["Photosynthesis in shade plants", "Understanding economics", "Document number three", "Marketing plan", "Reading notes"]
+    try:
+        app.js(f"showStart({{ ...S.startState, recent: [...(S.startState.recent || []).slice(0, 1), ...{json.dumps([f'C:/x/{name}.txt' for name in names])}] }}); 0")
+        for width in (600, 700, 760, 820, 900, 960):
+            window_size(app, width, 760)
+            seen = app.js(SPLITS)
+            check(not seen["splits"], f"recent titles should break between words at {width}px: {seen}")
+            check(seen["shown"] >= 3 and (seen["cols"] != 2 or seen["shown"] == 4), f"recent cards should fill whole rows at {width}px: {seen}")
+    finally:
+        window_size(app, 1280, 760)
+        app.js("showStart(S.startState); 0")
+
+
+def test_first_launch_fits_a_short_window(app):
+    app.fresh()
+    home(app)
+    try:
+        window_size(app, 1264, 681)
+        app.js("showStart({ ...S.startState, recent: [] }); 0")
+        time.sleep(1.2)
+        seen = app.js("(() => ({ first: document.getElementById('start').classList.contains('home-first'), bottom: Math.max(...[...document.querySelectorAll('#startTiles .home-tile')].map((tile) => tile.getBoundingClientRect().bottom)), h: innerHeight }))()")
+        check(seen["first"] and seen["bottom"] <= seen["h"], f"the New row should fit a short first-launch window: {seen}")
+        size = app.js("(() => { const root = document.documentElement; root.classList.add('phone'); const px = getComputedStyle(document.querySelector('.home-hello')).fontSize; root.classList.remove('phone'); return px; })()")
+        check(size == "38px", f"a phone keeps its own greeting size on first run: {size}")
+    finally:
+        window_size(app, 1280, 760)
+        app.js("showStart(S.startState); 0")
+
+
 TESTS = [
     test_help_highlight_follows_an_open_answer,
     test_template_group_folds_with_motion,
@@ -509,6 +753,15 @@ TESTS = [
     test_home_keyboard,
     test_home_area_rules,
     test_launch_draws_home_once,
+    test_show_all_lists_a_document_made_after_it_was_loaded,
+    test_failed_requests_show_plain_words,
+    test_show_all_appears_only_when_home_hides_a_document,
+    test_toasts_keep_names_and_server_sentences,
+    test_show_all_draws_without_waiting_for_the_library,
+    test_write_with_ai_fits_a_short_window,
+    test_home_keeps_its_shape_in_mid_windows,
+    test_recent_titles_keep_their_words_whole,
+    test_first_launch_fits_a_short_window,
 ]
 
 

@@ -605,7 +605,7 @@ function notesReveal(id) {
   } catch (error) {
     top = null;
   }
-  if (scroll && top !== null) glideScroll(scroll, scroll.scrollTop + top - scroll.getBoundingClientRect().top - scroll.clientHeight * 0.32);
+  if (scroll && top !== null) glideScroll(scroll, scrollAt(scroll, top) - scroll.clientHeight * 0.32);
 }
 
 function flowWordAt($pos) {
@@ -716,10 +716,19 @@ function notesBind() {
     notesHot(mark ? mark.dataset.note : card ? card.dataset.id : null);
   });
   FLOW.sheet.addEventListener('mouseleave', () => notesHot(null));
+  FLOW.sheet.addEventListener('click', notesTap);
   window.addEventListener('keydown', notesUndoKey, true);
   window.addEventListener('keydown', notesJumpKey, true);
   window.addEventListener('resize', notesPlaceSoon);
   if (FLOW.editor) new ResizeObserver(notesPlaceSoon).observe(FLOW.editor.view.dom);
+}
+
+function notesTap(event) {
+  if (document.documentElement.classList.contains('phone') || !event.target.closest || !event.target.closest('.flow-doc')) return;
+  const picked = FLOW.editor && FLOW.editor.state.selection;
+  if (picked && !picked.empty && !picked.node) return;
+  const marks = document.elementsFromPoint(event.clientX, event.clientY).filter((el) => el.classList && el.classList.contains('note-mark') && FLOW.sheet.contains(el));
+  if (marks.length && FLOW.noteOn !== marks[0].dataset.note) flowNoteFocus(marks[0].dataset.note);
 }
 
 function notesRail() {
@@ -751,17 +760,20 @@ function flowNotesPlace() {
   const zoom = flowZoom() || 1;
   const items = [];
   const ids = new Set(open.map((note) => note.id));
+  const ranges = FLOW_NOTES_KEY.getState(FLOW.editor.state).ranges;
   open.forEach((note) => {
     const mark = FLOW.sheet.querySelector(`.flow-doc .note-mark[data-note="${note.id}"]`);
+    const own = !mark && ranges.get(note.id);
+    const anchor = mark || (own && [...ranges].filter(([id, range]) => id !== note.id && range.from === own.from && range.to === own.to).map(([id]) => FLOW.sheet.querySelector(`.flow-doc .note-mark[data-note="${id}"]`)).find(Boolean));
     let card = NOTES.cards.get(note.id);
-    const shown = mark && (!NOTES.filter || noteColour(note) === NOTES.filter);
+    const shown = anchor && (!NOTES.filter || noteColour(note) === NOTES.filter);
     if (!shown) {
       if (card) notesHide(card);
       return;
     }
     if (!card) card = notesMake(note, rail);
     else if (card.hidden) notesUnhide(card);
-    items.push({ card, y: (mark.getBoundingClientRect().top - sheetTop) / zoom });
+    items.push({ card, y: (anchor.getBoundingClientRect().top - sheetTop) / zoom });
   });
   NOTES.cards.forEach((card, id) => {
     if (!ids.has(id)) notesDrop(card);

@@ -289,7 +289,24 @@ def test_focused_maps_are_whole():
         check(all(f"{country}." in text for country in FOCUSED), "every focused map should reach the PDF with its caption")
 
 
-ENGINE = [test_names_are_its_own, test_focused_maps_are_whole, test_bad_options_are_explained, test_empty_starters_never_print, test_every_block_builds_and_prints]
+def test_us_states_and_counties_draw():
+    blocks = [":::map\nfocus: United States\nlevel: 1\ncaption: States.\n:::", ":::map\nfocus: United States\nlevel: 2\ncaption: Counties.\n:::"]
+    with tempfile.TemporaryDirectory() as folder:
+        essay = Path(folder) / "us.txt"
+        essay.write_text(HEAD + "\n\n".join(blocks) + "\n", encoding="utf-8")
+        pdf = Path(folder) / "us.pdf"
+        done = subprocess.run([sys.executable, str(ROOT / "engine" / "build.py"), str(essay), str(pdf), "--keep-html"], capture_output=True, text=True, encoding="utf-8", timeout=900)
+        check(done.returncode == 0 and pdf.is_file() and "ERROR" not in done.stdout, f"the US maps should build: {done.stdout[-600:]}{done.stderr[-400:]}")
+        page = (Path(folder) / "us.built.html").read_text(encoding="utf-8")
+        check("clipExtent" not in page, "the albers-usa projection has no clipExtent and must not be asked for one")
+        svgs = re.findall(r"<svg viewBox=\"0 0 [\d.]+ [\d.]+\"[^>]*role=\"img\"[\s\S]*?</svg>", page)
+        check(len(svgs) == 2, f"both US maps should be drawn: {len(svgs)} of 2")
+        states, counties = (svg.count("<path") for svg in svgs)
+        check(states >= 50, f"the states map should draw every state, found {states} shapes")
+        check(counties >= 3000, f"the counties map should draw every county, found {counties} shapes")
+
+
+ENGINE = [test_names_are_its_own, test_focused_maps_are_whole, test_us_states_and_counties_draw, test_bad_options_are_explained, test_empty_starters_never_print, test_every_block_builds_and_prints]
 BROWSER = [test_offered_in_insert_and_panels_round_trip]
 
 

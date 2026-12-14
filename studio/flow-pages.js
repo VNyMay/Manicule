@@ -170,6 +170,7 @@ function flowZoomBox() {
   if (!FLOW.zoomer) return;
   const zoom = flowZoom();
   FLOW.zoomer.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
+  FLOW.zoomer.style.setProperty('--doc-zoom', zoom);
   FLOW.zoomBox.style.width = `${FLOW.zoomer.offsetWidth * zoom}px`;
   FLOW.zoomBox.style.height = `${FLOW.zoomer.offsetHeight * zoom}px`;
   if (FLOW.replace) FLOW.replace();

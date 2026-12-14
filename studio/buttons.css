@@ -373,6 +373,31 @@
   background-color: var(--tool-deep);
 }
 
+@media (pointer: coarse) {
+  :root {
+    --hit: calc(44px / var(--ui));
+  }
+
+  :is(.pill, .round, .view-opt, .drop, .colour-swatch, .fdot, .page-add, .page-del, .page-design, .page-tool):not(.busy, .tk-tool)::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc(50% - var(--hit) / 2));
+  }
+
+  :is(.view-opt, .drop, .colour-swatch, .fdot) {
+    position: relative;
+  }
+
+  .round:not(.small) {
+    width: var(--hit);
+    height: var(--hit);
+  }
+
+  .list-row {
+    min-height: var(--hit);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pill,
   .round,

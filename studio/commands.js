@@ -45,6 +45,10 @@ function cmdItems() {
     if (typeof openGallery === 'function') add('Templates', 'Start', () => openGallery(), 'new template gallery subject ia ee tok', 'newFile');
     if (typeof welcomeSheet === 'function') add('I write for', 'Start', () => welcomeSheet(), 'who am i school ib university teaching work templates audience', 'home');
     if (typeof openSample === 'function') add('Sample document', 'Start', () => openSample(), 'example finished demo essay', 'page');
+    if (typeof aiOpen === 'function') {
+      add('Write with AI', 'Start', () => aiOpen(), 'ai chatgpt claude gemini prompt guide assistant', 'chat');
+      add('Paste from AI', 'Start', () => aiOpen(null, 'paste'), 'ai chatgpt claude gemini reply answer import', 'paste');
+    }
     const state = S.startState || {};
     const paths = S.library ? S.library.map((item) => item.path) : state.recent || [];
     paths.slice(0, 200).forEach((path) => {
@@ -63,6 +67,10 @@ function cmdItems() {
     if (typeof openProof === 'function') add('Proof', 'Document', () => openProof(), 'writing record share review manicule eb sealed check code sessions typed pasted', 'checklist');
     add('Previous versions', 'Document', () => openVersions(), 'history restore backup version name named', 'clock');
     add('Make a copy', 'Document', () => makeCopy(), 'duplicate', 'copy');
+    if (typeof aiOpen === 'function') {
+      add('Write with AI', 'Document', () => aiOpen(), 'ai chatgpt claude gemini prompt guide assistant', 'chat');
+      add('Paste from AI', 'Document', () => aiOpen(null, 'paste'), 'ai chatgpt claude gemini reply answer import new', 'paste');
+    }
     add('All documents', 'Document', () => goHome(), 'home back menu', 'home');
     add('New page', 'Document', () => addPageAfter(pageInView()), 'blank page add break', 'newFile');
     add('Outline', 'View', () => toggleOutline(), 'headings navigation contents', 'list');
@@ -254,6 +262,7 @@ function cmdOpen() {
       cmdClose();
     }
   });
+  focusKeep(CMD.root);
   document.body.append(CMD.root);
   cmdFilter();
   CMD.input.focus();

@@ -3,6 +3,8 @@ import json
 import re
 from pathlib import Path
 
+from .util import read_text
+
 STYLES = ("apa", "mla", "harvard", "chicago", "chicago-notes", "ieee")
 NOTE_STYLES = {"chicago-notes"}
 ALIASES = {"chicago-author-date": "chicago", "chicago-notes-bibliography": "chicago-notes", "chicago-nb": "chicago-notes", "notes": "chicago-notes", "footnotes": "chicago-notes", "numeric": "ieee", "cite-them-right": "harvard", "apa7": "apa", "mla9": "mla"}
@@ -678,7 +680,7 @@ def assign_suffixes(cited):
 
 
 def load_sources(path, report, where):
-    text = Path(path).read_text(encoding="utf-8-sig")
+    text = read_text(path)
     suffix = Path(path).suffix.lower()
     if suffix == ".json":
         return load_json(text, report, where)

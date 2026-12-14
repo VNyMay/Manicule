@@ -33,7 +33,7 @@ registerKit({
       bodyTitle: 'Argument',
       hint: 'Claim: the main point\n  Because: a reason\n    Evidence: what shows it\n  But: an objection\n    However: a reply',
       options: [{ key: 'direction', label: 'Direction', type: 'choice', choices: D2_WAY }],
-      template: [':::argument', 'caption: Argument map.', '---', 'Claim: Homework should be limited in primary school', '  Because: It adds stress for young children', '    Evidence: Surveys show most pupils feel anxious about it', '  But: It reinforces what was learned in class', '    However: Studies find little benefit before age 11', ':::'],
+      template: [':::argument', 'caption: Argument map.', '---', 'Claim: Cities should close their centres to cars', '  Because: Cleaner air improves public health', '    Evidence: Pollution fell sharply where centres closed', '  But: Shops depend on drivers who visit', '    However: Footfall rose in most car-free streets', ':::'],
     },
     {
       kind: 'cycle',
@@ -102,14 +102,14 @@ registerKit({
       iconPath: 'M4 20V4M4 20h16M8 4h12v12H8zM14 4v12M8 10h12',
       words: 'quadrant matrix two by two 2x2 grid eisenhower priority effort impact four boxes',
       bodyTitle: 'Quadrants, in reading order',
-      hint: 'Do first: exam tomorrow\nSchedule: exercise\nDelegate: emails\nDrop: scrolling',
+      hint: 'Do first: deadline tomorrow\nSchedule: exercise\nDelegate: emails\nDrop: scrolling',
       options: [
         { key: 'x-axis', label: 'Across', type: 'text', placeholder: 'Urgency' },
         { key: 'x-ends', label: 'Across ends', type: 'text', placeholder: 'Low, High' },
         { key: 'y-axis', label: 'Up', type: 'text', placeholder: 'Importance' },
         { key: 'y-ends', label: 'Up ends', type: 'text', placeholder: 'Low, High' },
       ],
-      template: [':::quadrants', 'caption: Priority matrix.', 'x-axis: Urgency', 'x-ends: Urgent, Not urgent', 'y-axis: Importance', 'y-ends: Not important, Important', '---', 'Do first: Exam tomorrow; Broken boiler', 'Schedule: Exercise; Revision plan', 'Delegate: Most emails; Some calls', 'Drop: Scrolling; Busywork', ':::'],
+      template: [':::quadrants', 'caption: Priority matrix.', 'x-axis: Urgency', 'x-ends: Urgent, Not urgent', 'y-axis: Importance', 'y-ends: Not important, Important', '---', 'Do first: Deadline tomorrow; Broken boiler', 'Schedule: Exercise; Budget plan', 'Delegate: Most emails; Some calls', 'Drop: Scrolling; Busywork', ':::'],
     },
     {
       kind: 'continuum',
@@ -362,7 +362,7 @@ if (typeof HELP !== 'undefined') {
     levels: ['A pyramid, upside-down pyramid or stack of levels.', 'Write one level per line, top first, like Esteem: respect.'],
     concentric: ['Circles inside circles, from the centre outwards.', 'Write the centre first, then each ring, like Family: parents, siblings.'],
     hub: ['A centre with spokes to the things around it.', 'Set the centre, then write one spoke per line.'],
-    quadrants: ['A 2 by 2 matrix with two axes and four titled boxes.', 'Write the four boxes in reading order, like Do first: exam; boiler.'],
+    quadrants: ['A 2 by 2 matrix with two axes and four titled boxes.', 'Write the four boxes in reading order, like Do first: deadline; boiler.'],
     continuum: ['Positions placed along a line between two ends.', 'Name the ends, then write each item with a position from 0 to 100.'],
     ladder: ['Steps that rise like a staircase.', 'Write one step per line, lowest first, like Beginner: learns the basics.'],
     storyarc: ['The arc of a plot, rising to a climax and falling.', 'Write one stage per line, like Climax: the trial verdict.'],
@@ -456,7 +456,7 @@ if (typeof GUIDE !== 'undefined') {
     quadrants: {
       intro: 'Write the four boxes in reading order: top left, top right, bottom left, bottom right. Points after a colon are separated by ;',
       items: [
-        ['Do first: exam; boiler', 'A box title and its points.'],
+        ['Do first: deadline; boiler', 'A box title and its points.'],
         ['Across  /  Up', 'The axis names.'],
         ['Across ends  /  Up ends', 'The words at each end, like Low, High.'],
       ],

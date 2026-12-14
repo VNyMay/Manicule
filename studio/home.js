@@ -1,4 +1,4 @@
-const HOME = { loading: false, timer: 0, count: 0, counting: false, from: null };
+const HOME = { loading: false, timer: 0, paths: null, counting: false, from: null };
 
 const HOME_MODES = {
   think: { label: 'Think', icon: 'tkThink' },
@@ -153,7 +153,33 @@ function homeContinue() {
 }
 
 function homeBlank() {
-  createFrom({ id: '', name: 'Blank' });
+  const hero = document.querySelector('#homeHero.first:not([hidden])');
+  if (!hero || hero.classList.contains('home-going')) {
+    createFrom({ id: '', name: 'Blank' });
+    return;
+  }
+  hero.classList.add('home-going');
+  Promise.resolve(createFrom({ id: '', name: 'Blank' }, hero)).finally(() => homeAfter(() => hero.classList.remove('home-going')));
+}
+
+function homeAfter(done) {
+  let idle = 0;
+  const wait = () => {
+    const root = document.documentElement;
+    const start = document.getElementById('start');
+    if (root.classList.contains('home') || !start || start.hidden) {
+      done();
+      return;
+    }
+    const busy = start.classList.contains('feel-keep') || root.classList.contains('bar-hold') || start.getAnimations({ subtree: true }).some((run) => run.playState === 'running' && run.effect && run.effect.getComputedTiming().iterations !== Infinity);
+    idle = busy ? 0 : idle + 1;
+    if (idle > 20) {
+      done();
+      return;
+    }
+    requestAnimationFrame(wait);
+  };
+  wait();
 }
 
 function homeOpenCard(card, path) {
@@ -163,10 +189,12 @@ function homeOpenCard(card, path) {
   if (list) list.classList.add('busy');
   Promise.resolve(openPath(path))
     .catch(() => toast('Could not open the document', true))
-    .finally(() => {
-      card.classList.remove('opening');
-      if (list) list.classList.remove('busy');
-    });
+    .finally(() =>
+      homeAfter(() => {
+        card.classList.remove('opening');
+        if (list) list.classList.remove('busy');
+      }),
+    );
 }
 
 function homeHero(state, path) {
@@ -268,19 +296,34 @@ function homeTiles() {
   const open = $('#openEssay');
   open.className = 'home-tile more pill quiet';
   open.innerHTML = `${icon('folder', 16)}<span>Open a file</span>`;
-  box.replaceChildren(homeTile({ id: '', name: 'Blank' }), ...picked.map(homeTile), h('div', { class: 'home-links' }, more, open));
+  const ai = h('button', { type: 'button', id: 'aiStart', class: 'home-tile more pill quiet', html: `${icon('sparkle', 16)}<span>Write with AI</span>` });
+  ai.addEventListener('click', () => typeof aiOpen === 'function' && aiOpen(ai));
+  box.replaceChildren(homeTile({ id: '', name: 'Blank' }), ...picked.map(homeTile), h('div', { class: 'home-links' }, more, open, ai));
   [...box.children].forEach((tile, index) => tile.style.setProperty('--i', index));
 }
 
-function homeCount(recent) {
+function homePathKey(path) {
+  return String(path || '').replace(/\//g, '\\').toLowerCase();
+}
+
+function homeCountDraw(recent) {
   const link = $('#homeAll');
-  link.innerHTML = `<span>Show all ${HOME.count || recent.length}</span>${icon('arrow', 16)}`;
+  const shown = new Set(recent.slice(0, 6).map(homePathKey));
+  const paths = recent.length ? [...new Set([...(HOME.paths || []), ...recent].map(homePathKey))] : [];
+  const more = paths.some((path) => !shown.has(path));
+  link.hidden = !more;
+  link.innerHTML = more ? `<span>Show all ${paths.length}</span>${icon('arrow', 16)}` : '';
+  $('#recentBox').hidden = recent.length < 2 && !more;
+}
+
+function homeCount(recent) {
+  homeCountDraw(recent);
   if (HOME.counting) return;
   HOME.counting = true;
   api('/api/library')
     .then((answer) => {
-      HOME.count = (answer.items || []).length;
-      if (link.isConnected) link.innerHTML = `<span>Show all ${HOME.count}</span>${icon('arrow', 16)}`;
+      HOME.paths = (answer.items || []).map((item) => item.path);
+      if ($('#homeAll').isConnected && document.documentElement.classList.contains('home') && !$('#start').classList.contains('home-all') && !S.recentQuery) homeCountDraw((S.startState && S.startState.recent) || recent);
     })
     .catch(() => {})
     .finally(() => {
@@ -297,20 +340,19 @@ function homeRender(state) {
   if (first) homeFirst();
   else homeHero(state, recent[0]);
   const rest = recent.slice(1, 6);
-  $('#recentBox').hidden = first || !rest.length;
-  document.querySelector('#recentBox .recent-title').textContent = 'Recent';
+  document.querySelector('#recentBox .recent-title').textContent = rest.length ? 'Recent' : 'Your documents';
   $('#recent').classList.remove('as-list', 'busy');
   $('#recent').replaceChildren(...rest.map((path, index) => homeCard(state, path, index)));
-  bindTilt($('#recent'), 'button.sheet', [8, 7]);
-  bindTilt($('#homeHero'), '.home-desk', [4, 3]);
+  bindTilt($('#recent'), 'button.sheet', TILT.sheet);
+  bindTilt($('#homeHero'), '.home-desk', TILT.desk);
   const all = $('#homeAll');
-  all.hidden = first;
+  all.hidden = true;
   all.onclick = async () => {
     if (!(await homeLibrary())) return;
     S.showAll = true;
     homeSwap(() => showStart(state));
   };
-  if (!first) homeCount(recent);
+  homeCount(recent);
   homeTiles();
   if (!(typeof GALLERY !== 'undefined' && GALLERY.items))
     homeStarters().then((items) => {
@@ -323,7 +365,8 @@ function homeRender(state) {
     void start.offsetWidth;
     start.classList.add('home-in');
     clearTimeout(HOME.timer);
-    HOME.timer = setTimeout(() => start.classList.remove('home-in'), 1800);
+    const timer = setTimeout(() => motionSettle(() => start.getAnimations({ subtree: true }), () => HOME.timer === timer && start.classList.remove('home-in')), 1800);
+    HOME.timer = timer;
     if (from && !first && from.path === recent[0]) homeFly(from);
   }
 }
@@ -360,7 +403,7 @@ function homeFly(from) {
 
 async function homeCapture() {
   try {
-    if (!S.path || typeof FLOW === 'undefined' || !FLOW.on || !FLOW.editor || !FLOW.marks || document.documentElement.classList.contains('home')) return;
+    if (!S.path || typeof FLOW === 'undefined' || !FLOW.on || !FLOW.editor || !FLOW.marks || FLOW.placing || document.documentElement.classList.contains('home')) return;
     if (document.documentElement.classList.contains('think-mode') || document.documentElement.classList.contains('proof-open') || document.documentElement.classList.contains('shape-open')) return;
     const view = FLOW.editor.view;
     const pos = view.state.selection.from;
@@ -546,6 +589,8 @@ function homeInit() {
   };
   const baseLoad = load;
   load = function (state) {
+    const path = state && state.open ? state.path || state.name : '';
+    if (path && S.library && !S.library.some((item) => item.path === path)) S.library = null;
     const result = baseLoad.apply(this, arguments);
     if (HOME.pointing && state && state.open) homePoint();
     return result;

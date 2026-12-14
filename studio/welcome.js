@@ -46,6 +46,24 @@ function welcomeClose(then) {
   if (then) setTimeout(then, 120);
 }
 
+function welcomePick(card, id) {
+  const back = card.closest('#welcomeSheet');
+  if (!back || back.classList.contains('picked')) return;
+  back.classList.add('picked');
+  back.querySelectorAll('.welcome-choice').forEach((item) => {
+    const on = item === card;
+    item.classList.toggle('on', on);
+    item.setAttribute('aria-checked', String(on));
+    const mark = item.querySelector('.welcome-choice-go');
+    if (mark && !on) mark.remove();
+    if (!on || mark) return;
+    const tick = h('span', { class: 'welcome-choice-go', html: icon('check', 16) });
+    item.append(tick);
+    if (!motionCalm()) tick.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: getComputedStyle(document.documentElement).getPropertyValue('--ease-pop').trim() || 'ease-out' });
+  });
+  setTimeout(() => welcomeClose(() => whoSet(id)), motionCalm() ? 60 : 220);
+}
+
 function welcomeSheet() {
   if (document.getElementById('welcomeSheet')) return;
   const mine = whoAmI();
@@ -57,7 +75,7 @@ function welcomeSheet() {
       h('span', { class: 'welcome-choice-main' }, h('b', { text: item.name }), h('span', { text: item.note })),
       on ? h('span', { class: 'welcome-choice-go', html: icon('check', 16) }) : null,
     );
-    card.addEventListener('click', () => welcomeClose(() => whoSet(item.id)));
+    card.addEventListener('click', () => welcomePick(card, item.id));
     return card;
   });
   const colours = h('button', { type: 'button', class: 'welcome-link pill quiet small', text: 'Choose colours' });
@@ -85,7 +103,7 @@ function welcomeSheet() {
 
 function welcomeAsk() {
   if (!localStorage.getItem('studio.welcomed') || whoAmI() || !document.documentElement.classList.contains('home')) return;
-  if (document.querySelector('.keys-back:not(.leaving), .theme-pick, .tour')) return;
+  if (document.querySelector('.keys-back:not(.leaving), .theme-pick:not(.leaving), .tour:not(.leaving)')) return;
   welcomeSheet();
 }
 

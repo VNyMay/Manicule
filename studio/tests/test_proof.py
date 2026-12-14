@@ -81,6 +81,79 @@ def test_new_document_raises_nothing(app):
     leave_proof(app)
 
 
+def slow_reopen(app, routes, wait):
+    opens = len([event for event in record_lines(app) if event["kind"] == "open"])
+    slow = json.dumps(routes)
+    app.js(f"window.__api = window.__api || api; api = (p, b) => {slow}.includes(p) ? sleep({wait}).then(() => window.__api(p, b)) : window.__api(p, b); 0")
+    app.js(f"openPath({json.dumps(str(app.essay))}); 0")
+    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen') && S.wordsOf !== S.source", 30, "the essay to reopen")
+    return opens, time.time()
+
+
+def session_after(app, opens):
+    items = record_lines(app)
+    at = [index for index, event in enumerate(items) if event["kind"] == "open"]
+    return items[at[opens]:] if len(at) > opens else []
+
+
+def test_slow_first_render_records_the_shown_count(app):
+    app.fresh()
+    app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
+    app.settled()
+    shown = app.js("S.wordsOf === S.source ? S.words : null")
+    opens, began = slow_reopen(app, ["/api/render"], 30000)
+    end = time.time() + 12
+    while time.time() < end and not session_after(app, opens):
+        time.sleep(0.2)
+    took = time.time() - began
+    session = session_after(app, opens)
+    check(session and took < 8 and app.js("S.wordsOf !== S.source"), f"the record must start before a slow first render lands: {took:.1f}s")
+    check(session[0]["words"] == shown, f"a slow first render must not change the count the record starts from: {session[0]['words']} vs {shown}")
+    app.caret_to_paragraph("Newcomen")
+    app.browser.type(" Typed during the slow first render.")
+    time.sleep(0.8)
+    app.browser.go("about:blank")
+    end = time.time() + 10
+    while time.time() < end and not any(event["kind"] == "close" for event in session_after(app, opens)):
+        time.sleep(0.2)
+    session = session_after(app, opens)
+    typed = "".join(op[2] for event in session for op in ((event.get("detail") or {}).get("ops") or []))
+    check([event["kind"] for event in session][-1:] == ["close"], f"leaving during a slow first render must close the session: {[event['kind'] for event in session]}")
+    check("Typed during the slow first render." in typed, f"typing during a slow first render must stay in the record: {session}")
+
+
+def test_leaving_before_the_record_starts_keeps_the_session(app):
+    app.fresh()
+    app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
+    app.settled()
+    opens, began = slow_reopen(app, ["/api/render", "/api/words"], 30000)
+    check(app.js("!PR.started"), "the record should still be waiting for a word count")
+    app.caret_to_paragraph("Newcomen")
+    app.browser.type(" Typed before the record began.")
+    time.sleep(0.8)
+    app.browser.go("about:blank")
+    end = time.time() + 10
+    while time.time() < end and not any(event["kind"] == "close" for event in session_after(app, opens)):
+        time.sleep(0.2)
+    session = session_after(app, opens)
+    kinds = [event["kind"] for event in session]
+    typed = "".join(op[2] for event in session for op in ((event.get("detail") or {}).get("ops") or []))
+    check(kinds[:1] == ["open"] and kinds[-1:] == ["close"], f"leaving before the record starts must still record the session: {kinds}")
+    check("Typed before the record began." in typed, f"typing before the record starts must stay in the record: {session}")
+    check(record.verify(app.essay.with_name(f"{app.essay.stem}.record.jsonl"))["ok"], "the record chain must stay whole")
+
+
+def test_idle_leave_before_the_record_starts_adds_no_guess(app):
+    app.fresh()
+    app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
+    app.settled()
+    opens, began = slow_reopen(app, ["/api/render", "/api/words"], 30000)
+    check(app.js("!PR.started"), "the record should still be waiting for a word count")
+    app.browser.go("about:blank")
+    time.sleep(2.5)
+    check(session_after(app, opens) == [], f"an untouched document left before its count is known must not add a guessed count: {session_after(app, opens)}")
+
+
 def test_stamp_states_are_facts(app):
     app.fresh()
     app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
@@ -122,10 +195,14 @@ def test_rows_and_chart_open_playback_there(app):
     app.js("pbClose(); 0")
     time.sleep(0.6)
     spot = app.js("(() => { const svg = document.querySelector('#proof .pf-plot'); const r = svg.getBoundingClientRect(); return [r.left + r.width * 0.9, r.top + r.height / 2]; })()")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5})
+    app.wait("!document.querySelector('#proof .pf-tip.on')", 5, "the chart tooltip to hide")
+    time.sleep(0.4)
+    app.js("window.__tip = []; (() => { const tip = document.querySelector('#proof .pf-tip'); new MutationObserver(() => { if (tip.classList.contains('on')) window.__tip.push([parseFloat(getComputedStyle(tip).opacity), parseFloat(getComputedStyle(tip).scale), tip.getAnimations().map((a) => a.transitionProperty)]); }).observe(tip, { attributes: true, attributeFilter: ['class'] }); })(); 0")
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0], "y": spot[1]})
-    time.sleep(0.2)
-    grows = app.js("(() => { const tip = document.querySelector('#proof .pf-tip'); tip.classList.remove('on'); getComputedStyle(tip).opacity; tip.classList.add('on'); return tip.getAnimations().length > 0 && !tip.hidden; })()")
-    check(grows, "the chart tooltip must fade and grow in, not appear at once")
+    app.wait("window.__tip.length > 0", 5, "the chart tooltip to show")
+    grows = app.js("window.__tip[0]")
+    check(grows[0] < 1 and grows[1] < 1 and {"opacity", "scale"} <= set(grows[2]), f"the chart tooltip must fade and grow in, not appear at once: {grows}")
     app.browser.click(*spot)
     app.wait("!!PB.root", 10, "Playback from the chart")
     check(app.js("PB.T > PB.axis.start"), "clicking late on the chart should open Playback late in the record")
@@ -238,9 +315,9 @@ def test_timestamp_setting(app):
     app.js("(() => { const panel = document.querySelector('#panel'); [...panel.querySelectorAll('.spill button, .sp-tab, [data-part]')].forEach(() => 0); })()")
     found = app.js(
         "(() => { const row = [...document.querySelectorAll('#panel .row')].find((r) => (r.querySelector('label') || {}).textContent === 'Timestamps'); if (!row) return null;"
-        " return { note: (row.querySelector('.pf-setting-note') || {}).textContent || '', on: (row.querySelector('button.on') || {}).textContent || '' }; })()"
+        " return { note: row.title || row.dataset.tip || '', copy: !!row.querySelector('small, p, .pf-setting-note'), on: (row.querySelector('button.on') || {}).textContent || '' }; })()"
     )
-    check(found and found["on"] == "On" and "public timestamp servers" in found["note"] and "only" in found["note"], f"Settings should have a plain on/off for timestamps with one line saying what leaves: {found}")
+    check(found and found["on"] == "On" and "public timestamp servers" in found["note"] and "only" in found["note"] and not found["copy"], f"Settings should have a plain on/off for timestamps with what leaves in its tooltip, not a sentence: {found}")
     app.js("[...[...document.querySelectorAll('#panel .row')].find((r) => (r.querySelector('label') || {}).textContent === 'Timestamps').querySelectorAll('button')].find((b) => b.textContent === 'Off').click(); 0")
     time.sleep(0.8)
     check(app.js("localStorage.getItem('studio.stamps')") == "off", "turning timestamps off should be remembered")
@@ -258,6 +335,9 @@ def test_record_events_need_the_page(app):
 
 TESTS = [
     test_new_document_raises_nothing,
+    test_slow_first_render_records_the_shown_count,
+    test_leaving_before_the_record_starts_keeps_the_session,
+    test_idle_leave_before_the_record_starts_adds_no_guess,
     test_stamp_states_are_facts,
     test_rows_and_chart_open_playback_there,
     test_playback_keeps_focus_and_rests,

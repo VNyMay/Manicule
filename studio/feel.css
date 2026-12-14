@@ -7,7 +7,8 @@
   overflow: hidden;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(255 255 255 / 0.3), rgb(var(--accent-rgb) / 0.04) 46%, transparent 72%);
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.07), transparent 72%);
+  mix-blend-mode: multiply;
   transition: opacity 140ms var(--ease-out);
   will-change: transform, opacity;
 }
@@ -18,16 +19,16 @@
 }
 
 .feel-light.feel-panel {
-  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(255 255 255 / 0.16), rgb(var(--accent-rgb) / 0.025) 50%, transparent 75%);
+  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.045), transparent 75%);
 }
 
 :root:is([data-theme='dark'], [data-theme='ink']) .feel-light {
-  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.2), rgb(var(--accent-rgb) / 0.06) 45%, transparent 72%);
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.15), rgb(var(--accent-rgb) / 0.045) 45%, transparent 72%);
   mix-blend-mode: screen;
 }
 
 :root:is([data-theme='dark'], [data-theme='ink']) .feel-light.feel-panel {
-  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.1), transparent 70%);
+  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.07), transparent 70%);
 }
 
 .feel-page {
@@ -53,18 +54,15 @@
 }
 
 .feel-spring {
-  animation: feel-spring 460ms var(--ease-out);
+  animation: feel-spring 380ms var(--ease-out);
 }
 
 @keyframes feel-spring {
   0% {
-    scale: 0.965;
+    scale: 0.97;
   }
-  42% {
-    scale: 1.025;
-  }
-  72% {
-    scale: 0.995;
+  45% {
+    scale: 1.012;
   }
   100% {
     scale: 1;
@@ -107,9 +105,9 @@
 
 #think .tk-card.tk-lifted {
   z-index: 50;
-  scale: 1.035;
-  rotate: -0.6deg;
-  translate: 0 -4px;
+  scale: 1.025;
+  rotate: -0.4deg;
+  translate: 0 -3px;
   box-shadow:
     0 0 0 2px var(--accent-fg),
     0 2px 4px rgb(var(--shadow) / 0.1),
@@ -130,26 +128,23 @@
 }
 
 #think .tk-card.tk-drop {
-  animation: tk-drop 520ms var(--ease-out);
+  animation: tk-drop 440ms var(--ease-out);
 }
 
 @keyframes tk-drop {
   0% {
-    scale: 1.035;
-    rotate: -0.6deg;
-    translate: 0 -4px;
+    scale: 1.025;
+    rotate: -0.4deg;
+    translate: 0 -3px;
     box-shadow:
       0 2px 4px rgb(var(--shadow) / 0.1),
       0 14px 24px -8px rgb(var(--shadow) / 0.28),
       0 46px 60px -26px rgb(var(--shadow) / 0.6);
   }
-  45% {
-    scale: 0.992;
-    rotate: 0.15deg;
-    translate: 0 1px;
-  }
-  75% {
-    scale: 1.004;
+  50% {
+    scale: 0.996;
+    rotate: 0.08deg;
+    translate: 0 0.5px;
   }
 }
 
@@ -168,8 +163,8 @@
 @keyframes tk-card-in {
   from {
     opacity: 0;
-    translate: 0 14px;
-    scale: 0.96;
+    translate: 0 var(--rise);
+    scale: 0.97;
   }
 }
 
@@ -182,7 +177,7 @@
 @keyframes tk-item-in {
   from {
     opacity: 0;
-    translate: 12px 0;
+    translate: var(--rise) 0;
   }
 }
 
@@ -225,13 +220,20 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mod
   animation: mode-in 340ms var(--ease-out) backwards;
 }
 
-html.mode-in #think:not(.mode-ghost) .tk-inbox {
-  animation: mode-side-in 380ms var(--ease-out) 40ms backwards;
+html.mode-in #think:not(.mode-ghost) > .tk-inbox {
+  animation:
+    tk-inbox-back 320ms var(--ease-out) backwards,
+    mode-side-in 380ms var(--ease-out) 40ms backwards;
 }
 
-html.mode-in #think:not(.mode-ghost) :is(.tk-rail, .tk-dock),
-html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-floating]:not(.mode-ghost) {
+html.mode-in #think:not(.mode-ghost) :is(.tk-rail, .tk-dock) {
   animation: mode-bar-in 340ms var(--ease-out) 40ms backwards;
+}
+
+html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-floating]:not(.mode-ghost) {
+  animation:
+    fbar-in 360ms var(--ease-out) backwards,
+    mode-bar-in 340ms var(--ease-out) 40ms backwards;
 }
 
 @keyframes mode-ghost-out {
@@ -240,29 +242,51 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
   }
   to {
     opacity: 0;
-    translate: calc(var(--mode-dir, 1) * -36px) 0;
+    translate: calc(var(--mode-dir, 1) * var(--shift) * -0.8) 0;
   }
 }
 
 @keyframes mode-in {
   from {
     opacity: 0;
-    translate: calc(var(--mode-dir, 1) * 44px) 0;
+    translate: calc(var(--mode-dir, 1) * var(--shift)) 0;
   }
 }
 
 @keyframes mode-side-in {
   from {
     opacity: 0;
-    translate: 32px 0;
+    translate: calc(var(--shift) * 0.75) 0;
   }
 }
 
 @keyframes mode-bar-in {
   from {
     opacity: 0;
-    translate: 0 -8px;
-    scale: 0.98;
+    translate: 0 -6px;
+    scale: 0.985;
+  }
+}
+
+html:not(.mode-never) body:not(.mode-never) #fbar.mode-ghost.view-ghost {
+  animation: view-bar-out 180ms var(--ease-in) both !important;
+}
+
+html.view-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > :not([hidden]) {
+  animation: view-in 240ms var(--ease-out) backwards;
+}
+
+@keyframes view-bar-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    translate: 0 calc(var(--rise) * 0.5);
   }
 }
 
@@ -275,7 +299,8 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
   #think .tk-card.tk-drop,
   #think .tk-in,
   #think.tk-enter .tk-wires,
-  html.mode-in * {
+  html.mode-in *,
+  html.view-in * {
     animation: none !important;
   }
 
@@ -309,8 +334,8 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
 }
 
 .flow-doc.flow-ghost.up {
-  scale: 1.025;
-  rotate: -0.5deg;
+  scale: 1.018;
+  rotate: -0.35deg;
   box-shadow:
     0 0 0 1px rgb(12 31 24 / 0.05),
     0 12px 24px -10px rgb(12 31 24 / 0.22),

@@ -35,6 +35,7 @@ const FV = {
 };
 
 const FV_RECENT = 'recent:';
+const FV_PINS = 'studio.files.pins';
 const FV_OUTSIDE = 'Only your Manicule folder can be changed here';
 const FV_PLACE_ICONS = { essays: 'essays', recent: 'clock', desktop: 'desktop', documents: 'documents', downloads: 'downloads' };
 const FV_INSERTS = { image: new Set(FP_GROUPS[0][1].filter((ext) => !['tif', 'tiff', 'ico'].includes(ext))), sheet: new Set(['csv', 'tsv', 'xlsx', 'xlsm']) };
@@ -149,17 +150,18 @@ function fvBuild(origin) {
   ui.search = h('input', { type: 'search', class: 'fp-search', placeholder: 'Search', spellcheck: 'false', 'aria-label': 'Search this folder' });
   ui.search.addEventListener('input', () => {
     FV.term = ui.search.value.trim().toLowerCase();
+    ui.pane.scrollTop = 0;
     fvApply({ flip: true });
   });
   ui.close = h('button', { type: 'button', class: 'round small fp-nav fv-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 17), onclick: () => filesClose() });
   ui.make = h('button', { type: 'button', class: 'round small fp-nav fv-make', title: 'New folder (Ctrl+Shift+N)', 'aria-label': 'New folder', html: FV_NEW_FOLDER, onclick: () => fvNewFolder() });
   ui.bar = h('div', { class: 'fp-bar' }, ui.backBtn, ui.aheadBtn, ui.upBtn, ui.crumbs, ui.make, ui.search, ui.close);
   const filters = [{ value: 'any', label: 'All' }, ...FP_GROUPS.map(([label]) => ({ value: label, label }))];
-  ui.filter = segmented(filters, 'any', (value) => {
+  ui.filter = fpFilterControl(filters, 'any', (value) => {
     FV.filter = value;
+    ui.pane.scrollTop = 0;
     fvApply({ flip: true });
   });
-  ui.filter.classList.add('fp-filter');
   ui.sort = fpSortControl(FV, 'files', () => fvApply({ flip: true }));
   ui.views = segmented(
     [
@@ -191,11 +193,15 @@ function fvBuild(origin) {
   ui.acts = h('div', { class: 'fv-acts' });
   ui.preview = h('aside', { class: 'fp-preview' }, ui.big, ui.pname, ui.pmeta, ui.acts);
   ui.sheet = h('div', { class: 'fp-sheet fv-sheet' }, ui.side, ui.main, ui.preview);
+  fpSqueezeWatch(ui);
   ui.root = h('div', { class: 'fp-back fv-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Files' }, ui.sheet);
   ui.root.addEventListener('mousedown', (event) => {
     if (event.target === ui.root) filesClose();
   });
   ui.root.addEventListener('contextmenu', fvContext);
+  ui.root.addEventListener('dragover', fvDragOver);
+  ui.root.addEventListener('dragleave', (event) => !ui.pane.contains(event.relatedTarget) && ui.pane.classList.remove('fv-target'));
+  ui.root.addEventListener('drop', fvTake);
   ui.pane.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || event.target.closest('.fp-card')) return;
     FV.picked = new Set();
@@ -213,7 +219,7 @@ function fvBuild(origin) {
 
 function fvGrid() {
   const grid = h('div', { class: `fp-grid ${FV.view}`, role: 'listbox', 'aria-label': 'Files', 'aria-multiselectable': 'true', tabindex: '0' });
-  return grid;
+  return fpGlowWatch(grid, () => FV.node && FV.ui.grid === grid && fvGlow(true));
 }
 
 function fvGrow(origin) {
@@ -234,7 +240,7 @@ function fvGrow(origin) {
     const shift = `translate(${((from.left + from.width / 2 - (to.left + to.width / 2)) / k) * 0.08}px, ${((from.top + from.height / 2 - (to.top + to.height / 2)) / k) * 0.08}px) scale(0.985)`;
     sheet.animate([{ clipPath: inset, transform: shift, opacity: 0.35 }, { clipPath: 'inset(0px 0px 0px 0px round 20px)', transform: 'none', opacity: 1 }], { duration: 520, easing: 'cubic-bezier(0.2, 0.9, 0.1, 1)' });
   }
-  parts.forEach((part, index) => part.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay: 120 + index * 50, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' }));
+  parts.forEach((part, index) => part.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 100 + index * 40, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' }));
 }
 
 function filesClose(quick = false) {
@@ -268,6 +274,9 @@ async function fvStart(start) {
     fpFail(FV.ui, () => fvStart(start));
     return;
   }
+  const pc = await fvApi('/api/browse_places');
+  if (token !== FV.seq || !FV.node) return;
+  info.drives = pc.drives || [];
   FV.places = info;
   FV.root = info.root;
   fvSide(info);
@@ -278,17 +287,51 @@ async function fvStart(start) {
   if (FV.node && !FV.listing && !FV.loading) fpFail(FV.ui, () => fvStart(start));
 }
 
-function fvSide(info) {
+function fvPlace(where, name, art, { mine = false, kind = '', title = '' } = {}) {
+  const button = h('button', { type: 'button', class: `list-row fp-place${kind ? ` ${kind}` : ''}`, 'data-loc': where, 'data-mine': mine ? '1' : '', html: `<span class="fp-place-icon">${art}</span><span class="fp-place-name"></span>` });
+  if (title) button.title = title;
+  button.querySelector('.fp-place-name').textContent = name;
+  button.addEventListener('click', () => fvGo(where, { origin: button }));
+  return button;
+}
+
+function fvPins() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FV_PINS) || '[]');
+    return Array.isArray(saved) ? saved.filter((path) => typeof path === 'string' && path) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function fvPinned(path) {
+  return fvPins().some((pin) => fpSame(pin, path));
+}
+
+function fvPin(paths, on = true) {
+  const keep = fvPins().filter((pin) => !paths.some((path) => fpSame(pin, path)));
+  localStorage.setItem(FV_PINS, JSON.stringify(on ? [...keep, ...paths] : keep));
+  if (!FV.node || !FV.places) return;
+  fvSide(FV.places, false);
+  fvSidePaint();
+  if (!on || fvCalm()) return;
+  FV.ui.places.querySelectorAll('.fv-pin').forEach((button) => paths.some((path) => fpSame(path, button.dataset.loc)) && button.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: FV_EASE }));
+}
+
+function fvPinName(path) {
+  const parts = String(path).replace(/[\\/]+$/, '').split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+function fvSide(info, enter = true) {
   const ui = FV.ui;
-  const buttons = (info.places || []).map((item) => {
-    const where = item.id === 'recent' ? FV_RECENT : item.path;
-    const button = h('button', { type: 'button', class: 'list-row fp-place', 'data-loc': where, 'data-mine': item.id === 'essays' ? '1' : '', html: `<span class="fp-place-icon">${item.id === 'recent' ? icon('clock', 17) : fpIcon(FV_PLACE_ICONS[item.id] || 'folder', 17)}</span><span class="fp-place-name"></span>` });
-    button.querySelector('.fp-place-name').textContent = item.name;
-    button.addEventListener('click', () => fvGo(where, { origin: button }));
-    return button;
-  });
-  ui.places.replaceChildren(...buttons, h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
-  if (!fvCalm()) buttons.forEach((button, index) => button.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: 140 + index * 30, easing: FV_EASE, fill: 'backwards' }));
+  const head = (text) => h('div', { class: 'fp-side-head fv-side-head', text });
+  const places = (info.places || []).map((item) => (item.id === 'recent' ? fvPlace(FV_RECENT, item.name, icon('clock', 17)) : fvPlace(item.path, item.name, fpIcon(FV_PLACE_ICONS[item.id] || 'folder', 17), { mine: item.id === 'essays' })));
+  const pins = fvPins().map((path) => fvPlace(path, fvPinName(path), fpIcon('folder', 17), { mine: Boolean(FV.root) && fpInside(path, FV.root), kind: 'fv-pin', title: path }));
+  const drives = (info.drives || []).map((item) => fvPlace(item.path, item.name, fpIcon(FP_ICONS[item.icon] ? item.icon : 'drive', 17), { kind: 'fv-drive', title: item.path }));
+  ui.places.replaceChildren(...places, ...(pins.length ? [head('Pinned'), ...pins] : []), ...(drives.length ? [head('This PC'), ...drives] : []), h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
+  if (!enter || fvCalm()) return;
+  [...places, ...pins, ...drives].forEach((button, index) => button.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, delay: 120 + index * 20, easing: FV_EASE, fill: 'backwards' }));
 }
 
 function fvSidePaint() {
@@ -429,7 +472,7 @@ function fvView(value) {
     const was = before.get(card);
     const now = card.getBoundingClientRect();
     if (!was || !now.width || now.top > bottom) return;
-    card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: FV_EASE });
+    card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: FV_EASE });
   });
 }
 
@@ -454,7 +497,7 @@ function fvWanted(item) {
 function fvApply({ flip = false, stagger = false, moved = null } = {}) {
   const ui = FV.ui;
   const focused = FV.shown[FV.focus];
-  const before = flip && !fvCalm() ? fpSeen(FV) : null;
+  const before = flip ? fpSeen(FV) : null;
   const list = (FV.loc === FV_RECENT ? FV.items : fvSorted(FV.items)).filter(fvWanted);
   FV.shown = list;
   const known = new Map(FV.cards.map((card) => [card.dataset.path, card]));
@@ -518,7 +561,7 @@ function fvCard(item) {
     meta.textContent = 'Online only';
   }
   card.item = item;
-  card.addEventListener('pointerdown', (event) => fvPress(event, card));
+  liftPress(card, (event) => fvPress(event, card), true);
   card.addEventListener('dblclick', (event) => {
     if (event.target.closest('.fv-rename')) return;
     clearTimeout(fvPointerUp.timer);
@@ -597,16 +640,17 @@ function fvGlow(instant) {
     glow.classList.remove('shown');
     return;
   }
-  if (instant || !glow.classList.contains('shown')) glow.classList.add('jump');
+  const fresh = !glow.classList.contains('shown');
+  if (instant || fresh) glow.classList.add('jump');
   glow.style.transform = `translate(${card.offsetLeft}px, ${card.offsetTop}px)`;
   glow.style.width = `${card.offsetWidth}px`;
   glow.style.height = `${card.offsetHeight}px`;
   glow.classList.toggle('picked', FV.picked.has(card.dataset.path));
-  glow.classList.add('shown');
   if (glow.classList.contains('jump')) {
     void glow.offsetWidth;
     glow.classList.remove('jump');
   }
+  glow.classList.add('shown');
 }
 
 function fvChosen() {
@@ -745,7 +789,11 @@ function fvLookOpen(item, card = null) {
   FV.ui.sheet.append(look);
   FV.look = look;
   fpThumb(item, 900).then((made) => FV.look === look && fpPaint(holder, made, true));
-  if (fvCalm() || !look.animate) return;
+  if (!look.animate) return;
+  if (fvCalm()) {
+    look.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    return;
+  }
   const from = (card || FV.cards[FV.focus] || look).getBoundingClientRect();
   const to = look.getBoundingClientRect();
   const scale = Math.max(0.1, from.width / Math.max(1, to.width));
@@ -757,12 +805,12 @@ function fvLookClose(quick = false) {
   const look = FV.look;
   if (!look) return;
   FV.look = null;
-  if (quick || fvCalm() || !look.animate) {
+  if (quick || !look.animate) {
     look.remove();
     return;
   }
   look.classList.add('leaving');
-  look.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.98)' }], { duration: 180, easing: 'ease-in', fill: 'forwards' }).finished.then(() => look.remove(), () => look.remove());
+  look.animate([{ opacity: 1 }, fvCalm() ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.98)' }], { duration: 180, easing: 'ease-in', fill: 'forwards' }).finished.then(() => look.remove(), () => look.remove());
 }
 
 async function fvSettleEssay() {
@@ -839,7 +887,10 @@ async function fvReload({ focus = '', moved = null, flip = true } = {}) {
   fvCrumbs(answer);
   fvApply({ flip, moved });
   const index = focus ? FV.shown.findIndex((item) => fpSame(item.path, focus)) : -1;
-  if (index >= 0) fvFocus(index, { select: true, scroll: true });
+  if (index < 0) return;
+  const keep = FV.picked.has(FV.shown[index].path);
+  if (keep) FV.anchor = index;
+  fvFocus(index, { select: !keep, scroll: true });
 }
 
 async function fvNewFolder() {
@@ -920,14 +971,13 @@ function fvRename(card) {
 async function fvTrash(items) {
   if (!items.length || !fvGuard(items)) return;
   const cards = FV.cards.filter((card) => items.some((item) => item.path === card.dataset.path));
+  const at = Math.max(0, Math.min(...items.map((item) => FV.shown.indexOf(item)).filter((index) => index >= 0)));
   if (S.path && items.some((item) => fpSame(item.path, S.path) || fpInside(S.path, item.path))) {
     fvNote('Close this document before deleting it');
     return;
   }
-  cards.forEach((card) => {
-    if (!fvCalm()) card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.86)' }], { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
-  });
-  await new Promise((done) => setTimeout(done, fvCalm() ? 0 : 200));
+  cards.forEach((card) => card.animate(fvCalm() ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.86)' }], { duration: fvCalm() ? 160 : 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }));
+  await new Promise((done) => setTimeout(done, fvCalm() ? 140 : 200));
   const answer = await fvApi('/api/files_trash', { paths: items.map((item) => item.path) });
   if (answer.error) {
     cards.forEach((card) => card.getAnimations().forEach((anim) => anim.cancel()));
@@ -937,6 +987,7 @@ async function fvTrash(items) {
   FV.picked = new Set();
   FV.focus = -1;
   await fvReload();
+  if (FV.node && FV.shown.length) fvFocus(Math.min(at, FV.shown.length - 1), { select: true, scroll: true });
   cards.filter((card) => card.isConnected).forEach((card) => card.getAnimations().forEach((anim) => anim.cancel()));
   await fvSynced();
   const tokens = answer.undo || [];
@@ -1054,6 +1105,7 @@ function fvPress(event, card) {
   const slow = wasPicked && FV.picked.size === 1 && !event.ctrlKey && !event.shiftKey && event.target.closest('.fp-name') && performance.now() - (card.pickedAt || 0) > 600;
   if (!wasPicked) card.pickedAt = performance.now();
   FV.press = { x: event.clientX, y: event.clientY, card, item, index, single: wasPicked && !event.ctrlKey && !event.metaKey && !event.shiftKey, slow, id: event.pointerId };
+  return true;
 }
 
 function fvPointerMove(event) {
@@ -1122,6 +1174,7 @@ function fvDropTarget(event) {
   if (crumb) return { el: crumb, path: crumb.dataset.path, mine: crumb.dataset.mine === '1', spring: !crumb.classList.contains('here') };
   const place = under.closest('.fp-place[data-loc]');
   if (place && place.dataset.loc !== FV_RECENT) return { el: place, path: place.dataset.loc, mine: place.dataset.mine === '1', spring: true };
+  if (under.closest('.fp-side') && drag.items.every((item) => item.dir)) return { el: FV.ui.side, path: '', mine: true, spring: false, pin: true };
   if (under.closest('.fp-pane') && FV.loc !== FV_RECENT) return { el: FV.ui.pane, path: FV.loc, mine: fvHereMine(), spring: false };
   return null;
 }
@@ -1131,7 +1184,7 @@ function fvDragMove(event) {
   if (!drag) return;
   const x = event.clientX - drag.dx;
   const y = event.clientY - drag.dy;
-  const tilt = Math.max(-6, Math.min(6, (event.clientX - (drag.lastX || event.clientX)) * 0.6));
+  const tilt = Math.max(-3, Math.min(3, (event.clientX - (drag.lastX || event.clientX)) * 0.3));
   drag.lastX = event.clientX;
   drag.ghost.style.transform = `translate(${x}px, ${y}px) rotate(${tilt.toFixed(2)}deg)`;
   const target = fvDropTarget(event);
@@ -1191,6 +1244,14 @@ async function fvDrop(event) {
     ghost.animate([{ transform: ghost.style.transform, opacity: 1 }, { transform: `${ghost.style.transform.replace(/rotate\([^)]*\)/, '')} translate(${dx}px, ${dy}px) scale(${shrink})`, opacity: shrink < 1 ? 0 : 0.4 }], { duration: shrink < 1 ? 300 : 340, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' }).finished.then(() => ghost.remove(), () => ghost.remove());
     setTimeout(then, shrink < 1 ? 180 : 300);
   };
+  if (target && target.pin) {
+    fvDragEnd();
+    fvPin(drag.items.map((item) => item.path));
+    const pins = [...FV.ui.places.querySelectorAll('.fv-pin')];
+    const spot = (pins[pins.length - 1] || target.el).getBoundingClientRect();
+    fly({ x: spot.left + spot.width / 2, y: spot.top + spot.height / 2 }, 0.25, () => {});
+    return;
+  }
   if (!target || !target.mine || inside) {
     fvDragEnd();
     if (target && !target.mine) fvNote(FV_OUTSIDE);
@@ -1202,7 +1263,7 @@ async function fvDrop(event) {
   const box = target.el.getBoundingClientRect();
   const point = target.el === FV.ui.pane ? { x: event.clientX, y: event.clientY } : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
   fvDragEnd();
-  if (!fvCalm() && target.el !== FV.ui.pane) target.el.animate([{ transform: 'none' }, { transform: 'scale(1.06)' }, { transform: 'none' }], { duration: 360, delay: 160, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)' });
+  if (!fvCalm() && target.el !== FV.ui.pane) target.el.animate([{ transform: 'none' }, { transform: 'scale(1.03)' }, { transform: 'none' }], { duration: 260, delay: 160, easing: FV_EASE });
   const leaving = drag.cards.filter((card) => card.isConnected);
   fly(point, 0.25, () => {});
   leaving.forEach((card) => {
@@ -1219,8 +1280,58 @@ async function fvDrop(event) {
   leaving.filter((card) => card.isConnected).forEach((card) => card.getAnimations().forEach((anim) => anim.cancel()));
 }
 
+function fvOutsideFiles(event) {
+  return Boolean(event.dataTransfer) && [...event.dataTransfer.types].includes('Files');
+}
+
+function fvDragOver(event) {
+  if (!fvOutsideFiles(event)) return;
+  event.preventDefault();
+  const ok = Boolean(event.target.closest && event.target.closest('.fp-pane, .fp-empty')) && fvHereMine() && FV.loc !== FV_RECENT;
+  event.dataTransfer.dropEffect = ok ? 'copy' : 'none';
+  FV.ui.pane.classList.toggle('fv-target', ok);
+}
+
+async function fvTake(event) {
+  if (!fvOutsideFiles(event)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const ui = FV.ui;
+  const ok = ui.pane.classList.contains('fv-target');
+  ui.pane.classList.remove('fv-target');
+  if (!ok) {
+    fvNote(FV_OUTSIDE);
+    return;
+  }
+  const where = FV.loc;
+  const made = [];
+  let problem = '';
+  for (const file of [...event.dataTransfer.files]) {
+    const data = await new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result).split(',')[1] || '');
+      reader.onerror = () => done(null);
+      reader.readAsDataURL(file);
+    });
+    const answer = data === null ? { error: 'Folders cannot be brought in this way' } : await fvApi('/api/files_take', { parent: where, name: file.name, data });
+    if (answer.made) made.push(answer.made);
+    else problem = fvErr(answer);
+  }
+  if (made.length && FV.node && fpSame(FV.loc, where)) {
+    FV.picked = new Set(made);
+    await fvReload({ focus: made[made.length - 1] });
+    await fvSynced();
+  }
+  if (problem) fvNote(problem);
+}
+
 function fvContext(event) {
   if (event.target.closest('input')) return;
+  const pin = event.target.closest('.fv-pin');
+  if (pin) {
+    ctxOpen(event, [{ label: 'Open', run: () => fvGo(pin.dataset.loc, { origin: pin }) }, { label: 'Unpin', run: () => fvPin([pin.dataset.loc], false) }]);
+    return;
+  }
   const card = event.target.closest('.fp-card');
   let items = [];
   if (card && FV.ui.grid.contains(card)) {
@@ -1246,6 +1357,7 @@ function fvContext(event) {
     if (items.every(fvMine)) menu.push({ label: 'Cut', run: () => fvClipboard('cut') });
     menu.push({ label: 'Copy', run: () => fvClipboard('copy') });
     if (one && one.dir && fvMine(one) && FV.clip) menu.push({ label: 'Paste into', run: () => fvPaste(one.path) });
+    if (items.every((item) => item.dir)) menu.push(items.every((item) => fvPinned(item.path)) ? { label: 'Unpin', run: () => fvPin(items.map((item) => item.path), false) } : { label: 'Pin to sidebar', run: () => fvPin(items.map((item) => item.path)) });
     if (one) menu.push({ label: 'Show in folder', run: () => api('/api/reveal', { path: one.path }) });
     if (items.every(fvMine)) menu.push({ label: 'Delete', danger: true, run: () => fvTrash(items) });
   } else {
@@ -1465,6 +1577,7 @@ window.addEventListener('resize', () => {
 });
 
 function filesInit() {
+  holdOn('.fv-back .fp-pane, .fv-back .fp-empty');
   filesButton();
   filesCommand();
 }

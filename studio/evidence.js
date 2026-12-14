@@ -617,6 +617,11 @@ function evInit() {
       evSoon();
     }
   };
+  if (S.path && !document.documentElement.classList.contains('home')) {
+    EV.essay = S.path;
+    evBind();
+    evSoon();
+  }
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', evInit);

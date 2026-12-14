@@ -244,7 +244,7 @@ function flowMenu(anchor, items) {
     const text = h('span', { class: 'frow-main', text: item.label });
     if (item.style) text.style.cssText = item.style;
     row.append(text);
-    if (item.hint) row.append(h('span', { class: 'frow-hint', text: item.hint }));
+    if (item.hint) row.append(h('span', { class: 'frow-hint', text: keyLabel(item.hint) }));
     let current = item;
     if (item.key) rows[item.key] = { row, set: (next) => { current = next; } };
     row.addEventListener('mousedown', (event) => {
@@ -268,6 +268,17 @@ function flowMenu(anchor, items) {
   flowPlacePop(menu, anchor);
 }
 
+function flowFloor(gap = 6) {
+  let floor = window.innerHeight - Math.max(8, gap);
+  ['statusbar', 'statusPill', 'dock'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el || el.hidden || !el.getClientRects().length) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.height && rect.top > window.innerHeight / 2) floor = Math.min(floor, rect.top - gap);
+  });
+  return floor;
+}
+
 function flowPlacePop(node, anchor) {
   if (typeof shellToggled === 'function' && shellToggled(anchor)) {
     FLOW.closedFrom = null;
@@ -282,7 +293,7 @@ function flowPlacePop(node, anchor) {
   const width = box.width;
   const bar = document.getElementById('fbar');
   const ceiling = bar && !bar.hidden && !(anchor instanceof Node && bar.contains(anchor)) ? bar.getBoundingClientRect().bottom + 6 : 8;
-  const floor = document.getElementById('statusbar') && getComputedStyle(document.getElementById('statusbar')).display !== 'none' ? document.getElementById('statusbar').getBoundingClientRect().top - 6 : window.innerHeight - 8;
+  const floor = flowFloor();
   const roomBelow = floor - rect.bottom - 6;
   const roomAbove = rect.top - 6 - ceiling;
   let height = box.height;
@@ -302,12 +313,23 @@ function flowPlacePop(node, anchor) {
   node.classList.toggle('up', up);
   FLOW.pop = node;
   FLOW.popAnchor = anchor;
+  FLOW.popFollow = anchor.caret || (anchor instanceof Node && FLOW.root && FLOW.root.contains(anchor)) ? { node, anchor, up, height, zoom } : null;
   anchor.classList && anchor.classList.add('popped');
   popState(anchor, true);
   reveal(node);
   if (typeof menuMotion === 'function') menuMotion(node);
   menuGrow(node, anchor, MENU_ROWS, !node.classList.contains('fpalette'));
   setTimeout(() => document.addEventListener('mousedown', flowPopOutside, true), 0);
+}
+
+function flowPopFollow() {
+  const follow = FLOW.popFollow;
+  if (!follow || FLOW.pop !== follow.node) return;
+  const rect = follow.anchor.getBoundingClientRect();
+  const bar = document.getElementById('fbar');
+  const ceiling = bar && !bar.hidden && bar.getClientRects().length ? bar.getBoundingClientRect().bottom + 6 : 8;
+  const top = Math.min(flowFloor() - follow.height, Math.max(ceiling, follow.up ? rect.top - 6 - follow.height : rect.bottom + 6));
+  follow.node.style.top = `${top / follow.zoom}px`;
 }
 
 function flowPopOutside(event) {
@@ -317,6 +339,7 @@ function flowPopOutside(event) {
 function flowPopClose() {
   const save = FLOW.popSave;
   FLOW.popSave = null;
+  FLOW.popFollow = null;
   if (typeof CSS !== 'undefined' && CSS.highlights) CSS.highlights.delete('flow-pick');
   document.removeEventListener('mousedown', flowPopOutside, true);
   if (FLOW.popAnchor && FLOW.popAnchor.classList) FLOW.popAnchor.classList.remove('popped');
@@ -440,9 +463,14 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
 }
 
 function flowCaretAnchor() {
-  const { view, state } = FLOW.editor;
-  const at = view.coordsAtPos(state.selection.from);
-  const ghost = { getBoundingClientRect: () => ({ left: at.left, right: at.right, top: at.top, bottom: at.bottom }) };
+  const pos = FLOW.editor.state.selection.from;
+  const ghost = {
+    caret: true,
+    getBoundingClientRect: () => {
+      const at = FLOW.editor.view.coordsAtPos(Math.min(pos, FLOW.editor.state.doc.content.size));
+      return { left: at.left, right: at.right, top: at.top, bottom: at.bottom };
+    },
+  };
   return ghost;
 }
 
@@ -535,7 +563,7 @@ function flowPickList(anchor, items, { empty, onPick, onRemove = null, extra = n
     shown = items.filter((item) => !term || `${item.label} ${item.hint || ''}`.toLowerCase().includes(term)).slice(0, 60);
     index = Math.min(index, Math.max(0, shown.length - 1));
     list.replaceChildren(...shown.map((item, i) => {
-      const row = h('button', { type: 'button', class: `frow${i === index ? ' on' : ''}` }, h('span', { class: 'frow-main', text: item.label }), h('span', { class: 'frow-hint', text: item.hint || '' }));
+      const row = h('button', { type: 'button', class: `frow${i === index ? ' on' : ''}` }, h('span', { class: 'frow-main', text: item.label }), h('span', { class: 'frow-hint', text: keyLabel(item.hint || '') }));
       row.addEventListener('mousedown', (event) => {
         event.preventDefault();
         flowPopClose();

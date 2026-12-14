@@ -25,14 +25,43 @@
   background: var(--panel);
 }
 
+.tab-row:active:not(:has(button:active)) {
+  background: color-mix(in srgb, var(--panel), var(--text) 7%);
+}
+
 .tab-row.now {
   background: rgb(var(--accent-rgb) / 0.14);
   color: var(--deep);
   font-weight: 600;
 }
 
+.tab-row.now:active:not(:has(button:active)) {
+  background: rgb(var(--accent-rgb) / 0.2);
+}
+
+.tab-row.arrive {
+  animation: tab-arrive var(--slow) var(--ease);
+}
+
+.tab-row.leave {
+  animation: tab-leave var(--slow) var(--ease);
+}
+
+@keyframes tab-arrive {
+  from {
+    background-color: var(--panel);
+  }
+}
+
+@keyframes tab-leave {
+  from {
+    background-color: rgb(var(--accent-rgb) / 0.14);
+  }
+}
+
 .tab-row {
-  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
 }
 
 .tab-twist {
@@ -47,15 +76,44 @@
   background: none;
   color: var(--muted);
   cursor: pointer;
-  transition: transform 160ms ease;
+  transition: transform var(--mid) var(--ease), background-color var(--fast) ease, color var(--fast) ease, scale var(--fast) var(--ease);
 }
 
 .tab-twist.none {
   visibility: hidden;
 }
 
+.tab-twist:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+.tab-twist:active {
+  scale: 0.9;
+}
+
 .tab-twist.closed {
   transform: rotate(-90deg);
+}
+
+.tab-twist.turn-shut {
+  animation: tab-shut var(--mid) var(--ease);
+}
+
+.tab-twist.turn-open {
+  animation: tab-open var(--mid) var(--ease);
+}
+
+@keyframes tab-shut {
+  from {
+    transform: none;
+  }
+}
+
+@keyframes tab-open {
+  from {
+    transform: rotate(-90deg);
+  }
 }
 
 .tab-icon {
@@ -223,4 +281,20 @@ html.flow-mode #outline {
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-twist,
+  .tab-twist.turn-shut,
+  .tab-twist.turn-open {
+    animation: none;
+    transition-property: background-color, color;
+  }
+
+  .tab-emo,
+  .tab-emo:hover,
+  .tab-emo:active {
+    translate: none;
+    scale: none;
+  }
 }

@@ -34,7 +34,7 @@
 }
 
 .pg-arrow svg {
-  transition: transform 300ms cubic-bezier(0.3, 0.7, 0.2, 1.5);
+  transition: transform 300ms var(--ease-pop);
 }
 
 .pg-near-l .pg-arrow.prev,
@@ -45,10 +45,6 @@
   scale: 1;
   translate: 0 0;
   pointer-events: auto;
-}
-
-.pg-arrow.round:focus-visible {
-  --b-line: var(--green);
 }
 
 .pg-arrow.round:not(:disabled):hover {
@@ -101,18 +97,31 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pg-arrow,
+  .pg-arrow.round,
+  .pg-arrow.round.prev,
+  .pg-arrow.round.next,
   .pg-arrow svg {
     transition: opacity 160ms ease;
     translate: 0 0;
     scale: 1;
+  }
+
+  .pg-near-l .pg-arrow.round.prev:disabled,
+  .pg-near-r .pg-arrow.round.next:disabled,
+  .pg-arrow.round:disabled:hover {
+    scale: 1;
+  }
+
+  .pg-arrow.prev:not(:disabled):hover svg,
+  .pg-arrow.next:not(:disabled):hover svg {
+    transform: none;
   }
 }
 
 .page-nav {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--status-h, 0px) + 18px);
+  bottom: calc(var(--status-h, 0px) + 18px + var(--kb, 0px) / var(--ui));
   z-index: 18;
   display: flex;
   align-items: center;
@@ -150,12 +159,9 @@ html:is(.flow-mode, .home, .shape-open, .proof-open, .think-mode) .page-nav {
   rotate: 180deg;
 }
 
-.pg-step.round:focus-visible {
-  --b-line: var(--green);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .page-nav {
+  .page-nav,
+  .page-nav.on {
     translate: -50% 0;
     scale: 1;
     transition: opacity 160ms ease;

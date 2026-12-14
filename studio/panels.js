@@ -129,6 +129,13 @@ function moreSection(body, model, kind, shown) {
   body.append(holder);
 }
 
+function moreFlat(holder) {
+  const head = holder.querySelector(':scope > .more-head');
+  const content = holder.querySelector(':scope > .more-body');
+  if (head) head.remove();
+  if (content) content.hidden = false;
+}
+
 function imagePanel(model, body, range) {
   body.append(
     section('Image', fileChooser({

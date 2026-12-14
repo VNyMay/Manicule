@@ -489,7 +489,7 @@ function proofPaint() {
   );
   const main = h('main', { class: 'pf-main' }, proofAlarm(data), sheet);
   PROOF.root.replaceChildren(main, proofShare(data));
-  PROOF.root.querySelectorAll('.pf-in, .pf-row, .pf-fact').forEach((row, index) => row.style.setProperty('--i', index));
+  ['.pf-in', '.pf-row', '.pf-fact'].forEach((kind) => PROOF.root.querySelectorAll(kind).forEach((row, index) => row.style.setProperty('--i', index)));
   proofDrawChart();
 }
 
@@ -506,6 +506,7 @@ async function proofLoad() {
 
 function proofKeys(event) {
   if (!PROOF.root) return;
+  if (typeof HIST !== 'undefined' && HIST.root) return;
   if (typeof CMD !== 'undefined' && CMD.open) return;
   if (typeof FP !== 'undefined' && FP.node) return;
   if (pbKeys(event) || event.key !== 'Escape') return;
@@ -610,7 +611,8 @@ function proofStampsSetting(file) {
       on ? 'on' : 'off',
       (value) => localStorage.setItem('studio.stamps', value),
     ),
-    h('small', { class: 'pf-setting-note', text: 'Sends only a fingerprint of the record to public timestamp servers' }),
   );
-  file.append(typeof settingRow === 'function' ? settingRow('Timestamps', field, true) : h('div', { class: 'row' }, h('label', { text: 'Timestamps' }), field, h('span')));
+  const row = typeof settingRow === 'function' ? settingRow('Timestamps', field, true) : h('div', { class: 'row' }, h('label', { text: 'Timestamps' }), field, h('span'));
+  row.title = 'Sends only a fingerprint of the record to public timestamp servers';
+  file.append(row);
 }

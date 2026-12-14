@@ -159,7 +159,7 @@ function pagerKey(event) {
   return null;
 }
 
-const PAGE_NAV = { box: null, target: null, timer: 0, settle: 0, frame: 0, hover: false, turns: 0 };
+const PAGE_NAV = { box: null, target: null, timer: 0, settle: 0, frame: 0, hover: false, near: false, turns: 0 };
 
 function pageNavPages() {
   const box = document.getElementById('pages');
@@ -202,16 +202,18 @@ function pageNavBox() {
     PAGE_NAV.hover = false;
     pageNavLater();
   });
+  box.addEventListener('focusin', () => clearTimeout(PAGE_NAV.timer));
+  box.addEventListener('focusout', () => pageNavLater());
   document.body.append(box);
   PAGE_NAV.box = box;
   return box;
 }
 
-function pageNavLater() {
+function pageNavLater(wait = 1600) {
   clearTimeout(PAGE_NAV.timer);
   PAGE_NAV.timer = setTimeout(() => {
-    if (!PAGE_NAV.hover && PAGE_NAV.box) PAGE_NAV.box.classList.remove('on');
-  }, 1600);
+    if (!PAGE_NAV.hover && PAGE_NAV.box && !PAGE_NAV.box.contains(document.activeElement)) PAGE_NAV.box.classList.remove('on');
+  }, wait);
 }
 
 function pageNavShow(at) {
@@ -287,15 +289,52 @@ function pageNavInit() {
     { passive: true },
   );
   scroll.addEventListener('scrollend', () => {
+    const stepped = PAGE_NAV.target !== null;
     clearTimeout(PAGE_NAV.settle);
     PAGE_NAV.target = null;
+    if (stepped) return;
+    requestAnimationFrame(() => {
+      if (PAGE_NAV.box && PAGE_NAV.box.classList.contains('on') && !PAGE_NAV.hover && !PAGE_NAV.near) pageNavLater(420);
+    });
+  });
+  scroll.addEventListener('pointerleave', () => {
+    PAGE_NAV.near = false;
   });
   scroll.addEventListener('pointermove', (event) => {
     const box = scroll.getBoundingClientRect();
-    if (event.clientY > box.bottom - 110 && Math.abs(event.clientX - (box.left + box.width / 2)) < 220) pageNavShow();
+    PAGE_NAV.near = event.clientY > box.bottom - 110 && Math.abs(event.clientX - (box.left + box.width / 2)) < 220;
+    if (PAGE_NAV.near) pageNavShow();
   });
   pagerSwipe(scroll, pageNavStep, null, () => pageNavLive() && !S.edit && scroll.scrollWidth <= scroll.clientWidth + 1);
   document.addEventListener('keydown', pageNavKeys);
 }
 
+const PAGE_VIEW = { mode: null, name: null };
+
+function pageViewArrive(surface) {
+  if (!surface || surface.hidden || !surface.animate) return [];
+  const calm = pagerCalm();
+  const view = surface.parentElement.getBoundingClientRect();
+  const inks = [...surface.querySelectorAll(surface.id === 'pages' ? '.page > img' : '.flow-host .ProseMirror > *, .flow-front img, .pg-band')].filter((el) => {
+    const box = el.getBoundingClientRect();
+    return box.bottom > view.top && box.top < view.bottom && box.width;
+  });
+  return inks.map((el) => el.animate([{ opacity: calm ? 0.6 : 0.3 }, { opacity: 1 }], { duration: calm ? 180 : 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
+}
+
+function pageViewWatch() {
+  const root = document.documentElement;
+  PAGE_VIEW.mode = root.classList.contains('flow-mode');
+  new MutationObserver(() => {
+    const mode = root.classList.contains('flow-mode');
+    if (mode === PAGE_VIEW.mode) return;
+    const name = typeof S !== 'undefined' ? S.name || '' : '';
+    const swap = Boolean(name) && name === PAGE_VIEW.name && !root.classList.contains('home');
+    PAGE_VIEW.mode = mode;
+    PAGE_VIEW.name = name;
+    if (swap) pageViewArrive(document.getElementById(mode ? 'flow' : 'pages'));
+  }).observe(root, { attributes: true, attributeFilter: ['class'] });
+}
+
 pageNavInit();
+pageViewWatch();

@@ -800,7 +800,7 @@ html.kbd .nf-range:has(input:focus-visible) .nf-thumb::before {
     background-color 180ms ease,
     border-color 180ms ease,
     box-shadow 220ms var(--ease),
-    scale 140ms var(--ease);
+    scale var(--fast) var(--ease);
 }
 
 .check-box.nf-box svg {
@@ -832,10 +832,11 @@ input:checked + .check-box.nf-box path {
   box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / 0.1);
 }
 
-.check-tick:active .nf-box,
+.check-tick:active .check-box.nf-box,
 .nf-check:active .nf-box,
 label:active > .nf-check .nf-box {
-  scale: 0.86;
+  transform: none;
+  scale: 0.88;
 }
 
 .check-box.nf-box.pop {
@@ -844,7 +845,7 @@ label:active > .nf-check .nf-box {
 
 @keyframes nf-pop {
   0% {
-    scale: 0.82;
+    scale: var(--pop-from, 0.88);
   }
   55% {
     scale: 1.12;
@@ -1030,6 +1031,18 @@ textarea.nf-rich::selection {
 
 .nf-i {
   color: color-mix(in srgb, var(--text) 72%, var(--green));
+}
+
+.field :where(input[type='text'], input[type='search'], input[type='url'], input[type='email'], input:not([type])),
+.numbox {
+  transition:
+    border-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease);
+}
+
+.drop:not(:disabled):active {
+  scale: 0.985;
+  transition-duration: 70ms;
 }
 
 @media (prefers-reduced-motion: reduce) {

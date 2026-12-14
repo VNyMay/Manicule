@@ -73,12 +73,13 @@ body { width: 1280px; font-family: var(--slide-font); color: var(--ink); -webkit
 .s-light .statement { margin-bottom: calc(var(--k) * 28px); font-size: calc(var(--k) * var(--hk, 1) * 40px); line-height: 1.32; }
 .s-light.solo .statement { font-size: calc(var(--k) * var(--hk, 1) * 46px); }
 .s-light.bled .grid { right: calc(46% + 72px); }
-.bleed { position: absolute; right: 0; top: 0; bottom: 0; width: 46%; }
+.bleed { position: absolute; right: 0; top: 0; bottom: 0; width: 46%; isolation: isolate; }
 .bleed img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.bleed .fade { position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0%, var(--fadeedge) 20%, transparent 44%); }
-.bleed .vsrc { position: absolute; left: 120px; right: 84px; bottom: 70px; margin: 0; text-align: right; color: rgba(255, 255, 255, 0.85); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+.bleed .fade { position: absolute; z-index: 1; inset: 0; background: linear-gradient(90deg, var(--bg) 0%, var(--fadeedge) 20%, transparent 44%); }
+.bleed::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 190px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.5)); }
+.bleed .vsrc { position: absolute; z-index: 1; left: 120px; right: 84px; bottom: 70px; margin: 0; text-align: right; color: rgba(255, 255, 255, 0.88); }
 .light .bleed .fade { display: none; }
-.s-light.bled .foot .pg { color: rgba(255, 255, 255, 0.92); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+.s-light.bled .foot .pg { color: rgba(255, 255, 255, 0.94); }
 .s-light.bled .foot .ft { max-width: calc(54% - 150px); }
 
 .s-sources .col { position: absolute; left: 84px; right: 84px; top: 76px; bottom: 104px; }

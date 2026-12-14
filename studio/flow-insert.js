@@ -52,7 +52,9 @@ function flowSlashCheck() {
   const turns = insertTurnItems(rest);
   const look = term.trim();
   const lead = (name, picked) => picked.map((item) => ({ ...item, group: name, family: name, from: item }));
-  const list = look ? [...insertFind([...turns, ...items], look), ...insertSymbolHits(look)] : [...lead('Starred', insertStarred(items)), ...lead('Recent', insertRecent(items)), ...turns, ...items];
+  const basic = (item) => (item.turn || INSERT_TURNS.some((turn) => turn[2] === item.icon)) && item.label.replace(/^Turn into /, '').toLowerCase().split(/[\s-]+/).some((word) => word.startsWith(look.toLowerCase()));
+  const found = look ? insertFind([...turns, ...items], look) : [];
+  const list = look ? [...found.filter(basic), ...found.filter((item) => !basic(item)), ...insertSymbolHits(look)] : [...lead('Starred', insertStarred(items)), ...lead('Recent', insertRecent(items)), ...turns, ...items];
   if (!list.length && /\s/.test(term)) return flowSlashClose();
   if (!FLOW.slash) FLOW.slash = flowSlashOpen('');
   Object.assign(FLOW.slash, { from, to: sel.from, list, term });
@@ -152,7 +154,31 @@ function flowSlashOpen(mode) {
     flowSlashMark(slash, false);
   });
   box.addEventListener('mouseleave', () => FLOW.slash === slash && flowSlashMark(slash, false));
+  const watch = () => {
+    if (FLOW.slash !== slash || !FLOW.editor) return;
+    if (slash.at) {
+      const at = FLOW.editor.view.coordsAtPos(Math.min(slash.from, FLOW.editor.state.doc.content.size));
+      if (flowSlashGone(at)) return flowSlashClose();
+      if (Math.abs(at.top - slash.at.top) > 0.5 || Math.abs(at.left - slash.at.left) > 0.5) flowSlashDraw();
+    }
+    requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
   return slash;
+}
+
+function flowSlashCeiling() {
+  const bar = document.getElementById('fbar');
+  const rect = bar && !bar.hidden && bar.getClientRects().length ? bar.getBoundingClientRect() : null;
+  return rect && rect.height && rect.top < window.innerHeight / 2 ? rect.bottom + 6 : 12;
+}
+
+function flowSlashGone(at) {
+  const scroll = document.getElementById('scroll');
+  const view = scroll && scroll.getClientRects().length ? scroll.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  const top = Math.max(view.top, flowSlashCeiling() - 6);
+  const bottom = Math.min(view.bottom, flowFloor(0));
+  return at.bottom <= top || at.top >= bottom;
 }
 
 function flowSlashMark(slash, reveal = true) {
@@ -201,28 +227,32 @@ function flowSlashDraw() {
     slash.chunk = requestAnimationFrame(more);
   }
   const at = FLOW.editor.view.coordsAtPos(slash.from);
+  slash.at = at;
   const zoom = parseFloat(getComputedStyle(box).zoom) || 1;
   box.style.maxHeight = '';
   const natural = box.getBoundingClientRect();
-  const bar = document.getElementById('fbar');
-  const ceiling = bar && !bar.hidden && bar.getClientRects().length ? bar.getBoundingClientRect().bottom + 6 : 12;
+  const ceiling = flowSlashCeiling();
   const below = at.bottom + 6;
-  const roomBelow = window.innerHeight - 12 - below;
+  const roomBelow = flowFloor() - below;
   const roomAbove = at.top - 6 - ceiling;
-  if (slash.up === undefined) slash.up = natural.height > roomBelow && roomAbove > roomBelow;
-  const up = slash.up;
+  let up = slash.up;
+  if (up === undefined) up = natural.height > roomBelow && roomAbove > roomBelow;
+  else if (up && natural.height > roomAbove && roomBelow > roomAbove) up = false;
+  else if (!up && natural.height > roomBelow && roomAbove > roomBelow) up = true;
+  const flipped = slash.up !== undefined && up !== slash.up;
+  slash.up = up;
   const room = Math.max(120, up ? roomAbove : roomBelow);
   if (natural.height > room) box.style.maxHeight = `${room / zoom}px`;
   const size = box.getBoundingClientRect();
   const left = Math.max(8, Math.min(window.innerWidth - size.width - 8, at.left));
-  const top = up ? at.top - 6 - size.height : below;
-  if (!slash.placed) {
+  if (!slash.placed || flipped) {
     slash.placed = true;
     box.classList.toggle('up', up);
     box.style.transformOrigin = `${(at.left - left) / zoom + 10}px ${up ? '100%' : '0'}`;
   }
   box.style.left = `${left / zoom}px`;
-  box.style.top = `${Math.max(8, top) / zoom}px`;
+  box.style.top = up ? 'auto' : `${Math.max(ceiling, below) / zoom}px`;
+  box.style.bottom = up ? `${(window.innerHeight - at.top + 6) / zoom}px` : '';
   flowSlashMark(slash);
 }
 
@@ -239,7 +269,7 @@ function flowSlashFill(slash, upto) {
     }
     const hint = slash.mode === 'at' ? template.hint || template.group || '' : template.hint || '';
     const mark = template.glyph ? h('span', { class: 'frow-icon glyph', text: insertSymbolShow(template.glyph) }) : h('span', { class: 'frow-icon', html: icon(template.icon || 'box', 16) });
-    const row = h('button', { type: 'button', class: 'frow', tabindex: '-1', role: 'option', 'data-i': i }, mark, h('span', { class: 'frow-main', text: template.label }), h('span', { class: 'frow-hint', text: hint }));
+    const row = h('button', { type: 'button', class: 'frow', tabindex: '-1', role: 'option', 'data-i': i }, mark, h('span', { class: 'frow-main', text: template.label }), h('span', { class: 'frow-hint', text: keyLabel(hint) }));
     row.addEventListener('mousedown', (event) => {
       event.preventDefault();
       flowSlashRun(i);
@@ -313,8 +343,20 @@ function flowSlashRun(i) {
 
 function flowSlashClose() {
   if (!FLOW.slash) return;
-  conceal(FLOW.slash.box, true);
+  const slash = FLOW.slash;
+  conceal(slash.box, true);
   FLOW.slash = null;
+  flowSlashTidy(slash);
+}
+
+function flowSlashTidy(slash) {
+  const editor = FLOW.editor;
+  if (!slash.plus || slash.mode === 'at' || !editor || editor.isDestroyed) return;
+  const { doc } = editor.state;
+  if (slash.from < 1 || slash.from + 1 > doc.content.size) return;
+  const $at = doc.resolve(slash.from);
+  if (!$at.parent.isTextblock || $at.parent.textContent !== '/' || doc.textBetween(slash.from, slash.from + 1) !== '/') return;
+  editor.view.dispatch(editor.state.tr.delete(slash.from, slash.from + 1));
 }
 
 function flowSlashKey(event) {
@@ -431,7 +473,8 @@ function flowFindOpen(replace) {
       const state = FLOW_FIND_KEY.getState(FLOW.editor.state);
       const match = state.matches[state.index];
       if (!match) return;
-      FLOW.editor.view.dispatch(FLOW.editor.state.tr.insertText(flowCaseLike(FLOW.editor.state.doc.textBetween(match.from, match.to, ' '), swap.value), match.from, match.to));
+      const word = flowCaseLike(FLOW.editor.state.doc.textBetween(match.from, match.to, ' '), swap.value);
+      FLOW.editor.view.dispatch(FLOW.editor.state.tr.insertText(word, match.from, match.to).setMeta(FLOW_FIND_KEY, { from: match.from + word.length }));
       flowFindCount();
       flowFindReveal();
     });
@@ -555,6 +598,10 @@ function flowFindReveal() {
 function flowFindClose() {
   if (!FLOW.find) return;
   conceal(FLOW.find.box);
-  FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, { term: '' }).setMeta('addToHistory', false));
-  FLOW.editor.commands.focus();
+  const state = FLOW_FIND_KEY.getState(FLOW.editor.state);
+  const match = state.term && FLOW.find.box.contains(document.activeElement) ? state.matches[state.index] : null;
+  let tr = FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, { term: '' }).setMeta('addToHistory', false);
+  if (match) tr = tr.setSelection(TT.TextSelection.create(tr.doc, match.from, match.to));
+  FLOW.editor.view.dispatch(tr);
+  FLOW.editor.commands.focus(null, { scrollIntoView: !match });
 }

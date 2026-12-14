@@ -57,7 +57,7 @@ const TOUR_STEPS = [
       page.classList.add('tour-tools');
       TOUR.page = page;
       const scroll = $('#scroll');
-      glideScroll(scroll, scroll.scrollTop + page.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 120);
+      glideScroll(scroll, scroll.scrollTop + scrollUnits(scroll, page.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 120));
     },
     hide: () => TOUR.page && TOUR.page.classList.remove('tour-tools'),
     points: [() => TOUR.page && TOUR.page.querySelector('.page-dup'), () => TOUR.page && TOUR.page.querySelector('.page-move'), () => TOUR.page && TOUR.page.querySelector('.page-add')],
@@ -71,6 +71,11 @@ const TOUR_STEPS = [
   },
   { title: 'Get your PDF', text: 'It saves itself. Export when ready.', points: [() => $('#export')] },
 ];
+
+function scrollUnits(scroll, px) {
+  const seen = scroll.getBoundingClientRect().height;
+  return seen && scroll.clientHeight ? (px * scroll.clientHeight) / seen : px;
+}
 
 function tourEdit() {
   const range = S.ranges.find((item) => item.kind === 'para') || S.ranges.find((item) => TEXT_KINDS.has(item.kind));
@@ -96,7 +101,7 @@ function demoMarquee() {
   if (!first) return;
   const page = first.closest('.page');
   const scroll = $('#scroll');
-  glideScroll(scroll, scroll.scrollTop + first.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 160);
+  glideScroll(scroll, scroll.scrollTop + scrollUnits(scroll, first.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 160));
   const hits = [...page.querySelectorAll('.hit[data-id]')].slice(0, 3);
   if (!hits.length) return;
   const rects = hits.map((hit) => hit.getBoundingClientRect());
@@ -127,6 +132,7 @@ function arrowPath(a, b, side, style) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const length = Math.hypot(dx, dy) || 1;
+  if (length < 90) style = { ...style, loops: [], curl: false, wiggle: null, bend: style.bend * 0.6 };
   const nx = (-dy / length) * side;
   const ny = (dx / length) * side;
   const bend = Math.max(-120, Math.min(120, length * style.bend));
@@ -181,7 +187,71 @@ function arrowPath(a, b, side, style) {
   let head = `M ${wing(0.48)} L ${tip} L ${wing(-0.48)}`;
   if (style.head === 'barb') head = `M ${wing(0.62, 17)} Q ${wing(0.25, 8)} ${tip} M ${tip} L ${wing(-0.4, 11)}`;
   if (style.head === 'fill') head = `M ${wing(0.42, 16)} L ${tip} L ${wing(-0.42, 16)} Q ${wing(0, 10)} ${wing(0.42, 16)} Z`;
-  return { line: `M ${points.join(' L ')}`, head, fill: style.head === 'fill', dash: Boolean(style.dash) };
+  return { line: `M ${points.join(' L ')}`, head, fill: style.head === 'fill', dash: Boolean(style.dash), points };
+}
+
+function tourMerge(holes, width = window.innerWidth, height = window.innerHeight) {
+  const list = holes.map((r) => ({ ...r }));
+  const big = (r) => r.width * r.height > width * height * 0.18;
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const a = list[i];
+      const b = list[j];
+      const small = Math.min(a.width * a.height, b.width * b.height);
+      const large = Math.max(a.width * a.height, b.width * b.height);
+      if (big(a) || big(b) || large > small * 4) continue;
+      const wide = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+      const tall = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+      if (wide <= 0 || tall <= 0 || wide * tall < small * 0.4) continue;
+      const left = Math.min(a.left, b.left);
+      const top = Math.min(a.top, b.top);
+      list[i] = { left, top, width: Math.max(a.left + a.width, b.left + b.width) - left, height: Math.max(a.top + a.height, b.top + b.height) - top };
+      list.splice(j, 1);
+      j = i;
+    }
+  }
+  return list;
+}
+
+function tourControls(holes, note) {
+  const within = (r, box) => r.left >= box.left - 2 && r.top >= box.top - 2 && r.right <= box.left + box.width + 2 && r.bottom <= box.top + box.height + 2;
+  return [...document.querySelectorAll('button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="radio"], [role="menuitem"]')]
+    .filter((item) => !item.closest('.tour, [hidden], [inert]'))
+    .map((item) => item.getBoundingClientRect())
+    .filter((r) => r.width > 2 && r.height > 2 && r.width * r.height < 60000 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth)
+    .filter((r) => !holes.some((hole) => within(r, hole)) && !within(r, note));
+}
+
+function tourCrosses(points, blocks) {
+  const hit = new Set();
+  for (let i = 0; i < points.length; i += 2) {
+    const [x, y] = points[i].split(' ').map(Number);
+    blocks.forEach((r, index) => {
+      if (x > r.left - 3 && x < r.right + 3 && y > r.top - 3 && y < r.bottom + 3) hit.add(index);
+    });
+  }
+  return hit.size;
+}
+
+function tourArrow(start, end, side, style, blocks) {
+  const plain = { ...style, loops: [], curl: false, wiggle: null };
+  const tries = [
+    [style, side],
+    [style, -side],
+    [plain, side],
+    [plain, -side],
+    [{ ...plain, bend: plain.bend * 0.35 }, side],
+    [{ ...plain, bend: 0.5 }, side],
+    [{ ...plain, bend: 0.5 }, -side],
+  ];
+  let best = null;
+  for (const [shape, turn] of tries) {
+    const path = arrowPath(start, end, turn, shape);
+    const hits = tourCrosses(path.points, blocks);
+    if (!best || hits < best.hits) best = { ...path, hits };
+    if (!hits) break;
+  }
+  return best;
 }
 
 function rectOf(item) {
@@ -192,12 +262,14 @@ function rectOf(item) {
   return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
 }
 
-function placeNote(union, noteWidth, noteHeight, width, height) {
+function placeNote(union, noteWidth, noteHeight, width, height, avoid = [], spare = []) {
   const pad = 24;
-  const gap = 110;
+  const gap = Math.round(Math.min(110, Math.max(56, Math.min(width, height) * 0.12)));
   const shift = Math.min(200, width * 0.14);
   const fits = (left, top) => left >= pad && top >= pad && left + noteWidth <= width - pad && top + noteHeight <= height - pad;
-  const clear = (left, top) => left + noteWidth < union.left - 20 || left > union.right + 20 || top + noteHeight < union.top - 20 || top > union.bottom + 20;
+  const covers = (left, top) => avoid.reduce((sum, r) => sum + Math.max(0, Math.min(left + noteWidth, r.left + r.width) - Math.max(left, r.left)) * Math.max(0, Math.min(top + noteHeight, r.top + r.height) - Math.max(top, r.top)), 0);
+  const spares = (left, top) => spare.reduce((sum, r) => sum + Math.max(0, Math.min(left + noteWidth, r.left + r.width + 8) - Math.max(left, r.left - 8)) * Math.max(0, Math.min(top + noteHeight, r.top + r.height + 8) - Math.max(top, r.top - 8)), 0);
+  const clear = (left, top) => (left + noteWidth < union.left - 20 || left > union.right + 20 || top + noteHeight < union.top - 20 || top > union.bottom + 20) && !covers(left, top) && !spares(left, top);
   const centre = (union.left + union.right) / 2;
   const lean = centre > width / 2 ? -shift : shift;
   const options = [
@@ -210,8 +282,16 @@ function placeNote(union, noteWidth, noteHeight, width, height) {
   ];
   const good = options.find(([left, top]) => fits(left, top) && clear(left, top));
   if (good) return good;
-  const [left, top] = options[0];
-  return [Math.max(pad, Math.min(width - noteWidth - pad, left)), Math.max(pad, Math.min(height - noteHeight - pad, top))];
+  const near = (union.top + union.bottom) / 2 - noteHeight / 2;
+  const across = centre - noteWidth / 2;
+  [...avoid, ...spare].forEach((r) => options.push([r.left + r.width + 12, near], [r.left - noteWidth - 12, near], [across, r.top + r.height + 12], [across, r.top - noteHeight - 12]));
+  const edge = 12;
+  const pinned = options.map(([left, top]) => [Math.max(edge, Math.min(width - noteWidth - edge, left)), Math.max(edge, Math.min(height - noteHeight - edge, top))]);
+  const hides = (left, top) => Math.max(0, Math.min(left + noteWidth, union.right + 20) - Math.max(left, union.left - 20)) * Math.max(0, Math.min(top + noteHeight, union.bottom + 20) - Math.max(top, union.top - 20));
+  const far = (left, top) => Math.hypot(Math.max(0, union.left - left - noteWidth, left - union.right), Math.max(0, union.top - top - noteHeight, top - union.bottom));
+  const cost = ([left, top]) => hides(left, top) * 4 + spares(left, top) * 4 + covers(left, top) * 0.3 + far(left, top) * 100;
+  const open = pinned.filter(([left, top]) => !hides(left, top) && !spares(left, top));
+  return (open.length ? open : pinned).reduce((best, spot) => (cost(spot) < cost(best) ? spot : best));
 }
 
 function anchor(from, rect, outward) {
@@ -236,29 +316,53 @@ function tourShape(root) {
   return { holes, note: box && { left: box.left, top: box.top } };
 }
 
+function tourFade(root) {
+  if (!root) return;
+  const shape = tourShape(root);
+  if (shape && (!TOUR.was || shape.note)) TOUR.was = shape;
+  const calm = motionCalm();
+  [...root.querySelectorAll('.tour-note')]
+    .filter((node) => !node.classList.contains('tour-old'))
+    .forEach((node) => {
+      node.inert = true;
+      node.classList.add('tour-old');
+      node.fading = performance.now();
+    });
+  root.querySelectorAll('.tour-arrow:not(.tour-old) .tour-line').forEach((line) => line.animate([{ opacity: 1 }, { opacity: 0 }], { duration: calm ? 1 : 140, easing: 'ease', fill: 'forwards' }));
+}
+
 function tourMorph(svg, note, was) {
   if (!was || motionCalm()) return false;
-  const easing = 'cubic-bezier(0.16, 1, 0.3, 1)';
+  const easing = getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'cubic-bezier(0.22, 1, 0.36, 1)';
   const holes = [...svg.querySelectorAll('mask rect[fill="#000"]')];
   const rings = [...svg.querySelectorAll('.tour-ring')];
   const full = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-  rings.forEach((ring, index) => {
+  const moves = rings.map((ring, index) => {
     const from = was.holes[index] || was.holes[was.holes.length - 1];
     const start = from ? { x: from[0], y: from[1], width: from[2], height: from[3] } : { x: full.width / 2, y: full.height / 2, width: 0, height: 0 };
     const end = { x: Number(ring.getAttribute('x')), y: Number(ring.getAttribute('y')), width: Number(ring.getAttribute('width')), height: Number(ring.getAttribute('height')) };
-    const frames = [Object.fromEntries(Object.entries(start).map(([key, value]) => [key, `${value}px`])), Object.fromEntries(Object.entries(end).map(([key, value]) => [key, `${value}px`]))];
-    [ring, holes[index]].filter(Boolean).forEach((rect) => rect.animate(frames, { duration: 460, easing }));
+    return { ring, hole: holes[index], start, end };
   });
-  if (note && was.note) {
-    const box = note.getBoundingClientRect();
-    note.animate([{ transform: `translate(${was.note.left - box.left}px, ${was.note.top - box.top}px)` }, { transform: 'none' }], { duration: 460, easing });
-  }
+  const box = note && was.note ? note.getBoundingClientRect() : null;
+  const travel = Math.max(0, ...moves.map(({ start, end }) => Math.hypot(end.x + end.width / 2 - start.x - start.width / 2, end.y + end.height / 2 - start.y - start.height / 2)), box ? Math.hypot(was.note.left - box.left, was.note.top - box.top) : 0);
+  const duration = Math.round(Math.min(440, 300 + travel * 0.12));
+  moves.forEach(({ ring, hole, start, end }) => {
+    const frames = [Object.fromEntries(Object.entries(start).map(([key, value]) => [key, `${value}px`])), Object.fromEntries(Object.entries(end).map(([key, value]) => [key, `${value}px`]))];
+    [ring, hole].filter(Boolean).forEach((rect) => rect.animate(frames, { duration, easing }));
+  });
+  if (box) note.animate([{ transform: `translate(${was.note.left - box.left}px, ${was.note.top - box.top}px)`, opacity: 0 }, { opacity: 1, offset: 0.4 }, { transform: 'none', opacity: 1 }], { duration, easing });
   return true;
 }
 
 function tourSwap(root, ...nodes) {
-  const was = tourShape(root);
+  const was = TOUR.was || tourShape(root);
+  TOUR.was = null;
   [...root.children].forEach((old) => {
+    if (old.fading) {
+      const left = 260 - (performance.now() - old.fading);
+      old.fading = 0;
+      setTimeout(() => old.remove(), Math.max(0, left));
+    }
     if (old.classList.contains('tour-old')) return;
     old.inert = true;
     if (was && old.classList.contains('tour-arrow')) {
@@ -274,33 +378,78 @@ function tourSwap(root, ...nodes) {
   return was;
 }
 
+const TOUR_MOVES = ['transform', 'translate', 'scale', 'rotate', 'top', 'left', 'right', 'bottom', 'width', 'height', 'inset', 'margin'];
+
+function tourMoves(run) {
+  const effect = run.effect;
+  if (run.playState !== 'running' || !effect || !(effect.target instanceof Element) || effect.pseudoElement) return false;
+  if (effect.getComputedTiming().iterations === Infinity) return false;
+  const keys = typeof run.transitionProperty === 'string' ? [run.transitionProperty] : effect.getKeyframes().flatMap((frame) => Object.keys(frame));
+  return keys.some((key) => TOUR_MOVES.some((name) => key.toLowerCase().startsWith(name)));
+}
+
 async function paintTour(fresh = true) {
   const step = TOUR_STEPS[TOUR.index];
   const root = TOUR.root;
   if (!root) return;
   [...root.children].forEach((old) => (old.inert = true));
+  if (fresh) tourFade(root);
   if (step.centre) return paintCentre(step);
   if (fresh && step.show) step.show();
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const measure = () => step.points.map((get) => rectOf(get())).filter(Boolean);
-  let rects = measure();
-  for (let tries = 0; tries < 24; tries += 1) {
-    await wait(tries ? 70 : 260);
-    if (!TOUR.root || TOUR_STEPS[TOUR.index] !== step) return;
-    const next = measure();
-    const same = next.length === rects.length && next.every((r, i) => Math.abs(r.top - rects[i].top) < 0.5 && Math.abs(r.left - rects[i].left) < 0.5);
-    rects = next;
-    if (same && tries) break;
+  const scroller = $('#scroll');
+  const moving = () => {
+    const items = step.points.map((get) => get()).filter((item) => item instanceof Element);
+    return items.length > 0 && document.getAnimations().some((run) => tourMoves(run) && items.some((item) => run.effect.target.contains(item)));
+  };
+  const settle = async () => {
+    let rects = measure();
+    let at = scroller ? scroller.scrollTop : 0;
+    let still = 0;
+    for (let tries = 0; tries < 56; tries += 1) {
+      await wait(tries ? 45 : step.show ? 180 : 110);
+      if (!TOUR.root || TOUR_STEPS[TOUR.index] !== step) return null;
+      const next = measure();
+      const now = scroller ? scroller.scrollTop : 0;
+      const same = Math.abs(now - at) < 0.5 && next.length === rects.length && next.every((r, i) => Math.abs(r.top - rects[i].top) < 0.5 && Math.abs(r.left - rects[i].left) < 0.5);
+      rects = next;
+      at = now;
+      still = same && !moving() ? still + 1 : 0;
+      if (still >= 2 && (rects.length || tries > 8)) break;
+    }
+    return rects;
+  };
+  let rects = await settle();
+  if (!rects) return;
+  for (const behavior of motionCalm() ? ['instant'] : ['smooth', 'instant']) {
+    const away = fresh && step.points.map((get) => get()).find((item) => item && typeof item.scrollIntoView === 'function' && item.getClientRects().length && !rectOf(item));
+    if (!away) break;
+    if (scroller) cancelAnimationFrame(scroller.glideFrame);
+    away.scrollIntoView({ block: 'center', behavior });
+    rects = await settle();
+    if (!rects) return;
   }
   if (!rects.length) return nextTour();
   const width = window.innerWidth;
   const height = window.innerHeight;
-  const holes = rects.map((r) => ({ left: r.left - 8, top: r.top - 8, width: r.width + 16, height: Math.min(r.height, height * 0.6) + 16 }));
+  const seen = rects.filter((r) => r.width >= 2 && r.height >= 2);
+  const holes = tourMerge(
+    (seen.length ? seen : rects).map((r) => {
+      const left = Math.max(6, r.left - 8);
+      const top = Math.max(6, r.top - 8);
+      return { left, top, width: Math.min(width - 6, r.right + 8) - left, height: Math.min(height - 6, r.bottom + 8) - top };
+    }),
+    width,
+    height,
+  );
+  const big = (r) => r.width * r.height > width * height * 0.18;
+  const aim = holes.some((r) => !big(r)) ? holes.filter((r) => !big(r)) : holes;
   const union = {
-    left: Math.min(...holes.map((r) => r.left)),
-    top: Math.min(...holes.map((r) => r.top)),
-    right: Math.max(...holes.map((r) => r.left + r.width)),
-    bottom: Math.max(...holes.map((r) => r.top + r.height)),
+    left: Math.min(...aim.map((r) => r.left)),
+    top: Math.min(...aim.map((r) => r.top)),
+    right: Math.max(...aim.map((r) => r.left + r.width)),
+    bottom: Math.max(...aim.map((r) => r.top + r.height)),
   };
   const note = tourNote(step);
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -309,24 +458,35 @@ async function paintTour(fresh = true) {
   svg.setAttribute('height', height);
   const cut = holes.map((r) => `<rect x="${r.left}" y="${r.top}" width="${r.width}" height="${r.height}" rx="14" fill="#000"/>`).join('');
   const ring = holes.map((r) => `<rect class="tour-ring" x="${r.left}" y="${r.top}" width="${r.width}" height="${r.height}" rx="14"/>`).join('');
-  svg.innerHTML = `<defs><mask id="tourMask"><rect width="100%" height="100%" fill="#fff"/>${cut}</mask></defs><rect class="tour-dim" width="100%" height="100%" mask="url(#tourMask)"/>${ring}`;
+  TOUR.masks = (TOUR.masks || 0) + 1;
+  svg.innerHTML = `<defs><mask id="tourMask${TOUR.masks}"><rect width="100%" height="100%" fill="#fff"/>${cut}</mask></defs><rect class="tour-dim" width="100%" height="100%" mask="url(#tourMask${TOUR.masks})"/>${ring}`;
   const was = tourSwap(root, svg, note);
   const noteWidth = note.offsetWidth;
   const noteHeight = note.offsetHeight;
-  const [left, top] = placeNote(union, noteWidth, noteHeight, width, height);
+  const about = (step.avoid || []).map((get) => rectOf(get())).filter(Boolean);
+  const [left, top] = placeNote(union, noteWidth, noteHeight, width, height, holes.filter((r) => !aim.includes(r)), about);
   note.style.left = `${left}px`;
   note.style.top = `${top}px`;
   const noteBox = { left, top, right: left + noteWidth, bottom: top + noteHeight, width: noteWidth, height: noteHeight };
   const noteCentre = { x: left + noteWidth / 2, y: top + noteHeight / 2 };
-  holes.forEach((hole, index) => {
+  const blocks = tourControls(aim, noteBox);
+  aim.forEach((hole, index) => {
     const rect = { left: hole.left, top: hole.top, right: hole.left + hole.width, bottom: hole.top + hole.height, width: hole.width, height: hole.height };
-    const end = anchor(noteCentre, rect, 8);
-    const start = anchor(end, noteBox, 10);
-    const spread = (index - (holes.length - 1) / 2) * noteWidth * 0.32;
-    if (Math.abs(start.y - noteBox.top) < 12 || Math.abs(start.y - noteBox.bottom) < 12) start.x = Math.max(noteBox.left + 20, Math.min(noteBox.right - 20, noteCentre.x + spread));
+    const mid = { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+    const ends = [anchor(noteCentre, rect, 8), { x: mid.x, y: rect.bottom + 8 }, { x: mid.x, y: rect.top - 8 }, { x: rect.left - 8, y: mid.y }, { x: rect.right + 8, y: mid.y }].filter((spot) => spot.y > 30 && spot.y < height - 10 && spot.x > 10 && spot.x < width - 10);
+    const spread = (index - (aim.length - 1) / 2) * noteWidth * 0.32;
     const style = ARROW_STYLES[(TOUR.index * 2 + index) % ARROW_STYLES.length];
-    const side = (start.x < end.x) === (start.y < end.y) ? 1 : -1;
-    const path = arrowPath(start, end, index % 2 ? -side : side, style);
+    let path = null;
+    ends.some((end) => {
+      const start = anchor(end, noteBox, 10);
+      if (Math.abs(start.y - noteBox.top) < 12 || Math.abs(start.y - noteBox.bottom) < 12) start.x = Math.max(noteBox.left + 20, Math.min(noteBox.right - 20, noteCentre.x + spread));
+      if (Math.hypot(end.x - start.x, end.y - start.y) < 28) return false;
+      const side = (start.x < end.x) === (start.y < end.y) ? 1 : -1;
+      const next = tourArrow(start, end, index % 2 ? -side : side, style, blocks);
+      if (!path || next.hits < path.hits) path = next;
+      return !next.hits;
+    });
+    if (!path) return;
     const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     group.setAttribute('class', `tour-line${path.dash ? ' dash' : ''}`);
     const head = `<path class="${path.fill ? 'filled' : ''}" d="${path.head}"/>`;
@@ -343,7 +503,7 @@ function tourNote(step, extra) {
     { class: `tour-note${extra ? ` ${extra}` : ''}`, style: `rotate:${TOUR.index % 2 ? 1.4 : -1.6}deg` },
     extra ? h('img', { class: 'tour-logo', src: 'brand-mark.png', alt: '' }) : null,
     h('div', { class: 'tour-title', text: step.title }),
-    h('div', { class: 'tour-text', text: step.text }),
+    h('div', { class: 'tour-text', text: keyLabel(step.text) }),
     h(
       'div',
       { class: 'tour-foot' },
@@ -381,11 +541,46 @@ function nextTour() {
 function endTour() {
   leaveStep();
   localStorage.setItem('studio.toured', '1');
-  if (TOUR.root) conceal(TOUR.root, true);
+  const back = TOUR.back;
+  TOUR.back = null;
+  if (TOUR.root) {
+    conceal(TOUR.root, true);
+    const mode = tourMode();
+    if (!tourLeaving(mode)) queueMicrotask(() => !tourLeaving(mode) && tourReturn(back));
+  }
   TOUR.root = null;
+  TOUR.was = null;
   clearTimeout(TOUR.resizing);
+  clearTimeout(TOUR.later);
   window.removeEventListener('resize', tourResize);
   document.removeEventListener('keydown', tourKeys, true);
+}
+
+function tourMode() {
+  return typeof FLOW !== 'undefined' && Boolean(FLOW.on);
+}
+
+function tourLeaving(mode) {
+  const root = document.documentElement;
+  if (root.classList.contains('home') || root.classList.contains('bar-out') || !S.name) return true;
+  if (typeof MODE !== 'undefined' && MODE.leaving) return true;
+  return tourMode() !== mode || (mode && !root.classList.contains('flow-mode'));
+}
+
+function tourSpot() {
+  if (typeof FLOW === 'undefined' || !FLOW.on || !FLOW.editor) return null;
+  const { from, to } = FLOW.editor.state.selection;
+  const scroll = $('#scroll');
+  return { from, to, doc: FLOW.editor.state.doc, top: scroll ? scroll.scrollTop : 0 };
+}
+
+function tourReturn(back) {
+  if (typeof FLOW === 'undefined' || !FLOW.on || !FLOW.editor || document.documentElement.classList.contains('home')) return;
+  const chain = FLOW.editor.chain();
+  if (back && back.doc === FLOW.editor.state.doc) chain.setTextSelection({ from: back.from, to: back.to });
+  chain.focus(null, { scrollIntoView: false }).run();
+  const scroll = $('#scroll');
+  if (back && scroll && Math.abs(scroll.scrollTop - back.top) > 2) glideScroll(scroll, back.top);
 }
 
 function tourResize() {
@@ -397,8 +592,10 @@ function tourKeys(event) {
   if (!TOUR.root) return;
   event.preventDefault();
   event.stopPropagation();
-  if (event.key === 'Escape') endTour();
-  else if (event.key === 'ArrowRight' || event.key === 'Enter') nextTour();
+  const button = event.target && event.target.closest ? event.target.closest('.tour-note:not(.tour-old) button') : null;
+  if (button && (event.key === 'Enter' || event.key === ' ')) button.click();
+  else if (event.key === 'Escape') endTour();
+  else if (event.key === 'ArrowRight' || event.key === 'Enter' || event.key === ' ') nextTour();
   else if (event.key === 'ArrowLeft' && TOUR.index > 0) {
     leaveStep();
     TOUR.index -= 1;
@@ -406,8 +603,32 @@ function tourKeys(event) {
   }
 }
 
+function tourReady() {
+  if (typeof FLOW !== 'undefined' && FLOW.on) return Boolean(FLOW.editor);
+  return S.pages.length > 0;
+}
+
+function tourCovered() {
+  return document.documentElement.classList.contains('home') || Boolean(document.querySelector('.keys-back:not(.leaving), .cmd-back:not(.leaving), .help-view:not(.leaving), .fp-back:not(.leaving), .theme-pick, #gallery:not([hidden]), #history:not([hidden]), [aria-modal="true"]:not([hidden]):not(.leaving), dialog[open]'));
+}
+
+function tourLater() {
+  clearTimeout(TOUR.later);
+  if (localStorage.getItem('studio.toured') || document.documentElement.classList.contains('home')) return;
+  TOUR.later = setTimeout(() => startTour(), 900);
+}
+
+window.addEventListener('flow-placed', () => {
+  if (localStorage.getItem('studio.toured') || TOUR.root) return;
+  clearTimeout(TOUR.later);
+  TOUR.later = setTimeout(() => startTour(), 700);
+});
+
 function startTour(again = false) {
-  if (TOUR.root || TOUR.picker || (!again && localStorage.getItem('studio.toured')) || !S.pages.length) return;
+  if (TOUR.root || TOUR.picker || (!again && localStorage.getItem('studio.toured')) || !tourReady()) return;
+  if (!again && tourCovered()) return tourLater();
+  clearTimeout(TOUR.later);
+  TOUR.back = tourSpot();
   TOUR.index = 0;
   TOUR.root = h('div', { class: 'tour' });
   TOUR.root.addEventListener('mousedown', (event) => {
@@ -441,11 +662,25 @@ function pickTheme() {
     });
     return tile;
   });
+  const was = UI.theme;
+  const keys = (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (UI.theme !== was) {
+      UI.theme = was;
+      applyAppearance();
+    }
+    done();
+  };
   const done = () => {
+    document.removeEventListener('keydown', keys, true);
+    if (!TOUR.picker) return;
     localStorage.setItem('studio.themed', '1');
     conceal(TOUR.picker, true);
     TOUR.picker = null;
-    if (S.pages.length) startTour();
+    if (typeof welcomeAsk === 'function' && document.documentElement.classList.contains('home')) setTimeout(welcomeAsk, 180);
+    else startTour();
   };
   TOUR.picker = h(
     'div',
@@ -459,4 +694,5 @@ function pickTheme() {
     ),
   );
   document.body.append(TOUR.picker);
+  document.addEventListener('keydown', keys, true);
 }

@@ -2712,6 +2712,7 @@ class Kit:
             path = resolve(src, self.bases)
             if path is None:
                 c.error(f"data file not found: {src}")
+                self.missing_file(src)
                 return None
             try:
                 rows = read_file(path, opts.get("sheet"))

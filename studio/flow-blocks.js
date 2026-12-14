@@ -11,6 +11,7 @@ function flowHandleMount() {
   FLOW.sheet.append(FLOW.handle);
   plus.addEventListener('mousedown', (event) => {
     event.preventDefault();
+    if (FLOW.slash && FLOW.slash.plus) flowSlashClose();
     const pos = flowHandleAt();
     const node = pos == null ? null : FLOW.editor.state.doc.nodeAt(pos);
     if (!node) return;
@@ -27,6 +28,7 @@ function flowHandleMount() {
     FLOW.editor.view.dispatch(tr);
     FLOW.editor.commands.focus();
     flowSlashCheck();
+    if (FLOW.slash) FLOW.slash.plus = true;
   });
   grip.addEventListener('pointerdown', flowGripDown);
   grip.addEventListener('click', (event) => {
@@ -269,6 +271,7 @@ function flowWithId(lines) {
   const schema = typeof schemaOf === 'function' ? schemaOf(name) : null;
   if (!schema || !schema.keys || !('id' in schema.keys)) return lines;
   const end = lines.findIndex((line, index) => index > 0 && (line.trim() === '---' || line.trim() === ':::'));
+  if (schema.optional && !(end > 0 && lines[end].trim() === '---')) return lines;
   const options = lines.slice(1, end > 0 ? end : lines.length);
   if (options.some((line) => /^\s*id\s*:/i.test(line))) return lines;
   const used = new Set(Object.keys(S.labels || {}).map((key) => key.split(':')[1]));
@@ -388,7 +391,9 @@ function flowInsertBlocks(lines, kind) {
     }
   }
   let tr = state.tr;
-  if (replace) {
+  const listed = state.selection.empty && $from.depth > 1 ? flowListSplit(tr, new TT.Slice(TT.Fragment.from(nodes), 0, 0)) : null;
+  if (listed) at = listed.from;
+  else if (replace) {
     tr = tr.replaceWith(replace.from, replace.to, nodes);
     at = replace.from;
   } else if (split !== null) {
@@ -510,6 +515,15 @@ function flowInsertText(kind, lines) {
   const level = (lines[0] || '').match(/^(#{1,3})\s/);
   const { state } = FLOW.editor;
   const $from = state.selection.$from;
+  const { nodes } = state.schema;
+  const made = kind === 'heading' && level ? nodes.heading.create({ level: level[1].length }) : kind === 'quote' ? nodes.blockquote.create(null, nodes.paragraph.create()) : kind === 'para' ? nodes.paragraph.create() : null;
+  const tr = state.tr;
+  const listed = made && state.selection.empty && $from.depth > 1 ? flowListSplit(tr, new TT.Slice(TT.Fragment.from(made), 0, 0), true) : null;
+  if (listed) {
+    FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.near(tr.doc.resolve(listed.from + 1))).scrollIntoView());
+    FLOW.editor.commands.focus();
+    return;
+  }
   const top = $from.depth ? $from.node(1) : null;
   const empty = top && top.type.name === 'paragraph' && !top.textContent.trim();
   if (!empty) {
@@ -566,6 +580,79 @@ function flowWordLists(html) {
   return doc.body.innerHTML;
 }
 
+function flowCellText(cell) {
+  const copy = cell.cloneNode(true);
+  copy.querySelectorAll('p, div, br, li, h1, h2, h3, h4, h5, h6, tr, blockquote, pre').forEach((el) => el.after(' '));
+  return escapeText(copy.textContent.replace(/\s+/g, ' ').trim()).replace(/\|/g, '\\|');
+}
+
+function flowLayoutTable(table, width, height) {
+  if (/^(presentation|none)$/i.test(table.getAttribute('role') || '')) return true;
+  if (table.querySelector('h1, h2, h3, h4, h5, h6, blockquote, pre, hr, form, button, input')) return true;
+  const data = table.querySelector('th, thead, caption, col, colgroup') || table.hasAttribute('summary') || table.hasAttribute('data-sheets-root') || table.closest('google-sheets-html-origin') || /\b(?:MsoTableGrid|GridTable|ListTable|PlainTable)/.test(table.className) || Number(table.getAttribute('border')) > 0;
+  if (data) return false;
+  if (width < 2 || height < 2 || (table.parentElement && table.parentElement.closest('table'))) return true;
+  return [...table.querySelectorAll('td')].some((cell) => cell.querySelector('img, ul, ol') || cell.querySelectorAll('p, div').length > 1 || cell.textContent.trim().length > 240);
+}
+
+function flowPasteTables(html) {
+  if (!/<table/i.test(html)) return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const tables = [...doc.body.querySelectorAll('table')].filter((table) => !table.querySelector('table'));
+  let changed = false;
+  tables.forEach((table) => {
+    const grid = [];
+    const rows = [...table.rows];
+    rows.forEach((row, r) => {
+      grid[r] = grid[r] || [];
+      let c = 0;
+      [...row.cells].forEach((cell) => {
+        while (grid[r][c] !== undefined) c += 1;
+        const text = flowCellText(cell);
+        const tall = Math.min(Math.max(1, cell.rowSpan), rows.length - r);
+        const wide = Math.max(1, cell.colSpan);
+        for (let down = 0; down < tall; down += 1) {
+          grid[r + down] = grid[r + down] || [];
+          for (let across = 0; across < wide; across += 1) grid[r + down][c + across] = down ? '^^' : across ? '<<' : text;
+        }
+        c += wide;
+      });
+    });
+    const width = Math.max(0, ...grid.map((line) => line.length));
+    if (!grid.length || width * grid.length < 2 || flowLayoutTable(table, width, grid.length)) return;
+    const lines = grid.map((line) => `| ${Array.from({ length: width }, (_, c) => line[c] || '').join(' | ')} |`);
+    lines.splice(1, 0, `| ${Array(width).fill('---').join(' | ')} |`);
+    const caption = table.caption ? escapeText(table.caption.textContent.replace(/\s+/g, ' ').trim()) : '';
+    if (caption) lines.unshift(`Table: ${caption}`, '');
+    const block = doc.createElement('div');
+    block.setAttribute('data-fb', '');
+    block.dataset.kind = 'pipetable';
+    block.dataset.src = lines.join('\n');
+    table.replaceWith(block);
+    changed = true;
+  });
+  return changed ? doc.body.innerHTML : html;
+}
+
+function flowPasteCode(html) {
+  if (!/<pre\b/i.test(html)) return html;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  let changed = false;
+  [...doc.body.querySelectorAll('pre')].filter((pre) => !pre.parentElement.closest('pre')).forEach((pre) => {
+    pre.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+    const body = pre.textContent.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
+    if (!body.trim() || body.split('\n').some((line) => line.trim().startsWith('```'))) return;
+    const named = [pre, ...pre.querySelectorAll('code')].map((el) => (el.className.match(/(?:^|\s)(?:language|lang)-([\w+#-]+)/) || [])[1]).find(Boolean) || '';
+    const block = doc.createElement('div');
+    block.setAttribute('data-fb', '');
+    block.dataset.kind = 'fence';
+    block.dataset.src = `\`\`\`${named}\n${body}\n\`\`\``;
+    pre.replaceWith(block);
+    changed = true;
+  });
+  return changed ? doc.body.innerHTML : html;
+}
+
 function flowPlainHtml(text) {
   const esc = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const bullet = /^\s*(?:[-*\u2022\u25aa\u2013])\s+/;
@@ -606,8 +693,92 @@ function flowPastePlain(view, event) {
 function flowPasteFiles(event) {
   const files = [...((event.clipboardData && event.clipboardData.files) || [])].filter((file) => file.type.startsWith('image/'));
   if (!files.length) return false;
+  const html = event.clipboardData.getData('text/html');
+  if (html && (/<table/i.test(html) || new DOMParser().parseFromString(html, 'text/html').body.textContent.trim())) return false;
   event.preventDefault();
   flowInsertImages(files);
+  return true;
+}
+
+function flowIsList(node) {
+  return node.type.name === 'bulletList' || node.type.name === 'orderedList';
+}
+
+function flowListEdge(node, path, depth) {
+  if (node.isTextblock) return node.content.size ? [node] : [];
+  const kids = [];
+  node.forEach((child, offset, index) => kids.push(...(index === path[depth] ? flowListEdge(child, path, depth + 1) : [child])));
+  if (!kids.length) return [];
+  if (node.type.name === 'listItem') {
+    const lead = kids.findIndex((kid) => kid.type.name === 'paragraph');
+    if (lead === 0) return [node.copy(TT.Fragment.from(kids))];
+    return lead < 0 ? kids : [...kids.slice(0, lead), node.copy(TT.Fragment.from(kids.slice(lead)))];
+  }
+  if (!flowIsList(node)) return [node.copy(TT.Fragment.from(kids))];
+  const out = [];
+  let items = [];
+  const flush = () => {
+    if (items.length) out.push(node.copy(TT.Fragment.from(items)));
+    items = [];
+  };
+  kids.forEach((kid) => {
+    if (kid.type.name === 'listItem') items.push(kid);
+    else if (kid.type === node.type) kid.forEach((item) => items.push(item));
+    else {
+      flush();
+      out.push(kid);
+    }
+  });
+  flush();
+  return out;
+}
+
+function flowSliceInline(slice) {
+  let node = slice.content.childCount === 1 ? slice.content.firstChild : null;
+  for (let d = 1; node && d < slice.openStart && node.childCount === 1; d += 1) node = node.firstChild;
+  return slice.openStart > 0 && !!node && node.isTextblock;
+}
+
+function flowListSplit(tr, slice, any = false) {
+  const blocks = [];
+  if (slice && !flowSliceInline(slice)) slice.content.forEach((node) => {
+    if (node.type.name !== 'paragraph' && node.type.name !== 'listItem' && !flowIsList(node)) blocks.push(node);
+  });
+  if (!slice || !slice.content.size || (!blocks.length && !any)) return null;
+  const $pos = tr.selection.$from;
+  if (!$pos.parent.isTextblock) return null;
+  let depth = 0;
+  for (let d = $pos.depth - 1; d > 0; d -= 1) if (flowIsList($pos.node(d))) depth = d;
+  if (!depth || !blocks.every((node) => $pos.node(depth - 1).type.contentMatch.matchType(node.type))) return null;
+  const list = $pos.node(depth);
+  const at = $pos.before(depth);
+  const end = at + list.nodeSize;
+  const cut = $pos.pos - at - 1;
+  const path = [];
+  for (let d = depth; d < $pos.depth; d += 1) path.push($pos.index(d));
+  const head = flowListEdge(list.cut(0, cut), path, 0);
+  const tail = flowListEdge(list.cut(cut), path.map(() => 0), 0);
+  const last = [...head].reverse().find((node) => node.type === list.type);
+  const next = tail.findIndex((node) => node.type === list.type);
+  if (last && next >= 0 && list.type.name === 'orderedList') tail[next] = tail[next].type.create({ ...tail[next].attrs, start: (last.attrs.start || 1) + last.childCount }, tail[next].content, tail[next].marks);
+  const mark = tr.steps.length;
+  tr.replace(end, end, slice);
+  if (tr.steps.length === mark) return null;
+  const stop = tr.mapping.slice(mark).map(end, 1);
+  const rest = tr.steps.length;
+  if (tail.length) tr.insert(stop, TT.Fragment.from(tail));
+  tr.replaceWith(at, end, TT.Fragment.from(head));
+  const map = tr.mapping.slice(rest);
+  return { from: map.map(end, 1), to: map.map(stop, -1) };
+}
+
+function flowPasteIntoList(view, slice) {
+  const tr = view.state.tr;
+  if (!tr.selection.empty) tr.deleteSelection();
+  const spot = flowListSplit(tr, slice);
+  if (!spot) return false;
+  tr.setSelection(TT.Selection.near(tr.doc.resolve(spot.to), 1));
+  view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
   return true;
 }
 
@@ -743,6 +914,9 @@ function flowGripDown(event) {
   const dom = node && view.nodeDOM(pos);
   if (!node || !dom || !dom.getBoundingClientRect) return;
   event.preventDefault();
+  const tip = document.getElementById('tip');
+  if (tip && !tip.hidden) conceal(tip);
+  liftCapture(event);
   FLOW.blockDrag = { pos, node, dom, x: event.clientX, y: event.clientY, live: false };
   window.addEventListener('pointermove', flowGripMove);
   window.addEventListener('pointerup', flowGripUp);

@@ -245,6 +245,218 @@ def test_focus_mode_moves_instead_of_jumping(app):
     assert not back[0] and back[1] in ("none", ""), f"leaving focus mode should leave nothing behind: {back}"
 
 
+def test_title_rename_keys_commit_or_cancel_and_return_to_the_page(app):
+    app.fresh()
+    time.sleep(0.4)
+    before = app.js("headerValue('title')")
+    app.js("(() => { const t = document.getElementById('title'); t.focus(); t.select(); })()")
+    app.browser.type("Changed my mind")
+    app.browser.key("Escape")
+    time.sleep(0.5)
+    cancelled = app.js("[headerValue('title'), document.getElementById('title').value, document.activeElement && document.activeElement.classList.contains('ProseMirror')]")
+    assert cancelled == [before, before, True], f"Escape in the title should drop the typed name and go back to the page: {cancelled} (was {before!r})"
+    app.js("(() => { const t = document.getElementById('title'); t.focus(); t.select(); })()")
+    app.browser.type("A New Title")
+    app.browser.key("Enter")
+    time.sleep(0.5)
+    kept = app.js("[headerValue('title'), document.activeElement && document.activeElement.classList.contains('ProseMirror')]")
+    assert kept == ["A New Title", True], f"Enter in the title should keep the name and go back to the page: {kept}"
+
+
+def test_app_colours_follow_a_theme_picked_elsewhere(app):
+    app.fresh()
+    time.sleep(0.4)
+    start = app.js("[UI.theme, UI.size]")
+    try:
+        app.js("cmdItems().find((i) => i.label === 'Theme Midnight').run(); cmdItems().find((i) => i.label === 'Interface size Large').run(); 0")
+        time.sleep(0.8)
+        app.js("openColours(document.getElementById('themeBtn')); 0")
+        time.sleep(0.6)
+        marked = app.js("[[...document.querySelectorAll('#appearance .theme.on')].map((b) => b.textContent.trim()), [...document.querySelectorAll('#appearance .segments button.on')].map((b) => b.textContent.trim())]")
+        assert marked == [["Midnight"], ["L"]], f"App colours should mark the theme and size in use: {marked}"
+    finally:
+        app.js(f"conceal(document.getElementById('appearance')); UI.theme = {json.dumps(start[0])}; UI.size = {start[1]}; applyAppearance(); 0")
+
+
+def test_closing_a_layer_hands_the_caret_back(app):
+    app.fresh()
+    where = "(() => { const a = document.activeElement; return a ? (a.classList.contains('ProseMirror') ? 'page' : a.id || a.className || a.tagName) : null; })()"
+    openers = {
+        "search": lambda: app.browser.key("k", 2 | 8),
+        "help": lambda: app.browser.key("F1"),
+        "source": lambda: app.js("openSourceLookup(sourceTarget()); 0"),
+        "outline": lambda: app.js("localStorage.setItem('studio.outline', '0'); toggleOutline(); document.querySelector('#outline .ol').focus(); 0"),
+    }
+    lost = {}
+    for name, opener in openers.items():
+        at = app.caret_to_paragraph("Newcomen")
+        time.sleep(0.4)
+        opener()
+        time.sleep(0.8)
+        inside = app.js(where)
+        app.browser.key("Escape")
+        time.sleep(0.8)
+        after = app.js(where)
+        caret = app.js("FLOW.editor.state.selection.from")
+        if inside == "page" or after != "page" or caret != at:
+            lost[name] = [inside, after, caret, at]
+    app.js("localStorage.setItem('studio.outline', '0'); renderOutline(); 0")
+    assert not lost, f"closing a layer with Escape should put the caret back where it was: {lost}"
+
+
+def test_help_and_search_draw_one_action_with_one_icon(app):
+    app.fresh()
+    app.js("helpOpen(); 0")
+    time.sleep(0.6)
+    helps = app.js("Object.fromEntries([...document.querySelectorAll('#helpSheet .help-act')].map((b) => [b.textContent.trim(), b.querySelector('svg').innerHTML]))")
+    app.js("helpClose(); 0")
+    time.sleep(0.5)
+    app.js("cmdOpen(); 0")
+    time.sleep(0.5)
+    cmds = app.js("Object.fromEntries([...document.querySelectorAll('.cmd-row')].map((r) => [r.querySelector('.cmd-label').textContent, r.querySelector('.cmd-icon svg').innerHTML]))")
+    app.js("cmdClose(); 0")
+    pairs = {"Keyboard shortcuts": "Keyboard shortcuts", "What's new": "What's new", "Take the tour": "Show the tour"}
+    odd = [help for help, cmd in pairs.items() if help in helps and cmd in cmds and helps[help] != cmds[cmd]]
+    assert not odd, f"an action offered in Help and in Search actions should use the same icon: {odd}"
+
+
+def test_help_search_walks_its_answers_with_arrow_keys(app):
+    app.fresh()
+    app.browser.key("F1")
+    time.sleep(0.6)
+    app.browser.type("cite")
+    time.sleep(0.5)
+    where = "(() => { const a = document.activeElement; return a.tagName === 'SUMMARY' ? a.textContent : a.classList.contains('help-search') ? 'search' : a.className || a.tagName; })()"
+    first = app.js("document.querySelector('#helpSheet .help-q summary').textContent")
+    second = app.js("document.querySelectorAll('#helpSheet .help-q summary')[1].textContent")
+    app.browser.key("ArrowDown")
+    time.sleep(0.2)
+    down = app.js(where)
+    app.browser.key("ArrowDown")
+    time.sleep(0.2)
+    again = app.js(where)
+    app.browser.key("ArrowUp")
+    app.browser.key("ArrowUp")
+    time.sleep(0.2)
+    back = app.js(where)
+    app.browser.key("Enter")
+    time.sleep(0.4)
+    opened = app.js("[document.activeElement.textContent, document.querySelector('#helpSheet .help-q').open]")
+    app.browser.key("Escape")
+    time.sleep(0.5)
+    assert [down, again, back] == [first, second, "search"], f"arrows should move between the search box and the answers: {[down, again, back]}"
+    assert opened == [first, True], f"Enter in the search box should open the top answer: {opened}"
+
+
+def test_document_tabs_and_outline_work_from_the_keyboard(app):
+    app.fresh()
+    app.js("localStorage.setItem('studio.outline', '0'); toggleOutline(); 0")
+    time.sleep(0.6)
+    app.js("tabsAdd(); 0")
+    time.sleep(0.8)
+    app.browser.key("Escape")
+    time.sleep(0.8)
+    made = app.js("[tabsActive().index, [...document.querySelectorAll('#outline .tab-row')].map((r) => r.tabIndex)]")
+    app.js("document.querySelector('#outline .tab-row[data-i=\"0\"]').focus(); 0")
+    app.browser.key("Enter")
+    time.sleep(1.0)
+    picked = app.js("tabsActive().index")
+    app.wait("!document.querySelector('#outline .leaving') && typeof FLOW !== 'undefined' && !S.dirty", 10, "the outline to settle")
+    time.sleep(1.2)
+    app.js("document.querySelector('#outline .tab-row[data-i=\"0\"]').focus(); 0")
+    walk = []
+    for key in ("ArrowDown", "ArrowDown", "ArrowUp", "End", "Home"):
+        app.browser.key(key)
+        time.sleep(0.15)
+        walk.append(app.js("(() => { const a = document.activeElement; return a.classList.contains('tab-row') ? 'tab' + a.dataset.i : a.classList.contains('ol') ? 'ol' : a.className || a.tagName; })()"))
+    app.js("localStorage.setItem('studio.outline', '0'); renderOutline(); 0")
+    assert made[0] == 1 and made[1] == [0, 0], f"every document tab should be reachable with Tab: {made}"
+    assert picked == 0, f"Enter on a document tab should open it: {picked}"
+    assert walk == ["ol", "ol", "ol", "tab1", "tab0"], f"arrow keys should walk the tabs and headings: {walk}"
+
+
+HEADER_CLASH = """(() => {
+  const bar = document.getElementById('bar');
+  const shown = [...bar.children].flatMap((el) => (el.classList.contains('right') ? [...el.children] : [el])).filter((el) => el.getClientRects().length && el.getBoundingClientRect().width > 0);
+  const boxes = shown.map((el) => [el.id || el.className, el.getBoundingClientRect()]);
+  const edge = bar.getBoundingClientRect();
+  const bad = [];
+  boxes.forEach(([name, rect], i) => {
+    if (rect.left < edge.left - 0.5 || rect.right > edge.right + 0.5) bad.push(`${name} outside`);
+    boxes.slice(i + 1).forEach(([other, next]) => {
+      if (rect.left < next.right - 0.5 && next.left < rect.right - 0.5) bad.push(`${name} over ${other}`);
+    });
+  });
+  const clipped = [...bar.querySelectorAll('.right button')].filter((el) => el.getClientRects().length && el.scrollWidth > el.clientWidth + 1).map((el) => el.id);
+  const zoom = Number((bar.style.zoom.match(/\\*\\s*([\\d.]+)/) || [0, 1])[1]);
+  if (zoom < 0.9) bad.push(`zoom ${zoom}`);
+  return bad.concat(clipped.map((id) => `${id} clipped`));
+})()"""
+
+HEADER_STATE = """(() => {
+  const bar = document.getElementById('bar');
+  const seen = (selector) => Boolean(document.querySelector(selector) && document.querySelector(selector).getClientRects().length);
+  return { fit: [...bar.classList].filter((name) => name.startsWith('fit-')), zoom: bar.style.zoom, height: bar.style.height, files: seen('#filesBtn'), export: seen('#export span'), design: seen('#designBtn > span'), check: seen('#checkBtn > span:not(.check-alert)') };
+})()"""
+
+
+def header_at(app, size, width):
+    app.js(f"UI.size = {size}; applyAppearance(); 0")
+    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+    app.js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    app.js("thinkFitTitle(); 0")
+    return app.js(HEADER_STATE)
+
+
+def test_header_never_overlaps_at_any_width_or_size(app):
+    app.fresh()
+    app.js("document.head.append(Object.assign(document.createElement('style'), { textContent: '#bar, #bar * { transition: none !important; }' })); 0")
+    clashes = []
+    try:
+        for title in ("", "Steam Power and the Growth of British Industrial Cities in the North of England"):
+            if title:
+                app.js(f"setHeader('title', {json.dumps(title)}); syncTitle(); 0")
+            for size in (1, 1.12, 1.25, 1.4):
+                app.js(f"UI.size = {size}; applyAppearance(); 0")
+                for width in range(700, 2561, 10):
+                    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+                    app.js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+                    app.js("thinkFitTitle(); 0")
+                    bad = app.js(HEADER_CLASH)
+                    if bad:
+                        clashes.append((size, width, bad))
+    finally:
+        app.js("UI.size = 1.12; applyAppearance(); 0")
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+    assert not clashes, f"header controls overlap or clip: {clashes[:6]} ({len(clashes)} in all)"
+
+
+def test_header_hides_only_what_it_must_and_resets_on_home(app):
+    app.fresh()
+    app.js("document.head.append(Object.assign(document.createElement('style'), { textContent: '#bar, #bar * { transition: none !important; }' })); 0")
+    try:
+        roomy = header_at(app, 1.12, 960)
+        assert roomy["files"] and roomy["export"] and not roomy["zoom"], f"at the default size and 960 px Files and the Export label fit and must stay: {roomy}"
+        wide = header_at(app, 1.4, 1300)
+        assert wide["design"] and wide["files"] and wide["export"] and not wide["zoom"], f"at XL and 1300 px the Design label, Files and Export label fit and must stay: {wide}"
+        narrow = header_at(app, 1.4, 720)
+        assert narrow["fit"] and narrow["zoom"], f"XL at 720 px should need the fallback for this test to mean anything: {narrow}"
+        app.js("goHome(); 0")
+        app.wait("document.documentElement.classList.contains('home') && !document.getElementById('start').hidden", 10, "Home")
+        time.sleep(0.8)
+        home = app.js(HEADER_STATE)
+        assert not home["fit"] and not home["zoom"] and not home["height"], f"Home must drop the narrow-editor fit at once, with no resize: {home}"
+        app.js(f"openPath({json.dumps(str(app.essay))}); 0")
+        app.wait("!document.documentElement.classList.contains('home') && !!S.name && typeof FLOW !== 'undefined' && !!FLOW.editor", 15, "the essay to reopen")
+        time.sleep(1.5)
+        back = app.js(HEADER_STATE)
+        clash = app.js(HEADER_CLASH)
+        assert back["fit"] and back["zoom"] and not clash, f"reopening at the same narrow width must fit the bar again on its own: {back} {clash}"
+    finally:
+        app.js("UI.size = 1.12; applyAppearance(); 0")
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+
+
 TESTS = [
     test_menu_keys_never_outlive_their_menu,
     test_tooltips_stay_on_screen_and_glide,
@@ -254,6 +466,14 @@ TESTS = [
     test_command_search_wraps_remembers_and_keeps_line_icons,
     test_shell_copy_and_leftovers,
     test_focus_mode_moves_instead_of_jumping,
+    test_title_rename_keys_commit_or_cancel_and_return_to_the_page,
+    test_app_colours_follow_a_theme_picked_elsewhere,
+    test_closing_a_layer_hands_the_caret_back,
+    test_help_and_search_draw_one_action_with_one_icon,
+    test_help_search_walks_its_answers_with_arrow_keys,
+    test_document_tabs_and_outline_work_from_the_keyboard,
+    test_header_never_overlaps_at_any_width_or_size,
+    test_header_hides_only_what_it_must_and_resets_on_home,
 ]
 
 

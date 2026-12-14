@@ -281,12 +281,12 @@ html.think-mode:not(.home) :is(#scroll, #fbar, #dock, #statusbar, #statusPill, #
 }
 
 .tk-card.tk-raise {
-  animation: tk-raise 820ms var(--ease-out);
+  animation: tk-raise 700ms var(--ease-out);
 }
 
 @keyframes tk-raise {
   30% {
-    translate: 0 -7px;
+    translate: 0 -5px;
     box-shadow: 0 0 0 2px var(--accent-fg), 0 4px 6px rgb(var(--shadow) / 0.18), 0 30px 36px -16px rgb(var(--shadow) / 0.6);
   }
 }
@@ -745,6 +745,8 @@ html[data-theme='periwinkle'] .tk-zoom :is(.round, .pill) {
   border-radius: 8px;
   background-color: transparent;
   cursor: grab;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
   transition:
     background-color 160ms ease,
     opacity 200ms ease;

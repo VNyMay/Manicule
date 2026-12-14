@@ -149,13 +149,20 @@ function histDiff(before, after) {
   return histTidy(ops);
 }
 
+function histTitles(text) {
+  return text
+    .split(/^([ \t]*(?:```|~~~).*)$/m)
+    .map((part, at) => (at % 4 ? part : part.replace(/^#{1,6}[ \t]+(.*?)[ \t]*$(\n)?/gm, (line, title, end) => (!end || !title || /[.!?:;]["'\u201d\u2019)\]]*$/.test(title) ? `${title}${end || ''}` : `${title}.${end}`))))
+    .join('');
+}
+
 function histFriendly(value) {
-  const lines = value
+  const plain = value
     .replace(/\$\$[\s\S]*?\$\$(\s*\{[^{}]*\})?/g, '[Equation]')
     .replace(/\^\[([^\]]*)\]/g, '')
     .replace(/\s*\{#[\w:-]+\}/g, '')
-    .replace(/\s*\{(?:nonumber|notoc|samepage|newpage|unnumbered)(?:\s+(?:nonumber|notoc|samepage|newpage|unnumbered))*\}/g, '')
-    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\s*\{(?:nonumber|notoc|samepage|newpage|unnumbered)(?:\s+(?:nonumber|notoc|samepage|newpage|unnumbered))*\}/g, '');
+  const lines = histTitles(plain)
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
     .replace(/\s*\|\s*/g, '  ');
@@ -314,7 +321,8 @@ function histFind(name) {
 }
 
 function histMeta(words, added, removed) {
-  const meta = h('span', { class: 'hv-meta' }, h('span', { text: `${Number(words || 0).toLocaleString()} ${words === 1 ? 'word' : 'words'}` }));
+  const count = Number(words) || 0;
+  const meta = h('span', { class: 'hv-meta' }, h('span', { text: `${count.toLocaleString()} ${count === 1 ? 'word' : 'words'}` }));
   if (added) meta.append(h('span', { class: 'hv-plus', text: `+${added.toLocaleString()}` }));
   if (removed) meta.append(h('span', { class: 'hv-minus', text: `−${removed.toLocaleString()}` }));
   return meta;
@@ -358,7 +366,7 @@ function histRow(item, group, child) {
     if (item.current && item.time) top.append(h('span', { class: 'hv-time', text: histClock(item.time) }));
   }
   main.append(top, histMeta(item.words, sum[0], sum[1]));
-  const note = histNote(item);
+  const note = item.current && item.label ? 'Current version' : histNote(item);
   if (note) main.append(h('span', { class: 'hv-tag', text: note }));
   row.append(main);
   if (group && !child && group.items.length > 1) {

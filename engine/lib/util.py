@@ -1,4 +1,5 @@
 import difflib
+import math
 import re
 from pathlib import Path
 
@@ -90,10 +91,13 @@ class Options:
         if value is None:
             return default
         try:
-            return float(value)
+            number = float(value)
         except ValueError:
+            number = math.nan
+        if not math.isfinite(number):
             self.report.error(self.where, f"'{key}' must be a number, not '{value}'")
             return default
+        return number
 
     def finish(self, allowed):
         for key, _ in self.pairs:
@@ -140,6 +144,16 @@ def length_px(css, full_px):
 
 
 USED = set()
+
+
+def read_text(path):
+    data = Path(path).read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", errors="replace")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
 
 
 def resolve(text, bases):

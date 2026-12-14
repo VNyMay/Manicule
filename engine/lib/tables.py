@@ -4,7 +4,7 @@ import json
 import re
 from decimal import ROUND_HALF_UP, Decimal
 
-from .util import suggest
+from .util import read_text, suggest
 
 NUMBER = re.compile(r"^[-+−]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?%?$|^[-+−]?\.\d+$")
 FLOAT = re.compile(r"^[-+−]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?$")
@@ -68,12 +68,12 @@ def read_file(path, sheet=None):
                 rows.append(["" if c is None else (str(int(c)) if isinstance(c, float) and c.is_integer() else str(c)) for c in row])
         return rows
     if suffix == ".json":  # a list of flat records: the keys are the header
-        records = json.loads(path.read_text(encoding="utf-8-sig"))
+        records = json.loads(read_text(path))
         if isinstance(records, dict):
             records = [records]
         keys = list(dict.fromkeys(k for r in records for k in r))
         return [keys] + [["" if r.get(k) is None else str(r.get(k)) for k in keys] for r in records]
-    return read_delimited(path.read_text(encoding="utf-8-sig", errors="replace"), path.name)
+    return read_delimited(read_text(path), path.name)
 
 
 def pick_columns(rows, spec, report, where):

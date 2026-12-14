@@ -75,14 +75,14 @@ async function modePrepare(mode) {
   if (mode === 'proof') {
     const early = MODE.proofEarly;
     MODE.proofEarly = null;
-    if (early && early.path === S.path && performance.now() - early.at < 4000) return early.ready;
+    if (early && early.path === S.path && performance.now() - early.at < 4000) return (await early.ready) || (MODE.pending === 'proof' && proofLoad());
     return proofLoad();
   }
   return true;
 }
 
 function modeProofEarly() {
-  if (!S.path || modeNow() === 'proof' || typeof proofLoad !== 'function') return;
+  if (!S.path || modeNow() === 'proof' || MODE.pending === 'proof' || typeof proofLoad !== 'function') return;
   const early = MODE.proofEarly;
   if (early && early.path === S.path && performance.now() - early.at < 2500) return;
   MODE.proofEarly = { path: S.path, at: performance.now(), ready: proofLoad() };
@@ -135,6 +135,7 @@ async function modeSet(mode, remember = true) {
   const root = document.documentElement;
   if (!MODE_ORDER.includes(mode) || !S.name || root.classList.contains('home')) return;
   if (mode === 'shape' && !modeHasShape()) return;
+  if (typeof HIST !== 'undefined' && HIST.root && typeof closeHistory === 'function') closeHistory();
   const token = (MODE.token = (MODE.token || 0) + 1);
   const from = modeNow();
   if (remember) modeRemember(mode);
@@ -300,6 +301,7 @@ function modeInit() {
   window.addEventListener('keydown', modeKeys, true);
   window.addEventListener('load', () => modePaint());
   modePaint();
+  if (S.path && !document.documentElement.classList.contains('home')) modeOpened({ open: true });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', modeInit);

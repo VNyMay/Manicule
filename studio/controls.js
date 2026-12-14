@@ -17,8 +17,12 @@ function defaultWidth(kind, wrapped) {
   return 86;
 }
 
+const WIDTH_NAMES = new Map([['small', 45], ['medium', 65], ['large', 86], ['full', 100]]);
+
 function parseWidth(value) {
-  const match = String(value || '').trim().match(/^(\d+(?:\.\d+)?)\s*%$/);
+  const text = String(value || '').trim().toLowerCase();
+  if (WIDTH_NAMES.has(text)) return WIDTH_NAMES.get(text);
+  const match = text.match(/^(\d+(?:\.\d+)?)\s*%?$/);
   return match ? Number(match[1]) : null;
 }
 
@@ -73,10 +77,11 @@ function applyLayout(model, patch, range) {
 
 function layoutOf(model, kind) {
   const wrap = rowGet(model, 'wrap');
-  const width = parseWidth(rowGet(model, 'width'));
+  const raw = String(rowGet(model, 'width') || '').trim();
+  const width = parseWidth(raw);
   const align = rowGet(model, alignKeyOf(model.kind)) || 'center';
   const wrapped = wrap === 'left' || wrap === 'right';
-  return { wrap: wrapped ? wrap : '', align, width: width === null ? defaultWidth(kind, wrapped) : width, set: width !== null };
+  return { wrap: wrapped ? wrap : '', align, width: width === null ? defaultWidth(kind, wrapped) : width, set: width !== null, auto: width !== null ? false : raw.replace(/^(\d+(?:\.\d+)?)\s*([a-z]+)$/i, '$1 $2') || true };
 }
 
 function writeLayout(range, patch) {
@@ -193,12 +198,20 @@ function slider({ min, max, step = 1, value, unit = '', onInput, auto = false, d
     range.style.setProperty('--fill', `${Math.max(0, Math.min(1, fraction)) * 100}%`);
   };
   range.value = value;
-  number.value = auto ? '' : Number(value).toFixed(decimals);
-  number.placeholder = auto ? 'Auto' : '';
+  number.value = Number(value).toFixed(decimals);
   paint();
+  const box = h('div', { class: 'slider' });
+  const shade = (next) => {
+    box.classList.toggle('auto', Boolean(next));
+    if (next) box.title = typeof next === 'string' ? next : 'Automatic';
+    else box.removeAttribute('title');
+  };
+  const owned = () => shade(false);
+  shade(auto);
   range.addEventListener('input', () => {
     number.value = Number(range.value).toFixed(decimals);
     paint();
+    owned();
     onInput(Number(range.value));
   });
   number.addEventListener('input', () => {
@@ -206,13 +219,15 @@ function slider({ min, max, step = 1, value, unit = '', onInput, auto = false, d
     if (number.value === '' || Number.isNaN(next)) return;
     range.value = next;
     paint();
+    owned();
     onInput(next);
   });
-  const box = h('div', { class: 'slider' }, range, h('div', { class: 'num-wrap' }, number, unit ? h('span', { text: unit }) : null));
-  box.set = (next) => {
+  box.append(range, h('div', { class: 'num-wrap' }, number, unit ? h('span', { text: unit }) : null));
+  box.set = (next, auto = false) => {
     range.value = next;
     number.value = Number(next).toFixed(decimals);
     paint();
+    shade(auto);
   };
   return box;
 }
@@ -586,7 +601,7 @@ function layoutSection(model, kind, range) {
     step: 5,
     value: info.width,
     unit: '%',
-    auto: !info.set,
+    auto: info.auto,
     onInput: (value) => {
       applyLayout(model, { width: `${value}%` }, range);
       commitPanel(350);
@@ -612,7 +627,8 @@ function layoutSection(model, kind, range) {
       stackLine('Wrap text on', segmented(wrapOptions.map((option) => ({ ...option, disabled: isFull && option.value !== 'no', title: isFull && option.value !== 'no' ? 'Make it narrower first' : option.title })), next.wrap || 'no', (value) => {
         applyLayout(model, { wrap: value }, range);
         commitPanel(150);
-        widthBox.set(layoutOf(model, kind).width);
+        const shown = layoutOf(model, kind);
+        widthBox.set(shown.width, shown.auto);
         refreshLayout();
       })),
     );

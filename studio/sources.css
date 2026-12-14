@@ -672,7 +672,7 @@
   z-index: 2400;
   margin: auto;
   width: min(1120px, calc(100vw / var(--ui, 1) - 56px));
-  height: calc(100vh / var(--ui, 1) - 56px);
+  height: calc((100dvh - var(--kb, 0px)) / var(--ui, 1) - 56px);
   display: flex;
   flex-direction: column;
   color: var(--text);

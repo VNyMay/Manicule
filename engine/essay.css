@@ -143,6 +143,9 @@ figure.fig.wrap { margin-top: 2pt; margin-bottom: 8pt; }
 figure.fig.wrap-right { float: right; margin-left: 16pt; margin-right: 0; }
 figure.fig.wrap-left { float: left; margin-right: 16pt; margin-left: 0; }
 figure.fig.wrap img { width: 100%; }
+.slot-box { display: flex; align-items: center; justify-content: center; aspect-ratio: 3 / 2; margin: 0 auto; border: 0.8pt dashed var(--hair); border-radius: 4pt; background: var(--soft); color: var(--mute); font-size: var(--cap); text-align: center; }
+.slot-box span { max-width: 80%; }
+.slot-box.miss { aspect-ratio: 4 / 1; border-color: #c4473a; color: #b3261e; background: #fdf3f2; }
 h1, h2, h3, figure:not(.wrap), .tl, .box, .adm, .thm, .steps, .cols, .abs, .eq, .eq-pair, .bibwrap, pre, .notes { clear: both; }
 .fg, .gg, .fi, .gc { break-inside: avoid; }
 .fg { display: grid; grid-template-columns: repeat(var(--cols, 2), 1fr); gap: 10pt; align-items: end; }
@@ -276,6 +279,8 @@ table.data.table-grid th { background: var(--soft); border-bottom: 0.8pt solid v
 table.data.table-striped tbody tr:nth-child(even) td { background: var(--soft); }
 table.data.table-minimal { border-top: 0; border-bottom: 0; }
 table.data.table-minimal th { border-bottom: 0.6pt solid var(--hair); }
+table.data.fill-head thead th { background: var(--tbl-head); color: var(--tbl-head-ink); }
+table.data.fill-bands tbody tr:nth-child(even) td { background: var(--tbl-band); }
 figure.science svg { margin: 0 auto; }
 figure.map svg text { font-family: inherit; }
 
@@ -364,7 +369,7 @@ figure.fig.wrap .cap, figure.tbl.wrap .cap { margin-left: 0; margin-right: 0; }
 .cv-free { padding: 0; display: block; text-align: left; }
 .cv-free .cvx-wash { position: absolute; left: 0; top: 0; width: var(--page-w); height: var(--page-h); background: var(--cv-bg); }
 .cvx { position: absolute; box-sizing: border-box; margin: 0; padding: 0; overflow: visible; font-size: 12pt; line-height: 1.3; color: var(--ink); }
-.cvx-text { display: flex; flex-direction: column; justify-content: flex-start; overflow-wrap: break-word; }
+.cvx-text { display: flex; flex-direction: column; justify-content: flex-start; overflow-wrap: break-word; text-wrap: balance; }
 .cvx-rect, .cvx-ellipse { background: var(--accent); }
 .cvx-ellipse { border-radius: 50%; }
 .cvx-line { height: 0; background: none; border: 0 solid var(--ink); border-top-width: 1.5pt; }

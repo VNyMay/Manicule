@@ -55,7 +55,7 @@ EXPECT = {
     "charboxes": ["Postcode", "Member number"],
     "tickboxes": ["Mrs", "How did you hear about us?"],
     "surveyscale": ["Strongly", "well organised"],
-    "replyslip": ["Reply slip", "Class"],
+    "replyslip": ["Reply slip", "Phone"],
     "signin": ["Signature", "Event"],
     "filltable": ["Meaning", "photosynthesis"],
     "lines": ["Answer:"],

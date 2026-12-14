@@ -544,14 +544,18 @@ function tabsMenu(index, anchor) {
 
 function tabsRow(tab, index, active, kids, closed, box) {
   const settle = TABS.settle && TABS.settle.index === index && performance.now() < TABS.settle.until;
-  const row = h('div', { class: `tab-row${index === active ? ' now' : ''}${tab.print ? '' : ' off'}${settle ? ' settle' : ''}`, 'data-i': String(index), 'data-key': tab.name, 'data-level': String(tab.level), role: 'button' });
+  const row = h('div', { class: `tab-row${index === active ? ' now' : ''}${tab.print ? '' : ' off'}${settle ? ' settle' : ''}`, 'data-i': String(index), 'data-key': tab.name, 'data-level': String(tab.level), role: 'button', tabindex: '0' });
   row.style.paddingLeft = `${4 + (tab.level - 1) * 18}px`;
-  const twist = h('button', { type: 'button', class: `tab-twist${kids ? '' : ' none'}${closed ? ' closed' : ''}`, tabindex: '-1', html: kids ? icon('chevron', 14) : '' });
+  const turn = TABS.turned && TABS.turned.path === S.path && TABS.turned.name === tab.name && TABS.turned.closed === closed ? performance.now() - TABS.turned.at : -1;
+  const turned = turn >= 0 && turn < 400;
+  const twist = h('button', { type: 'button', class: `tab-twist${kids ? '' : ' none'}${closed ? ' closed' : ''}${turned ? (closed ? ' turn-shut' : ' turn-open') : ''}`, tabindex: '-1', html: kids ? icon('chevron', 14) : '' });
+  if (turned && turn > 0) twist.style.animationDelay = `${-turn}ms`;
   twist.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!kids) return;
     if (closed) TABS.closed.delete(tab.name);
     else TABS.closed.add(tab.name);
+    TABS.turned = { path: S.path, name: tab.name, closed: !closed, at: performance.now() };
     renderOutline();
   });
   const mark = h('span', { class: 'tab-icon' });
@@ -570,17 +574,31 @@ function tabsRow(tab, index, active, kids, closed, box) {
   row.append(more);
   row.addEventListener('click', (event) => {
     if (event.detail > 1 || TABS.renaming) return;
-    tabsOpen(index);
+    tabsGo(index, box);
   });
   row.addEventListener('mousedown', (event) => {
     if (event.detail !== 2 || event.button !== 0 || event.target.closest('button, input')) return;
     event.preventDefault();
+    tabsFlush();
     requestAnimationFrame(() => tabsRename(index));
   });
+  row.addEventListener('keydown', (event) => {
+    if (event.target !== row || TABS.renaming) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      tabsGo(index, box);
+    } else if (event.key === 'F2') {
+      event.preventDefault();
+      tabsRename(index);
+    } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      tabsMenu(index, more);
+    }
+  });
   if (!tab.implicit) {
-    row.addEventListener('pointerdown', (event) => {
+    liftPress(row, (event) => {
       if (event.target.closest('button')) return;
-      liftDown(event, row, {
+      return liftDown(event, row, {
         rows: () => [...box.querySelectorAll('.tab-row')],
         nest: (el, part) => part > 0.3 && part < 0.7 && Number(el.dataset.level) < 3,
         onDrop: ({ from, slot, into }) => {
@@ -596,10 +614,50 @@ function tabsRow(tab, index, active, kids, closed, box) {
   return row;
 }
 
+function tabsLight(box, target) {
+  const rows = [...box.querySelectorAll('.tab-row')];
+  const lit = rows.filter((row) => Number(row.dataset.i) <= target).pop();
+  rows.forEach((row) => {
+    const on = row === lit;
+    if (on === row.classList.contains('now')) return;
+    row.classList.remove('arrive', 'leave');
+    row.style.transition = 'none';
+    row.classList.toggle('now', on);
+    void row.offsetWidth;
+    row.style.transition = '';
+  });
+}
+
+function tabsGo(index, box) {
+  const { tabs } = tabsList();
+  const target = Math.max(0, Math.min(index, tabs.length - 1));
+  if (!FLOW.editor || !tabs.length || target === TABS.index) {
+    if (TABS.going != null) tabsLight(box, target);
+    TABS.going = null;
+    TABS.lit = null;
+    tabsOpen(index);
+    return;
+  }
+  tabsLight(box, target);
+  TABS.lit = { path: S.path, index: target, at: performance.now() };
+  TABS.going = target;
+  requestAnimationFrame(() => setTimeout(tabsFlush));
+}
+
+function tabsFlush() {
+  const target = TABS.going;
+  TABS.going = null;
+  if (target != null) tabsOpen(target);
+}
+
 function tabsPanel(headings) {
   const { tabs } = tabsList();
   const shown = tabs.length ? tabs : [{ index: 0, name: 'Main', level: 1, print: true, icon: '', implicit: true }];
   const active = tabs.length ? tabsClamp(tabs.length) : 0;
+  const was = TABS.was && TABS.was.path === S.path ? TABS.was.index : undefined;
+  TABS.was = { path: S.path, index: active };
+  const lit = Boolean(TABS.lit && TABS.lit.path === S.path && TABS.lit.index === active && performance.now() - TABS.lit.at < 1500);
+  if (lit) TABS.lit = null;
   const box = h('div', { class: 'outline-list tabs-box' });
   let hideBelow = Infinity;
   let holder = null;
@@ -612,6 +670,7 @@ function tabsPanel(headings) {
     const kids = index + 1 < shown.length && shown[index + 1].level > tab.level;
     const closed = kids && TABS.closed.has(tab.name);
     const row = tabsRow(tab, index, active, kids, closed, box);
+    if (!lit && was !== undefined && was !== active && (index === active || index === was)) row.classList.add(index === active ? 'arrive' : 'leave');
     if (closed) {
       hideBelow = tab.level;
       holder = row;

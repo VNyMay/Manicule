@@ -254,6 +254,27 @@ def test_think_write_from_this_plays_the_mode_change(app):
         app.js("modeSet('write')")
 
 
+def test_modes_and_board_survive_a_reload(app):
+    app.fresh()
+    try:
+        open_think(app)
+        app.js("THINK.board.nodes.push({ id: 'kept1', kind: 'note', text: 'Kept across reloads', ref: '', x: 40, y: 900, parent: null }); thinkRender(); thinkSave(); 0")
+        app.js("thinkFlush()")
+        for mode in ("think", "proof"):
+            app.js(f"modeSet('{mode}'); 0")
+            app.wait(f"modeNow() === '{mode}'", 20, f"the {mode} mode")
+            time.sleep(0.6)
+            app.browser.go(app.url)
+            app.wait(f"typeof modeNow === 'function' && !!S.name && modeNow() === '{mode}'", 20, f"the {mode} mode after a reload")
+            if mode == "think":
+                app.wait("THINK.board && THINK.board.nodes.some((n) => n.text === 'Kept across reloads')", 15, "the board after a reload")
+                app.wait("!!FLOW.editor && EV.editor === FLOW.editor && EV.essay === S.path", 10, "the evidence checks to follow the page after a reload")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.js("modeSet('write'); 0")
+        time.sleep(0.8)
+
+
 TESTS = [
     test_think_sheets_have_no_invalid_font_shorthand,
     test_think_uses_shared_buttons_and_one_ui_face,
@@ -263,6 +284,7 @@ TESTS = [
     test_think_saves_are_checked,
     test_think_inbox_and_evidence_panel_move,
     test_think_write_from_this_plays_the_mode_change,
+    test_modes_and_board_survive_a_reload,
 ]
 
 

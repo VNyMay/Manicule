@@ -1212,7 +1212,7 @@ function paintInline() {
             h('button', {
               type: 'button',
               class: index === state.active ? 'active' : '',
-              html: `<span>${item.label}</span><span class="inline-hint">${item.hint}</span>`,
+              html: `<span>${item.label}</span><span class="inline-hint">${keyLabel(item.hint)}</span>`,
               onmouseenter: () => {
                 state.active = index;
                 paintInline();

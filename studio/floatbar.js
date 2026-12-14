@@ -1,6 +1,7 @@
 const FLOATBAR = {
   frame: 0,
   level: 0,
+  touch: { 2: 6, 3: 5, 4: 2, 5: 4, 6: 3 },
   keys: { bg: 'studio.highlight', color: 'studio.ink' },
   own: { bg: 'studio.highlights', color: 'studio.inks' },
   first: { bg: '#fff3a3', color: '#b3261e' },
@@ -39,6 +40,10 @@ Object.assign(ICON_SET, {
   fbMark: '<path d="m9 11-6 6v3h9l3-3" /> <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />',
   fbInk: '<path d="m6 18 6-14 6 14" /> <path d="M8.3 13h7.4" />',
 });
+
+function floatbarRank(fold) {
+  return TOUCH.coarse.matches ? FLOATBAR.touch[fold] || fold : fold;
+}
 
 function floatbarStored(key) {
   try {
@@ -98,6 +103,7 @@ function floatbarSplit(key) {
   const caret = h('button', { type: 'button', class: 'fbtn fcaret round small square', title: mark ? 'Highlight colours' : 'Text colours', html: icon('chevron', 12) });
   main.addEventListener('mousedown', (event) => {
     event.preventDefault();
+    if (TOUCH.coarse.matches) return floatbarPalette(wrap, key);
     flowPopClose();
     floatbarApply(key);
   });
@@ -291,7 +297,7 @@ function floatbarMore(anchor) {
   if (!FLOW.editor) return;
   const editor = FLOW.editor;
   const later = (run) => () => setTimeout(run, 0);
-  const folded = FLOATBAR_FOLDS.filter((item) => item.fold <= FLOATBAR.level).map((item, index) => ({
+  const folded = FLOATBAR_FOLDS.filter((item) => floatbarRank(item.fold) <= FLOATBAR.level).map((item, index) => ({
     label: item.label,
     icon: item.icon,
     hint: item.hint,
@@ -354,7 +360,7 @@ function floatbarFit(bar) {
   const room = parseFloat(style.maxWidth) || Infinity;
   const gap = parseFloat(style.columnGap) || 0;
   const frame = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
-  const sized = items.map((node) => ({ node, fold: Number(node.dataset.fold) || 0, width: floatbarWidth(node) }));
+  const sized = items.map((node) => ({ node, fold: floatbarRank(Number(node.dataset.fold) || 0), width: floatbarWidth(node) }));
   const top = Math.max(0, ...sized.map((item) => item.fold));
   const need = (level) => {
     const left = sized.filter((item) => !item.fold || item.fold > level);

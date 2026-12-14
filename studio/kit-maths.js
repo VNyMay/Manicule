@@ -45,13 +45,13 @@ registerKit({
       label: 'Box plot',
       icon: 'table',
       bodyTitle: 'Groups',
-      hint: 'Class A: 150, 155, 158, 160, 162, 170\nClass B: min 140, q1 150, median 160, q3 168, max 180',
+      hint: 'Group A: 150, 155, 158, 160, 162, 170\nGroup B: min 140, q1 150, median 160, q3 168, max 180',
       options: [
         { key: 'axis', label: 'Axis label', type: 'text', placeholder: 'Height (cm)' },
         { key: 'orientation', label: 'Direction', type: 'choice', choices: [['', 'Across'], ['vertical', 'Up']] },
         { key: 'values', label: 'Show the five numbers', type: 'switch' },
       ],
-      template: [':::boxplot', 'caption: Box plot.', 'axis: Height (cm)', '---', 'Class A: 150, 155, 158, 160, 162, 165, 170, 171, 173, 200', 'Class B: min 140, q1 150, median 160, q3 168, max 180', ':::'],
+      template: [':::boxplot', 'caption: Box plot.', 'axis: Height (cm)', '---', 'Group A: 150, 155, 158, 160, 162, 165, 170, 171, 173, 200', 'Group B: min 140, q1 150, median 160, q3 168, max 180', ':::'],
     },
     {
       kind: 'stemleaf',

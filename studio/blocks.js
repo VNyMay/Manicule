@@ -17,7 +17,7 @@ const BLOCKS = {
   figure: {
     label: 'Figure',
     keys: {
-      src: 'f', caption: 't', id: 't', width: 't', height: 't', align: ['', 'left', 'center', 'right'], source: 't',
+      src: 'f', slot: 't', caption: 't', id: 't', width: 't', height: 't', align: ['', 'left', 'center', 'right'], source: 't',
       alt: 't', border: 'y', wrap: ['', 'left', 'right', 'no'],
     },
   },
@@ -28,7 +28,7 @@ const BLOCKS = {
       src: 'f', sheet: 't', cols: 't', rows: 't', sort: 't', decimals: 't', thousands: 'y', sci: 't', 'group-digits': 'n',
       align: 't', place: ['', 'left', 'center', 'right'], wrap: ['', 'left', 'right', 'no'], group: 't', total: 'y', size: ['', 'normal', 'small', 'tiny'], width: 't', caption: 't', id: 't',
       source: 't', note: 't', header: 'y', split: 'y', style: ['', 'classic', 'grid', 'striped', 'minimal'],
-      transpose: 'y',
+      transpose: 'y', 'head-color': 't', bands: 't',
     },
     body: 'Data',
   },
@@ -39,7 +39,7 @@ const BLOCKS = {
       type: ['', 'line', 'scatter', 'bar', 'hbar', 'hist', 'pie', 'donut', 'function'], src: 'f', sheet: 't', x: 't',
       y: 't', xlabel: 't', ylabel: 't', xlog: 'y', ylog: 'y', legend: 't', grid: 'y', lines: 'y', markers: 'y',
       labels: 't', bins: 'n', xmin: 'n', xmax: 'n', ymin: 'n', ymax: 'n', hline: 't', vline: 't', f: 't',
-      domain: 't', yerr: 't', xerr: 't', trendline: 'y', width: 't', ratio: 't', caption: 't', id: 't', source: 't', ...PLACE,
+      domain: 't', yerr: 't', xerr: 't', trendline: 'y', colors: 't', width: 't', ratio: 't', caption: 't', id: 't', source: 't', ...PLACE,
     },
     repeat: ['hline', 'vline', 'f'],
     body: 'Data',
@@ -376,7 +376,7 @@ function serializeBlock(model) {
     const mistaken = lead && !/^\s/.test(body[0]) && schema && !schema.optional && lead[1].toLowerCase().replace(/_/g, '-') in schema.keys;
     if (rows.some((row) => row.raw === undefined) || mistaken) out.push('---');
     out.push(...body);
-  }
+  } else if (rows.length && schemaOf(model.name) && schemaOf(model.name).optional) out.push('---');
   if (body.length || rows.length || model.closed) out.push(':::');
   return out;
 }

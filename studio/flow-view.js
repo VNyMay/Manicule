@@ -57,9 +57,10 @@ function flowPeekAt(pos) {
     let head = '';
     let size = 0;
     const own = doc.child(index);
+    const leaf = (node) => (node.type.spec.leafText ? node.type.spec.leafText(node) : ' ');
     if (own.type.name === 'heading') head = own.textContent.trim();
     else {
-      const mine = doc.textBetween($pos.start(1), pos, ' ').replace(/\s+/g, ' ');
+      const mine = doc.textBetween($pos.start(1), pos, ' ', leaf).replace(/\s+/g, ' ');
       if (mine.trim()) paras.unshift(mine);
       size += mine.length;
     }
@@ -70,7 +71,7 @@ function flowPeekAt(pos) {
         break;
       }
       if (paras.length < 2 && size < 420 && node.isTextblock && node.textContent.trim()) {
-        const text = node.textContent.replace(/\s+/g, ' ').trim();
+        const text = node.textBetween(0, node.content.size, ' ', leaf).replace(/\s+/g, ' ').trim();
         paras.unshift(text);
         size += text.length;
       }
@@ -96,7 +97,7 @@ function flowPeekAt(pos) {
 function flowRemember() {
   clearTimeout(FLOW.rememberTimer);
   FLOW.rememberTimer = setTimeout(() => {
-    if (!FLOW.on || !FLOW.editor || !S.path || !S.name || FLOW.resuming || document.documentElement.classList.contains('home')) return;
+    if (!FLOW.on || !FLOW.editor || !S.path || !S.name || FLOW.resuming || FLOW.placing || document.documentElement.classList.contains('home')) return;
     const scroll = $('#scroll');
     const pos = FLOW.editor.state.selection.from;
     let y = null;
@@ -190,7 +191,7 @@ function flowFocusStart() {
     try {
       const at = FLOW.editor.view.coordsAtPos(start).top;
       const bar = document.getElementById('fbar');
-      scroll.scrollTop += at - scroll.getBoundingClientRect().top - 170 - (bar && bar.dataset.floating ? 46 : 0);
+      scroll.scrollTop = scrollAt(scroll, at) - 170 - (bar && bar.dataset.floating ? 46 : 0);
     } catch (error) {
       scroll.scrollTop = 0;
     }
@@ -254,6 +255,8 @@ function flowHook() {
       return;
     }
     flowMount();
+    clearTimeout(FLOW.rememberTimer);
+    FLOW.placing = true;
     FLOW.lastSource = null;
     FLOW.crops = new Map();
     FLOW.lastRects = null;
@@ -279,6 +282,7 @@ function flowHook() {
     setTimeout(() => {
       flowQuiet(false);
       FLOW.settlingInput = true;
+      FLOW.placing = false;
       if (FLOW.on) flowResume();
       requestAnimationFrame(() => requestAnimationFrame(() => {
         if (FLOW.editor && FLOW.editor.view.hasFocus()) FLOW.editor.view.dispatch(FLOW.editor.state.tr.setSelection(FLOW.editor.state.selection).setMeta('addToHistory', false));
@@ -324,7 +328,7 @@ function flowHook() {
     if (entry.kind && !['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'callout'].includes(entry.kind)) {
       const dom = FLOW.editor.view.nodeDOM(entry.offset);
       const scroll = $('#scroll');
-      if (dom) glideScroll(scroll, scroll.scrollTop + dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 140);
+      if (dom) glideScroll(scroll, scrollAt(scroll, dom.getBoundingClientRect().top) - 140);
       FLOW.editor.chain().setNodeSelection(entry.offset).run();
       if (dom) {
         dom.classList.add('flow-new');
@@ -335,7 +339,7 @@ function flowHook() {
     const dom = FLOW.editor.view.nodeDOM(entry.offset);
     if (!dom) return;
     const scroll = $('#scroll');
-    glideScroll(scroll, scroll.scrollTop + dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 140, dom);
+    glideScroll(scroll, scrollAt(scroll, dom.getBoundingClientRect().top) - 140, dom);
     FLOW.editor.chain().setTextSelection(entry.offset + 1).focus(null, { scrollIntoView: false }).run();
   };
   const baseExitPage = cvExitPage;
@@ -376,6 +380,7 @@ function flowHook() {
     SHEET.root.style.fontFamily = docFont();
     SHEET.root.style.fontSize = `${(parseFloat(S.settings['font-size']) || 12) * 0.92 * FLOW_L}px`;
     SHEET.root.style.setProperty('--pt', `${FLOW_L}px`);
+    if (typeof sheetCaption === 'function') sheetCaption();
     flowSheetBarSide();
     if (!SHEET.root.dataset.shown) {
       SHEET.root.dataset.shown = '1';
@@ -418,6 +423,7 @@ function flowHook() {
     if (typeof SHEET !== 'undefined' && SHEET.root) requestAnimationFrame(flowSheetBarSide);
     if (FLOW.on) requestAnimationFrame(flowOutlineActive);
     if (FLOW.on) flowDuckSoon();
+    if (FLOW.popFollow) requestAnimationFrame(flowPopFollow);
   }, { passive: true });
   const baseHeadings = headingList;
   headingList = function () {
@@ -652,9 +658,9 @@ function flowSheetIntoView(root) {
   const barH = bar && SHEET.mode !== 'below' && !root.classList.contains('bar-below') ? bar.getBoundingClientRect().height + 14 : 0;
   const want = top.getBoundingClientRect().bottom + barH + 16;
   const box = (SHEET.mode === 'below' ? root : host).getBoundingClientRect();
-  const floor = Math.min(window.innerHeight, (document.getElementById('statusbar') || { getBoundingClientRect: () => ({ top: window.innerHeight }) }).getBoundingClientRect().top) - 24;
-  if (box.top < want) scroll.scrollTop -= want - box.top;
-  else if (box.top > floor - 140) scroll.scrollTop += Math.min(box.top - want, box.bottom - floor);
+  const floor = flowFloor(24);
+  if (box.top < want) scroll.scrollTop -= (want - box.top) / scrollZoom(scroll);
+  else if (box.top > floor - 140) scroll.scrollTop += Math.min(box.top - want, box.bottom - floor) / scrollZoom(scroll);
   flowSheetBarSide();
 }
 
@@ -664,7 +670,8 @@ function flowSheetBarSide() {
   const top = document.getElementById('fbar');
   if (!bar || !top) return;
   const limit = top.getBoundingClientRect().bottom + 8;
-  const room = SHEET.root.getBoundingClientRect().top - bar.getBoundingClientRect().height - 12;
+  const above = (parseFloat(SHEET.root.style.getPropertyValue('--sheet-above')) || 0) * flowZoom();
+  const room = SHEET.root.getBoundingClientRect().top - above - bar.getBoundingClientRect().height - 12;
   SHEET.root.classList.toggle('bar-below', room < limit);
 }
 
@@ -705,8 +712,8 @@ function flowCaretStays(tries = 4) {
     }
     const box = scroll.getBoundingClientRect();
     const pad = 96;
-    if (spot.top < box.top + pad) glideScroll(scroll, scroll.scrollTop + spot.top - box.top - pad);
-    else if (spot.bottom > box.bottom - pad) glideScroll(scroll, scroll.scrollTop + spot.bottom - box.bottom + pad);
+    if (spot.top < box.top + pad) glideScroll(scroll, scrollAt(scroll, spot.top) - pad);
+    else if (spot.bottom > box.bottom - pad) glideScroll(scroll, scrollAt(scroll, spot.bottom - box.height) + pad);
     if (left > 0) setTimeout(() => settle(left - 1), 240);
   };
   setTimeout(() => settle(tries), 140);

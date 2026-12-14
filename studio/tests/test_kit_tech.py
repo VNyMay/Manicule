@@ -39,7 +39,7 @@ PRINTED = {
     "traceability": ["R3 Offline", "none", "3 of 4 requirements covered by a test"],
     "userstory": ["US-12", "Reset password", "Acceptance criteria", "within a minute"],
     "usecase": ["Library system", "Member", "Check membership", "include"],
-    "dbtable": ["Students", "class_id", "classes.id"],
+    "dbtable": ["Customers", "plan_id", "plans.id"],
     "kmap": ["F =", "00", "10"],
     "automaton": ["q"],
     "tape": ["q"],

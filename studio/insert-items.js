@@ -476,13 +476,11 @@ function insertZoom(node) {
 function insertFrame(layout) {
   const z = insertZoom(document.getElementById('palette'));
   const wide = window.innerWidth;
-  const high = window.innerHeight;
+  const high = viewHigh();
   const bar = document.getElementById('fbar');
   const under = bar && !bar.hidden && bar.getClientRects().length ? bar.getBoundingClientRect().bottom : 64 * z;
   const top = Math.round(under + 10);
-  const foot = document.getElementById('statusbar');
-  const shown = foot && getComputedStyle(foot).display !== 'none' && foot.getClientRects().length ? foot.getBoundingClientRect() : null;
-  const floor = Math.round(shown && shown.top > high * 0.6 ? shown.top - 10 : high - 12);
+  const floor = Math.round(typeof flowFloor === 'function' ? Math.min(flowFloor(10), high - 12) : high - 12);
   if (layout === 'side') {
     const width = Math.round(Math.min(492 * z, Math.max(360 * z, wide * 0.42), wide - 24));
     return { left: wide - 12 - width, top, width, height: floor - top };
@@ -503,6 +501,8 @@ function insertPlace() {
   if (!palette || !palette.classList.contains('ins-vis')) return;
   const z = insertZoom(palette);
   const frame = insertFrame(palette.dataset.layout || insertLayout());
+  palette.classList.toggle('iv-tight', frame.width / z < 900);
+  palette.classList.toggle('iv-narrow', frame.width / z < 560);
   palette.style.setProperty('--iv-x', `${frame.left / z}px`);
   palette.style.setProperty('--iv-y', `${frame.top / z}px`);
   palette.style.setProperty('--iv-w', `${frame.width / z}px`);
@@ -1061,7 +1061,7 @@ function insertPaletteBind(palette, main) {
     insertPaletteActive(item, false);
     insertBig(item.template);
   });
-  scroll.addEventListener('pointerdown', insertDragDown);
+  liftPress(scroll, insertDragDown);
   scroll.addEventListener('scroll', () => {
     cancelAnimationFrame(INSERT_PAL.spy);
     INSERT_PAL.spy = requestAnimationFrame(insertPaletteSpy);
@@ -1261,6 +1261,7 @@ function insertPaletteDetailNow(item) {
   const starred = insertRead(INSERT_STARS).includes(insertKey(item));
   const key = `${insertKey(item)}|${starred}`;
   if (box.dataset.key === key) return;
+  const flipped = box.dataset.key === `${insertKey(item)}|${!starred}`;
   box.dataset.key = key;
   const sheet = h('div', { class: 'iv-look' });
   if (item.look) {
@@ -1276,17 +1277,18 @@ function insertPaletteDetailNow(item) {
       sheet.append(h('span', { class: 'iv-look-icon', html: icon(item.icon || 'box', 30) }));
     }, { once: true });
     img.src = insertThumb(item);
+    if (img.complete && img.naturalWidth) sheet.classList.add('in', 'now');
     sheet.append(img, h('span', { class: 'iv-zoom', html: icon('expand', 14) }));
     sheet.classList.add('zoomable');
     sheet.title = 'Bigger';
     sheet.addEventListener('click', () => insertBig(item));
   }
-  const star = h('button', { type: 'button', class: `pill ghost small iv-starbtn${starred ? ' on' : ''}`, 'aria-pressed': String(starred), title: starred ? 'Starred' : 'Star', html: `<span class="iv-star-glyph">${starred ? '\u2605' : '\u2606'}</span><span>${starred ? 'Starred' : 'Star'}</span>` });
+  const star = h('button', { type: 'button', class: `pill ghost small iv-starbtn${starred ? ' on' : ''}${flipped ? ' flipped' : ''}`, 'aria-pressed': String(starred), title: starred ? 'Starred' : 'Star', html: `<span class="iv-star-glyph">${starred ? '\u2605' : '\u2606'}</span><span>${starred ? 'Starred' : 'Star'}</span>` });
   flowPress(star, () => insertStarToggle(item));
   const go = h('button', { type: 'button', class: 'pill solid small iv-go', html: `${icon('plus', 15)}<span>Insert</span>` });
   flowPress(go, () => {
     const card = INSERT_PAL.active && INSERT_PAL.active.template === item ? INSERT_PAL.active : null;
-    insertPalettePick(card || { template: item });
+    insertPalettePick(card || { template: item }, sheet.querySelector('img') ? sheet : null);
   });
   const help = typeof HELP !== 'undefined' ? HELP[item.id] || HELP[item.kind] : null;
   const acts = [go, star];
@@ -1299,52 +1301,148 @@ function insertPaletteDetailNow(item) {
   box.replaceChildren(sheet, h('div', { class: 'iv-about' }, h('div', { class: 'iv-title', text: item.label }), h('div', { class: 'iv-line', text: line || insertFamily(item.group) }), h('div', { class: 'iv-acts' }, ...acts)));
 }
 
-function insertPalettePick(card) {
+function insertPalettePick(card, source = null) {
   const palette = document.getElementById('palette');
   const item = card.template;
   if (!item) return;
-  const from = card.querySelector ? card.querySelector('.iv-sheet') : null;
+  const from = source || (card.querySelector ? card.querySelector('.iv-sheet') : null);
   const rect = from ? from.getBoundingClientRect() : null;
   conceal(palette);
-  insertRun(item);
-  if (rect && !item.action) insertTravel(from, rect);
+  insertDrop(item, from, rect);
 }
 
-function insertTravel(sheet, rect) {
+function insertDrop(item, sheet, rect, tilt = 0) {
+  const editor = FLOW.on ? FLOW.editor : null;
+  const before = editor ? editor.state.doc : null;
+  const done = insertRun(item);
+  if (item.action || !before) return;
+  if (item.upload) {
+    Promise.resolve(done).then(() => {
+      if (FLOW.editor === editor) insertLand(insertAdded(before));
+    });
+    return;
+  }
+  const nodes = insertAdded(before);
+  if (nodes.length && sheet && rect) insertTravel(sheet, rect, nodes, tilt);
+}
+
+function insertAdded(before) {
+  const doc = FLOW.editor ? FLOW.editor.state.doc : null;
+  if (!before || !doc || doc === before) return [];
+  const start = before.content.findDiffStart(doc.content);
+  const end = before.content.findDiffEnd(doc.content);
+  if (start == null || !end) return [];
+  const stop = end.b + Math.max(0, start - Math.min(end.a, end.b));
+  const nodes = [];
+  doc.forEach((node, offset) => {
+    if (offset >= start && offset + node.nodeSize <= stop) nodes.push(node);
+  });
+  return nodes;
+}
+
+function insertDomsFor(nodes) {
+  if (!FLOW.editor || !nodes.length) return [];
+  const want = new Set(nodes);
+  const uids = new Set(nodes.map((node) => node.attrs && node.attrs.uid).filter(Boolean));
+  const out = [];
+  FLOW.editor.state.doc.forEach((node, offset) => {
+    if (!want.has(node) && !(node.attrs && node.attrs.uid && uids.has(node.attrs.uid))) return;
+    const dom = FLOW.editor.view.nodeDOM(offset);
+    if (dom && dom.getBoundingClientRect) out.push(dom);
+  });
+  return out;
+}
+
+function insertLand(nodes) {
+  if (!nodes.length || motionCalm() || document.documentElement.classList.contains('lite')) return;
+  const root = getComputedStyle(document.documentElement);
+  const span = parseFloat(root.getPropertyValue('--slow')) || 280;
+  const rise = parseFloat(root.getPropertyValue('--rise')) || 8;
+  const easing = root.getPropertyValue('--ease').trim() || 'ease-out';
+  insertDomsFor(nodes).forEach((dom) => {
+    if (dom.animate) dom.animate([{ opacity: 0, translate: `0 ${rise}px` }, { opacity: 1, translate: '0 0' }], { duration: span, easing });
+  });
+}
+
+function insertTravel(sheet, rect, nodes, tilt = 0) {
   if (motionCalm() || document.documentElement.classList.contains('lite') || !rect.width) return;
   const img = sheet.querySelector('img');
   if (!img) return;
   const ghost = h('div', { class: 'iv-ghost' }, img.cloneNode());
+  const flight = h('div', { class: 'iv-flight' }, ghost);
   Object.assign(ghost.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-  document.body.append(ghost);
+  document.body.append(flight);
+  const size = ghost.getBoundingClientRect();
+  if (tilt) ghost.style.transform = `rotate(${tilt}deg)`;
+  const span = 440;
+  const arrive = 0.72;
+  let doms = [];
+  let from = null;
+  let aim = null;
+  let k0 = 1;
+  let last = 0;
   let tries = 0;
-  const go = () => {
-    const want = FLOW.reveal && flowDomFor(FLOW.reveal.uid);
-    const sel = FLOW.editor && FLOW.editor.state.selection;
-    const dom = want || (sel && sel.node ? FLOW.editor.view.nodeDOM(sel.from) : null);
-    if (!dom && tries < 6) {
+  let run = null;
+  const find = () => {
+    if (!doms.length || doms.some((dom) => !dom.isConnected)) doms = insertDomsFor(nodes);
+    let box = null;
+    doms.forEach((dom) => {
+      const r = dom.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      box = box ? { left: Math.min(box.left, r.left), top: Math.min(box.top, r.top), right: Math.max(box.right, r.right), bottom: Math.max(box.bottom, r.bottom) } : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    if (!box) return null;
+    const top = Math.max(box.top, 0);
+    const bottom = Math.min(box.bottom, window.innerHeight);
+    return bottom - top > 1 ? { x: (box.left + box.right) / 2, y: (top + bottom) / 2, width: box.right - box.left, height: bottom - top } : null;
+  };
+  const follow = (now) => {
+    if (!run || run.playState === 'finished' || !flight.isConnected) return;
+    const box = find();
+    if (box) {
+      const blend = 1 - Math.exp(-Math.max(0, now - last) / 70);
+      const fit = Math.min(box.width / size.width, box.height / size.height, 3);
+      aim = { x: aim.x + (box.x - aim.x) * blend, y: aim.y + (box.y - aim.y) * blend, k: aim.k + (fit - aim.k) * blend };
+      const t = Math.min(1, (Number(run.currentTime) || 0) / (span * arrive));
+      const e = 1 - (1 - t) ** 4;
+      const cx = size.left + size.width / 2;
+      const cy = size.top + size.height / 2;
+      flight.style.transformOrigin = `${cx + (from.x - cx) * e}px ${cy + (from.y - cy) * e}px`;
+      flight.style.scale = String(1 + (aim.k / k0 - 1) * e);
+      flight.style.translate = `${(aim.x - from.x) * e}px ${(aim.y - from.y) * e}px`;
+    }
+    last = now;
+    requestAnimationFrame(follow);
+  };
+  const go = (now) => {
+    const box = find();
+    if (!box) {
       tries += 1;
-      requestAnimationFrame(go);
+      if (tries < 8) requestAnimationFrame(go);
+      else flight.remove();
       return;
     }
-    const goal = dom && dom.getBoundingClientRect ? dom.getBoundingClientRect() : null;
-    if (!goal || !goal.width) {
-      ghost.remove();
-      return;
-    }
-    const dx = goal.left - rect.left;
-    const dy = goal.top - rect.top;
-    const k = Math.min(goal.width / rect.width, 3);
-    const run = ghost.animate([
-      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0.85, offset: 0.82 },
-      { transform: `translate(${dx}px, ${dy}px) scale(${k})`, opacity: 0 },
-    ], { duration: 460, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
-    run.onfinish = () => ghost.remove();
-    run.oncancel = () => ghost.remove();
+    const k = Math.min(box.width / size.width, box.height / size.height, 3);
+    from = box;
+    aim = { x: box.x, y: box.y, k };
+    k0 = k;
+    last = now;
+    const end = `translate(${box.x - size.width * k / 2 - size.left}px, ${box.y - size.height * k / 2 - size.top}px) scale(${k})`;
+    run = ghost.animate([
+      { transform: `translate(0px, 0px) scale(1) rotate(${tilt}deg)`, opacity: 1, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      { transform: `${end} rotate(0deg)`, opacity: 1, offset: arrive, easing: 'ease-in' },
+      { transform: `${end} rotate(0deg)`, opacity: 0 },
+    ], { duration: span, fill: 'forwards' });
+    run.onfinish = () => flight.remove();
+    run.oncancel = () => flight.remove();
+    const fade = [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }];
+    doms.forEach((dom) => dom.animate && dom.animate(fade, { duration: span }));
+    requestAnimationFrame(follow);
   };
   requestAnimationFrame(go);
 }
+
+const INSERT_TILT = -1.5;
 
 function insertDragDown(event) {
   const card = event.target.closest && event.target.closest('.iv-card');
@@ -1353,6 +1451,7 @@ function insertDragDown(event) {
   window.addEventListener('pointermove', insertDragMove);
   window.addEventListener('pointerup', insertDragUp);
   window.addEventListener('pointercancel', insertDragEnd);
+  return true;
 }
 
 function insertDragMove(event) {
@@ -1374,7 +1473,9 @@ function insertDragMove(event) {
     drag.line = h('div', { class: 'iv-drop' });
     FLOW.sheet.append(drag.line);
   }
-  drag.ghost.style.transform = `translate(${event.clientX - drag.x}px, ${event.clientY - drag.y}px) rotate(-1.5deg)`;
+  drag.dx = event.clientX - drag.x;
+  drag.dy = event.clientY - drag.y;
+  drag.ghost.style.transform = `translate(${drag.dx}px, ${drag.dy}px) rotate(${INSERT_TILT}deg)`;
   drag.spot = insertDropSpot(event.clientX, event.clientY);
   const line = drag.line;
   if (!drag.spot) {
@@ -1427,10 +1528,10 @@ function insertDragUp() {
     FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, at + 1)));
   } else FLOW.editor.view.dispatch(state.tr.setSelection(sel));
   FLOW.editor.commands.focus(null, { scrollIntoView: false });
-  const rect = drag.ghost.getBoundingClientRect();
+  const base = drag.ghost.style;
+  const rect = { left: parseFloat(base.left) + (drag.dx || 0), top: parseFloat(base.top) + (drag.dy || 0), width: parseFloat(base.width), height: parseFloat(base.height) };
   conceal(document.getElementById('palette'));
-  insertRun(drag.card.template);
-  insertTravel(drag.card.querySelector('.iv-sheet'), rect);
+  insertDrop(drag.card.template, drag.card.querySelector('.iv-sheet'), rect, INSERT_TILT);
 }
 
 function insertDragEnd() {
@@ -1465,6 +1566,11 @@ function insertPooled(item, index) {
   return card;
 }
 
+function insertSettle(scroll) {
+  if (motionCalm() || document.documentElement.classList.contains('lite')) return;
+  scroll.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+}
+
 function insertPaletteSearch(value) {
   const palette = document.getElementById('palette');
   const scroll = palette && palette.querySelector('.iv-scroll');
@@ -1473,6 +1579,7 @@ function insertPaletteSearch(value) {
   const box = scroll.querySelector('.iv-results');
   cancelAnimationFrame(INSERT_PAL.more);
   if (!term) {
+    if (INSERT_PAL.results) insertSettle(scroll);
     INSERT_PAL.results = false;
     scroll.classList.remove('searching');
     box.hidden = true;
@@ -1482,19 +1589,21 @@ function insertPaletteSearch(value) {
     insertPaletteSpy();
     return true;
   }
+  if (!INSERT_PAL.results) insertSettle(scroll);
   INSERT_PAL.results = true;
   scroll.classList.add('searching');
   const items = insertItems();
   let found = insertFind(items, term, 60);
   let head = 'Results';
   if (!found.length) {
-    head = 'No matches. Closest:';
+    head = 'No matches';
     for (let cut = term.length - 1; cut >= 2 && !found.length; cut -= 1) found = insertFind(items, term.slice(0, cut), 12);
     if (!found.length) found = insertSuggest(items, new Set());
   }
   const quick = found.filter((item) => item.action);
   const cards = found.filter((item) => !item.action);
   const parts = [h('h3', { class: 'iv-head', text: head })];
+  if (head !== 'Results') parts.push(h('div', { class: 'iv-sub', text: 'Closest' }));
   if (quick.length) parts.push(insertQuick(quick));
   if (cards.length) {
     const grid = h('div', { class: 'palette-grid iv-grid' });
@@ -1607,3 +1716,5 @@ window.addEventListener('keydown', (event) => {
     search.focus();
   }
 }, true);
+
+holdOn('#palette .iv-scroll .iv-card');

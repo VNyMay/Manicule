@@ -326,6 +326,45 @@ def test_traversal(folder, clock):
     return failures
 
 
+def test_storage_move_into_own_subfolder(folder, clock):
+    failures = []
+    old = folder / "Manicule"
+    (old / "Essay").mkdir(parents=True)
+    (old / "Essay" / "Essay.txt").write_text("title: Essay\n---\n", encoding="utf-8")
+    (old / "Loose.txt").write_text("title: Loose\n---\n", encoding="utf-8")
+    new = old / "Synced" / "Manicule"
+    try:
+        moved = storage.Storage(folder / "data", None).move(old, new)
+    except Exception as error:
+        return [f"moving into a folder inside the old one failed with {type(error).__name__}"]
+    if not (new / "Essay" / "Essay.txt").is_file() or not (new / "Loose.txt").is_file():
+        failures.append(f"documents were not moved: {sorted(str(path.relative_to(folder)) for path in folder.rglob('*.txt'))}")
+    if len(moved) != 2:
+        failures.append(f"moved paths were not all reported: {moved}")
+    return failures
+
+
+def test_broken_bundle(folder, clock):
+    failures = []
+    essay = folder / "Whole" / "Whole.txt"
+    essay.parent.mkdir()
+    essay.write_text("title: Whole\n---\n\nHello\n", encoding="utf-8")
+    ebfile.pack(essay, folder / "Whole.manicule")
+    whole = (folder / "Whole.manicule").read_bytes()
+    for name, data in (("garbage", b"not a zip at all"), ("half", whole[: len(whole) // 2]), ("empty", b"")):
+        source = folder / f"{name}.manicule"
+        source.write_bytes(data)
+        try:
+            ebfile.unpack(source, folder / "Landing")
+            failures.append(f"{name}: unpack did not refuse")
+        except ValueError as error:
+            if str(error) != ebfile.NOT_OURS:
+                failures.append(f"{name}: refused with {error!r}")
+        except Exception as error:
+            failures.append(f"{name}: refused with {type(error).__name__} instead of words")
+    return failures
+
+
 def test_manicule_round_trip(folder, clock):
     failures = []
     essay = demo(folder)
@@ -545,6 +584,8 @@ TESTS = [
     test_tamper_eb,
     test_old_codes_still_verify,
     test_traversal,
+    test_broken_bundle,
+    test_storage_move_into_own_subfolder,
     test_manicule_round_trip,
     test_eb_resaves_as_manicule,
     test_folder_migration,

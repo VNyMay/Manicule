@@ -96,14 +96,14 @@ registerKit({
       iconPath: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
       bodyTitle: 'Tables and query',
       words: 'sql query database select result table sqlite',
-      hint: '# students\n| name | age |\n| Ana | 17 |\n\nSELECT name FROM students;',
+      hint: '# customers\n| name | age |\n| Ana | 17 |\n\nSELECT name FROM customers;',
       rows: 12,
       options: [
-        { key: 'data', label: 'Data file', type: 'text', placeholder: 'school.db or students.csv' },
+        { key: 'data', label: 'Data file', type: 'text', placeholder: 'shop.db or customers.csv' },
         { key: 'tables', label: 'Show the tables too', type: 'switch' },
         { key: 'show', label: 'Show', type: 'choice', choices: [['', 'Query and result'], ['query', 'Query'], ['result', 'Result']] },
       ],
-      template: [':::sql', 'caption: Students older than 17.', '---', '# students', '| name | age |', '| Ana | 17 |', '| Ben | 18 |', '| Cleo | 19 |', '', 'SELECT name, age FROM students', 'WHERE age > 17', 'ORDER BY age DESC;', ':::'],
+      template: [':::sql', 'caption: Customers older than 17.', '---', '# customers', '| name | age |', '| Ana | 17 |', '| Ben | 18 |', '| Cleo | 19 |', '', 'SELECT name, age FROM customers', 'WHERE age > 17', 'ORDER BY age DESC;', ':::'],
     },
     {
       kind: 'changelog',
@@ -206,8 +206,8 @@ registerKit({
       bodyTitle: 'Fields',
       words: 'database table schema fields columns data dictionary primary foreign key',
       hint: 'Field | Type | Key | Description\nid | INTEGER | PK | Unique number',
-      argTitle: 'Students',
-      template: [':::dbtable Students', 'caption: The students table.', '---', 'Field | Type | Key | Description', 'id | INTEGER | PK | Unique student number', 'name | TEXT | NOT NULL | Full name', 'class_id | INTEGER | FK classes.id | The class they are in', ':::'],
+      argTitle: 'Customers',
+      template: [':::dbtable Customers', 'caption: The customers table.', '---', 'Field | Type | Key | Description', 'id | INTEGER | PK | Unique customer number', 'name | TEXT | NOT NULL | Full name', 'plan_id | INTEGER | FK plans.id | The plan they pay for', ':::'],
     },
   ],
 });
@@ -667,8 +667,8 @@ if (typeof GUIDE !== 'undefined') {
     },
     sql: {
       intro: 'Write small tables, then the query. The query is run when the document is made and its result is printed under it.',
-      items: [['# students', 'Starts a table called students.'], ['| name | age |', 'The first row holds the column names.'], ['SELECT ...;', 'Any lines that are not a table are the query.'], ['Data file', 'Read tables from a .csv file or a SQLite .db file instead.'], ['Show the tables too', 'Prints the tables above the query.']],
-      example: '# students\n| name | age |\n| Ana | 17 |\n| Ben | 18 |\n\nSELECT name FROM students WHERE age > 17;',
+      items: [['# customers', 'Starts a table called customers.'], ['| name | age |', 'The first row holds the column names.'], ['SELECT ...;', 'Any lines that are not a table are the query.'], ['Data file', 'Read tables from a .csv file or a SQLite .db file instead.'], ['Show the tables too', 'Prints the tables above the query.']],
+      example: '# customers\n| name | age |\n| Ana | 17 |\n| Ben | 18 |\n\nSELECT name FROM customers WHERE age > 17;',
     },
     changelog: {
       intro: 'Start each version with ## and its number. Write each change with its type.',
@@ -716,7 +716,7 @@ if (typeof GUIDE !== 'undefined') {
     },
     dbtable: {
       intro: 'Write a header row, then one field per row.',
-      items: [['id | INTEGER | PK', 'A primary key (underlined).'], ['class_id | INTEGER | FK classes.id', 'A foreign key and the field it points to.'], ['===', 'Rows after a line of === are sample data.'], ['Title', 'The name of the table.']],
+      items: [['id | INTEGER | PK', 'A primary key (underlined).'], ['plan_id | INTEGER | FK plans.id', 'A foreign key and the field it points to.'], ['===', 'Rows after a line of === are sample data.'], ['Title', 'The name of the table.']],
       example: 'Field | Type | Key | Description\nid | INTEGER | PK | Unique number\nname | TEXT | NOT NULL | Full name',
     },
     kmap: {

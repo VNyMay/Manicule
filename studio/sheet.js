@@ -1,4 +1,12 @@
-const SHEET = { root: null, grid: null, range: null, anchor: null, picked: new Set(), active: null, timer: 0 };
+const SHEET = { root: null, grid: null, range: null, anchor: null, picked: new Set(), active: null, timer: 0, watch: null };
+
+const CHART_SHADES = ['#1f4e79', '#c0392b', '#2e7d32', '#d98200', '#6a3d9a', '#141414', '#0e8a8a', '#8c564b'];
+
+if (typeof holdOn === 'function') holdOn('.sheet-table th.row-handle, .sheet-table th.col-handle');
+
+window.addEventListener('resize', () => {
+  if (SHEET.root) foldBar(SHEET.root.querySelector('.sheet-bar'));
+});
 
 if (typeof ICON_SET !== 'undefined' && !ICON_SET.eraser) ICON_SET.eraser = '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /> <path d="M22 21H7" /> <path d="m5 11 9 9" />';
 
@@ -48,15 +56,188 @@ function cellStyle(text, change) {
     if (change.value) kept.push(`${change.key}=${/\s/.test(change.value) ? `"${change.value}"` : change.value}`);
   }
   if (change.clear) kept = [];
-  return kept.length && inner.trim() ? `[${inner}]{${kept.join(' ')}}` : inner;
+  return kept.length && (inner.trim() || kept.every((item) => item.startsWith('fill='))) ? `[${inner}]{${kept.join(' ')}}` : inner;
+}
+
+function splitFill(text) {
+  const { inner, tokens } = cellTokens(String(text || ''));
+  const fill = tokens.find((item) => item.startsWith('fill='));
+  if (!fill) return { text: String(text || ''), fill: '' };
+  const rest = tokens.filter((item) => item !== fill);
+  return { text: rest.length && inner.trim() ? `[${inner}]{${rest.join(' ')}}` : inner, fill: fill.slice(5) };
+}
+
+function joinFill(text, fill) {
+  if (!fill) return text;
+  const { inner, tokens } = cellTokens(text);
+  return `[${inner}]{${[...tokens.filter((item) => !item.startsWith('fill=')), `fill=${fill}`].join(' ')}}`;
 }
 
 function readSheet() {
   if (!SHEET.root) return;
   SHEET.root.querySelectorAll('td[data-r]').forEach((td) => {
     if (td.dataset.merged) return;
-    SHEET.grid.rows[Number(td.dataset.r)][Number(td.dataset.c)] = cellMd(td);
+    SHEET.grid.rows[Number(td.dataset.r)][Number(td.dataset.c)] = joinFill(cellMd(td), td.dataset.fill || '');
   });
+}
+
+function plainCell(text) {
+  return splitFill(cellTokens(String(text || '')).inner).text.replace(/[*_`\\]/g, '').replace(/[<>&"]/g, '').trim();
+}
+
+function colLetter(c) {
+  let out = '';
+  for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+  return out;
+}
+
+function lineSpan(axis) {
+  const box = bounds();
+  if (!box) return null;
+  return axis === 'row' ? { from: box.top, to: box.bottom } : { from: box.left, to: box.right };
+}
+
+function lineName(axis) {
+  const span = lineSpan(axis);
+  if (!span) return axis === 'row' ? 'row' : 'column';
+  const count = span.to - span.from + 1;
+  if (count > 1) return `${count} ${axis === 'row' ? 'rows' : 'columns'}`;
+  const rows = SHEET.grid.rows;
+  const text = plainCell(axis === 'row' ? rows[span.from][0] : rows[0][span.from]);
+  const short = text.length > 18 ? `${text.slice(0, 17)}…` : text;
+  const id = axis === 'row' ? `row ${span.from + 1}` : `column ${colLetter(span.from)}`;
+  return short ? `${id} <span class="sheet-what">${short}</span>` : id;
+}
+
+function canDelete(axis) {
+  const span = lineSpan(axis);
+  if (!span) return false;
+  const count = span.to - span.from + 1;
+  return axis === 'row' ? SHEET.grid.rows.length - count >= 2 : SHEET.grid.rows[0].length - count >= 1;
+}
+
+function headOn() {
+  return !/^(no|off|false)$/i.test(rowGet(S.panel.model, 'header') || 'yes');
+}
+
+function pickLine(axis, a, b) {
+  const rows = SHEET.grid.rows.length;
+  const width = SHEET.grid.rows[0].length;
+  SHEET.picked = new Set();
+  for (let i = Math.min(a, b); i <= Math.max(a, b); i += 1) {
+    for (let j = 0; j < (axis === 'row' ? width : rows); j += 1) SHEET.picked.add(axis === 'row' ? cellKey(i, j) : cellKey(j, i));
+  }
+  paintPicked();
+}
+
+function wholeLine(axis, i) {
+  if (!SHEET.picked.size) return false;
+  const rows = SHEET.grid.rows;
+  const count = axis === 'row' ? rows[0].length : rows.length;
+  for (let j = 0; j < count; j += 1) if (!SHEET.picked.has(axis === 'row' ? cellKey(i, j) : cellKey(j, i))) return false;
+  return true;
+}
+
+function pickedAxis() {
+  const box = bounds();
+  if (!box || !SHEET.picked.size) return '';
+  if (wholeLine('row', box.top) && wholeLine('row', box.bottom)) return 'row';
+  if (wholeLine('col', box.left) && wholeLine('col', box.right)) return 'col';
+  return '';
+}
+
+function darkShade(color) {
+  const found = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || '').trim());
+  if (!found) return false;
+  const hex = found[1].length === 3 ? [...found[1]].map((digit) => digit + digit).join('') : found[1];
+  const n = parseInt(hex, 16);
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 150;
+}
+
+function chartType() {
+  return (rowGet(S.panel.model, 'type') || 'line').toLowerCase();
+}
+
+function chartColours() {
+  return (rowGet(S.panel.model, 'colors') || '').split(/[\s,]+/).filter(Boolean);
+}
+
+function chartByRow() {
+  const type = chartType();
+  if (type === 'pie' || type === 'donut') return true;
+  return (type === 'bar' || type === 'hbar') && SHEET.grid.rows[0].length === 2;
+}
+
+function shadeOf(axis, i) {
+  const list = chartColours();
+  const at = i - 1;
+  const pick = list[at] && list[at].toLowerCase() !== 'auto' ? list[at] : '';
+  if (axis === 'row') return chartByRow() && i > 0 ? pick || CHART_SHADES[at % CHART_SHADES.length] : '';
+  return !chartByRow() && i > 0 ? pick || CHART_SHADES[at % CHART_SHADES.length] : '';
+}
+
+function paintLabel(axis) {
+  if (SHEET.mode !== 'below') return axis === 'row' ? 'Row colour' : 'Column colour';
+  const span = lineSpan(axis);
+  if (!span || span.from === 0) return '';
+  if (axis === 'col') return chartByRow() ? '' : 'Series colour';
+  if (!chartByRow()) return '';
+  return ['pie', 'donut'].includes(chartType()) ? 'Slice colour' : 'Bar colour';
+}
+
+function chartPaint(axis, value) {
+  const span = lineSpan(axis);
+  if (!span) return;
+  readSheet();
+  const list = chartColours();
+  for (let i = Math.max(1, span.from); i <= span.to; i += 1) {
+    while (list.length < i) list.push('auto');
+    list[i - 1] = value || 'auto';
+  }
+  while (list.length && list[list.length - 1] === 'auto') list.pop();
+  rowSet(S.panel.model, 'colors', list.join(', '));
+  drawSheet();
+  sheetCommit(200);
+}
+
+function paintLine(axis, anchor) {
+  if (SHEET.mode === 'below') swatchMenu(anchor, TEXT_COLORS.filter((color) => color !== '#ffffff'), (value) => chartPaint(axis, value), 'Automatic');
+  else swatchMenu(anchor, [...HIGHLIGHTS, ...TEXT_COLORS], (value) => restyle({ key: 'fill', value }), 'None');
+}
+
+function lineItems(axis) {
+  const span = lineSpan(axis) || { from: 0, to: 0 };
+  const items = axis === 'row'
+    ? [
+        { value: 'rowAbove', label: 'Insert row above', disabled: span.from === 0 && (headOn() || SHEET.mode === 'below') },
+        { value: 'rowBelow', label: 'Insert row below' },
+      ]
+    : [
+        { value: 'colLeft', label: 'Insert column left' },
+        { value: 'colRight', label: 'Insert column right' },
+      ];
+  const paint = paintLabel(axis);
+  if (paint) items.push({ value: 'paint', label: paint, rule: true });
+  items.push({ value: axis === 'row' ? 'delRows' : 'delCols', label: `<span class="sheet-del">Delete ${lineName(axis)}</span>`, hint: 'Ctrl+Shift+-', disabled: !canDelete(axis), rule: true });
+  return items;
+}
+
+function lineMenu(axis, index, anchor) {
+  if (!SHEET.root) return;
+  readSheet();
+  const span = lineSpan(axis);
+  const inside = pickedAxis() === axis && span && index >= span.from && index <= span.to;
+  if (!inside) pickLine(axis, index, index);
+  const handle = anchor || SHEET.root.querySelector(axis === 'row' ? `.row-handle[data-r="${index}"]` : `.col-handle[data-c="${index}"]`);
+  if (!handle) return;
+  showMenu(handle, lineItems(axis), '', (value) => {
+    if (value === 'paint') paintLine(axis, handle);
+    else changeShape(value);
+  });
+}
+
+function sheetHandleMenu(axis, index) {
+  lineMenu(axis === 'col' ? 'col' : 'row', index);
 }
 
 const MERGE_MARKS = new Set(['<<', '>>', '^^']);
@@ -65,7 +246,7 @@ function mergeCells() {
   readSheet();
   const box = bounds();
   if (!box || (box.top === box.bottom && box.left === box.right)) {
-    toast('Select two or more cells first. Drag across them or Shift+click.');
+    toast('Select two or more cells');
     return;
   }
   const rows = SHEET.grid.rows;
@@ -81,6 +262,21 @@ function mergeCells() {
   SHEET.picked = new Set();
   drawSheet();
   sheetCommit(250);
+}
+
+function canMerge() {
+  const box = bounds();
+  return Boolean(box) && (box.top !== box.bottom || box.left !== box.right);
+}
+
+function canUnmerge() {
+  const box = bounds();
+  if (!box || !SHEET.grid) return false;
+  const rows = SHEET.grid.rows;
+  for (let r = box.top; r <= Math.min(rows.length - 1, box.bottom + 1); r += 1) {
+    for (let c = box.left; c <= Math.min(rows[r].length - 1, box.right + 1); c += 1) if (MERGE_MARKS.has(String(rows[r][c]).trim())) return true;
+  }
+  return false;
 }
 
 function unmergeCells() {
@@ -141,10 +337,36 @@ function bounds() {
   };
 }
 
+function stripState() {
+  const list = targets();
+  const rows = SHEET.grid.rows;
+  const shown = rows.length ? sheetAligns(rows, SHEET.grid.sep || [], headOn() || SHEET.mode === 'below') : [];
+  SHEET.root.querySelectorAll('.sheet-bar [data-flag], .sheet-bar [data-side]').forEach((button) => {
+    const on = list.length > 0 && (button.dataset.flag
+      ? list.every(([r, c]) => rows[r] && cellTokens(String(rows[r][c] || '')).tokens.includes(button.dataset.flag))
+      : list.every(([, c]) => shown[c] === button.dataset.side));
+    button.classList.toggle('on', on);
+    button.setAttribute('aria-pressed', String(on));
+  });
+}
+
 function paintPicked() {
   if (!SHEET.root) return;
   SHEET.root.querySelectorAll('td[data-r]').forEach((td) => td.classList.toggle('picked', SHEET.picked.has(cellKey(td.dataset.r, td.dataset.c))));
   SHEET.root.classList.toggle('picking', SHEET.picked.size > 0);
+  const box = bounds();
+  const axis = pickedAxis();
+  SHEET.root.querySelectorAll('.row-handle').forEach((th) => {
+    const r = Number(th.dataset.r);
+    th.classList.toggle('on', Boolean(box) && r >= box.top && r <= box.bottom);
+    th.classList.toggle('lit', axis === 'row' && r >= box.top && r <= box.bottom);
+  });
+  SHEET.root.querySelectorAll('.col-handle').forEach((th) => {
+    const c = Number(th.dataset.c);
+    th.classList.toggle('on', Boolean(box) && c >= box.left && c <= box.right);
+    th.classList.toggle('lit', axis === 'col' && c >= box.left && c <= box.right);
+  });
+  stripState();
 }
 
 function pickRect(from, to) {
@@ -318,6 +540,12 @@ function sheetKeys(event) {
   } else if (SHEET.picked.size && mod && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
     event.preventDefault();
     restyle({ flag: { b: 'bold', i: 'italic', u: 'underline' }[event.key.toLowerCase()] });
+  } else if (mod && event.shiftKey && (event.code === 'Minus' || event.key === '-' || event.key === '_')) {
+    event.preventDefault();
+    changeShape(pickedAxis() === 'col' ? 'delCols' : 'delRows');
+  } else if (SHEET.picked.size && pickedAxis() && (event.key === 'Delete' || event.key === 'Backspace')) {
+    event.preventDefault();
+    changeShape(pickedAxis() === 'col' ? 'delCols' : 'delRows');
   } else if (SHEET.picked.size && (event.key === 'Delete' || event.key === 'Backspace')) {
     event.preventDefault();
     readSheet();
@@ -338,6 +566,62 @@ function sheetBar(mode) {
     return button;
   };
   const sep = () => h('span', { class: 'fmt-sep' });
+  const mark = (button, key, value) => {
+    button.dataset[key] = value;
+    button.setAttribute('aria-pressed', 'false');
+    return button;
+  };
+  const fold = (button, label, act) => {
+    button.dataset.fold = label;
+    button.foldAct = act;
+    return button;
+  };
+  const more = tool(icon('more', 16), 'More', () => {
+    const hidden = [...more.parentNode.querySelectorAll('[data-fold]')].filter((item) => item.classList.contains('folded'));
+    showMenu(more, hidden.map((item, index) => ({ value: index, label: item.dataset.fold })), '', (index) => hidden[index].foldAct(more));
+  }, 'sheet-more folded');
+  const insertItems = () => [
+    { value: 'rowAbove', label: 'Insert row above', disabled: (lineSpan('row') || { from: 0 }).from === 0 && (mode === 'below' || headOn()) },
+    { value: 'rowBelow', label: 'Insert row below' },
+    { value: 'colLeft', label: 'Insert column left', rule: true },
+    { value: 'colRight', label: 'Insert column right' },
+  ];
+  const deleteItems = () => [
+    { value: 'delRows', label: `<span class="sheet-del">Delete ${lineName('row')}</span>`, hint: 'Ctrl+Shift+-', disabled: !canDelete('row') },
+    { value: 'delCols', label: `<span class="sheet-del">Delete ${lineName('col')}</span>`, disabled: !canDelete('col') },
+  ];
+  const insertMenu = (anchor) => showMenu(anchor, insertItems(), '', (value) => changeShape(value));
+  const deleteMenu = (anchor) => showMenu(anchor, deleteItems(), '', (value) => changeShape(value));
+  const colourMenu = (anchor) => {
+    const items = mode === 'below'
+      ? [
+          { value: 'col', label: paintLabel('col') || 'Series colour', disabled: !paintLabel('col') },
+          { value: 'row', label: paintLabel('row') || 'Bar colour', disabled: !paintLabel('row') },
+          { value: 'reset', label: 'Automatic colours', rule: true, disabled: !rowGet(S.panel.model, 'colors') },
+        ]
+      : [
+          { value: 'cell', label: 'Cell fill' },
+          { value: 'head', label: 'Header row', disabled: !headOn() },
+          { value: 'bands', label: 'Banded rows' },
+        ];
+    showMenu(anchor, items, '', (value) => {
+      if (value === 'reset') {
+        rowSet(S.panel.model, 'colors', '');
+        drawSheet();
+        sheetCommit(200);
+      } else if (value === 'col' || value === 'row') paintLine(value, anchor);
+      else if (value === 'cell') swatchMenu(anchor, [...HIGHLIGHTS, ...TEXT_COLORS], (pick) => restyle({ key: 'fill', value: pick }), 'None');
+      else {
+        const key = value === 'head' ? 'head-color' : 'bands';
+        swatchMenu(anchor, value === 'head' ? TEXT_COLORS : HIGHLIGHTS, (pick) => {
+          readSheet();
+          rowSet(S.panel.model, key, pick || '');
+          drawSheet();
+          sheetCommit(200);
+        }, 'None');
+      }
+    });
+  };
   const size = dropdown({
     choices: [...SIZE_LIST.map((value) => ({ value, label: value })), { value: '', label: 'Normal size' }],
     value: '',
@@ -347,55 +631,112 @@ function sheetBar(mode) {
     onPick: (value) => restyle({ key: 'size', value }),
   });
   const font = fontPicker('', (value) => restyle({ key: 'font', value }), { keep: true, className: 'fmt-drop wide', empty: 'Font' });
-  const colour = tool('<span class="aa">A</span><i class="bar-color"></i>', 'Text colour', () => swatchMenu(colour, TEXT_COLORS, (value) => restyle({ key: 'color', value }), 'Default'));
-  const marker = tool(icon('highlight', 17), 'Highlight', () => swatchMenu(marker, HIGHLIGHTS, (value) => restyle({ key: 'bg', value }), 'None'));
+  const inkMenu = (anchor) => swatchMenu(anchor, TEXT_COLORS, (value) => restyle({ key: 'color', value }), 'Default');
+  const markMenu = (anchor) => swatchMenu(anchor, HIGHLIGHTS, (value) => restyle({ key: 'bg', value }), 'None');
+  const colour = tool('<span class="aa">A</span><i class="bar-color"></i>', 'Text colour', () => inkMenu(colour));
+  const marker = tool(icon('highlight', 17), 'Highlight', () => markMenu(marker));
   [size, font].forEach((item) => item.addEventListener('mousedown', (event) => {
     if (event.target.tagName !== 'INPUT') event.preventDefault();
   }));
-  const shape = [
-    tool('<span>Row above</span>', 'Insert row above', () => changeShape('rowAbove'), 'shape'),
-    tool('<span>Row below</span>', 'Insert row below', () => changeShape('rowBelow'), 'shape'),
-    tool('<span>Column left</span>', 'Insert column left', () => changeShape('colLeft'), 'shape'),
-    tool('<span>Column right</span>', 'Insert column right', () => changeShape('colRight'), 'shape'),
-    sep(),
-    tool('<span>Delete rows</span>', 'Delete rows', () => changeShape('delRows'), 'shape danger'),
-    tool('<span>Delete columns</span>', 'Delete columns', () => changeShape('delCols'), 'shape danger'),
-  ];
-  const grid = tool(`<span>Rows and columns</span>${icon('chevron', 14)}`, 'Add or delete rows and columns, merge cells', () => showMenu(grid, [
-    { value: 'rowAbove', label: 'Insert row above' },
-    { value: 'rowBelow', label: 'Insert row below' },
-    { value: 'colLeft', label: 'Insert column left' },
-    { value: 'colRight', label: 'Insert column right' },
-    { value: 'merge', label: 'Merge selected cells' },
-    { value: 'unmerge', label: 'Unmerge cells' },
-    { value: 'delRows', label: 'Delete rows', style: 'color:var(--danger)' },
-    { value: 'delCols', label: 'Delete columns', style: 'color:var(--danger)' },
+  const insert = tool(`${icon('plus', 15)}<span>Insert</span>${icon('chevron', 14)}`, 'Insert rows and columns', () => insertMenu(insert), 'shape');
+  const paint = tool(`${icon('palette', 15)}<span>Colour</span>${icon('chevron', 14)}`, 'Colours', () => colourMenu(paint), 'shape');
+  const remove = tool(`<span>Delete</span>${icon('chevron', 14)}`, 'Delete rows and columns', () => deleteMenu(remove), 'shape ghost danger');
+  const gridMenu = (anchor) => showMenu(anchor, [
+    ...insertItems(),
+    { value: 'merge', label: 'Merge cells', rule: true, disabled: !canMerge() },
+    { value: 'unmerge', label: 'Unmerge cells', disabled: !canUnmerge() },
+    ...deleteItems().map((item, index) => (index ? item : { ...item, rule: true })),
   ], '', (value) => {
     if (value === 'merge') mergeCells();
     else if (value === 'unmerge') unmergeCells();
     else changeShape(value);
-  }), 'sheet-grid');
-  if (mode === 'below') return h('div', { class: 'fmtbar sheet-bar' }, h('span', { class: 'sheet-name', text: 'Chart data' }), sep(), ...shape);
+  });
+  const grid = tool(`<span>Rows and columns</span>${icon('chevron', 14)}`, 'Add or delete rows and columns, merge cells', () => gridMenu(grid), 'sheet-grid');
+  fold(insert, 'Insert', insertMenu);
+  fold(paint, 'Colour', colourMenu);
+  fold(remove, 'Delete', deleteMenu);
+  if (mode === 'below') return h('div', { class: 'fmtbar sheet-bar' }, h('span', { class: 'sheet-name', text: 'Chart data' }), sep(), insert, paint, remove, more);
   return h(
     'div',
     { class: 'fmtbar sheet-bar' },
-    tool('<b>B</b>', 'Bold (Ctrl+B)', () => restyle({ flag: 'bold' })),
-    tool('<i>I</i>', 'Italic (Ctrl+I)', () => restyle({ flag: 'italic' })),
-    tool('<u>U</u>', 'Underline (Ctrl+U)', () => restyle({ flag: 'underline' })),
-    tool('<s>S</s>', 'Strikethrough', () => restyle({ flag: 'strike' })),
+    mark(tool('<b>B</b>', 'Bold (Ctrl+B)', () => restyle({ flag: 'bold' })), 'flag', 'bold'),
+    mark(tool('<i>I</i>', 'Italic (Ctrl+I)', () => restyle({ flag: 'italic' })), 'flag', 'italic'),
+    mark(tool('<u>U</u>', 'Underline (Ctrl+U)', () => restyle({ flag: 'underline' })), 'flag', 'underline'),
+    mark(tool('<s>S</s>', 'Strikethrough', () => restyle({ flag: 'strike' })), 'flag', 'strike'),
     sep(),
     size,
     font,
-    colour,
-    marker,
+    fold(colour, 'Text colour', inkMenu),
+    fold(marker, 'Highlight', markMenu),
+    fold(paint, 'Colour', colourMenu),
     sep(),
-    tool(icon('alignLeft', 16), 'Align column left', () => alignColumns('left')),
-    tool(icon('alignCenter', 16), 'Centre column', () => alignColumns('center')),
-    tool(icon('alignRight', 16), 'Align column right', () => alignColumns('right')),
+    fold(mark(tool(icon('alignLeft', 16), 'Align column left', () => alignColumns('left')), 'side', 'left'), 'Align left', () => alignColumns('left')),
+    fold(mark(tool(icon('alignCenter', 16), 'Centre column', () => alignColumns('center')), 'side', 'center'), 'Centre', () => alignColumns('center')),
+    fold(mark(tool(icon('alignRight', 16), 'Align column right', () => alignColumns('right')), 'side', 'right'), 'Align right', () => alignColumns('right')),
     sep(),
-    grid,
-    tool(icon('eraser', 16), 'Clear formatting', () => restyle({ key: 'size', value: '', clear: true })),
+    fold(grid, 'Rows and columns', gridMenu),
+    fold(tool(icon('eraser', 16), 'Clear formatting', () => restyle({ key: 'size', value: '', clear: true })), 'Clear formatting', () => restyle({ key: 'size', value: '', clear: true })),
+    more,
   );
+}
+
+const SHEET_NUMBER = /^[-+−]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?%?$|^[-+−]?\.\d+$/;
+
+const SHEET_LOOKS = ['classic', 'grid', 'striped', 'minimal'];
+
+function sheetAligns(rows, sep, head) {
+  const names = { l: 'left', left: 'left', c: 'center', center: 'center', r: 'right', right: 'right' };
+  let spec = SHEET.mode === 'below' ? [] : (rowGet(S.panel.model, 'align') || '').toLowerCase().replace(/,/g, ' ').split(/\s+/).filter(Boolean);
+  if (spec.length === 1) spec = Array(rows[0].length).fill(spec[0]);
+  if (spec.length === rows[0].length) return spec.map((item) => names[item] || '');
+  return rows[0].map((_, c) => {
+    const given = sep[c] || '';
+    if (given.startsWith(':') && given.endsWith(':')) return 'center';
+    if (given.endsWith(':')) return 'right';
+    if (given.startsWith(':')) return 'left';
+    const cells = rows.slice(head ? 1 : 0).map((row) => String(row[c] || '').trim()).filter((text) => text && !MERGE_MARKS.has(text)).map(plainCell);
+    return cells.length && cells.filter((text) => SHEET_NUMBER.test(text)).length >= 0.8 * cells.length ? 'right' : '';
+  });
+}
+
+function sheetLength(text) {
+  const found = /^([\d.]+)\s*(%|pt|cm|mm|in|px)?$/i.exec(String(text || '').trim());
+  if (!found) return '';
+  const unit = (found[2] || 'pt').toLowerCase();
+  if (unit === '%') return `${found[1]}%`;
+  const pt = Number(found[1]) * { pt: 1, cm: 28.3465, mm: 2.83465, in: 72, px: 0.75 }[unit];
+  return `calc(${Math.round(pt * 100) / 100} * var(--pt, 1px) * var(--sheet-zoom, 1))`;
+}
+
+function sheetWrapped() {
+  return ['left', 'right'].includes(String(rowGet(S.panel.model, 'wrap') || '').trim().toLowerCase());
+}
+
+function fitSheet(table, width) {
+  const model = S.panel.model;
+  const look = (rowGet(model, 'style') || 'classic').toLowerCase();
+  const size = (rowGet(model, 'size') || '').toLowerCase();
+  const zoom = Math.max(0.5, Math.min(2, (parseFloat(S.settings && S.settings['font-size']) || 11) / 12));
+  const given = parseFloat(S.settings && S.settings['table-size']);
+  const base = given > 0 ? given / zoom : 10;
+  const tight = Boolean({ small: 1, tiny: 1 }[size]);
+  SHEET_LOOKS.forEach((name) => SHEET.root.classList.toggle(`look-${name}`, SHEET.mode !== 'below' && (SHEET_LOOKS.includes(look) ? look : 'classic') === name));
+  SHEET.root.style.setProperty('--sheet-pt', SHEET.mode === 'below' ? '' : String({ small: 8.6, tiny: 7.6 }[size] || base));
+  SHEET.root.style.setProperty('--sheet-head-pt', SHEET.mode === 'below' ? '' : String(base - 0.5));
+  SHEET.root.style.setProperty('--sheet-zoom', String(zoom));
+  const wanted = (rowGet(model, 'width') || '').trim();
+  const edge = { left: '0 auto 0 0', right: '0 0 0 auto' }[(rowGet(model, 'place') || 'center').toLowerCase()] || '0 auto';
+  let fit = { width: '', minWidth: '', margin: '' };
+  if (SHEET.mode !== 'below' && !sheetWrapped()) {
+    if (wanted.toLowerCase() === 'auto') fit = { width: 'auto', minWidth: '', margin: edge };
+    else if (sheetLength(wanted)) fit = { width: sheetLength(wanted), minWidth: '', margin: edge };
+    else if (width <= 3) fit = { width: 'auto', minWidth: '62%', margin: edge };
+  }
+  const open = SHEET.mode !== 'below' && Boolean(fit.margin);
+  SHEET.root.style.setProperty('--sheet-pad-y', SHEET.mode === 'below' ? '' : String(tight ? 2.2 : 2.6));
+  SHEET.root.style.setProperty('--sheet-pad-x', SHEET.mode === 'below' ? '' : String(open ? 16 : tight ? 5 : 6));
+  SHEET.root.style.setProperty('--sheet-head-x', SHEET.mode === 'below' ? '' : String(open ? 16 : 5));
+  Object.assign(table.style, fit);
 }
 
 function drawSheet() {
@@ -405,13 +746,24 @@ function drawSheet() {
   const width = Math.max(...rows.map((row) => row.length));
   SHEET.grid.rows = rows.map((row) => [...row, ...Array(width - row.length).fill('')]);
   const sep = SHEET.grid.sep || [];
-  const head = !/^(no|off|false)$/i.test(rowGet(S.panel.model, 'header') || 'yes');
+  const head = headOn();
+  const chart = SHEET.mode === 'below';
+  const aligns = sheetAligns(SHEET.grid.rows, sep, head || chart);
+  fitSheet(table, width);
+  const headFill = chart ? '' : rowGet(S.panel.model, 'head-color');
+  const band = chart ? '' : rowGet(S.panel.model, 'bands');
+  SHEET.root.style.setProperty('--sheet-head', headFill || '');
+  SHEET.root.style.setProperty('--sheet-band', band && !/^(no|off|false)$/i.test(band) ? (/^(yes|on|true)$/i.test(band) ? '#eef3f0' : band) : '');
+  SHEET.root.classList.toggle('head-fill', Boolean(headFill));
+  SHEET.root.classList.toggle('banded', Boolean(band) && !/^(no|off|false)$/i.test(band));
+  SHEET.root.classList.toggle('head-dark', darkShade(headFill));
   const body = [];
+  const grip = (shade) => (shade ? `<i class="sheet-grip" style="--shade:${shade}"></i>` : '<i class="sheet-grip"></i>');
   const handles = h('tr', { class: 'sheet-handles' }, h('th', { class: 'corner', title: 'Select all' }));
-  for (let c = 0; c < width; c += 1) handles.append(h('th', { class: 'col-handle', 'data-c': c, title: 'Select column' }));
+  for (let c = 0; c < width; c += 1) handles.append(h('th', { class: `col-handle${chart && shadeOf('col', c) ? ' shaded' : ''}`, 'data-c': c, title: `Column ${colLetter(c)}`, html: grip(chart ? shadeOf('col', c) : '') }));
   body.push(handles);
   SHEET.grid.rows.forEach((row, r) => {
-    const tr = h('tr', { class: r === 0 && head ? 'head' : '' }, h('th', { class: 'row-handle', 'data-r': r, title: 'Select row' }));
+    const tr = h('tr', { class: r === 0 && head ? 'head' : (r - (head ? 1 : 0)) % 2 ? 'band' : '' }, h('th', { class: `row-handle${chart && shadeOf('row', r) ? ' shaded' : ''}`, 'data-r': r, title: `Row ${r + 1}`, html: grip(chart ? shadeOf('row', r) : '') }));
     row.forEach((text, c) => {
       if (MERGE_MARKS.has(String(text).trim())) return;
       const td = h('td', { 'data-r': r, 'data-c': c, contenteditable: 'true', spellcheck: 'false' });
@@ -422,15 +774,54 @@ function drawSheet() {
       if (across > 1) td.colSpan = across;
       if (down > 1) td.rowSpan = down;
       if (across > 1 || down > 1) td.classList.add('merged');
-      const align = sep[c] || '';
-      td.style.textAlign = align.startsWith(':') && align.endsWith(':') ? 'center' : align.endsWith(':') ? 'right' : align.startsWith(':') ? 'left' : '';
-      td.append(inlineNodes(text));
+      td.style.textAlign = r === 0 && head && across > 1 ? 'center' : aligns[c] || '';
+      if (!chart && aligns[c] && aligns[c] !== 'left') td.classList.add('nowrap');
+      const painted = splitFill(text);
+      if (painted.fill) {
+        td.dataset.fill = painted.fill;
+        td.style.setProperty('--cell-fill', painted.fill);
+        td.classList.add('filled');
+        td.classList.toggle('ink-light', darkShade(painted.fill));
+      }
+      td.append(inlineNodes(painted.text));
       tr.append(td);
     });
     body.push(tr);
   });
   table.replaceChildren(...body);
   paintPicked();
+  sheetCaption();
+}
+
+function sheetCaption() {
+  if (!SHEET.root || !SHEET.range) return;
+  const host = SHEET.root.parentNode;
+  if (!host || !host.classList || !host.classList.contains('fb')) return;
+  const real = (S.ranges || []).find((range) => range.start === SHEET.range.start);
+  const span = real && ((S.regions || {})[String(real.id)] || [])[0];
+  const crop = host.querySelector('.fb-view > .fb-crop');
+  const on = Boolean(SHEET.mode !== 'below' && !sheetWrapped() && span && span.cap > span.y0 && span.grid >= span.cap && crop);
+  host.classList.toggle('capped', on);
+  if (!on) {
+    ['--sheet-cap', '--sheet-lift', '--sheet-rest'].forEach((name) => host.style.removeProperty(name));
+    SHEET.root.style.removeProperty('--sheet-above');
+    return;
+  }
+  const scale = (typeof FLOW_L === 'number' ? FLOW_L : S.scale) * (typeof flowPageK === 'function' ? flowPageK(span.page) : 1);
+  const cap = (span.cap - span.y0) * scale;
+  const zoom = (typeof flowZoom === 'function' && flowZoom()) || 1;
+  const top = SHEET.root.getBoundingClientRect().top;
+  const first = SHEET.root.querySelector('.sheet-table tr:not(.sheet-handles)');
+  const handles = SHEET.root.querySelector('.sheet-table .sheet-handles');
+  const inner = first ? (first.getBoundingClientRect().top - top) / zoom : 18;
+  const reach = handles ? (handles.getBoundingClientRect().top - top) / zoom : inner;
+  const text = Math.max(span.cap - 4, 2 * span.cap - span.grid);
+  const lift = Math.max((span.grid - span.cap) * scale - inner, (text + 1 - span.cap) * scale - reach);
+  host.style.setProperty('--sheet-cap', `${cap + 2 * scale}px`);
+  host.style.setProperty('--sheet-lift', `${lift}px`);
+  const body = SHEET.root.offsetHeight - parseFloat(getComputedStyle(SHEET.root).paddingBottom);
+  host.style.setProperty('--sheet-rest', `${Math.max(0, (span.y1 - span.y0) * scale - cap - lift - body)}px`);
+  SHEET.root.style.setProperty('--sheet-above', `${cap + lift}px`);
 }
 
 function positionSheet() {
@@ -461,6 +852,30 @@ function positionSheet() {
     const ui = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
     if (room > 0 && bar.getBoundingClientRect().right > edge) bar.style.maxWidth = `${room / ui}px`;
   }
+  foldBar(bar);
+}
+
+function foldBar(bar) {
+  const items = [...bar.querySelectorAll('[data-fold]')];
+  const more = bar.querySelector('.sheet-more');
+  if (!more) return;
+  bar.querySelectorAll('.folded').forEach((item) => item.classList.remove('folded'));
+  more.classList.add('folded');
+  if (SHEET.mode !== 'below' && !bar.style.maxWidth && getComputedStyle(bar).maxWidth === 'none') {
+    const ui = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
+    bar.style.maxWidth = `${Math.max(160, window.innerWidth - 16 - bar.getBoundingClientRect().left) / ui}px`;
+  }
+  if (bar.scrollWidth <= bar.clientWidth + 1) return;
+  more.classList.remove('folded');
+  for (const item of items.reverse()) {
+    if (bar.scrollWidth <= bar.clientWidth + 1) break;
+    item.classList.add('folded');
+  }
+  [...bar.querySelectorAll('.fmt-sep')].forEach((line) => {
+    let next = line.nextElementSibling;
+    while (next && next.classList.contains('folded')) next = next.nextElementSibling;
+    line.classList.toggle('folded', !next || next.classList.contains('fmt-sep') || next === more);
+  });
 }
 
 function openSheet(range) {
@@ -475,11 +890,29 @@ function openSheet(range) {
   SHEET.active = null;
   SHEET.root = h('div', { class: `sheet${SHEET.mode === 'below' ? ' below' : ''}` }, sheetBar(SHEET.mode), h('div', { class: 'sheet-scroll' }, h('table', { class: 'sheet-table' })));
   const table = SHEET.root.querySelector('table');
+  const bar = SHEET.root.querySelector('.sheet-bar');
+  if (typeof ResizeObserver === 'function') {
+    SHEET.watch = new ResizeObserver(() => {
+      cancelAnimationFrame(SHEET.foldFrame);
+      SHEET.foldFrame = requestAnimationFrame(() => SHEET.root && SHEET.root.contains(bar) && foldBar(bar));
+    });
+    SHEET.watch.observe(bar);
+  }
   table.addEventListener('input', () => sheetCommit());
   table.addEventListener('keydown', sheetKeys);
   table.addEventListener('focusin', (event) => {
     const td = event.target.closest('td[data-r]');
-    if (td) SHEET.active = td;
+    if (!td) return;
+    SHEET.active = td;
+    paintPicked();
+  });
+  table.addEventListener('contextmenu', (event) => {
+    const handle = event.target.closest('.row-handle, .col-handle');
+    const td = event.target.closest('td[data-r]');
+    if (!handle && !td) return;
+    event.preventDefault();
+    if (handle) lineMenu(handle.classList.contains('row-handle') ? 'row' : 'col', Number(handle.dataset.r || handle.dataset.c), handle);
+    else lineMenu('row', Number(td.dataset.r));
   });
   table.addEventListener('paste', (event) => {
     const td = event.target.closest('td[data-r]');
@@ -495,18 +928,30 @@ function openSheet(range) {
     const width = SHEET.grid.rows[0].length;
     if (handle) {
       event.preventDefault();
-      if (handle.classList.contains('corner')) pickRect([0, 0], [rows - 1, width - 1]);
-      else if (handle.classList.contains('row-handle')) {
-        const r = Number(handle.dataset.r);
-        pickRect(event.shiftKey && SHEET.anchor ? [SHEET.anchor[0], 0] : [r, 0], [r, width - 1]);
-        if (!event.shiftKey) SHEET.anchor = [r, 0];
-      } else {
-        const c = Number(handle.dataset.c);
-        pickRect(event.shiftKey && SHEET.anchor ? [0, SHEET.anchor[1]] : [0, c], [rows - 1, c]);
-        if (!event.shiftKey) SHEET.anchor = [0, c];
+      if (event.button === 2) return;
+      if (handle.classList.contains('corner')) {
+        pickRect([0, 0], [rows - 1, width - 1]);
+        return;
       }
-      if (SHEET.picked.size === 0) SHEET.picked = new Set([cellKey(handle.dataset.r || 0, handle.dataset.c || 0)]);
-      paintPicked();
+      const axis = handle.classList.contains('row-handle') ? 'row' : 'col';
+      const at = Number(axis === 'row' ? handle.dataset.r : handle.dataset.c);
+      const start = event.shiftKey && SHEET.anchor ? SHEET.anchor[axis === 'row' ? 0 : 1] : at;
+      if (!event.shiftKey) SHEET.anchor = axis === 'row' ? [at, 0] : [0, at];
+      pickLine(axis, start, at);
+      let last = handle;
+      const over = (move) => {
+        const next = move.target.closest && move.target.closest(axis === 'row' ? '.row-handle' : '.col-handle');
+        if (!next || next === last || !SHEET.root.contains(next)) return;
+        last = next;
+        pickLine(axis, start, Number(axis === 'row' ? next.dataset.r : next.dataset.c));
+      };
+      const up = () => {
+        table.removeEventListener('mouseover', over);
+        window.removeEventListener('mouseup', up);
+        if (SHEET.root) lineMenu(axis, Number(axis === 'row' ? last.dataset.r : last.dataset.c), last);
+      };
+      table.addEventListener('mouseover', over);
+      window.addEventListener('mouseup', up);
       return;
     }
     const td = event.target.closest('td[data-r]');
@@ -544,7 +989,9 @@ function openSheet(range) {
   });
   drawSheet();
   positionSheet();
+  sheetCaption();
   requestAnimationFrame(() => {
+    if (SHEET.root) foldBar(SHEET.root.querySelector('.sheet-bar'));
     if (!SHEET.root || SHEET.root.contains(document.activeElement)) return;
     let td = null;
     if (S.clickAt && Date.now() - S.clickAt.t < 1500) {
@@ -577,6 +1024,9 @@ function closeSheet() {
     markEditing(null);
     document.querySelectorAll('#pages > .page.sheeting').forEach((page) => page.classList.remove('sheeting'));
   }
+  if (SHEET.watch) SHEET.watch.disconnect();
+  cancelAnimationFrame(SHEET.foldFrame);
+  SHEET.watch = null;
   SHEET.root = null;
   SHEET.range = null;
   SHEET.picked = new Set();

@@ -26,7 +26,7 @@ const CV_NUMBERS = ['x', 'y', 'w', 'h', 'size', 'spacing', 'bw', 'radius', 'line
 const CV_TEXTS = ['color', 'bg', 'border', 'font', 'align', 'valign', 'fit'];
 const CV_FLAGS = ['bold', 'italic', 'underline', 'upper'];
 
-const CV = { boxes: [], sel: -1, scale: 1, history: [], future: [], root: null, page: null, inspector: null, editing: null, guides: [] };
+const CV = { boxes: [], sel: -1, scale: 1, history: [], future: [], root: null, page: null, inspector: null, editing: null, guides: [], rebreak: 0 };
 
 function cvParse(raw) {
   const first = raw.indexOf('|');
@@ -235,12 +235,107 @@ function cvStyle(el, box) {
   return page;
 }
 
+function cvBalanced(box) {
+  return box.kind === 'text' && box.text.includes('{title}');
+}
+
+function cvFill(el, box) {
+  const shown = cvShow(box);
+  if (/[*_`[]/.test(shown) && typeof inlineNodes === 'function') el.replaceChildren(inlineNodes(shown));
+  else el.textContent = shown;
+  return shown;
+}
+
+function cvProbe(box) {
+  const page = cvPage();
+  const k = 4 / 3;
+  const scale = CV.scale;
+  CV.scale = k;
+  const el = cvElement(box, -1);
+  CV.scale = scale;
+  const host = h('div', { class: 'cv-probe', 'aria-hidden': 'true' });
+  host.style.cssText = `position:fixed;left:-30000px;top:0;width:${page.w * k}px;height:${page.h * k}px;visibility:hidden;pointer-events:none;contain:strict;zoom:1 !important`;
+  host.style.fontFamily = docFont();
+  host.append(el);
+  document.body.append(host);
+  return { host, el, k, page };
+}
+
+function cvRows(root) {
+  const range = document.createRange();
+  const flow = [];
+  const starts = [];
+  let bottom = null;
+  const mark = (rect, spot) => {
+    if (!rect.width && !rect.height) return;
+    if (bottom !== null && (rect.top + rect.bottom) / 2 > bottom) {
+      starts.push(spot);
+      bottom = rect.bottom;
+    } else bottom = bottom === null ? rect.bottom : Math.max(bottom, rect.bottom);
+  };
+  const walk = (parent) => {
+    [...parent.childNodes].forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        flow.push(node);
+        for (let i = 0; i < node.length; i += 1) {
+          if (!node.data[i].trim()) continue;
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          mark(range.getBoundingClientRect(), [flow.length - 1, i]);
+        }
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === 'BR') bottom = null;
+        else if (node.classList.contains('chip')) {
+          flow.push(node);
+          mark(node.getBoundingClientRect(), [flow.length - 1, 0]);
+        } else walk(node);
+      }
+    });
+  };
+  walk(root);
+  return { flow, starts };
+}
+
+function cvBreakAt(flow, [at, offset]) {
+  const node = flow[at];
+  (offset ? node.splitText(offset) : node).before(document.createElement('br'));
+  for (let back = offset ? at : at - 1; back >= 0 && flow[back].nodeType === Node.TEXT_NODE; back -= 1) {
+    flow[back].data = flow[back].data.replace(/\s+$/, '');
+    if (flow[back].data) break;
+  }
+}
+
+function cvPrintBreaks(box) {
+  const { host, el } = cvProbe(box);
+  el.style.whiteSpace = 'normal';
+  const { flow, starts } = cvRows(el);
+  starts.reverse().forEach((spot) => cvBreakAt(flow, spot));
+  host.remove();
+  return { nodes: [...el.childNodes], count: starts.length };
+}
+
+function cvSetBreaks(el, box) {
+  if (!el || !box || !cvBalanced(box) || el.classList.contains('typing')) return;
+  const { nodes, count } = cvPrintBreaks(box);
+  el.replaceChildren(...nodes);
+  el.classList.toggle('cvb-set', count > 0);
+}
+
+function cvRebreak() {
+  if (CV.mode !== 'page' || CV.rebreak) return;
+  CV.rebreak = requestAnimationFrame(() => {
+    CV.rebreak = 0;
+    if (CV.mode !== 'page' || !CV.page || !CV.page.isConnected) return;
+    CV.page.querySelectorAll('.cvb-title').forEach((el) => cvSetBreaks(el, CV.boxes[el.dataset.i]));
+  });
+}
+
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', cvRebreak);
+
 function cvElement(box, index) {
-  const el = h('div', { class: `cvb cvb-${box.kind}`, 'data-i': index });
+  const el = h('div', { class: `cvb cvb-${box.kind}${cvBalanced(box) ? ' cvb-title' : ''}`, 'data-i': index });
   if (box.kind === 'text') {
-    const shown = cvShow(box);
-    if (/[*_`[]/.test(shown) && typeof inlineNodes === 'function') el.replaceChildren(inlineNodes(shown));
-    else el.textContent = shown;
+    const shown = cvFill(el, box);
     if (!shown) el.classList.add('empty');
   } else if (box.kind === 'image') {
     if (box.text) el.append(h('img', { src: fileUrl(box.text), draggable: 'false', style: `object-fit:${box.p.fit || 'cover'}` }));
@@ -443,6 +538,7 @@ function cvDown(event, index) {
   CV.lastDown = { index, t: tapped };
   event.preventDefault();
   event.stopPropagation();
+  liftCapture(event);
   let snapshotted = false;
   if (event.altKey && CV.boxes[index]) {
     cvSnapshot();
@@ -523,6 +619,7 @@ function cvDown(event, index) {
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
     CV.page.querySelectorAll('.cvguide').forEach((node) => node.remove());
     cvBadge(null);
     const dropped = CV.page.querySelector(`.cvb[data-i="${index}"]`);
@@ -538,11 +635,13 @@ function cvDown(event, index) {
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 function cvResize(event, side) {
   event.preventDefault();
   event.stopPropagation();
+  liftCapture(event);
   const index = CV.sel;
   const box = CV.boxes[index];
   const bounds = cvBounds(index);
@@ -620,6 +719,7 @@ function cvResize(event, side) {
     if (box.kind === 'line') delete box.p.h;
     const el = CV.page.querySelector(`.cvb[data-i="${index}"]`);
     cvStyle(el, box);
+    cvSetBreaks(el, box);
     cvSelection();
     cvGuides(guides);
     const label = box.kind === 'line' ? `${cvMmOf((w / W) * 100, 'x')} mm` : `${cvMmOf((w / W) * 100, 'x')} × ${cvMmOf((el.offsetHeight / H) * 100, 'y')} mm`;
@@ -628,6 +728,7 @@ function cvResize(event, side) {
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
     CV.page.querySelectorAll('.cvguide').forEach((node) => node.remove());
     cvBadge(null);
     cvSave();
@@ -635,11 +736,13 @@ function cvResize(event, side) {
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 function cvRotate(event) {
   event.preventDefault();
   event.stopPropagation();
+  liftCapture(event);
   const index = CV.sel;
   const box = CV.boxes[index];
   const el = CV.page.querySelector(`.cvb[data-i="${index}"]`);
@@ -662,12 +765,14 @@ function cvRotate(event) {
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
     cvBadge(null);
     cvSave();
     cvInspect();
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 function cvOrderTo(front) {
@@ -821,7 +926,10 @@ function cvSet(key, value) {
   else box.p[key] = value === true ? '1' : String(value);
   cvSave();
   const el = CV.page.querySelector(`.cvb[data-i="${CV.sel}"]`);
-  if (el) cvStyle(el, box);
+  if (el) {
+    cvStyle(el, box);
+    cvSetBreaks(el, box);
+  }
   cvSelection();
 }
 

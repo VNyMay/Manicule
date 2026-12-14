@@ -11,6 +11,8 @@ function ctxOpen(event, items) {
   anchor.remove();
   const node = openMenu && openMenu.node;
   if (!node) return;
+  node.style.animationName = 'none';
+  node.style.maxHeight = '';
   node.classList.add('ctx-menu');
   node.querySelectorAll('.menu-list button.active').forEach((button) => button.classList.remove('active'));
   const k = UI.size || 1;
@@ -19,26 +21,44 @@ function ctxOpen(event, items) {
   const top = event.clientY + box.height > innerHeight - 8 ? Math.max(8, event.clientY - box.height) : event.clientY;
   node.style.left = `${left / k}px`;
   node.style.top = `${top / k}px`;
+  menuGrow(node, { left: event.clientX, top: event.clientY });
   node.style.transformOrigin = `${(event.clientX - left) / k}px ${(event.clientY - top) / k}px`;
   node.tabIndex = -1;
   node.focus({ preventScroll: true });
+  if (!event.target.closest || !event.target.closest('.ProseMirror') || typeof FLOW === 'undefined' || !FLOW.editor) return;
+  const back = () => {
+    if (openMenu && openMenu.node === node) {
+      requestAnimationFrame(back);
+      return;
+    }
+    const now = document.activeElement;
+    if (FLOW.on && FLOW.editor && (!now || now === document.body || node.contains(now))) FLOW.editor.commands.focus(null, { scrollIntoView: false });
+  };
+  requestAnimationFrame(back);
 }
 
 async function ctxPaste() {
   const view = FLOW.editor.view;
   FLOW.editor.commands.focus();
+  const note = (text) => {
+    if (typeof proofPasting === 'function' && !noted) proofPasting(text);
+    noted = true;
+  };
+  let noted = false;
   try {
     const items = navigator.clipboard.read ? await navigator.clipboard.read() : [];
     for (const item of items) {
       if (item.types.includes('text/html')) {
         const html = await (await item.getType('text/html')).text();
+        note(item.types.includes('text/plain') ? await (await item.getType('text/plain')).text() : new DOMParser().parseFromString(html, 'text/html').body.textContent);
         if (view.pasteHTML(html)) return;
       }
     }
     const text = await navigator.clipboard.readText();
+    if (text) note(text);
     if (text) view.pasteText(text);
   } catch (error) {
-    toast('Press Ctrl+V to paste');
+    toast(pasteHint());
   }
 }
 
@@ -86,7 +106,7 @@ function ctxEditor(event) {
     { label: 'Cut', hint: 'Ctrl+X', rule: Boolean(miss), disabled: !picked, run: copy('cut') },
     { label: 'Copy', hint: 'Ctrl+C', disabled: !picked, run: copy('copy') },
     { label: 'Paste', hint: 'Ctrl+V', run: ctxPaste },
-    picked && typeof flowNoteAdd === 'function' && { label: 'Comment', run: () => flowNoteAdd() },
+    picked && typeof flowNoteAdd === 'function' && { label: 'Comment', hint: 'Ctrl+Alt+M', run: () => flowNoteAdd() },
     picked && typeof flowLinkPop === 'function' && { label: 'Link', hint: 'Ctrl+K', run: () => flowLinkPop(flowCaretAnchor()) },
     picked && typeof quizCanConvert === 'function' && quizCanConvert() && { label: 'Turn into questions', run: () => quizFromSelection() },
   ];
@@ -150,6 +170,7 @@ function ctxCard(event) {
 }
 
 function ctxInit() {
+  holdOn('#recent button.sheet[data-path]:not(.renaming), .tk-card, .sh-thumb, .ProseMirror .sp-miss');
   document.addEventListener('contextmenu', (event) => {
     if (event.shiftKey) return;
     const target = event.target;

@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e import ROOT, App, open_sources, press
+from e2e import ROOT, App, open_block, open_sources, press
 
 STUDIO = ROOT / "studio"
 MINE_CSS = ["sources.css", "check.css", "history.css", "panels.css", "fields.css", "rows.css"]
@@ -39,6 +39,53 @@ OWN_PARTS = ", ".join(
     ]
 )
 
+OWN_SHEETS = ["panels.css", "fields.css", "check.css", "sources.css", "evidence.css"]
+
+STILL_HOVERS = r"""((files) => {
+  const out = [];
+  const walk = (rules, name) => {
+    for (const rule of rules) {
+      if (!(rule instanceof CSSStyleRule)) {
+        if (rule.media && !matchMedia(rule.media.mediaText).matches) continue;
+        if (rule.cssRules) walk(rule.cssRules, name);
+        continue;
+      }
+      const props = [...rule.style].filter((p) => /^(background-color|color|border-(top|right|bottom|left)-color|box-shadow|opacity)$/.test(p));
+      if (!props.length) continue;
+      rule.selectorText.split(/,(?![^(]*\))/).forEach((part) => {
+        if (!part.includes(':hover') || part.includes('::')) return;
+        const base = part.replace(/:where\(:not\(\[data-hover-still\] \*\)\)/g, '').replace(/:hover|:focus-within/g, '').replace(/:is\(\s*,\s*\)/g, '');
+        let nodes = [];
+        try {
+          nodes = [...document.querySelectorAll(base)];
+        } catch (error) {
+          return;
+        }
+        nodes.filter((node) => node.getClientRects().length).slice(0, 2).forEach((node) => {
+          const style = getComputedStyle(node);
+          const names = style.transitionProperty.split(',').map((x) => x.trim());
+          const times = style.transitionDuration.split(',').map(parseFloat);
+          const moves = (p) => names.some((n, i) => times[i % times.length] > 0 && (n === 'all' || n === p || (n === 'border-color' && p.startsWith('border-'))));
+          const still = props.filter((p) => !moves(p));
+          if (still.length) out.push(`${name}: ${part.trim()} snaps ${still.join(' ')}`);
+        });
+      });
+    }
+  };
+  [...document.styleSheets].forEach((sheet) => {
+    const name = (sheet.href || '').split('/').pop().split('?')[0];
+    if (files.includes(name)) walk(sheet.cssRules, name);
+  });
+  return [...new Set(out)];
+})"""
+
+GROUP_GAPS = """[...document.querySelectorAll('#checkSheet .check-group')].map((group) => {
+  const title = group.querySelector('.check-group-title');
+  const next = title.nextElementSibling;
+  const control = next && next.querySelector('.drop, .check-own-row, .check-own-input');
+  return [group.dataset.group, control ? Math.round(control.getBoundingClientRect().top - title.getBoundingClientRect().bottom) : null];
+}).filter((row) => row[1] !== null)"""
+
 BESPOKE = """((scopes, own) => {
   const out = [];
   document.querySelectorAll(scopes).forEach((scope) => scope.querySelectorAll('button').forEach((b) => {
@@ -61,6 +108,30 @@ def api_hook(app, body):
 
 def api_restore(app):
     app.js("if (window.__api) window.api = window.__api; 0")
+
+
+def press_scale(app, selector):
+    spot = app.js(f"(() => {{ document.querySelectorAll('[data-press]').forEach((x) => x.removeAttribute('data-press')); const el = [...document.querySelectorAll({json.dumps(selector)})].find((x) => x.getClientRects().length); if (!el) return null; el.dataset.press = '1'; el.scrollIntoView({{ block: 'center', behavior: 'instant' }}); return true; }})()")
+    if not spot:
+        return None
+    time.sleep(0.4)
+    spot = app.js("(() => { const r = document.querySelector('[data-press]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    scale = "getComputedStyle(document.querySelector('[data-press]')).scale"
+
+    def mouse(kind, x, y):
+        held = {"button": "left", "buttons": 1, "clickCount": 1} if kind != "mouseMoved" else {}
+        app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **held})
+
+    mouse("mouseMoved", spot[0], spot[1])
+    time.sleep(0.25)
+    rest = app.js(scale)
+    mouse("mousePressed", spot[0], spot[1])
+    time.sleep(0.25)
+    held = app.js(scale)
+    mouse("mouseMoved", 4, 4)
+    mouse("mouseReleased", 4, 4)
+    time.sleep(0.3)
+    return rest, held
 
 
 def test_check_keeps_school_tasks_for_ib_writers():
@@ -370,6 +441,304 @@ def test_panels_use_shared_buttons_and_simple_settings_rows(app):
     check("Margins" in labels and labels["Title"]["stack"], f"Title should sit under its label and Margins should drop the unit: {sorted(labels)}")
 
 
+def test_panel_controls_answer_hover_and_press(app):
+    app.fresh()
+    app.js("checkOpen(); 0")
+    app.wait("!!document.querySelector('#checkSheet .check-own-input')", 20, "the check sheet")
+    time.sleep(0.6)
+    gaps = dict(app.js(GROUP_GAPS))
+    app.js("(() => { const input = document.querySelector('#checkSheet .check-own-input'); input.value = 'Read it aloud'; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()")
+    time.sleep(0.6)
+    still = app.js(f"{STILL_HOVERS}({json.dumps(OWN_SHEETS)})")
+    tick = press_scale(app, "#checkSheet .check-own-row .check-box")
+    app.js("(() => { const drop = document.querySelector('#checkSheet .check-own-drop'); if (drop) drop.click(); })()")
+    app.js("checkClose(); 0")
+    open_sources(app)
+    still += app.js(f"{STILL_HOVERS}({json.dumps(OWN_SHEETS)})")
+    app.js("closePanel(); openSettings('essay'); 0")
+    time.sleep(0.8)
+    still += app.js(f"{STILL_HOVERS}({json.dumps(OWN_SHEETS)})")
+    segment = press_scale(app, "#panel .segments button:not(.on)")
+    drop = press_scale(app, "#panel .drop")
+    app.browser.key("Escape")
+    app.js("closeSettings(); 0")
+    check(not still, "hover states that snap instead of easing:\n        " + "\n        ".join(sorted(set(still))))
+    check(abs(gaps.get("Your list", 0) - gaps.get("Checklist", gaps.get("Your list", 0))) <= 3, f"Your list should sit as close to its title as the checklist does: {gaps}")
+    for name, pair in [("dropdown", drop), ("segment", segment)]:
+        check(pair and pair[1] not in ("none", "1"), f"a {name} should give under the pointer when pressed: {pair}")
+    check(tick and tick[1] not in ("none", "1"), f"a tick box should press in: {tick}")
+
+
+def test_more_tab_shows_its_options_at_once(app):
+    app.fresh()
+    open_block(app, "figure")
+    shown = app.js("(() => { const tab = [...document.querySelectorAll('#panel .spill .tk-mode')].find((b) => b.textContent.trim() === 'More'); if (!tab) return null; tab.click(); return true; })()")
+    check(shown, "the picture panel should have a More section")
+    time.sleep(0.8)
+    look = app.js("(() => { const head = document.querySelector('#panel .more-head'); const body = document.querySelector('#panel .more-body'); return { head: !!head && head.getClientRects().length > 0, rows: body ? [...body.children].filter((row) => row.getClientRects().length).length : 0 }; })()")
+    app.js("closePanel(); 0")
+    check(not look["head"] and look["rows"] > 0, f"the More section should list its options, not hide them behind another More options fold: {look}")
+
+
+FRAMES = """((selector) => {
+  const node = document.querySelector(selector);
+  const rest = node.getBoundingClientRect().width;
+  window.__frames = [];
+  window.__framing = true;
+  const tick = () => {
+    if (!window.__framing) return;
+    const style = getComputedStyle(node);
+    window.__frames.push([node.getBoundingClientRect().width / rest, style.transform, style.scale]);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return true;
+})"""
+
+
+def test_tick_box_presses_with_one_eased_scale(app):
+    app.fresh()
+    app.js("checkOpen(); 0")
+    app.wait("!!document.querySelector('#checkSheet .check-own-input')", 20, "the check sheet")
+    time.sleep(0.6)
+    app.js("(() => { const input = document.querySelector('#checkSheet .check-own-input'); input.value = 'Read it aloud'; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()")
+    time.sleep(0.6)
+    selector = "#checkSheet .check-own-row .check-box"
+    app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{ block: 'center', behavior: 'instant' }}); 0")
+    time.sleep(0.3)
+    spot = app.js(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+
+    def mouse(kind, x, y):
+        held = {"button": "left", "buttons": 1, "clickCount": 1} if kind != "mouseMoved" else {}
+        app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, **held})
+
+    mouse("mouseMoved", spot[0], spot[1])
+    time.sleep(0.3)
+    app.js(f"{FRAMES}({json.dumps(selector)})")
+    time.sleep(0.05)
+    mouse("mousePressed", spot[0], spot[1])
+    time.sleep(0.35)
+    held = app.js(f"(() => {{ const style = getComputedStyle(document.querySelector({json.dumps(selector)})); return [style.transform, style.scale]; }})()")
+    mouse("mouseMoved", 4, 4)
+    mouse("mouseReleased", 4, 4)
+    time.sleep(0.4)
+    frames = app.js("window.__framing = false; window.__frames")
+    app.js("checkClose(); 0")
+    sizes = [round(frame[0], 3) for frame in frames]
+    check(held[0] == "none" and held[1] == "0.88", f"a pressed tick box should use one scale of 0.88, not a transform on top: {held}")
+    check(min(sizes) > 0.85, f"the pressed tick box should shrink once, to about 0.88, not twice: {min(sizes)}")
+    jumps = [round(abs(b - a), 3) for a, b in zip(sizes, sizes[1:])]
+    check(max(jumps) < 0.07, f"the tick box should ease in and out of the press, not snap: {sizes}")
+
+
+POPS = """((selector) => {
+  const node = document.querySelector(selector);
+  const rest = node.getBoundingClientRect().width;
+  window.__pops = [];
+  window.__popping = true;
+  const tick = () => {
+    if (!window.__popping) return;
+    window.__pops.push([node.getBoundingClientRect().width / rest, node.classList.contains('pop')]);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return true;
+})"""
+
+
+def test_tick_box_quick_click_pops_from_where_it_is(app):
+    app.fresh()
+    app.js("checkOpen(); 0")
+    app.wait("!!document.querySelector('#checkSheet .check-own-input')", 20, "the check sheet")
+    time.sleep(0.6)
+    app.js("(() => { const input = document.querySelector('#checkSheet .check-own-input'); input.value = 'Ask a friend to read it'; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()")
+    time.sleep(0.6)
+    selector = "#checkSheet .check-own-row .check-box"
+    app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{ block: 'center', behavior: 'instant' }}); 0")
+    time.sleep(0.3)
+    spot = app.js(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0], "y": spot[1]})
+    time.sleep(0.3)
+    steps = []
+    for hold in (0.0, 0.03):
+        app.js(f"{POPS}({json.dumps(selector)})")
+        time.sleep(0.05)
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": spot[0], "y": spot[1], "button": "left", "buttons": 1, "clickCount": 1})
+        time.sleep(hold)
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": spot[0], "y": spot[1], "button": "left", "buttons": 0, "clickCount": 1})
+        time.sleep(0.6)
+        frames = app.js("window.__popping = false; window.__pops")
+        start = next((at for at, frame in enumerate(frames) if frame[1]), None)
+        check(start, f"a quick click on a tick box should pop it: {frames[:12]}")
+        steps.append(round(frames[start - 1][0] - frames[start][0], 3))
+    app.js("checkClose(); 0")
+    check(max(steps) < 0.02, f"a quick click should pop the tick box from where the press left it, not jump down first: {steps}")
+
+def test_more_tab_drops_its_fold(app):
+    app.fresh()
+    open_block(app, "figure")
+    look = app.js("(() => { const holder = document.querySelector('#panel .spill-wrap .more'); if (!holder) return null; const body = holder.querySelector('.more-body'); return { head: !!holder.querySelector('.more-head'), hidden: !body || body.hidden }; })()")
+    app.js("closePanel(); 0")
+    sheet = (STUDIO / "panels.css").read_text(encoding="utf-8")
+    check(look and not look["head"] and not look["hidden"], f"a sectioned More tab should not carry a hidden fold: {look}")
+    check("!important" not in re.sub(r"/\*.*?\*/", "", sheet, flags=re.S).split(".spill-wrap .more > .more-body", 1)[-1].split("}", 1)[0], "the More tab should not need an !important override")
+
+
+def test_auto_width_slider_shows_where_its_thumb_sits(app):
+    app.fresh()
+    open_block(app, "figure")
+    app.js("(() => { const tab = [...document.querySelectorAll('#panel .spill .tk-mode')].find((b) => b.textContent.trim() === 'Layout'); if (tab) tab.click(); })()")
+    time.sleep(0.6)
+    seen = app.js(
+        "(() => { const box = [...document.querySelectorAll('#panel .slider')].find((s) => s.querySelector('input[type=range]').max === '100'); if (!box) return null;"
+        " const range = box.querySelector('input[type=range]'); const number = box.querySelector('input[type=number]'); const roll = box.querySelector('.nf-roll');"
+        " return { range: range.value, number: number.value, roll: roll ? roll.textContent : null, auto: box.classList.contains('auto') }; })()"
+    )
+    app.js("closePanel(); 0")
+    check(seen, "the picture Layout tab should have a width slider")
+    near = lambda text: bool(re.fullmatch(r"\d+(\.\d+)?", text or "")) and abs(float(text) - float(seen["range"])) < 5
+    check(near(seen["number"]) and (seen["roll"] is None or near(seen["roll"])), f"the width label should name the width the thumb shows: {seen}")
+    check(not seen["auto"], f"a picture with a named width should not read as automatic: {seen}")
+    sizes = app.js(
+        "(() => { const at = (value) => layoutOf({ kind: 'figure', rows: value ? [{ key: 'width', value }] : [] }, 'figure');"
+        " return ['small', 'Medium', 'large', 'full', '60', '55%', '8cm', ''].map((value) => { const info = at(value); return [value, info.width, info.set, info.auto]; }); })()"
+    )
+    want = {"small": (45, True, False), "Medium": (65, True, False), "large": (86, True, False), "full": (100, True, False), "60": (60, True, False), "55%": (55, True, False), "8cm": (86, False, "8 cm"), "": (86, False, True)}
+    check(all(tuple(row[1:]) == want[row[0]] for row in sizes), f"widths should read the way the page draws them: {sizes}")
+    kept = app.js(
+        "(() => { const model = { kind: 'figure', name: 'figure', rows: [] }; const range = { kind: 'figure', from: 0, to: 0 };"
+        " const old = window.commitPanel; window.commitPanel = () => {}; let box = null; try { box = layoutSection(model, 'figure', range); } finally { window.commitPanel = old; }"
+        " document.body.append(box); const slider = box.querySelector('.slider'); const before = slider.classList.contains('auto');"
+        " window.commitPanel = () => {}; try { const none = [...box.querySelectorAll('.layout-live button')].find((b) => (b.getAttribute('title') || '') === 'No text beside it'); none.click(); } finally { window.commitPanel = old; }"
+        " const after = slider.classList.contains('auto'); box.remove(); return { before, after, rows: model.rows }; })()"
+    )
+    check(kept["before"] and kept["after"] and not kept["rows"], f"picking no wrap on a block with no width should keep the width automatic: {kept}")
+
+
+def test_settings_and_cards_have_no_copy_and_answer_touch(app):
+    app.fresh()
+    look = app.js(
+        "(() => { const head = document.createElement('div'); head.className = 'fcall-head'; const title = document.createElement('span'); title.className = 'fcall-title'; head.append(title); document.body.append(head);"
+        " const names = getComputedStyle(title).transitionProperty; head.remove();"
+        " const theme = [...document.styleSheets].filter((sheet) => (sheet.href || '').endsWith('depth.css')).flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.selectorText === '.theme:active');"
+        " return { names, theme: theme ? theme.style.scale : null }; })()"
+    )
+    check("background-color" in look["names"], f"a callout title should ease its hover tint: {look}")
+    check(look["theme"] == "0.98", f"theme cards should give under a press: {look}")
+    quote = app.js("histFriendly('# Introduction\\nIn 1801 the painter set to work.\\n\\n## Is it real?\\nYes.').replace(/\\s+/g, ' ').trim()")
+    check(quote.startswith("Introduction. In 1801") and "Is it real? Yes." in quote, f"a quote should keep a break after a heading: {quote}")
+    titled = app.js(
+        "(() => { const say = (text) => histFriendly(text).replace(/\\s+/g, ' ').trim();"
+        " return { code: say('```\\n# add the totals\\nx = 1\\n```\\n# Method\\nWe counted.'), quoted: say('# Is it \\u201creal?\\u201d\\nYes.'), bracket: say('# Results (final)\\nDone.'), last: say('# Intro\\n'), more: say('# Intro\\nMore.'), open: say('# Intro') }; })()"
+    )
+    check("totals." not in titled["code"] and "Method. We counted." in titled["code"], f"a # line inside code should not read as a heading: {titled}")
+    check("\u201d." not in titled["quoted"] and "Results (final). Done." in titled["bracket"], f"a heading that ends in a quote should not gain a stop after it: {titled}")
+    check(titled["last"] == "Intro." and titled["more"].startswith("Intro.") and titled["open"] == "Intro", f"a finished heading should read the same whether or not text follows it: {titled}")
+    open_block(app, "figure")
+    probe = app.js(
+        "(() => { const pill = document.querySelector('#panel .spill'); const tabs = [...pill.querySelectorAll('.tk-mode')]; const other = tabs.find((b) => !b.classList.contains('on'));"
+        " const fake = []; const spy = (event) => { if (!event.isTrusted) fake.push(event.type); }; document.addEventListener('mouseout', spy, true);"
+        " other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'touch', isPrimary: true }));"
+        " const touched = other.classList.contains('on');"
+        " other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse', isPrimary: true }));"
+        " const moused = other.classList.contains('on'); document.removeEventListener('mouseout', spy, true);"
+        " return { touched, moused, fake }; })()"
+    )
+    app.js("closePanel(); 0")
+    check(not probe["touched"], f"a touch that starts on a section tab should wait for the tap before switching: {probe}")
+    check(probe["moused"] and not probe["fake"], f"a mouse press should switch at once without faking a mouseout: {probe}")
+
+
+RING = """(() => {
+  openShape();
+  const out = [];
+  const start = performance.now();
+  window.__ring = null;
+  let painted = false;
+  const tick = () => {
+    const mark = document.querySelector('#shape .sh-strip-mark');
+    const thumb = document.querySelector('#shape .sh-thumb.on');
+    const frame = document.querySelector('#shape .sh-frame:not(.sh-ghost)');
+    const options = document.querySelector('#shape .sh-options');
+    const seen = (node) => (node ? +getComputedStyle(node).opacity : null);
+    if (mark && thumb) out.push([Math.round(performance.now() - start), seen(mark), seen(thumb), seen(frame), seen(options)]);
+    if (!painted && performance.now() - start > 160) {
+      painted = true;
+      shapePaint();
+    }
+    if (performance.now() - start < 1500) requestAnimationFrame(tick);
+    else window.__ring = out;
+  };
+  requestAnimationFrame(tick);
+  return true;
+})()"""
+
+SHAPE_BOX = """(() => {
+  const box = (sel) => { const node = document.querySelector(sel); if (!node) return null; const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  return { frame: box('#shape .sh-frame:not(.sh-ghost)'), formats: box('#shape .sh-formats'), options: box('#shape .sh-options'), centre: box('#shape .sh-centre') };
+})()"""
+
+
+def test_shape_ring_follows_its_slide_and_small_windows_fit(app):
+    app.fresh()
+    app.js("localStorage.setItem('studio.shape.format', 'slides'); openShape(); 0")
+    app.wait("!!SHAPE.deck && !SHAPE.waiting && !!document.querySelector('#shape .sh-thumb img')", 240, "the slides preview")
+    time.sleep(0.8)
+    app.js("closeShape(); 0")
+    time.sleep(0.4)
+    app.js(RING)
+    app.wait("!!window.__ring", 10, "the ring samples")
+    ring = app.js("window.__ring")
+    time.sleep(0.4)
+    cut = app.js("document.querySelector('#shape').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length")
+    app.js("closeShape(); 0")
+    sizes = {}
+    clipped = {}
+    named = {}
+    try:
+        for width, height in [(640, 480), (760, 500), (980, 640), (700, 900)]:
+            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+            time.sleep(0.5)
+            app.js("openShape(); 0")
+            time.sleep(1.4)
+            sizes[(width, height)] = app.js(SHAPE_BOX)
+            clipped[(width, height)] = app.js("[...document.querySelectorAll('#shape .sh-seg, #shape .sh-format')].filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.className)")
+            named[(width, height)] = app.js("[...document.querySelectorAll('#shape .sh-format')].every((row) => row.querySelector('.sh-name').offsetWidth > 1 ? !row.title : !!row.title)")
+            app.js("closeShape(); 0")
+            time.sleep(0.3)
+    finally:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(0.4)
+    check(ring and len(ring) > 20, f"the strip should be on screen while Shape opens: {ring and len(ring)}")
+    check(ring[0][2] < 0.5, f"reopening Shape with a cached deck should deal the slide strip in, not show it at once: {ring[:4]}")
+    for column, name in ((2, "slide strip"), (3, "slide"), (4, "options column")):
+        drops = [(a[0], a[column], b[column]) for a, b in zip(ring, ring[1:]) if a[column] is not None and b[column] is not None and b[column] < a[column] - 0.05]
+        check(not drops, f"a repaint while Shape opens should carry the {name} on, not start its entrance again: {drops[:4]}")
+    ahead = [frame for frame in ring if frame[1] - frame[2] > 0.2]
+    check(not ahead, f"the selection ring should arrive with its slide, not before it: {ahead[:6]}")
+    check(ring[-1][1] == 1 and ring[-1][2] == 1, f"the ring and its slide should both settle fully shown: {ring[-1]}")
+    check(cut == 0, f"nothing should still be animating once Shape has settled: {cut}")
+    for (width, height), box in sizes.items():
+        check(box["frame"] and box["frame"][2] >= width * 0.38, f"at {width}x{height} the slide should get a fair share of the window: {box}")
+        frame = box["frame"]
+        for side in ("formats", "options"):
+            other = box[side]
+            if not other:
+                continue
+            apart = other[0] + other[2] <= frame[0] + 1 or frame[0] + frame[2] <= other[0] + 1 or other[1] + other[3] <= frame[1] + 1
+            check(apart, f"at {width}x{height} the {side} column should not cover the slide: {box}")
+    check(all(not row for row in clipped.values()), f"the side columns should fit their controls in small windows: {clipped}")
+    check(all(named.values()), f"a format shown as an icon alone should name itself on hover: {named}")
+
+
+def test_field_rules_stay_narrow():
+    panels = re.sub(r"/\*.*?\*/", "", (STUDIO / "panels.css").read_text(encoding="utf-8"), flags=re.S)
+    fields = re.sub(r"/\*.*?\*/", "", (STUDIO / "fields.css").read_text(encoding="utf-8"), flags=re.S)
+    check(not re.search(r"(^|\n)\.num:(hover|focus)\s*\{", panels), "panels.css should not style .num hover or focus: every number box is drawn by fields.js")
+    check(".field input:not(" not in fields, "the field input transition should name the inputs it is for, not every input in a field")
+    check(".check-tick:active .check-box {" not in re.sub(r"/\*.*?\*/", "", (STUDIO / "check.css").read_text(encoding="utf-8"), flags=re.S), "check.css should leave the tick press to the one rule in fields.css")
+
+
 TESTS = [
     test_check_keeps_school_tasks_for_ib_writers,
     test_area_has_no_banned_styles_or_copy,
@@ -384,6 +753,15 @@ TESTS = [
     test_controls_quick_dates_and_sheet_bar,
     test_row_editor_moves_rows,
     test_panels_use_shared_buttons_and_simple_settings_rows,
+    test_panel_controls_answer_hover_and_press,
+    test_more_tab_shows_its_options_at_once,
+    test_tick_box_presses_with_one_eased_scale,
+    test_tick_box_quick_click_pops_from_where_it_is,
+    test_more_tab_drops_its_fold,
+    test_auto_width_slider_shows_where_its_thumb_sits,
+    test_settings_and_cards_have_no_copy_and_answer_touch,
+    test_shape_ring_follows_its_slide_and_small_windows_fit,
+    test_field_rules_stay_narrow,
 ]
 
 

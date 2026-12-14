@@ -132,11 +132,15 @@ def build_spec(doc, opts, rest, line):
         spec["legend"] = "none"
     ratio = opts.get("ratio")
     if ratio:
-        if ":" in ratio:
-            a, b = ratio.split(":")
-            spec["ratio"] = float(a) / float(b)
+        try:
+            a, _, b = ratio.partition(":")
+            value = float(a) / float(b) if b else float(a)
+        except (ValueError, ZeroDivisionError):
+            value = 0.0
+        if 0 < value < float("inf"):
+            spec["ratio"] = value
         else:
-            spec["ratio"] = float(ratio)
+            report.error(where, f"'ratio' must look like 3:2 or 1.5, not '{ratio}'")
 
     fraction = "40%" if (opts.get("wrap") or "").lower() in {"left", "right"} else "100%"
     width = css_length(opts.get("width") or fraction, report, where) or fraction

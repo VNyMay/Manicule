@@ -247,13 +247,13 @@ def drives():
         letter = f"{chr(65 + index)}:"
         root = letter + "\\"
         kind = kernel.GetDriveTypeW(root)
-        if kind not in (2, 3):
+        if kind not in (2, 3, 4):
             continue
         label = ctypes.create_unicode_buffer(261)
         if not kernel.GetVolumeInformationW(root, label, 261, None, None, None, None, 0):
             continue
-        name = label.value or ("This PC" if letter == system else "USB drive" if kind == 2 else "Local disk")
-        out.append({"id": f"drive-{letter[0].lower()}", "name": f"{name} ({letter})", "path": root, "icon": "usb" if kind == 2 else "drive"})
+        name = label.value or ("This PC" if letter == system else "USB drive" if kind == 2 else "Network drive" if kind == 4 else "Local disk")
+        out.append({"id": f"drive-{letter[0].lower()}", "name": f"{name} ({letter})", "path": root, "icon": "usb" if kind == 2 else "network" if kind == 4 else "drive"})
     return out
 
 

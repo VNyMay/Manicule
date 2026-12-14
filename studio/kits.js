@@ -1,3 +1,11 @@
+function kitChoiceValue(choices, current) {
+  const text = String(current ?? '').trim().toLowerCase();
+  const same = choices.find((choice) => String(choice[0]).toLowerCase() === text);
+  if (same) return same[0];
+  const named = choices.find((choice) => choice[0] === '' && String(choice[1]).toLowerCase() === text);
+  return named ? named[0] : current;
+}
+
 function registerKit(spec) {
   spec.kinds.forEach((kit) => {
     const options = kit.options || [];
@@ -31,15 +39,16 @@ function registerKit(spec) {
         }
         if (option.type === 'choice') {
           const choices = option.choices.map((choice) => ({ value: choice[0], label: choice[1] }));
+          const picked = kitChoiceValue(option.choices, current);
           const pick = (value) => {
             rowSet(model, option.key, value);
             commitPanel(150);
           };
           if (choices.length > 3 || choices.some((choice) => choice.label.length > 12)) {
-            if (!choices.some((choice) => choice.value === current)) choices.push({ value: current, label: current });
-            return line(option.label, h('div', { class: 'field' }, dropdown({ choices, value: current, onPick: pick })));
+            if (!choices.some((choice) => choice.value === picked)) choices.push({ value: picked, label: picked });
+            return line(option.label, h('div', { class: 'field' }, dropdown({ choices, value: picked, onPick: pick })));
           }
-          return stackLine(option.label, segmented(choices, current, pick));
+          return stackLine(option.label, segmented(choices, picked, pick));
         }
         if (option.type === 'file') {
           return stackLine(option.label, fileChooser({ value: current, accept: option.accept || '', label: option.choose || 'Choose file', onPick: (path) => {

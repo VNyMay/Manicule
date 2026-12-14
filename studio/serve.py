@@ -1,6 +1,7 @@
 import argparse
 import base64
 import json
+import math
 import mimetypes
 import os
 import re
@@ -10,11 +11,12 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 STUDIO = Path(__file__).resolve().parent
 ROOT = STUDIO.parent
@@ -51,9 +53,9 @@ STARTERS = (
     ("english-io", "English Individual Oral", "Languages", "10-point outline"),
     ("french-writing", "French Writing Task", "Languages", ""),
     ("arabic-writing", "Arabic Writing Task", "Languages", ""),
-    ("essay", "Essay", "General", "Any length"),
-    ("report", "Report", "General", "Any length"),
-    ("lab-report", "Lab Report", "General", "Any length"),
+    ("essay", "Essay", "General", ""),
+    ("report", "Report", "General", ""),
+    ("lab-report", "Lab Report", "General", ""),
     ("research-paper", "Research Paper", "General", "Abstract and references"),
     ("letter", "Letter", "General", ""),
     ("worksheet", "Worksheet", "General", "Questions and answer key"),
@@ -61,7 +63,7 @@ STARTERS = (
 PNG_DPI = 144
 SLIDE_DPI = 120
 SLIDE_KEEP = 8
-PINNED = {"/api/render", "/api/save", "/api/record_event", "/api/capture_clipboard", "/api/capture_pdf"}
+PINNED = {"/api/render", "/api/save", "/api/record_event", "/api/words", "/api/capture_clipboard", "/api/capture_pdf"}
 EVIDENCE = {"/api/capture_clipboard", "/api/capture_url", "/api/capture_pdf", "/api/capture_snapshot", "/api/source_view", "/api/source_quote", "/api/evidence", "/api/evidence_match"}
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 SMOOTH = [
@@ -73,6 +75,7 @@ SMOOTH = [
 
 sys.path.insert(0, str(ENGINE))
 
+import aihub  # noqa: E402
 import anchor  # noqa: E402
 import browse  # noqa: E402
 import build  # noqa: E402
@@ -109,6 +112,34 @@ def same_file(a, b):
         return str(a) == str(b)
 
 
+def numeric(value, default=0):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) else default
+
+
+ERROR_TYPE = re.compile(r"^[A-Z]\w*(?:Error|Exception)\s*:\s*")
+ERROR_TECHNICAL = re.compile(r"^(?:\[(?:Errno|WinError) -?\d+\]|Traceback\b)|NoneType|object has no attribute|codec can't|line \d+ column \d+|(?<!\w)__[a-z]\w*__(?!\w)")
+
+
+def said(text):
+    text = str(text).strip()
+    while ERROR_TYPE.match(text):
+        text = ERROR_TYPE.sub("", text, count=1).strip()
+    return "Could not do that" if not text or ERROR_TECHNICAL.search(text) else text
+
+
+def plain_error(error):
+    text = str(error)
+    if isinstance(error, (ValueError, OSError)) and getattr(error, "errno", None) is None and re.fullmatch(r"[A-Z][^\\/:\n]*", text):
+        return text
+    if isinstance(error, OSError):
+        return fileops.plain(error)
+    return "Could not do that"
+
+
 def write_log(path, text):
     log = os.environ.get("MANICULE_WRITELOG") or os.environ.get("ESSAY_BUILDER_WRITELOG")
     if not log:
@@ -123,15 +154,17 @@ def write_log(path, text):
 def write_essay(path, text):
     write_log(path, text)
     temp = path.with_name(f".{path.name}.saving")
-    temp.write_text(text, encoding="utf-8")
-    for attempt in range(20):
-        try:
-            os.replace(temp, path)
-            return
-        except PermissionError:
-            time.sleep(0.05)
-    path.write_text(text, encoding="utf-8")
-    temp.unlink(missing_ok=True)
+    try:
+        temp.write_text(text, encoding="utf-8")
+        for attempt in range(20):
+            try:
+                os.replace(temp, path)
+                return
+            except PermissionError:
+                time.sleep(0.05)
+        path.write_text(text, encoding="utf-8")
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 class State:
@@ -374,8 +407,15 @@ class State:
         try:
             with self.history_lock:
                 history.snapshot(self.backup_folder(), source, keep, force=force)
-        except OSError:
+        except (OSError, ValueError):
             pass
+
+    def put(self, text):
+        try:
+            write_essay(self.path, text)
+        except OSError:
+            self.backup(text, force=True)
+            raise
 
     def name_version(self, name, label, current):
         with self.history_lock:
@@ -389,7 +429,7 @@ class State:
         with self.history_lock:
             text = history.restore(self.backup_folder(), name, current, getattr(self, "keep", history.FOREVER))
         with self.save_lock:
-            write_essay(self.path, text)
+            self.put(text)
             self.wrote(text)
         return text
 
@@ -460,7 +500,7 @@ class State:
         with self.save_lock:
             if owner and not same_file(owner, self.path):
                 return None
-            stamp = float(stamp or 0)
+            stamp = numeric(stamp)
             if stamp and self.stamp - 60000 < stamp < self.stamp:
                 return None
             disk = self.disk()
@@ -471,7 +511,7 @@ class State:
             if stamp:
                 self.stamp = stamp
             if disk is None or same_text(disk) != same_text(source):
-                write_essay(self.path, source)
+                self.put(source)
             self.wrote(source)
         self.backup(source)
         return None
@@ -483,7 +523,11 @@ class State:
         while target.exists():
             target = self.path.with_name(f"{stem} ({label} {number}).txt")
             number += 1
-        target.write_text(text, encoding="utf-8")
+        try:
+            target.write_text(text, encoding="utf-8")
+        except OSError:
+            self.backup(text, force=True)
+            raise
         return target
 
     def resolve(self, mode, source):
@@ -491,14 +535,14 @@ class State:
             disk = self.disk()
             if disk is None:
                 self.wrote(source)
-                write_essay(self.path, source)
+                self.put(source)
                 return {"ok": True}
             if mode == "theirs":
                 self.backup(source, force=True)
                 self.wrote(disk)
                 return {"ok": True, "source": disk}
             copy = self.keep_copy(disk, "other version")
-            write_essay(self.path, source)
+            self.put(source)
             self.wrote(source)
         self.backup(source)
         return {"ok": True, "copy": copy.stem}
@@ -531,7 +575,7 @@ class State:
             result = {"regions": {str(k): v for k, v in built["regions"].items()}, "ranges": built["ranges"]}
             self.version_cache = getattr(self, "version_cache", {})
             self.version_cache[key] = result
-        dpi = max(96, min(300, int(dpi or PNG_DPI)))
+        dpi = max(96, min(300, int(numeric(dpi) or PNG_DPI)))
         with self.lock:
             pages, _ = self.rasterise(output, f"v{key}", dpi)
         return {**result, "pages": pages, "source": source}
@@ -665,7 +709,11 @@ class State:
 
     def snapshot(self):
         moved, self.retitled = getattr(self, "retitled", []), []
-        if self.path is None:
+        try:
+            source = None if self.path is None else self.path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            source = None
+        if source is None:
             recent = self.recent()
             return {"open": False, "recent": recent, "details": details(recent), **({"retitled": moved} if moved else {})}
         notice, self.notice = getattr(self, "notice", None), None
@@ -676,7 +724,7 @@ class State:
             "notice": notice,
             "path": str(self.path),
             "name": self.path.name,
-            "source": self.path.read_text(encoding="utf-8-sig"),
+            "source": source,
             "recent": self.recent(),
             "pdf": load_links()["links"].get(str(self.path), ""),
         }
@@ -723,7 +771,7 @@ class State:
             pdf = getattr(self, "last_pdf", None)
             if not pdf or not Path(pdf).is_file():
                 return {"pages": []}
-            dpi = max(96, min(300, int(dpi)))
+            dpi = max(96, min(300, int(numeric(dpi) or PNG_DPI)))
             pages, names = self.rasterise(pdf, self.version, dpi)
             self.kept = (self.kept + [names])[-3:]
             return {"pages": pages, "dpi": dpi, "version": self.version}
@@ -742,7 +790,8 @@ class State:
                     result = {"version": self.version, "fatal": str(error)}
                     break
                 except Exception as error:
-                    result = {"version": self.version, "fatal": f"{type(error).__name__}: {error}", "internal": True}
+                    traceback.print_exc()
+                    result = {"version": self.version, "fatal": plain_error(error), "internal": True}
                     self.mend()
             if conflict is not None:
                 result["conflict"] = True
@@ -755,7 +804,7 @@ class State:
         if result.get("title") is not None:
             result["title"] = display_title(source, str(result["title"]))
         if "pdf" in result:
-            dpi = max(96, min(300, int(dpi or PNG_DPI)))
+            dpi = max(96, min(300, int(numeric(dpi) or PNG_DPI)))
             pages, names = self.rasterise(output, version, dpi)
             self.last_pdf = output
             self.make_thumb(output)
@@ -837,7 +886,8 @@ class State:
             except (SystemExit, ValueError) as error:
                 return {"error": str(error)}
             except Exception as error:
-                return {"error": f"{type(error).__name__}: {error}"}
+                traceback.print_exc()
+                return {"error": plain_error(error)}
         if not target.is_file():
             return {"error": "no Word document was produced"}
         return {"name": target.name}
@@ -897,7 +947,8 @@ class State:
             except (SystemExit, ValueError) as error:
                 return {"error": str(error)}
             except Exception as error:
-                return {"error": f"{type(error).__name__}: {error}"}
+                traceback.print_exc()
+                return {"error": plain_error(error)}
         with pymupdf.open(target) as doc:
             count = len(doc)
         return {"name": target.name, "slides": count}
@@ -919,7 +970,8 @@ class State:
             except (SystemExit, ValueError) as error:
                 return {"error": str(error)}
             except Exception as error:
-                return {"error": f"{type(error).__name__}: {error}"}
+                traceback.print_exc()
+                return {"error": plain_error(error)}
             pages, jobs = [], []
             with pymupdf.open(pdf) as doc:
                 outline = [entry[1] for entry in doc.get_toc()]
@@ -1017,7 +1069,7 @@ RESERVED = re.compile(r"(?i)^(?:con|prn|aux|nul|com\d|lpt\d)$")
 
 def title_stem(text):
     head = text.replace("\r\n", "\n").partition("\n---")[0]
-    found = re.search(r"^title[ \t]*:[ \t]*(.+?)[ \t]*$", head, re.M)
+    found = re.search(r"^title[ \t]*:[ \t]*(\S.*?)[ \t]*$", head, re.M)
     title = plain(found.group(1)) if found else ""
     clean = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "", title)).strip().rstrip(". ")[:80].strip()
     if not clean or UNTITLED.match(clean) or RESERVED.match(clean) or PLACEHOLDER_TITLE.search(clean):
@@ -1203,7 +1255,7 @@ def own_templates():
         return out
     for file in sorted(OWN_TEMPLATES.glob("*.txt"), key=lambda item: item.stat().st_mtime, reverse=True):
         head = file.read_text(encoding="utf-8").split("\n---", 1)[0]
-        limit = re.search(r"^word-limit:\s*(\d+)\s*$", head, re.M)
+        limit = re.search(r"^word-limit[ \t]*:[ \t]*(\d+)[ \t]*$", head, re.M)
         thumb = file.with_suffix(".png")
         out.append(
             {
@@ -1225,7 +1277,7 @@ def starters():
         if not file.is_file():
             continue
         head = file.read_text(encoding="utf-8").split("\n---", 1)[0]
-        limit = re.search(r"^word-limit:\s*(\d+)\s*$", head, re.M)
+        limit = re.search(r"^word-limit[ \t]*:[ \t]*(\d+)[ \t]*$", head, re.M)
         thumb = STARTER_DIR / f"{ident}.png"
         out.append(
             {
@@ -1260,7 +1312,7 @@ from lib.parse import GENERIC_TITLES, PLACEHOLDER_TITLE  # noqa: E402
 def display_title(text, title=None):
     head, _, body = text.partition("\n---")
     if title is None:
-        found = re.search(r"^title\s*:\s*(.+?)\s*$", head, re.M)
+        found = re.search(r"^title[ \t]*:[ \t]*(\S.*?)[ \t]*$", head, re.M)
         title = plain(found.group(1)) if found else ""
     if title.lower() in GENERIC_TITLES:
         lead = body.split("\n# ", 1)[0]
@@ -1282,10 +1334,10 @@ def essay_facts(path):
     except OSError:
         return {}
     facts = {}
-    found = re.search(r"^subject\s*:\s*(.+?)\s*$", head, re.M | re.I)
+    found = re.search(r"^subject[ \t]*:[ \t]*(\S.*?)[ \t]*$", head, re.M | re.I)
     if found and not re.match(r"(?i)^(subject|course)\b", found.group(1)):
         facts["subject"] = plain(found.group(1))[:40]
-    found = re.search(r"^word-limit\s*:\s*(\d[\d,]*)", head, re.M | re.I)
+    found = re.search(r"^word-limit[ \t]*:[ \t]*(\d[\d,]*)", head, re.M | re.I)
     if found:
         facts["limit"] = int(found.group(1).replace(",", ""))
     return facts
@@ -1328,7 +1380,7 @@ def essay_outline(text):
     cut = next((i for i, line in enumerate(lines) if line.strip() == "---"), -1)
     if cut >= 0 and re.match(r"^[A-Za-z][\w-]*\s*:", first):
         for line in lines[:cut]:
-            found = re.match(r"^question\s*:\s*(.*?)\s*$", line, re.I)
+            found = re.match(r"^question[ \t]*:[ \t]*(.*?)[ \t]*$", line, re.I)
             if found:
                 question = plain(found.group(1))
     else:
@@ -1500,6 +1552,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def send_json(self, payload, status=200):
+        if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+            payload = {**payload, "error": said(payload["error"])}
         self.send_bytes(status, json.dumps(payload).encode("utf-8"), "application/json")
 
     def send_picked(self, route):
@@ -1528,6 +1582,12 @@ class Handler(BaseHTTPRequestHandler):
             info["canInstall"] = UPDATER.can_install() and bool(info.get("installer"))
             info["progress"] = UPDATER.progress()
             return self.send_json(info)
+        if route == "/api/ai_file" and browse.local(self):
+            try:
+                made = aihub.prompt(sys.modules[__name__], parse_qs(urlparse(self.path).query).get("id", ["general"])[0])
+            except ValueError:
+                return self.send_bytes(404, b"", "text/plain")
+            return self.send_bytes(200, made["text"].encode("utf-8"), "text/plain; charset=utf-8", {"Content-Disposition": f"attachment; filename=\"{made['file']}\""})
         if route == "/api/ping":
             STATE.last_ping = time.time()
             STATE.seen = True
@@ -1621,8 +1681,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_bytes(404, b"not found", "text/plain")
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(length) or b"{}")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return self.send_json({"error": "Bad request"}, 400)
         route = urlparse(self.path).path
         try:
             if route == "/api/prefs":
@@ -1657,6 +1722,13 @@ class Handler(BaseHTTPRequestHandler):
                 record.append(STATE.path, {key: body.get(key) for key in ("kind", "words", "delta", "detail")})
                 anchor.nudge(STATE.path, body.get("kind"))
                 return self.send_json({"ok": True})
+            if route == "/api/words":
+                if STATE.path is None or not isinstance(body.get("source"), str):
+                    return self.send_json({"words": None})
+                try:
+                    return self.send_json({"words": engine_words(body["source"])})
+                except Exception:
+                    return self.send_json({"words": None})
             if route == "/api/record":
                 if not STATE.path:
                     return self.send_json({"ok": False})
@@ -1700,8 +1772,10 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.copy()
                 return self.send_json(STATE.snapshot())
             if route == "/api/save":
-                if "keep" in body:
-                    STATE.keep = max(0, min(history.FOREVER, int(body["keep"])))
+                if STATE.path is None:
+                    return self.send_json({"ok": False, "conflict": False, "error": "No document is open"})
+                if numeric(body.get("keep"), None) is not None:
+                    STATE.keep = max(0, min(history.FOREVER, int(numeric(body["keep"]))))
                 theirs = STATE.save(body["source"], bool(body.get("leaving")), body.get("stamp") or 0, body.get("path"))
                 return self.send_json({"ok": theirs is None, "conflict": theirs is not None})
             if route == "/api/disk":
@@ -1724,7 +1798,7 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.copy_version(body["name"])
                 return self.send_json(STATE.snapshot())
             if route == "/api/peek_page":
-                return self.send_json(STATE.peek_page(int(body.get("page") or 0)))
+                return self.send_json(STATE.peek_page(int(numeric(body.get("page")))))
             if route == "/api/close":
                 with STATE.save_lock:
                     STATE.retitle(STATE.path)
@@ -1757,6 +1831,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(save_template(body.get("name"), body.get("page") or ""))
             if route == "/api/remove_template":
                 return self.send_json(remove_template(body.get("id")))
+            if route.startswith("/api/ai_"):
+                return self.send_json(*aihub.answer(sys.modules[__name__], self, route, body))
             if route.startswith("/api/files_"):
                 return self.send_json(*fileops.answer(sys.modules[__name__], self, route, body))
             if route in {"/api/browse", "/api/browse_places", "/api/pick_recent"}:
@@ -1805,7 +1881,7 @@ class Handler(BaseHTTPRequestHandler):
                         if token:
                             tokens.append(token)
                     except Exception as error:
-                        failed.append(fileops.plain(error) if isinstance(error, OSError) else str(error))
+                        failed.append(plain_error(error))
                 if failed and not body.get("paths"):
                     raise ValueError(failed[0])
                 return self.send_json({**STATE.snapshot(), "failed": len(failed), "undo": tokens})
@@ -1837,6 +1913,8 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/copy_export":
                 source = STATE.work / "export" / Path(body["name"]).name
                 slides = body.get("kind") == "slides"
+                if not Path(str(body["path"])).is_absolute():
+                    return self.send_json({"error": "Choose a folder that exists"})
                 try:
                     shutil.copyfile(source, body["path"])
                     notes = source.with_name(f"{STATE.path.stem}.slides-notes.txt")
@@ -1941,8 +2019,11 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target.parent)])
                 return self.send_json({"ok": True})
+        except KeyError as error:
+            return self.send_json({"error": f"Missing {error}"}, 400)
         except Exception as error:
-            return self.send_json({"error": f"{type(error).__name__}: {error}"}, 500)
+            traceback.print_exc()
+            return self.send_json({"error": plain_error(error)}, 500)
         self.send_bytes(404, b"not found", "text/plain")
 
 
@@ -2109,7 +2190,7 @@ except Exception as error:
 
 def change_storage(path, move):
     global ESSAYS
-    if not path.strip():
+    if not path.strip() or not Path(path).expanduser().is_absolute():
         return {"error": "Choose a folder first."}
     try:
         target = STORAGE.choose(Path(path).expanduser())
@@ -2147,6 +2228,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     setup.ensure()
+    DATA.mkdir(parents=True, exist_ok=True)
     anchor.ENABLED = os.environ.get("MANICULE_STAMPS") != "off"
     anchor.WANTED = load_prefs().get("studio.stamps") != "off"
     server, url = create(args.essay, args.port, args.host, not args.keep_running)

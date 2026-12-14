@@ -149,7 +149,7 @@ function checkJump(line, text = '') {
     const dom = at === null ? null : FLOW.editor.view.nodeDOM(at);
     if (dom && dom.scrollIntoView) {
       const scroll = document.getElementById('scroll');
-      glideScroll(scroll, scroll.scrollTop + dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientHeight / 2, dom);
+      glideScroll(scroll, scrollAt(scroll, dom.getBoundingClientRect().top) - scroll.clientHeight / 2, dom);
       setTimeout(() => flowChipPop(dom, at), 420);
       return;
     }

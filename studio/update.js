@@ -28,7 +28,7 @@ function updateNote() {
   } else if (progress.stage === 'ready') {
     note.replaceChildren(h('span', { class: 'update-dot' }), h('span', { text: `Version ${info.latest} is ready` }), button('Restart to update', updateInstall));
   } else if (progress.stage === 'error') {
-    note.replaceChildren(h('span', { class: 'update-dot bad' }), h('span', { text: progress.error || 'The update could not be downloaded.' }), button('Try again', updateStart));
+    note.replaceChildren(h('span', { class: 'update-dot bad' }), h('span', { text: plainError(progress.error) || 'The update could not be downloaded.' }), button('Try again', updateStart));
   } else {
     note.replaceChildren(h('span', { class: 'update-dot' }), h('span', { text: `Version ${info.latest} is available` }), button('Update', updateStart));
   }
@@ -59,7 +59,7 @@ async function updateInstall() {
   if (UPDATE.installing) return;
   UPDATE.installing = true;
   if (typeof saveNow === 'function') await saveNow();
-  const answer = await api('/api/update_install').catch((error) => ({ error: String(error) }));
+  const answer = await api('/api/update_install').catch(() => ({ error: 'Could not install the update' }));
   if (answer.error) {
     UPDATE.installing = false;
     toast(answer.error, true);

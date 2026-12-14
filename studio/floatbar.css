@@ -167,6 +167,7 @@ html.flow-mode:not(.focus-mode) #scroll {
   transition:
     background-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
     transform 140ms var(--ease-out),
     box-shadow var(--dur-fast) var(--ease),
     max-width 280ms var(--ease-out),
@@ -229,7 +230,7 @@ html.flow-mode:not(.focus-mode) #scroll {
   transition:
     transform 220ms var(--ease-spring),
     box-shadow 200ms var(--ease-out);
-  animation: fdot-in 340ms var(--ease-spring) backwards;
+  animation: fdot-in 340ms var(--ease-swing) backwards;
   animation-delay: calc(var(--i, 0) * 16ms + 50ms);
 }
 

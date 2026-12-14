@@ -80,10 +80,10 @@ function flowOutline() {
     row.addEventListener('click', () => {
       const dom = FLOW.editor.view.nodeDOM(item.offset);
       const scroll = $('#scroll');
-      if (dom) glideScroll(scroll, scroll.scrollTop + dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 40, dom);
+      if (dom) glideScroll(scroll, scroll.scrollTop + scrollUnits(scroll, dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 40), dom);
       FLOW.editor.chain().setTextSelection(item.offset + item.size - 1).focus(null, { scrollIntoView: false }).run();
     });
-    row.addEventListener('pointerdown', (event) => liftDown(event, row, {
+    liftPress(row, (event) => liftDown(event, row, {
       rows: () => [...list.querySelectorAll('.ol')],
       allow: (from, slot) => !(slot < items.length && items[slot].offset > items[from].offset && items[slot].offset < items[from].end),
       onDrop: ({ from, slot }) => {
@@ -228,6 +228,7 @@ function flowShortcuts() {
       const keyBox = h('span', { class: 'keys-k' });
       keys.split(' / ').forEach((combo, index) => {
         if (index) keyBox.append(h('span', { class: 'keys-or', text: '/' }));
+        if (KEYS_APPLE) return keyBox.append(h('kbd', { text: keyLabel(combo.trim()) }));
         combo.split('+').forEach((part, i) => {
           if (i) keyBox.append(h('span', { class: 'keys-plus', text: '+' }));
           keyBox.append(h('kbd', { text: part.trim() }));
@@ -406,6 +407,19 @@ function flowTourVisual() {
   return FLOW.root ? FLOW.root.querySelector(FLOW_TOUR_VISUAL) : null;
 }
 
+function flowTourLine() {
+  if (!FLOW.editor || !FLOW.root) return null;
+  let at = null;
+  try {
+    at = FLOW.editor.view.domAtPos(FLOW.editor.state.selection.from).node;
+  } catch (error) {
+    at = null;
+  }
+  const item = at && (at.nodeType === 1 ? at : at.parentElement);
+  const line = item && item.closest('p, h1, h2, h3, li');
+  return line && FLOW.root.contains(line) ? line : FLOW.root.querySelector('p, h1, h2, h3, li');
+}
+
 const FLOW_TOUR = [
   {
     title: 'This is Manicule',
@@ -417,10 +431,11 @@ const FLOW_TOUR = [
     text: 'Click anywhere and write.',
     show: () => flowFocusStart(),
     points: [() => $('#fbar .fpick.style'), () => $('#fbar [data-cmd="bold"]')],
+    avoid: [() => flowTourLine()],
   },
   {
     title: 'Insert anything',
-    text: 'Press Add, or type / on an empty line.',
+    text: 'Press Insert, or type / on an empty line.',
     show: () => reveal($('#palette')),
     hide: () => conceal($('#palette')),
     points: [() => $('#fbar .fpick.addmenu'), () => $('#palette')],
@@ -428,7 +443,7 @@ const FLOW_TOUR = [
   {
     title: 'Cite and refer',
     text: 'Type @ to cite a source or point to a figure.',
-    points: [() => $('#fbar .fpick.addmenu')],
+    points: [() => flowTourLine()],
   },
   {
     title: 'Change a chart, table or picture',
@@ -437,8 +452,6 @@ const FLOW_TOUR = [
     show: () => {
       const dom = flowTourVisual();
       if (!dom) return;
-      const scroll = $('#scroll');
-      glideScroll(scroll, scroll.scrollTop + dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 160);
       dom.classList.add('tour-hover');
       TOUR.flowFig = dom;
     },

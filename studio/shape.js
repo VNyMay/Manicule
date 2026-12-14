@@ -224,6 +224,11 @@ function shapeStopWaiting() {
 
 function shapeFit() {
   if (!SHAPE.root) return;
+  SHAPE.root.querySelectorAll('.sh-format').forEach((row) => {
+    const name = row.querySelector('.sh-name');
+    if (name && name.offsetWidth <= 1) row.title = name.querySelector('b').textContent;
+    else row.removeAttribute('title');
+  });
   const centre = SHAPE.root.querySelector('.sh-centre');
   const frame = SHAPE.root.querySelector('.sh-frame:not(.sh-ghost)');
   const strip = SHAPE.root.querySelector('.sh-strip');
@@ -306,6 +311,7 @@ function shapePaint() {
   const oldKind = SHAPE.root.querySelector('.sh-frame:not(.sh-ghost)');
   const wasSlides = oldKind ? oldKind.classList.contains('slide') : null;
   const oldThumbs = new Map([...SHAPE.root.querySelectorAll('.sh-thumb')].map((thumb) => [thumb.dataset.index, thumb.querySelector('img')]));
+  const runs = shapeRuns();
   const focus = SHAPE.focus || shapeFocusKey(document.activeElement);
   SHAPE.focus = '';
   const keep = [...SHAPE.root.children].find((child) => child.classList.contains('sh-formats'));
@@ -332,6 +338,12 @@ function shapePaint() {
   });
   const next = SHAPE.root.querySelector('.sh-strip');
   if (next) next.scrollLeft = scroll;
+  const dealing = [...runs.keys()].some((key) => key.startsWith('sh-thumb-in'));
+  if (next && (!oldThumbs.size || dealing) && next.querySelector('.sh-thumb')) next.classList.add('sh-deal');
+  shapeRuns().forEach(({ run }, key) => {
+    const old = runs.get(key);
+    if (old && old.run !== run && old.at !== null) run.currentTime = old.at;
+  });
   glideMark(SHAPE.root.querySelector('.sh-formats'), SHAPE.root.querySelector('.sh-format.sel'), 'sh-format-mark', pick);
   const chosen = SHAPE.root.querySelector('.sh-swatch.on');
   if (chosen && had && chosen.dataset.theme !== had) chosen.classList.add('just');
@@ -339,6 +351,16 @@ function shapePaint() {
   shapeReveal(false);
   const target = focus && shapeFocusFind(focus);
   if (target && document.activeElement !== target) target.focus({ preventScroll: true });
+}
+
+function shapeRuns() {
+  const runs = new Map();
+  SHAPE.root.getAnimations({ subtree: true }).forEach((run) => {
+    const target = run.effect && run.effect.target;
+    const name = run.animationName || '';
+    if (target && /^sh-(side|frame|thumb|mark)-in$/.test(name)) runs.set(`${name}:${target.dataset.index || ''}`, { run, at: run.currentTime });
+  });
+  return runs;
 }
 
 function shapeReveal(smooth) {
@@ -361,6 +383,7 @@ function shapeStripMark(glide) {
   if (!mark || !thumb) return;
   const calm = !glide || pagerCalm() || !mark.style.width;
   if (calm) mark.classList.add('snap');
+  mark.style.setProperty('--i', Math.min(Number(thumb.dataset.index) || 0, 8));
   mark.style.width = `${thumb.offsetWidth}px`;
   mark.style.height = `${thumb.offsetHeight}px`;
   mark.style.transform = `translate(${thumb.offsetLeft}px, ${thumb.offsetTop - 6}px)`;
@@ -526,7 +549,7 @@ async function shapeLoadDeck(retry = false) {
   if (typeof settle === 'function') await settle();
   if (seq !== SHAPE.seq) return;
   const source = S.source;
-  const answer = await api('/api/slides_preview', { path: S.path, theme: SHAPE.theme, density: SHAPE.density }).catch((error) => ({ error: String(error) }));
+  const answer = await api('/api/slides_preview', { path: S.path, theme: SHAPE.theme, density: SHAPE.density }).catch(() => ({ error: 'Could not draw the slides' }));
   if (seq !== SHAPE.seq || !SHAPE.root) return;
   if (!answer || answer.error || !answer.pages || !answer.pages.length) {
     if (fresh && !retry) return;
@@ -558,6 +581,7 @@ function shapeBlocked(event) {
   if (target && target.closest && target.closest('[role=radiogroup]') && event.key !== 'Escape') return true;
   if (typeof openMenu !== 'undefined' && openMenu) return true;
   if (typeof CMD !== 'undefined' && CMD.open) return true;
+  if (typeof HIST !== 'undefined' && HIST.root) return true;
   return Boolean(document.querySelector('.menu:not([hidden]):not(.leaving), .fmenu:not(.leaving), .cmd-back:not(.leaving), .keys-back:not(.leaving), #helpSheet:not(.leaving)'));
 }
 
@@ -606,10 +630,24 @@ function openShape(format) {
   document.documentElement.classList.add('shape-open');
   SHAPE.root.classList.add('sh-enter');
   clearTimeout(SHAPE.enterTimer);
-  SHAPE.enterTimer = setTimeout(() => SHAPE.root && SHAPE.root.classList.remove('sh-enter'), 900);
+  SHAPE.enterTimer = setTimeout(shapeEntered, 900);
   shapePaint();
   if (typeof exportMain === 'function') exportMain();
   if (SHAPE.format === 'slides') shapeLoadDeck();
+}
+
+function shapeEntered() {
+  const root = SHAPE.root;
+  SHAPE.enterTimer = 0;
+  if (!root || !root.classList.contains('sh-enter')) return;
+  const running = root.getAnimations({ subtree: true }).filter((item) => /^sh-(side|frame)-in$/.test(item.animationName || ''));
+  if (!running.length) {
+    root.classList.remove('sh-enter');
+    return;
+  }
+  Promise.all(running.map((item) => item.finished.catch(() => null))).then(() => {
+    if (SHAPE.root === root && !SHAPE.enterTimer) shapeEntered();
+  });
 }
 
 function closeShape() {

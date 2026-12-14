@@ -357,7 +357,7 @@ button {
   top: 70px;
   right: 16px;
   width: 330px;
-  max-height: calc((100vh - 150px) / var(--ui));
+  max-height: calc((100dvh - var(--kb, 0px) - 150px) / var(--ui));
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -497,7 +497,7 @@ button {
 #palette {
   position: fixed;
   left: 50%;
-  bottom: 86px;
+  bottom: calc(86px + var(--kb, 0px) / var(--ui));
   transform: translateX(-50%);
   width: 560px;
   max-width: calc((100vw - 32px) / var(--ui));
@@ -525,7 +525,7 @@ button {
 #toast {
   position: fixed;
   left: 50%;
-  bottom: 90px;
+  bottom: calc(90px + var(--kb, 0px) / var(--ui));
   transform: translateX(-50%);
   background: var(--text);
   color: var(--surface);
@@ -1285,10 +1285,6 @@ html.home button.brand {
   overflow: hidden;
 }
 
-#statusPill.raised {
-  bottom: 84px;
-}
-
 #statusPill span {
   white-space: nowrap;
 }
@@ -1318,7 +1314,7 @@ html.home button.brand {
   top: 72px;
   left: 16px;
   width: 232px;
-  max-height: calc((100vh - 170px) / var(--ui));
+  max-height: calc((100dvh - var(--kb, 0px) - 170px) / var(--ui));
   display: flex;
   flex-direction: column;
   border-radius: 14px;

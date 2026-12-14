@@ -266,6 +266,7 @@ const FlowFigure = () => TT.Node.create({
         bar.querySelector('.fb-grip').title = `${flowKindLabel(current.attrs.kind)}: drag to move`;
         dom.dataset.kind = current.attrs.kind;
         flowDrawView(view, current);
+        if (typeof aiSlotPaint === 'function') aiSlotPaint(view, current, getPos);
         captionZone(dom, current, getPos);
       };
       paint();
@@ -302,7 +303,7 @@ const FlowFigure = () => TT.Node.create({
         deselectNode() {
           dom.classList.remove('on');
         },
-        stopEvent: (event) => Boolean(event.target.closest && event.target.closest('.fb-bar, .sheet, .fb-size, .fb-cap')),
+        stopEvent: (event) => Boolean(event.target.closest && event.target.closest('.fb-bar, .sheet, .fb-size, .fb-cap, .ai-slot')),
         ignoreMutation: () => true,
       };
     };
@@ -337,6 +338,7 @@ function flowWithWidth(src, pct) {
 function flowResizeStart(event, dom, getPos, side) {
   event.preventDefault();
   event.stopPropagation();
+  liftCapture(event);
   const pos = getPos();
   const node = FLOW.editor.state.doc.nodeAt(pos);
   if (!node) return;
@@ -419,6 +421,25 @@ const FlowHeading = () => TT.Heading.extend({
 }).configure({ levels: [1, 2, 3] });
 
 const FlowQuote = () => TT.Blockquote.extend({ content: 'paragraph+' });
+
+const FlowListItem = () => TT.Node.create({
+  name: 'listItem',
+  content: 'paragraph (paragraph | bulletList | orderedList)*',
+  defining: true,
+  parseHTML() {
+    return [{ tag: 'li' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['li', HTMLAttributes, 0];
+  },
+  addKeyboardShortcuts() {
+    return {
+      Enter: () => this.editor.commands.splitListItem(this.name),
+      Tab: () => this.editor.commands.sinkListItem(this.name),
+      'Shift-Tab': () => this.editor.commands.liftListItem(this.name),
+    };
+  },
+});
 
 function flowOptValue(opts, key) {
   const found = (opts || []).find((line) => line.toLowerCase().startsWith(`${key}:`));

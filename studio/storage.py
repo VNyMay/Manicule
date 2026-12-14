@@ -186,7 +186,7 @@ class Storage:
         if not old.is_dir() or old.resolve() == new.resolve():
             return moved
         new.mkdir(parents=True, exist_ok=True)
-        blocked = {Path(item).resolve() for item in skip}
+        blocked = {Path(item).resolve() for item in skip} | {new.resolve(), *new.resolve().parents}
         for item in sorted(old.iterdir()):
             if item.resolve() in blocked or item.name.startswith("."):
                 continue
@@ -195,7 +195,10 @@ class Storage:
             while target.exists():
                 target = new / (f"{item.stem} {number}{item.suffix}" if item.is_file() else f"{item.name} {number}")
                 number += 1
-            shutil.move(str(item), str(target))
+            try:
+                shutil.move(str(item), str(target))
+            except OSError:
+                continue
             moved[str(item)] = str(target)
         try:
             old.rmdir()

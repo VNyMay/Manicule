@@ -76,9 +76,26 @@ function followRenames(state) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const ERROR_TYPE = /^(?:(?:[A-Z]\w*)?(?:Error|Exception)|DOMException)\s*:\s*/;
+const ERROR_TEXT = /^(?:Failed to fetch$|Failed to execute '|Load failed$|NetworkError when\b|Unexpected (?:token|end of)\b|JSON\.parse\b|\[(?:Errno|WinError) -?\d+\]|Traceback\b|Cannot (?:read|set) propert(?:y|ies) of\b|[\w$.]+(?:\(\))? is not (?:a function|defined|iterable|a constructor)(?: or its return value is not iterable)?$|The (?:operation was|user) abort|signal is aborted\b|\[object \w+\]$|'\w+' object (?:has no attribute|is not)\b|Expecting (?:value|property name)\b|['"][^'"\s]*['"]$|(?:undefined|null|NaN)$)/;
+const ERROR_HINT = /NoneType|object has no attribute|not JSON serializable|line \d+ column \d+|\(char \d+\)|codec can't|positional argument|keyword argument|index out of range|[A-Za-z]:\\|(?:^|\W)__[a-z]\w*__(?!\w)/;
+
+function plainError(text) {
+  let words = text === null || text === undefined ? '' : String(text).trim();
+  let typed = false;
+  for (let type = words.match(ERROR_TYPE); type; type = words.match(ERROR_TYPE)) {
+    typed = true;
+    words = words.slice(type[0].length).trim();
+  }
+  if (ERROR_TEXT.test(words)) return 'Something went wrong. Try again.';
+  if (typed && (!/^[A-Z][^\n]* [^\n]*$/.test(words) || ERROR_HINT.test(words))) return 'Something went wrong. Try again.';
+  return words;
+}
+
 function toast(text, bad = false, actions = []) {
   const node = $('#toast');
-  node.replaceChildren(h('span', { class: 'toast-text', text }));
+  const swap = !node.hidden && !node.classList.contains('leaving') && node.getClientRects().length > 0;
+  node.replaceChildren(h('span', { class: 'toast-text', text: keyLabel(bad === true ? plainError(text) : text) }));
   actions.forEach((action) => {
     node.append(h('button', {
       type: 'button',
@@ -90,7 +107,7 @@ function toast(text, bad = false, actions = []) {
       },
     }));
   });
-  node.className = `${bad === true ? 'bad' : bad === 'ok' ? 'ok' : ''}${actions.length ? ' acts' : ''}`;
+  node.className = `${bad === true ? 'bad' : bad === 'ok' ? 'ok' : ''}${actions.length ? ' acts' : ''}${swap ? ' swap' : ''}`;
   node.setAttribute('role', bad === true ? 'alert' : 'status');
   reveal(node);
   toast.span = actions.length ? 7000 : 3200;
@@ -115,7 +132,7 @@ function setStatus(kind) {
   node.textContent = kind === 'busy' ? 'Saving' : kind === 'stalled' ? 'Redrawing' : kind === 'bad' ? 'Fix needed' : 'Saved';
   if (kind === 'ok') S.savedAt = new Date();
   node.onclick = kind === 'bad' && typeof checkOpen === 'function' ? () => checkOpen() : null;
-  node.title = kind === 'bad' ? 'See what needs fixing' : '';
+  node.title = kind === 'bad' ? 'See what to fix' : '';
   S.stalled = kind === 'stalled';
   updatePill(kind);
 }
@@ -127,7 +144,7 @@ function updatePill(kind) {
   pill.hidden = !open;
   if (!open) return;
   const parts = [];
-  const state = kind || (S.dirty ? 'busy' : S.stalled ? 'stalled' : 'ok');
+  const state = (kind === 'idle' ? '' : kind) || (S.dirty && S.source !== savedSource ? 'busy' : S.stalled ? 'stalled' : 'ok');
   parts.push(state === 'busy' ? 'Saving' : state === 'stalled' ? 'Saved, redrawing' : state === 'bad' ? 'Fix needed' : S.savedAt ? `Saved ${S.savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saved');
   const limit = parseInt(String(headerValue('word-limit') || (S.settings && S.settings['word-limit']) || '').replace(/[^\d]/g, ''), 10) || 0;
   const words = Number(S.words) || 0;
@@ -145,7 +162,13 @@ function updatePill(kind) {
   pill.paintSign = sign;
   pill.className = `${state}${pill.classList.contains('ducked') ? ' ducked' : ''}`;
   const focused = pill.contains(document.activeElement) ? [...pill.children].indexOf(document.activeElement) : -1;
+  const wide = pill.childElementCount ? pill.offsetWidth : 0;
+  if (pill.widthTween) pill.widthTween.cancel();
   pill.innerHTML = html;
+  const now = (pill.widthTo = pill.offsetWidth);
+  if (wide && now && Math.abs(now - wide) > 0.5 && !motionCalm()) {
+    pill.widthTween = pill.animate([{ width: `${wide}px`, overflow: 'hidden' }, { width: `${now}px`, overflow: 'hidden' }], { duration: 280, easing: MOTION_EASE });
+  }
   if (focused >= 0 && pill.children[focused]) pill.children[focused].focus({ preventScroll: true });
   const segments = [...pill.children].map((button) => button.firstElementChild);
   if (pill.stateWas && pill.stateWas !== state && !motionCalm()) {
@@ -188,7 +211,10 @@ function raisePill() {
   const dock = $('#dock');
   if (!pill || !dock) return;
   pill.classList.remove('raised');
-  if (!pill.hidden && pill.getBoundingClientRect().right + 8 > dock.getBoundingClientRect().left) pill.classList.add('raised');
+  const box = pill.getBoundingClientRect();
+  const goal = pill.widthTween && pill.widthTween.playState === 'running' ? pill.widthTo : pill.offsetWidth;
+  const right = box.left + goal * (pill.offsetWidth ? box.width / pill.offsetWidth : 1);
+  if (!pill.hidden && right + 8 > dock.getBoundingClientRect().left) pill.classList.add('raised');
 }
 
 window.addEventListener('resize', raisePill);
@@ -271,10 +297,19 @@ async function saveNow() {
       if (typeof conflictAsk === 'function') conflictAsk();
       return;
     }
+    if (!answer || answer.error) throw new Error('save');
     savedSource = text;
   } catch (error) {
     savedSource = null;
+    const lost = error instanceof TypeError || /fetch/i.test(String(error && error.message));
+    if (!S.saveFailed) toast(lost ? 'Not saved yet. Connection lost.' : 'Not saved. The file may be read-only or in use.', true, [{ label: 'Try again', run: () => saveNow() }]);
+    S.saveFailed = true;
+    clearTimeout(S.saveRetry);
+    S.saveRetry = setTimeout(() => S.saveFailed && saveNow(), 4000);
+    return;
   }
+  clearTimeout(S.saveRetry);
+  S.saveFailed = false;
 }
 
 function saveOnLeave() {
@@ -286,7 +321,7 @@ function saveOnLeave() {
 function schedule(delay = 700) {
   saveSoon();
   S.dirty = true;
-  setStatus('busy');
+  setStatus(S.source !== savedSource ? 'busy' : 'idle');
   clearTimeout(S.timer);
   S.timer = setTimeout(run, delay);
 }
@@ -374,7 +409,7 @@ function redrawSoon() {
     S.stallTimer = null;
     if (!S.timer && !S.building && S.path) run();
   }, Math.min(30000, 1200 * 2 ** (S.stalls - 1)));
-  if (S.stalls === 3) toast('Pages are not updating. Your writing is saved.', true, [{ label: 'Try again', run: () => !S.building && run() }]);
+  if (S.stalls === 3) toast(S.saveFailed ? 'Pages are not updating.' : 'Pages are not updating. Your writing is saved.', true, [{ label: 'Try again', run: () => !S.building && run() }]);
 }
 
 async function applyResult(result, sent) {
@@ -481,7 +516,9 @@ function fitScale() {
 
 function pageScale() {
   const page = S.pages.length ? S.pages[0] : { w: 595, h: 842 };
-  return Math.max(0.25, Math.min(fitScale(), zoomRound(($('#scroll').clientHeight - 70) / page.h)));
+  const root = document.documentElement.classList;
+  const chrome = root.contains('flow-mode') && !root.contains('focus-mode') ? 140 : 70;
+  return Math.max(0.25, Math.min(fitScale(), zoomRound(($('#scroll').clientHeight - chrome) / page.h)));
 }
 
 function marginPt() {
@@ -1616,6 +1653,7 @@ function deleteButton(pageIndex) {
   };
   button.addEventListener('click', (event) => {
     event.stopPropagation();
+    if (UI.touch && S.pagePicks && S.pagePicks.size > 1 && S.pagePicks.has(pageIndex)) return dropPickedPage('Delete');
     if (!heavy || event.detail === 0) go();
   });
   if (!heavy) return button;
@@ -2199,6 +2237,7 @@ function renderOutline() {
 
 function toggleOutline() {
   localStorage.setItem('studio.outline', localStorage.getItem('studio.outline') === '1' ? '0' : '1');
+  if (localStorage.getItem('studio.outline') === '1') focusKeep($('#outline'));
   renderOutline();
   const box = $('#outline');
   if (!box.hidden && !box.classList.contains('leaving')) menuGrow(box, $('#outlineBtn'), '.tab-row, .ol, .outline-head, .ol-total');
@@ -2207,6 +2246,10 @@ function toggleOutline() {
 function tipParts(text) {
   const match = String(text).match(/^(.*\S)\s*\(((?:Ctrl|Alt|Shift|Esc|F\d)[^()]*)\)$/);
   return match ? [match[1], match[2]] : [String(text), ''];
+}
+
+function tipClipped(node) {
+  return [node, ...node.querySelectorAll('*')].some((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline');
 }
 
 function bindTips() {
@@ -2227,7 +2270,7 @@ function bindTips() {
   const show = (node, glide) => {
     if (!node.isConnected || Date.now() < quiet) return;
     const [words, keys] = tipParts(node.dataset.tip);
-    tip.replaceChildren(h('span', { text: words }), keys ? h('kbd', { class: 'tip-keys', text: keys }) : '');
+    tip.replaceChildren(h('span', { text: keyLabel(words) }), keys ? h('kbd', { class: 'tip-keys', text: keyLabel(keys) }) : '');
     tip.classList.toggle('glide', glide && !motionCalm() && !tip.hidden);
     reveal(tip);
     const rect = node.getBoundingClientRect();
@@ -2249,10 +2292,11 @@ function bindTips() {
     if (!node) return;
     if (node.hasAttribute('title')) {
       node.dataset.tip = node.getAttribute('title');
-      if (!node.hasAttribute('aria-label') && !node.textContent.trim()) node.setAttribute('aria-label', node.dataset.tip);
+      if (!node.hasAttribute('aria-label') && [node.dataset.tip.trim(), ''].includes(node.textContent.trim())) node.setAttribute('aria-label', node.dataset.tip);
       node.removeAttribute('title');
     }
     const named = node.classList.contains('iv-card') && node.querySelector('.iv-label');
+    if (node.dataset.tip && node.dataset.tip.trim().toLowerCase() === (node.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase() && !tipClipped(node)) return;
     if (!node.dataset.tip || (named && named.scrollWidth <= named.clientWidth)) {
       hide();
       return;
@@ -2274,6 +2318,10 @@ function bindTips() {
     quiet = Date.now() + 1500;
     hide();
   });
+  document.addEventListener('pointerdown', () => {
+    quiet = Date.now() + 1500;
+    hide();
+  }, true);
   document.addEventListener('keydown', () => hide(), true);
   document.addEventListener('focusin', (event) => {
     if (event.target.matches && event.target.matches('input, textarea, [contenteditable]')) hide();
@@ -2349,7 +2397,13 @@ async function goHome() {
   closePanel();
   closeSettings();
   await settle();
-  const state = await api('/api/close');
+  let state;
+  try {
+    state = await api('/api/close');
+  } catch (error) {
+    toast('Could not reach home. Try again.', true);
+    return;
+  }
   S.name = '';
   S.sel = null;
   S.source = '';
@@ -2476,7 +2530,7 @@ async function exportAs(kind) {
   toast(format.making || (kind === 'docx' ? 'Making your Word file\u2026' : 'Making your PDF\u2026'));
   try {
     await settle();
-    const answer = (await api(format.route, format.body ? format.body() : undefined).catch((error) => ({ error: String(error) }))) || { error: 'Could not export' };
+    const answer = (await api(format.route, format.body ? format.body() : undefined).catch(() => ({ error: 'Could not export' }))) || { error: 'Could not export' };
     setStatus(answer.problems ? 'bad' : 'ok');
     if (answer.error) {
       toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems ? [{ label: 'Show me', run: () => checkOpen() }] : []);
@@ -2484,7 +2538,7 @@ async function exportAs(kind) {
     }
     const url = `/export/${encodeURIComponent(answer.name)}`;
     if (target) {
-      const copied = await api('/api/copy_export', { name: answer.name, path: target, kind }).catch((error) => ({ error: String(error) }));
+      const copied = await api('/api/copy_export', { name: answer.name, path: target, kind }).catch(() => ({ error: 'Could not save the file there' }));
       if (copied.error) toast(String(copied.error).replace(/^\w+: /, ''), true);
       else {
         S.lastExport = target;
@@ -2619,7 +2673,7 @@ function openHelpView(template, what, how) {
         what ? h('div', { class: 'help-tag', text: 'What it is' }) : null,
         what ? h('p', { class: 'help-what', text: what }) : null,
         how ? h('div', { class: 'help-tag', text: 'How to use it' }) : null,
-        how ? h('p', { class: 'help-how', text: how }) : null,
+        how ? h('p', { class: 'help-how', text: keyLabel(how) }) : null,
         h(
           'div',
           { class: 'help-actions' },
@@ -2628,8 +2682,10 @@ function openHelpView(template, what, how) {
             class: 'pill solid small',
             html: `${icon('plus', 15)}<span>Insert</span>`,
             onclick: () => {
+              const sample = view.querySelector('.help-view-sample');
               close();
-              insertTemplate(template);
+              if (typeof insertPalettePick === 'function') insertPalettePick({ template }, sample);
+              else insertTemplate(template);
             },
           }),
           moreHelpButton(template.id, close),
@@ -2882,7 +2938,7 @@ async function dropFile(event) {
   if (path) insertLines([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure');
 }
 
-function bindTilt(box, selector, spread = [6, 5]) {
+function bindTilt(box, selector, spread = TILT.other) {
   if (!box || box.dataset.tilt) return;
   box.dataset.tilt = '1';
   box.addEventListener('pointermove', (event) => {
@@ -2927,6 +2983,7 @@ function showStart(state) {
   S.homeFresh = !document.documentElement.classList.contains('home');
   if (typeof storageLine === 'function' && (S.homeFresh || !document.getElementById('storageLine'))) storageLine();
   document.documentElement.classList.add('home');
+  if (typeof thinkFitTitle === 'function') thinkFitTitle();
   updatePill();
   renderOutline();
   const query = (S.recentQuery || '').trim().toLowerCase();
@@ -3313,6 +3370,9 @@ function load(state) {
   S.settings = headerSettings(state.source || '');
   S.words = Number.isFinite(peek.words) ? peek.words : null;
   S.wordsOf = null;
+  S.savedAt = null;
+  S.saveFailed = false;
+  clearTimeout(S.saveRetry);
   S.issues = [];
   renderIssues();
   closeEditor(true);
@@ -3380,8 +3440,24 @@ function bind() {
     if (title.value.trim() !== headerValue('title')) setHeader('title', title.value.trim());
   };
   title.addEventListener('change', commit);
+  $('#outline').addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const rows = [...$('#outline').querySelectorAll('.tab-row, .ol')].filter((row) => row.getClientRects().length);
+    const at = rows.indexOf(event.target);
+    if (at < 0) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, at + (event.key === 'ArrowDown' ? 1 : -1)));
+    rows[next].focus({ preventScroll: true });
+    if (typeof feelReveal === 'function') feelReveal(rows[next]);
+    else rows[next].scrollIntoView({ block: 'nearest' });
+  });
   title.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') title.blur();
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') title.value = headerValue('title');
+    title.blur();
+    if (typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor) FLOW.editor.commands.focus(null, { scrollIntoView: false });
   });
   bindPlace();
   const scroll = $('#scroll');
@@ -3407,11 +3483,12 @@ function bind() {
     }
     if (margin) {
       const index = [...$('#pages').children].indexOf(sheet);
-      const how = event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : '';
+      const how = event.shiftKey ? 'range' : event.ctrlKey || event.metaKey || (UI.touch && S.pagePicks && S.pagePicks.size) ? 'toggle' : '';
       if (!how && S.pagePicks && S.pagePicks.size === 1 && S.pagePicks.has(index)) pickPage(null);
       else pickPage(index, how);
       return;
     }
+    if (UI.touch && event.target.closest('.page-del')) return;
     unpickPage();
   });
   document.addEventListener('mousedown', (event) => {

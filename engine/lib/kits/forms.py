@@ -98,7 +98,7 @@ def whole(doc, opts, key, default, low, high, line):
         return default
     try:
         value = int(float(raw.strip()))
-    except ValueError:
+    except (ValueError, OverflowError):
         doc.report.error(line.where, f"{key} must be a whole number from {low} to {high}, not '{raw}'")
         return default
     if not low <= value <= high:

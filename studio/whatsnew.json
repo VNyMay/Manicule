@@ -1,46 +1,42 @@
 {
-  "version": "4.0.0",
-  "name": "Dinkus",
+  "version": "4.1.0",
+  "name": "Fleuron",
   "items": [
     [
-      "A new look",
-      "Every screen redrawn around the page, with one style of button throughout."
+      "Write with AI",
+      "A new hub with a guide for every kind of document. Copy it or drag it into any AI chat, then paste the reply back."
     ],
     [
-      "Over 400 things to insert",
-      "Charts, diagrams, maths, science, planning, worksheets, code and more, all drawn for print."
+      "Files",
+      "Pinned folders and your drives in the sidebar, with clearer views, crumbs and thumbnails."
     ],
     [
-      "A new Insert menu",
-      "Gallery, side sheet or dropdown. Search, star and drag, and right-click any block to see it bigger."
+      "Colour in tables and charts",
+      "Fill cells, rows and series with colour."
     ],
     [
-      "Word search",
-      "Up to 100 words in a square, circle, diamond or heart, with a hidden message."
+      "Tables that match print",
+      "The table you edit looks like the printed one, and the data editor shows exactly which rows and columns change."
     ],
     [
-      "Spelling",
-      "British or American spelling, with suggestions when you right-click a word."
+      "Smoother motion",
+      "Every animation recalibrated: calmer, with nothing lighting up under a still cursor."
     ],
     [
-      "Sideways pages",
-      "Turn part of a document landscape for wide tables and figures."
+      "Touch screens",
+      "Long press, pinch to zoom and larger targets everywhere."
     ],
     [
-      "Free pictures",
-      "Search for free pictures and add them with their credit."
+      "Covers",
+      "Long titles keep their spacing when you customise a cover."
     ],
     [
-      "Timestamps",
-      "Proof can add an independent time stamp to your writing record. Switch it off in Settings."
-    ],
-    [
-      "Better Word files",
-      "Text blocks and tables stay real text when you export to Word."
+      "First steps",
+      "A short tour on your first document, and clear messages if a save fails."
     ],
     [
       "Fixes",
-      "Arrow keys leave a table, long menus fit small screens, and the caret stays in view."
+      "US maps draw again, numbered lists carry on after bullets, and the top bar never overlaps."
     ]
   ]
 }

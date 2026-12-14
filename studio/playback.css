@@ -573,7 +573,7 @@
 
 #proof .pb-side {
   gap: 14px;
-  animation: pf-share-in 460ms 60ms var(--ease-out) backwards;
+  animation: pf-share-in 420ms 120ms var(--ease-out) backwards;
 }
 
 .pb-total {
@@ -678,11 +678,11 @@
 }
 
 .pb.pb-enter .pb-sheet {
-  animation: pb-sheet-in 540ms var(--ease-out) backwards;
+  animation: pb-sheet-in 520ms 100ms var(--ease-out) backwards;
 }
 
 .pb.pb-enter .pb-deck {
-  animation: pb-deck-in 480ms 80ms cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards;
+  animation: pb-deck-in 460ms 160ms var(--ease-deal) backwards;
 }
 
 @keyframes pb-sheet-in {

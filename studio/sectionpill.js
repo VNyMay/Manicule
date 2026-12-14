@@ -118,8 +118,10 @@ function sectionPill(sections, { key = '', label = 'Sections' } = {}) {
       button.classList.toggle('on', on);
       button.setAttribute('aria-selected', String(on));
       button.tabIndex = on ? 0 : -1;
-      if (on) button.removeAttribute('title');
-      else button.title = button.getAttribute('aria-label');
+      if (on) {
+        button.removeAttribute('title');
+        delete button.dataset.tip;
+      } else button.title = button.getAttribute('aria-label');
     });
     glide();
   };
@@ -184,13 +186,15 @@ function sectionPill(sections, { key = '', label = 'Sections' } = {}) {
   };
   pill.addEventListener('pointerdown', (event) => {
     const button = event.target.closest('.tk-mode');
-    if (!button || event.button !== 0) return;
-    event.preventDefault();
+    if (!button || event.button !== 0 || event.pointerType !== 'mouse') return;
     show(button.dataset.section);
+  });
+  pill.addEventListener('mousedown', (event) => {
+    if (event.target.closest('.tk-mode')) event.preventDefault();
   });
   pill.addEventListener('click', (event) => {
     const button = event.target.closest('.tk-mode');
-    if (button && !event.detail) show(button.dataset.section);
+    if (button) show(button.dataset.section);
   });
   let measured = false;
   let seen = -1;
@@ -255,6 +259,7 @@ function spillBlockPanel() {
   kids.forEach((node) => groups.get(spillBlockGroup(node)).push(node));
   const sections = SPILL_BLOCK_GROUPS.filter((group) => groups.get(group.id).length).map((group) => ({ ...group, kids: groups.get(group.id) }));
   if (sections.length < 3) return;
+  if (typeof moreFlat === 'function') groups.get('more').forEach(moreFlat);
   body.append(sectionPanel(sections, { key: `block-${S.panel.range.kind}`, label: 'Sections' }));
 }
 

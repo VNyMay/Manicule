@@ -129,11 +129,18 @@ function nearestBound(clientX, clientY) {
 
 function startDrag(event, range) {
   event.preventDefault();
+  liftCapture(event);
   closeEditor(true);
   drag = { range, bound: null, ticking: false, x: event.clientX, y: event.clientY };
   document.body.classList.add('dragging');
   document.addEventListener('pointermove', onDrag);
   document.addEventListener('pointerup', endDrag, { once: true });
+  document.addEventListener('pointercancel', dropDrag, { once: true });
+}
+
+function dropDrag() {
+  if (drag) drag.bound = null;
+  endDrag();
 }
 
 function onDrag(event) {
@@ -167,6 +174,8 @@ function onDrag(event) {
 function endDrag() {
   if (drag && drag.edger) drag.edger.stop();
   document.removeEventListener('pointermove', onDrag);
+  document.removeEventListener('pointerup', endDrag);
+  document.removeEventListener('pointercancel', dropDrag);
   document.body.classList.remove('dragging');
   const state = drag;
   drag = null;

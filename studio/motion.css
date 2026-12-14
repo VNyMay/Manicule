@@ -1,10 +1,19 @@
 :root {
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --ease-spring: cubic-bezier(0.34, 1.2, 0.64, 1);
+  --ease-lift: cubic-bezier(0.3, 0.7, 0.2, 1.12);
+  --ease-pop: cubic-bezier(0.3, 0.7, 0.2, 1.22);
+  --ease-deal: cubic-bezier(0.2, 0.9, 0.3, 1.05);
+  --ease-swing: cubic-bezier(0.34, 1.36, 0.64, 1);
   --fast: 120ms;
   --mid: 200ms;
   --slow: 280ms;
+  --rise: 8px;
+  --slide: 12px;
+  --shift: 24px;
+  --lift-card: 6px;
+  --grow-from: 0.7;
 }
 
 button,
@@ -51,6 +60,14 @@ button,
 
 .hit {
   transition: background-color var(--fast) ease, box-shadow var(--mid) var(--ease);
+}
+
+.numbox,
+.flow-page-sheet {
+  transition:
+    background-color var(--fast) ease,
+    border-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease);
 }
 
 .drop-chevron {
@@ -116,7 +133,7 @@ button,
 @keyframes pop-up {
   from {
     opacity: 0;
-    translate: 0 10px;
+    translate: 0 var(--rise);
     scale: 0.98;
   }
 }
@@ -124,14 +141,14 @@ button,
 @keyframes slide-left {
   from {
     opacity: 0;
-    translate: 16px 0;
+    translate: var(--slide) 0;
   }
 }
 
 @keyframes slide-right {
   from {
     opacity: 0;
-    translate: -16px 0;
+    translate: calc(var(--slide) * -1) 0;
   }
 }
 
@@ -154,7 +171,7 @@ button,
 }
 
 .menu.ctx-menu {
-  max-height: min(520px, calc(100vh / var(--ui) - 24px));
+  max-height: min(520px, calc((100dvh - var(--kb, 0px)) / var(--ui) - 24px));
   animation: ctx-in 220ms cubic-bezier(0.25, 0.9, 0.35, 1.04) backwards;
 }
 
@@ -169,10 +186,24 @@ button,
   pointer-events: none;
 }
 
+#recent button.sheet[data-path]:not(.renaming),
+.tk-card:not(.tk-editing),
+.sh-thumb,
+.fv-back .fp-card:not(.renaming),
+#palette .iv-card {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ProseMirror .sp-miss {
+  -webkit-touch-callout: none;
+}
+
 @keyframes ctx-in {
   from {
     opacity: 0;
-    scale: 0.9;
+    scale: 0.94;
   }
 }
 

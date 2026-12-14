@@ -25,7 +25,9 @@ from lxml import etree
 from lxml import html as lhtml
 
 from . import fonts
+from .inline import plain
 from .labels import latex_to_text
+from .util import read_text
 from .util import paper_size
 
 ENGINE = Path(__file__).resolve().parent.parent
@@ -1064,7 +1066,7 @@ class Writer:
                 setting.set(qn("w:val"), "15")
         core = self.doc.core_properties
         core.title = re.sub(r"\s+", " ", self.result.get("title") or "")
-        core.author = self.cfg.get("author", "").strip()
+        core.author = self.author_text()
         core.comments = ""
         core.subject = self.cfg.get("subject", "").strip()
         core.keywords = ""
@@ -2424,7 +2426,10 @@ class Writer:
             cut = None
             if caption is not None:
                 label = caption.find("b")
-                cut = "".join(label.itertext()).strip() if label is not None else None
+                lead = " ".join("".join(label.itertext()).split()) if label is not None else ""
+                words = " ".join("".join(caption.itertext()).split())
+                rest = words[len(lead) :] if lead and words.startswith(lead) else words
+                cut = [part for part in (lead, " ".join(rest.strip(" :.").split()[:3]), lead.split()[0] if lead else "") if part]
             placed = self.picture(mark, cut=cut, align=align, keep_next=follows, after=0 if follows else 18 * z)
         if not placed:
             for image in el.iter("img"):
@@ -2524,6 +2529,13 @@ class Writer:
         run.append(drawing)
         paragraph.append(run)
 
+    def cut_bottom(self, page, rect, cut):
+        for words in [cut] if isinstance(cut, str) else cut or []:
+            hits = [hit for hit in page.search_for(words, clip=rect) if hit.y0 > rect.y0 + 6]
+            if hits:
+                return min(rect.y1, max(hit.y0 for hit in hits) - 1.5)
+        return rect.y1
+
     def crop(self, mark, cut=None, page_fit=False):
         import pymupdf
         from PIL import Image, ImageChops
@@ -2537,12 +2549,7 @@ class Writer:
             width = page.rect.width
             left = max(0, self.margin - 14)
             right = min(width, width - self.margin + 14)
-            top, bottom = span["y0"], span["y1"]
-            if cut:
-                hits = page.search_for(cut, clip=pymupdf.Rect(left, top, right, bottom))
-                hits = [hit for hit in hits if hit.y0 > top + 6]
-                if hits:
-                    bottom = min(bottom, max(hit.y0 for hit in hits) - 1.5)
+            top, bottom = span["y0"], self.cut_bottom(page, pymupdf.Rect(left, span["y0"], right, span["y1"]), cut)
             if bottom - top < 2:
                 continue
             pix = page.get_pixmap(dpi=DPI, clip=pymupdf.Rect(left, top, right, bottom), alpha=False)
@@ -2695,6 +2702,7 @@ class Writer:
         z = self.z
         cls = classes(el)
         style = next((c[6:] for c in cls if c.startswith("table-")), "classic")
+        self.table_paint = dict(re.findall(r"--tbl-(head|band):\s*#([0-9a-fA-F]{6})", el.get("style") or ""))
         size = self.tbl * (0.86 if "sm" in cls else 0.76 if "xs" in cls else 1)
         rows = []
         head_rows = 0
@@ -2863,6 +2871,14 @@ class Writer:
             fill = SOFT
         if not head and style == "striped" and body_index % 2 == 0:
             fill = SOFT
+        paint = getattr(self, "table_paint", {})
+        if head and paint.get("head"):
+            fill = paint["head"]
+        if not head and paint.get("band") and body_index % 2 == 0:
+            fill = paint["band"]
+        own = re.search(r"background:\s*#([0-9a-fA-F]{6})", cell.get("style") or "")
+        if own:
+            fill = own.group(1)
         if fill:
             props.append(f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>')
         if th:
@@ -2876,6 +2892,10 @@ class Writer:
         fmt = {"size": cell_size}
         if th or "total" in row_cls:
             fmt["bold"] = True
+        if fill and fill != SOFT:
+            red, green, blue = (int(fill[k:k + 2], 16) for k in (0, 2, 4))
+            if 0.299 * red + 0.587 * green + 0.114 * blue < 150:
+                fmt["color"] = "FFFFFF"
         with self.into(tc), self.panel(None, fmt, None):
             if continued:
                 self.para(after=0, line=cell_size * 1.3, jc=jc)
@@ -3483,7 +3503,7 @@ class Writer:
             return
         values = {
             "title": re.sub(r"\s+", " ", self.result.get("title") or ""),
-            "author": self.cfg.get("author", "").strip(),
+            "author": self.author_text(),
             "date": self.date_text(),
         }
         if number:
@@ -3506,10 +3526,13 @@ class Writer:
                 )
             self.furniture_runs(paragraph, part, values, fmt, story.part)
 
+    def author_text(self):
+        return plain(self.cfg.get("author", "")).strip()
+
     def date_text(self):
         from datetime import date
 
-        value = self.cfg.get("date", "").strip()
+        value = plain(self.cfg.get("date", "")).strip()
         if value and value.lower() != "today":
             return value
         now = date.today()
@@ -3567,7 +3590,7 @@ def export(essay, output, source=None):
     essay = Path(essay).resolve()
     output = Path(output).resolve()
     if source is None:
-        source = essay.read_text(encoding="utf-8-sig")
+        source = read_text(essay)
     source = re.sub(r"(?im)^watermark\s*:.*$", "%%", source)
     work = Path(tempfile.mkdtemp(prefix="essay-docx-"))
     try:

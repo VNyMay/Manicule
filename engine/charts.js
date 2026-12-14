@@ -11,15 +11,16 @@ const FS = 12;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const tw = (s, size = FS) => String(s).length * size * 0.54;
 const r2 = (n) => Math.round(n * 100) / 100;
+const clip = (s, px) => (tw(s) <= px ? String(s) : `${String(s).slice(0, Math.max(1, Math.floor(px / (FS * 0.54)) - 1)).trimEnd()}…`);
 
 function fmt(v) {
   if (v === 0) return '0';
   const a = Math.abs(v);
   if (a >= 1e6 || a < 1e-3) {
     const [m, e] = v.toExponential(3).split('e');
-    return `${parseFloat(m)}e${parseInt(e, 10)}`;
+    return `${parseFloat(m)}e${parseInt(e, 10)}`.replace(/-/g, '−');
   }
-  return String(parseFloat(v.toPrecision(10)));
+  return String(parseFloat(v.toPrecision(10))).replace(/-/g, '−');
 }
 
 function niceStep(range, target) {
@@ -130,10 +131,26 @@ function marker(kind, x, y, color, size = 3.6) {
   return `<circle cx="${r2(x)}" cy="${r2(y)}" r="${s}" fill="${color}"/>`;
 }
 
+function dashOffset(dash, length) {
+  const parts = dash.split(/\s+/).map(Number);
+  const period = parts.reduce((a, b) => a + b, 0);
+  return r2((((parts[0] - length) / 2) % period + period) % period);
+}
+
+function inkOn(color) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!hex) return '#fff';
+  const n = parseInt(hex[1], 16);
+  const lin = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const lum = 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.057 ? '#fff' : INK;
+}
+
 function legend(items, width, y0, kinds) {
   const rows = [[]];
   let used = 0;
-  const widths = items.map((it) => 30 + tw(it.name) + 18);
+  const lead = kinds === 'bar' ? 19 : 28;
+  const widths = items.map((it) => lead + 2 + tw(it.name) + 18);
   items.forEach((it, i) => {
     if (used + widths[i] > width && rows[rows.length - 1].length) { rows.push([]); used = 0; }
     rows[rows.length - 1].push(i);
@@ -146,12 +163,12 @@ function legend(items, width, y0, kinds) {
     const y = y0 + r * 20 + 10;
     row.forEach((i) => {
       const it = items[i];
-      if (kinds === 'bar') out += `<rect x="${r2(x)}" y="${y - 5}" width="14" height="10" fill="${it.color}"/>`;
+      if (kinds === 'bar') out += `<rect x="${r2(x)}" y="${y - 6}" width="12" height="12" fill="${it.color}"/>`;
       else {
-        if (it.line) out += `<line x1="${r2(x)}" y1="${y}" x2="${r2(x + 22)}" y2="${y}" stroke="${it.color}" stroke-width="2" ${it.dash ? `stroke-dasharray="${it.dash}"` : ''}/>`;
+        if (it.line) out += `<line x1="${r2(x)}" y1="${y}" x2="${r2(x + 22)}" y2="${y}" stroke="${it.color}" stroke-width="2" ${it.dash ? `stroke-dasharray="${it.dash}" stroke-dashoffset="${dashOffset(it.dash, 22)}"` : ''}/>`;
         if (it.mark !== undefined) out += marker(it.mark, x + 11, y, it.color, 3.4);
       }
-      out += `<text x="${r2(x + 28)}" y="${y + 4}" fill="${INK}">${esc(it.name)}</text>`;
+      out += `<text x="${r2(x + lead)}" y="${y + 4}" fill="${INK}">${esc(it.name)}</text>`;
       x += widths[i];
     });
   });
@@ -203,12 +220,17 @@ function frame(spec, index) {
   return { W, H, id: `ch${index}` };
 }
 
+function barColor(spec, style, k, i) {
+  const colors = spec.colors || [];
+  return spec.series.length === 1 && colors.length > 1 ? colors[i] || style[k].color : style[k].color;
+}
+
 function wrapSvg(W, H, body, title) {
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" style="width:100%;height:auto;display:block;font-size:${FS}px;font-family:inherit"><title>${esc(title || 'Chart')}</title>${body}</svg>`;
 }
 
-function seriesStyle(series) {
-  return series.map((s, i) => ({ name: s.name, color: s.color || PALETTE[i % PALETTE.length], dash: DASH[i % DASH.length], mark: i % 4 }));
+function seriesStyle(series, colors = []) {
+  return series.map((s, i) => ({ name: s.name, color: s.color || colors[i] || PALETTE[i % PALETTE.length], dash: DASH[i % DASH.length], mark: i % 4 }));
 }
 
 function sig(v) {
@@ -270,7 +292,7 @@ function xyChart(spec, index) {
     series.forEach((s) => { s.x = s.x.map((_, i) => i); });
   }
 
-  const style = seriesStyle(series);
+  const style = seriesStyle(series, spec.colors);
   const all = (k) => series.flatMap((s) => s[k]).filter((v) => Number.isFinite(v));
   let xlo = Math.min(...all('x')), xhi = Math.max(...all('x'));
   let ylo = Math.min(...all('y')), yhi = Math.max(...all('y'));
@@ -294,11 +316,13 @@ function xyChart(spec, index) {
       yhi = q(0.98) + pad;
     }
   }
+  let padded = false;
   if (categories) { xlo = -0.5; xhi = categories.length - 0.5; }
   else if ((kind === 'scatter' || (kind === 'line' && (spec.markers || series.some((s) => s.xerr && s.xerr.some(Number.isFinite)) || series[0].x.length <= 30))) && spec.markers !== false && !spec.functions && !spec.xlog && xhi > xlo) {
     const pad = (xhi - xlo) * 0.04;
     xlo -= pad;
     xhi += pad;
+    padded = true;
   }
 
   const showLegend = spec.legend !== 'none' && (series.length > 1 || spec.legend === 'show');
@@ -313,7 +337,7 @@ function xyChart(spec, index) {
   const pw = W - left - 14, ph = H - top - bottom;
   const xs = spec.xlog ? logScale(Math.max(xlo, 1e-12), xhi, pw, spec.xmin, spec.xmax, false)
     : categories ? { min: xlo, max: xhi, ticks: categories.map((_, i) => i), map: (v) => ((v - xlo) / (xhi - xlo)) * pw }
-      : linearScale(xlo, xhi, pw, spec.xmin, spec.xmax, Math.max(3, Math.floor(pw / 70)), false, series.every((s) => s.x.every((v) => v === null || v === undefined || Number.isInteger(v))));
+      : linearScale(xlo, xhi, pw, spec.xmin !== undefined ? spec.xmin : padded ? xlo : undefined, spec.xmax !== undefined ? spec.xmax : padded ? xhi : undefined, Math.max(3, Math.floor(pw / 70)), false, series.every((s) => s.x.every((v) => v === null || v === undefined || Number.isInteger(v))));
   const ys = spec.ylog ? logScale(Math.max(ylo, 1e-12), yhi, ph, spec.ymin, spec.ymax, true)
     : linearScale(ylo, yhi, ph, spec.ymin, spec.ymax, Math.max(3, Math.floor(ph / 42)), true);
   const ctx = { left, top, pw, ph, ylabels, xlabels: categories ? (t) => esc(categories[t]) : null };
@@ -378,7 +402,7 @@ function barChart(spec, index) {
     spec = { ...spec, ylabel: spec.ylabel || 'Frequency', legend: 'none', gap: 0.04 };
   }
 
-  const style = seriesStyle(series);
+  const style = seriesStyle(series, spec.colors);
   const n = cats.length, m = series.length;
   const reach = (s, sign) => s.y.map((v, i) => v + sign * ((s.yerr && Number.isFinite(s.yerr[i]) && s.yerr[i]) || 0)).filter(Number.isFinite);
   const ymax = Math.max(0, ...series.flatMap((s) => reach(s, 1)));
@@ -388,18 +412,20 @@ function barChart(spec, index) {
 
   const longest = Math.max(...cats.map((c) => tw(c)));
   const rotate = !horizontal && longest > (W / n) * 0.9;
-  const labelBand = horizontal ? 0 : rotate ? Math.min(90, longest * 0.75 + 6) : 0;
+  const labelBand = horizontal ? 0 : rotate ? Math.min(90, Math.min(130, longest) * 0.75 + 6) : 0;
   const left = horizontal ? 14 + (spec.ylabel ? 18 : 0) + Math.min(170, longest) + 10 : 14 + (spec.ylabel ? 18 : 0) + Math.max(tw(fmt(ymax)), tw(fmt(ymin))) + 12;
   const top = 12;
   const bottom = 26 + labelBand + (spec.xlabel ? 20 : 0) + (showLegend ? leg.height + 8 : 0);
   const pw = W - left - 16, ph = H - top - bottom;
+  const room = spec.labels && ymin < 0 ? (horizontal ? Math.max(...series.flatMap((s) => s.y.filter((v) => v < 0).map((v) => tw(fmt(v))))) + 10 : FS + 8) : 0;
+  const labelRoom = room ? ((ymax - ymin) * room) / Math.max(1, (horizontal ? pw : ph) - room) : 0;
   const valueAxis = spec.ylog
     ? logScale(Math.max(Math.min(...series.flatMap((s) => s.y.filter((v) => v > 0))), 1e-12), ymax, horizontal ? pw : ph, spec.ymin, spec.ymax, !horizontal)
-    : linearScale(ymin, ymax, horizontal ? pw : ph, spec.ymin, spec.ymax, Math.max(3, Math.floor((horizontal ? pw : ph) / 60)), !horizontal);
+    : linearScale(ymin - labelRoom, ymax, horizontal ? pw : ph, spec.ymin, spec.ymax, Math.max(3, Math.floor((horizontal ? pw : ph) / 60)), !horizontal);
   const band = (horizontal ? ph : pw) / n;
   const gap = spec.gap !== undefined ? spec.gap : 0.28;
   const barW = (band * (1 - gap)) / m;
-  const zero = valueAxis.map(Math.max(valueAxis.min, 0) || valueAxis.min);
+  const zero = valueAxis.map(valueAxis.min <= 0 && valueAxis.max >= 0 ? 0 : valueAxis.min);
 
   let out = `<defs><clipPath id="${id}"><rect x="${left}" y="${top - 2}" width="${pw}" height="${ph + 4}"/></clipPath></defs>`;
   const ctx = { left, top, pw, ph };
@@ -408,7 +434,7 @@ function barChart(spec, index) {
     cats.forEach((c, i) => {
       const cx = left + band * (i + 0.5);
       out += `<line x1="${r2(cx)}" y1="${top + ph}" x2="${r2(cx)}" y2="${top + ph + 4}" stroke="${INK}"/>`;
-      const label = esc(c);
+      const label = esc(rotate ? clip(c, 130) : c);
       out += rotate
         ? `<text transform="translate(${r2(cx + 4)} ${top + ph + 12}) rotate(-40)" text-anchor="end" fill="${INK}">${label}</text>`
         : `<text x="${r2(cx)}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}">${label}</text>`;
@@ -424,7 +450,7 @@ function barChart(spec, index) {
     out += `<line x1="${left}" y1="${top + ph}" x2="${left + pw}" y2="${top + ph}" stroke="${INK}" stroke-width="1.2"/>`;
     cats.forEach((c, i) => {
       const cy = top + band * (i + 0.5);
-      out += `<text x="${left - 8}" y="${r2(cy + 4)}" text-anchor="end" fill="${INK}">${esc(c)}</text>`;
+      out += `<text x="${left - 8}" y="${r2(cy + 4)}" text-anchor="end" fill="${INK}">${esc(clip(c, 170))}</text>`;
     });
   }
 
@@ -436,26 +462,29 @@ function barChart(spec, index) {
       const pos = valueAxis.map(v);
       if (!horizontal) {
         const y0 = Math.min(top + pos, top + zero), h = Math.abs(pos - zero);
-        out += `<rect x="${r2(start)}" y="${r2(y0)}" width="${r2(barW)}" height="${r2(h)}" fill="${style[k].color}"/>`;
+        out += `<rect x="${r2(start)}" y="${r2(y0)}" width="${r2(barW)}" height="${r2(h)}" fill="${barColor(spec, style, k, i)}"/>`;
         const e = s.yerr && s.yerr[i];
         if (Number.isFinite(e) && e > 0) {
           const cx = start + barW / 2, a = top + valueAxis.map(v - e), b = top + valueAxis.map(v + e), cap = Math.min(5, barW / 4);
           if (Number.isFinite(a) && Number.isFinite(b)) out += `<path d="M${r2(cx)} ${r2(a)}V${r2(b)}M${r2(cx - cap)} ${r2(a)}h${r2(cap * 2)}M${r2(cx - cap)} ${r2(b)}h${r2(cap * 2)}" stroke="${INK}" stroke-width="1.1" fill="none"/>`;
         }
-        if (spec.labels) out += `<text x="${r2(start + barW / 2)}" y="${r2(y0 - 4)}" text-anchor="middle" fill="${INK}" font-size="${FS - 1}">${fmt(v)}</text>`;
+        if (spec.labels) out += `<text x="${r2(start + barW / 2)}" y="${r2(v < 0 ? y0 + h + (FS - 1) * 0.75 + 4 : y0 - 4)}" text-anchor="middle" fill="${INK}" font-size="${FS - 1}">${fmt(v)}</text>`;
       } else {
-        const x0 = Math.min(left + pos, left + valueAxis.map(Math.max(valueAxis.min, 0) || valueAxis.min)), w = Math.abs(pos - valueAxis.map(Math.max(valueAxis.min, 0) || valueAxis.min));
-        out += `<rect x="${r2(x0)}" y="${r2(start)}" width="${r2(w)}" height="${r2(barW)}" fill="${style[k].color}"/>`;
+        const x0 = Math.min(left + pos, left + zero), w = Math.abs(pos - zero);
+        out += `<rect x="${r2(x0)}" y="${r2(start)}" width="${r2(w)}" height="${r2(barW)}" fill="${barColor(spec, style, k, i)}"/>`;
         const e = s.yerr && s.yerr[i];
         if (Number.isFinite(e) && e > 0) {
           const cy = start + barW / 2, a = left + valueAxis.map(v - e), b = left + valueAxis.map(v + e), cap = Math.min(5, barW / 4);
           if (Number.isFinite(a) && Number.isFinite(b)) out += `<path d="M${r2(a)} ${r2(cy)}H${r2(b)}M${r2(a)} ${r2(cy - cap)}v${r2(cap * 2)}M${r2(b)} ${r2(cy - cap)}v${r2(cap * 2)}" stroke="${INK}" stroke-width="1.1" fill="none"/>`;
         }
-        if (spec.labels) out += `<text x="${r2(x0 + w + 4)}" y="${r2(start + barW / 2 + 4)}" fill="${INK}" font-size="${FS - 1}">${fmt(v)}</text>`;
+        if (spec.labels) out += `<text x="${r2(v < 0 ? x0 - 4 : x0 + w + 4)}" y="${r2(start + barW / 2 + 4)}"${v < 0 ? ' text-anchor="end"' : ''} fill="${INK}" font-size="${FS - 1}">${fmt(v)}</text>`;
       }
     });
   });
   out += '</g>';
+  out += horizontal
+    ? `<line x1="${r2(left + zero)}" y1="${top}" x2="${r2(left + zero)}" y2="${top + ph}" stroke="${INK}" stroke-width="1.2"/>`
+    : `<line x1="${left}" y1="${r2(top + zero)}" x2="${left + pw}" y2="${r2(top + zero)}" stroke="${INK}" stroke-width="1.2"/>`;
   out += guides(ctx, { min: 0, max: 1, map: () => 0 }, valueAxis, spec);
   if (spec.xlabel) out += `<text x="${left + pw / 2}" y="${top + ph + 40 + labelBand}" text-anchor="middle" fill="${INK}" font-size="${FS + 0.5}">${esc(spec.xlabel)}</text>`;
   if (spec.ylabel) out += `<text transform="translate(12 ${top + ph / 2}) rotate(-90)" text-anchor="middle" fill="${INK}" font-size="${FS + 0.5}">${esc(spec.ylabel)}</text>`;
@@ -469,8 +498,10 @@ function pieChart(spec, index) {
   const s = spec.series[0];
   const cats = spec.categories || s.xlabels;
   const total = s.y.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
-  const cx = H / 2 + 14, cy = H / 2, R = H / 2 - 14;
-  const shades = cats.map((_, i) => PALETTE[i % PALETTE.length]);
+  const R = H / 2 - 14, cy = H / 2;
+  const keyWidth = 19 + Math.max(0, ...cats.map((c) => tw(c)));
+  const cx = Math.max(R + 14, (W - (2 * R + 26 + keyWidth)) / 2 + R);
+  const shades = cats.map((_, i) => (spec.colors || [])[i] || PALETTE[i % PALETTE.length]);
   let angle = -Math.PI / 2;
   let out = '';
   s.y.forEach((v, i) => {
@@ -487,14 +518,14 @@ function pieChart(spec, index) {
     if (frac > 0.04) {
       const mid = (angle + a1) / 2, r = spec.donut ? R * 0.76 : R * 0.64;
       const text = spec.labels === 'value' ? fmt(v) : `${Math.round(frac * 1000) / 10}%`;
-      out += `<text x="${r2(cx + r * Math.cos(mid))}" y="${r2(cy + r * Math.sin(mid) + 4)}" text-anchor="middle" fill="#fff" font-weight="700" font-size="${FS}">${text}</text>`;
+      out += `<text x="${r2(cx + r * Math.cos(mid))}" y="${r2(cy + r * Math.sin(mid) + 4)}" text-anchor="middle" fill="${inkOn(shades[i])}" font-weight="700" font-size="${FS}">${text}</text>`;
     }
     angle = a1;
   });
   const lx = cx + R + 26;
   cats.forEach((c, i) => {
     const y = cy - (cats.length * 22) / 2 + i * 22 + 11;
-    out += `<rect x="${r2(lx)}" y="${r2(y - 6)}" width="13" height="13" fill="${shades[i]}"/><text x="${r2(lx + 20)}" y="${r2(y + 5)}" fill="${INK}">${esc(c)}</text>`;
+    out += `<rect x="${r2(lx)}" y="${r2(y - 6)}" width="12" height="12" fill="${shades[i]}"/><text x="${r2(lx + 19)}" y="${r2(y + 4.5)}" fill="${INK}">${esc(clip(c, W - lx - 25))}</text>`;
   });
   return wrapSvg(W, H, out, spec.alt);
 }

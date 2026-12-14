@@ -103,7 +103,7 @@ html.home #modeSwitch.tk-modes {
     0 1px 4px rgb(var(--shadow) / 0.22),
     inset 0 1px 0 var(--hi-line);
   transition:
-    transform 320ms var(--ease-spring),
+    transform 320ms var(--ease-swing),
     width 320ms var(--ease-out);
 }
 
@@ -168,7 +168,7 @@ html.home #modeSwitch.tk-modes {
 }
 
 :is(#modeSwitch, .spill) .tk-mode svg {
-  transition: transform 320ms var(--ease-spring);
+  transition: transform 320ms var(--ease-swing);
 }
 
 :is(#modeSwitch, .spill) .tk-mode:hover:not(.on) {

@@ -72,6 +72,7 @@ html.flow-mode #scroll {
 
 .fpick span {
   max-width: 128px;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -586,9 +587,17 @@ textarea.fpop-input {
 }
 
 .flow-doc .rlink {
+  border-radius: 2px;
   color: #1d4ed8;
   text-decoration: underline;
+  text-decoration-color: rgb(29 78 216 / 0.45);
   text-underline-offset: 2px;
+  transition: text-decoration-color var(--fast) ease, background-color var(--fast) ease;
+}
+
+.flow-doc .rlink:hover {
+  background-color: rgb(29 78 216 / 0.08);
+  text-decoration-color: currentColor;
 }
 
 .flow-doc p.is-empty::before,
@@ -822,6 +831,7 @@ textarea.fpop-input {
   height: 26px;
   cursor: grab;
   color: var(--muted);
+  touch-action: none;
 }
 
 .fb-btn {
@@ -1023,8 +1033,26 @@ html.flow-mode:has(#panel:not([hidden])) #flow {
   z-index: 2;
 }
 
-.fb.sheeting > .fb-view {
+.fb.sheeting:not(.capped) > .fb-view {
   display: none;
+}
+
+.fb.sheeting.capped > .fb-view > .fb-crop:not(.fb-crop ~ *) {
+  height: var(--sheet-cap) !important;
+  margin-bottom: var(--sheet-lift, 0px) !important;
+}
+
+.fb.sheeting.capped > .fb-view > :not(.fb-crop:not(.fb-crop ~ *)) {
+  display: none;
+}
+
+.fb.sheeting.capped > .sheet:not(.below) {
+  margin: 0;
+  padding-bottom: var(--sheet-rest, 10px);
+}
+
+.fb.sheeting.capped > .sheet:not(.below, .bar-below) .sheet-bar {
+  bottom: calc(100% + 10px + var(--sheet-above, 0px));
 }
 
 .flow-doc {
@@ -1279,8 +1307,12 @@ html.flow-mode:has(#panel:not([hidden])) #flow {
   color: var(--deep);
 }
 
-.flow-outline .ol {
-  touch-action: none;
+@media (pointer: coarse) {
+  .flow-outline .ol {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 html.focus-mode #bar,
@@ -1349,7 +1381,7 @@ html.focus-mode #focusExit {
 
 .keys-card {
   width: min(1040px, calc(100vw / var(--ui) - 48px));
-  max-height: calc(100vh / var(--ui) - 64px);
+  max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - 64px);
   overflow: auto;
   padding: 22px 26px 26px;
   border-radius: 14px;
@@ -1624,6 +1656,7 @@ html.focus-mode .flow-front {
 
 .fh-btn.fh-grip {
   cursor: grab;
+  touch-action: none;
 }
 
 .flow-handle.typing {
@@ -1665,6 +1698,7 @@ html.focus-mode .flow-handle {
   cursor: ew-resize;
   opacity: 0;
   pointer-events: none;
+  touch-action: none;
   transition: opacity 140ms ease;
   z-index: 3;
 }
@@ -1715,15 +1749,13 @@ html.focus-mode .flow-handle {
 @media (max-width: 1400px) {
   #coverBtn span,
   #themeBtn span,
-  #settingsBtn span,
-  #checkBtn span {
+  #settingsBtn span {
     display: none;
   }
 
   #coverBtn,
   #themeBtn,
-  #settingsBtn,
-  #checkBtn {
+  #settingsBtn {
     padding-left: 11px;
     padding-right: 11px;
   }
@@ -1739,7 +1771,7 @@ html.focus-mode .flow-handle {
 #updateNote {
   position: fixed;
   left: 22px;
-  bottom: 22px;
+  bottom: calc(22px + var(--kb, 0px) / var(--ui));
   z-index: 40;
   display: none;
   align-items: center;
@@ -2024,6 +2056,7 @@ html.home #updateNote {
     0 1px 1px rgb(12 31 24 / 0.08),
     0 10px 18px -6px rgb(12 31 24 / 0.16),
     0 32px 60px -28px rgb(12 31 24 / 0.38);
+  transition: box-shadow var(--mid) var(--ease);
 }
 
 .flow-page-sheet img {
@@ -2230,7 +2263,7 @@ html.focus-mode .pg-band {
   box-shadow: 0 0 0 1px rgb(var(--shadow) / 0.06), 0 2px 4px rgb(var(--shadow) / 0.1);
   rotate: 0deg;
   scale: 1;
-  transition: scale 220ms cubic-bezier(0.3, 0.7, 0.2, 1.3), rotate 220ms cubic-bezier(0.3, 0.7, 0.2, 1.3), box-shadow 220ms ease, opacity 200ms ease;
+  transition: scale 220ms var(--ease-lift), rotate 220ms var(--ease-lift), box-shadow 220ms ease, opacity 200ms ease;
   will-change: transform;
 }
 

@@ -163,6 +163,18 @@ html body #bar .title-wrap.two .title-view {
   white-space: normal;
 }
 
+html:not(.home) body #bar .title-wrap.two {
+  container-type: inline-size;
+}
+
+@container (max-width: 80px) {
+  html body #bar .title-wrap.two .title-view {
+    display: block;
+    padding: 0 8px;
+    white-space: nowrap;
+  }
+}
+
 html body #bar .title-wrap #title {
   font-family: var(--f-display);
   font-size: 15.5px;
@@ -229,6 +241,10 @@ html:not(.home) body :is(#statusPill, #dock) {
   box-shadow: var(--lift-shadow) !important;
 }
 
+html:not(.home) body #statusPill span {
+  font-variant-numeric: tabular-nums;
+}
+
 html:not(.home) body #statusPill:hover {
   box-shadow: var(--lift-shadow) !important;
 }
@@ -252,6 +268,10 @@ html[data-theme='periwinkle']:not(.home) body #dock .round {
 
 html[data-theme='periwinkle']:not(.home) body #statusPill .state {
   color: var(--rail-ink);
+}
+
+html[data-theme='periwinkle']:not(.home) body #statusPill :is(.words, span) {
+  transition: color var(--fast) ease;
 }
 
 html[data-theme='periwinkle']:not(.home) body #statusPill :is(.words, span):hover,
@@ -362,11 +382,26 @@ html.focus-mode body :is(#statusPill, #dock):hover {
 }
 
 html:not(.home) body :is(#panel, #checkSheet) {
-  max-height: calc(100vh / var(--ui) - (56px * var(--ui) + 58px) - 66px);
+  max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - (56px * var(--ui) + 58px) - 66px);
 }
 
 html.focus-mode body #checkSheet {
   opacity: 0;
   pointer-events: none;
   transition: opacity 260ms ease;
+}
+
+@media (max-width: 520px) {
+  html:not(.phone) #bar #designBtn > span {
+    display: none;
+  }
+
+  html:not(.phone) #bar #designBtn {
+    padding-left: 11px !important;
+    padding-right: 11px !important;
+  }
+}
+
+html.bar-hold:not(.home) #bar :is(.title-wrap, #filesBtn) {
+  display: none !important;
 }

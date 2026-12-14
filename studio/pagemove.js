@@ -135,6 +135,7 @@ function startPageDrag(event, index) {
   if (event.button) return;
   event.preventDefault();
   event.stopPropagation();
+  liftCapture(event);
   const groups = pageGroups();
   const group = groups[index];
   const pages = [...$('#pages').children];
@@ -191,6 +192,7 @@ function startPageDrag(event, index) {
   const up = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', drop);
     window.removeEventListener('keydown', cancel, true);
     window.removeEventListener('blur', up);
     if (timer) cancelAnimationFrame(timer);
@@ -199,13 +201,16 @@ function startPageDrag(event, index) {
     document.body.classList.remove('page-dragging');
     if (moved && chosen) movePages(index, chosen.at);
   };
-  const cancel = (key) => {
-    if (key.key !== 'Escape') return;
+  const drop = () => {
     chosen = null;
     up();
   };
+  const cancel = (key) => {
+    if (key.key === 'Escape') drop();
+  };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', drop);
   window.addEventListener('keydown', cancel, true);
   window.addEventListener('blur', up, { once: true });
 }

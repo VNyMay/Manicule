@@ -18,7 +18,7 @@ os.environ["MANICULE_REVEAL"] = "off"
 
 import browse
 import fileops
-from e2e import App, files_close, files_go, files_open
+from e2e import App, files_close, files_drag, files_go, files_mouse, files_open, files_point
 
 
 def post(app, route, body):
@@ -381,7 +381,150 @@ def test_list_header_sorts_and_lines_up(app):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-UNIT = [test_listing_sorts_before_it_cuts, test_folder_read_errors_are_plain_words, test_previews_read_only_the_head_of_a_zip]
+LIT = """(() => [
+  document.documentElement.hasAttribute('data-hover-still'),
+  [...document.querySelectorAll('.feel-light.on')].length,
+  [...document.querySelectorAll('.menu-hl.on, .glide-hl.on')].filter((hl) => !hl.parentElement.querySelector('.kb, .active, [aria-selected=true]')).length,
+  Boolean(document.getElementById('tip') && document.getElementById('tip').classList.contains('shown')),
+])()"""
+
+
+def test_nothing_lights_under_a_parked_cursor(app):
+    app.fresh()
+    files_mouse(app, "mouseMoved", 500, 330)
+    time.sleep(0.3)
+    files_open(app)
+    time.sleep(0.8)
+    seen = app.js(LIT)
+    assert seen[0] and seen[1:] == [0, 0, False], f"opening Files under a parked cursor must light nothing: {seen}"
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": 500, "y": 330, "deltaX": 0, "deltaY": 240})
+    time.sleep(0.8)
+    seen = app.js(LIT)
+    assert seen[0] and seen[1:] == [0, 0, False], f"scrolling under a parked cursor must light nothing: {seen}"
+    app.js("fvApply({ flip: true }); 0")
+    time.sleep(0.5)
+    assert app.js(LIT)[1:] == [0, 0, False], "a re-render under a parked cursor must light nothing"
+    files_mouse(app, "mouseMoved", 504, 334)
+    time.sleep(0.5)
+    seen = app.js(LIT)
+    assert not seen[0] and seen[1] == 1, f"moving the mouse should light the item under it: {seen}"
+    assert app.js("getComputedStyle(document.querySelector('.feel-light.on')).transitionDuration") != "0s", "the light should keep its glide"
+    x, y = app.js("(() => { const r = FV.ui.sort.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    files_mouse(app, "mouseMoved", x, y)
+    app.js("FV.ui.sort.click(); 0")
+    app.wait("!!openMenu", 5, "the sort menu")
+    time.sleep(0.6)
+    seen = app.js(LIT)
+    assert seen[2] == 0 and not seen[3], f"a menu opening under a parked cursor must light nothing: {seen}"
+    row = app.js("(() => { const r = [...document.querySelectorAll('.menu-list button')].pop().getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    files_mouse(app, "mouseMoved", row[0], row[1])
+    time.sleep(0.4)
+    assert app.js("[...document.querySelectorAll('.menu-hl.on, .glide-hl.on')].length") >= 1, "moving onto a menu row should light it"
+    app.browser.key("Escape")
+    files_close(app)
+    assert app.errors() == "[]", app.errors()
+
+
+def test_drives_have_labels_and_letters():
+    found = browse.drives()
+    assert found, "at least one drive should be listed"
+    if sys.platform == "win32":
+        system = os.environ.get("SystemDrive", "C:").upper()
+        assert any(item["path"].upper().startswith(system) for item in found), found
+        assert all(item["name"].endswith(f"({item['path'][:2]})") and item["icon"] in ("drive", "usb", "network") for item in found), found
+
+
+def menu_pick(app, label):
+    app.wait("!!document.querySelector('.ctx-menu')", 5, "the context menu")
+    app.js(f"[...document.querySelectorAll('.ctx-menu button')].find((el) => el.textContent.trim() === {json.dumps(label)}).click(); 0")
+    time.sleep(0.5)
+
+
+def right_click(app, x, y):
+    for kind in ("mousePressed", "mouseReleased"):
+        app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "right", "clickCount": 1})
+
+
+def test_sidebar_pins_folders_and_lists_drives(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.files.pins'); localStorage.setItem('studio.files.view', 'grid'); 0")
+    first = app.essays / "Pin me"
+    second = app.essays / "Drag me"
+    for folder in (first, second):
+        folder.mkdir(exist_ok=True)
+    try:
+        files_open(app)
+        files_go(app, app.essays)
+        drives = app.js("fetch('/api/browse_places', { method: 'POST' }).then((r) => r.json()).then((info) => info.drives.map((item) => item.path))")
+        shown = app.js("[...document.querySelectorAll('.fv-back .fv-drive')].map((el) => el.dataset.loc)")
+        assert shown == drives and app.js("[...document.querySelectorAll('.fv-back .fv-side-head')].map((el) => el.textContent)") == ["This PC"], f"every drive should be listed under This PC: {shown} {drives}"
+        right_click(app, *files_point(app, "Pin me"))
+        menu_pick(app, "Pin to sidebar")
+        pins = app.js("[...document.querySelectorAll('.fv-back .fv-pin')].map((el) => [el.textContent.trim(), el.dataset.loc])")
+        assert pins == [["Pin me", str(first)]], f"the folder should be pinned: {pins}"
+        assert json.loads(app.js("localStorage.getItem('studio.files.pins')")) == [str(first)], "pins should be saved with the other preferences"
+        side = app.js("(() => { const r = FV.ui.side.getBoundingClientRect(); return [r.left + r.width / 2, r.bottom - 40]; })()")
+        files_drag(app, files_point(app, "Drag me"), side)
+        app.wait("document.querySelectorAll('.fv-back .fv-pin').length === 2", 5, "dragging a folder onto the sidebar to pin it")
+        assert second.is_dir() and first.is_dir(), "pinning must never move the folder"
+        app.js("document.querySelector('.fv-back .fv-pin').click(); 0")
+        app.wait(f"FV.listing && fpSame(FV.loc, {json.dumps(str(first))})", 5, "a pin to open its folder")
+        box = app.js("(() => { const r = document.querySelector('.fv-back .fv-pin').getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()")
+        right_click(app, *box)
+        menu_pick(app, "Unpin")
+        assert app.js("[...document.querySelectorAll('.fv-back .fv-pin')].map((el) => el.textContent.trim())") == ["Drag me"], "Unpin should remove only that pin"
+        files_close(app)
+        files_open(app)
+        assert app.js("[...document.querySelectorAll('.fv-back .fv-pin')].map((el) => el.textContent.trim())") == ["Drag me"], "pins should survive closing Files"
+        files_close(app)
+        assert app.errors() == "[]", app.errors()
+    finally:
+        app.js("localStorage.removeItem('studio.files.pins'); 0")
+        shutil.rmtree(first, ignore_errors=True)
+        shutil.rmtree(second, ignore_errors=True)
+
+
+DROP = """((names) => {
+  const pane = FV.ui.pane;
+  const data = new DataTransfer();
+  names.forEach((name) => data.items.add(new File(['a,b\\n1,2\\n'], name, { type: 'text/csv' })));
+  pane.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
+  const lit = pane.classList.contains('fv-target');
+  pane.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  return lit;
+})"""
+
+
+def test_files_dropped_from_the_desktop_land_here(app):
+    app.fresh()
+    folder = app.essays / "Drop here"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    (folder / "Scores.csv").write_bytes(b"x")
+    try:
+        files_open(app)
+        files_go(app, folder)
+        assert app.js(f"{DROP}(['Scores.csv', 'Notes.csv'])"), "the pane should light while files are held over it"
+        app.wait("FV.cards.length === 3 && !FV.ui.pane.classList.contains('fv-target')", 10, "the dropped files to appear")
+        names = sorted(path.name for path in folder.iterdir())
+        assert names == ["Notes.csv", "Scores 2.csv", "Scores.csv"], f"drops should never overwrite: {names}"
+        assert app.js("FV.shown.filter((item) => FV.picked.has(item.path)).map((item) => item.name).sort()") == ["Notes.csv", "Scores 2.csv"], "what was dropped should be selected"
+        files_go(app, app.temp)
+        assert not app.js(f"{DROP}(['Away.csv'])"), "a folder outside Manicule should refuse a drop"
+        time.sleep(0.6)
+        assert not (app.temp / "Away.csv").exists()
+        status, answer = post(app, "/api/files_take", {"parent": str(app.temp), "name": "Away.csv", "data": ""})
+        assert answer.get("error") and not (app.temp / "Away.csv").exists(), f"the server must refuse folders outside Manicule: {answer}"
+        status, answer = post(app, "/api/files_take", {"parent": str(folder), "name": "../Escape.csv", "data": ""})
+        assert not (app.essays / "Escape.csv").exists(), f"a name must never climb out of the folder: {answer}"
+        files_close(app)
+        assert app.errors() == "[]", app.errors()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        (app.essays / "Escape.csv").unlink(missing_ok=True)
+
+
+UNIT = [test_listing_sorts_before_it_cuts, test_folder_read_errors_are_plain_words, test_previews_read_only_the_head_of_a_zip, test_drives_have_labels_and_letters]
 LIVE = [
     test_save_keeps_the_suggested_name_and_enter_saves,
     test_sort_dropdown_opens_from_the_keyboard,
@@ -393,6 +536,9 @@ LIVE = [
     test_files_recovers_when_the_server_is_unreachable,
     test_big_folders_say_what_is_shown_and_crumbs_never_clip,
     test_list_header_sorts_and_lines_up,
+    test_nothing_lights_under_a_parked_cursor,
+    test_sidebar_pins_folders_and_lists_drives,
+    test_files_dropped_from_the_desktop_land_here,
 ]
 
 

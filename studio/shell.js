@@ -3,6 +3,8 @@ Object.assign(ICON_SET, {
   keyboard: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/>',
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   news: '<path d="M15 18h-5"/><path d="M18 14h-8"/><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/>',
+  paste: '<path d="M15 2H9a1 1 0 0 0-1 1v2c0 .6.4 1 1 1h6c.6 0 1-.4 1-1V3c0-.6-.4-1-1-1Z"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2"/><path d="M16 4h2a2 2 0 0 1 2 2v2"/><path d="M11 14h10"/><path d="m17 10 4 4-4 4"/>',
   signpost: '<path d="M12 13v8"/><path d="M12 3v3"/><path d="M18 6a2 2 0 0 1 1.387.56l2.307 2.22a1 1 0 0 1 0 1.44l-2.307 2.22A2 2 0 0 1 18 13H6a2 2 0 0 1-1.387-.56l-2.306-2.22a1 1 0 0 1 0-1.44l2.306-2.22A2 2 0 0 1 6 6z"/>',
 });
 
@@ -350,6 +352,11 @@ function shellFitTween() {
       FLOW.resizing = false;
     }, 250);
   });
+  matchMedia('(orientation: portrait)').addEventListener('change', () => {
+    clearTimeout(FLOW.resizeTimer);
+    FLOW.resizing = false;
+    requestAnimationFrame(() => layout());
+  });
 }
 
 function shellPopToggle() {
@@ -555,7 +562,7 @@ function shellBetween() {
     hide();
   };
   scroll.addEventListener('mousemove', (event) => {
-    if (event.buttons) return hide();
+    if (event.buttons || UI.touch) return hide();
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => check(event.clientX, event.clientY));
   });
@@ -684,6 +691,39 @@ function shellPinch() {
     },
     { capture: true, passive: false },
   );
+  let pinched = 1;
+  const gesture = (event) => {
+    const step = Math.log(event.scale / pinched);
+    pinched = event.scale;
+    if (!Number.isFinite(step) || !step) return;
+    const spot = Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+    if (typeof thinkOn === 'function' && thinkOn()) {
+      if (typeof THINK !== 'undefined' && THINK.board && THINK.canvas) thinkZoomTo(THINK.zoom * Math.exp(step), spot ? thinkLocal(event) : null);
+      return;
+    }
+    const scroll = document.getElementById('scroll');
+    if (!scroll || !scroll.getClientRects().length || !S.name || root.classList.contains('home')) return;
+    if (typeof modeNow === 'function' && modeNow() !== 'write') return;
+    const box = scroll.getBoundingClientRect();
+    pinchWheel({ deltaY: -step * 100, deltaMode: 0, clientX: spot ? event.clientX : box.left + box.width / 2, clientY: spot ? event.clientY : box.top + box.height / 2 });
+  };
+  window.addEventListener(
+    'gesturestart',
+    (event) => {
+      event.preventDefault();
+      pinched = 1;
+    },
+    { passive: false },
+  );
+  window.addEventListener(
+    'gesturechange',
+    (event) => {
+      event.preventDefault();
+      gesture(event);
+    },
+    { passive: false },
+  );
+  window.addEventListener('gestureend', (event) => event.preventDefault(), { passive: false });
   window.addEventListener(
     'keydown',
     (event) => {
@@ -715,10 +755,24 @@ function shellFocus() {
   };
 }
 
+function shellOutsideTap() {
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      const target = event.target;
+      if (event.pointerType !== 'touch' || !(target instanceof Element) || target.closest('.menu, .fmenu, .fpop, .cpop, .keys-back, .cmd-back')) return;
+      if (!shut(document.getElementById('outline')) && !target.closest('#outline, #outlineBtn')) toggleOutline();
+      if (typeof CHECK !== 'undefined' && CHECK.open && !target.closest('#checkSheet, #checkBtn')) checkClose();
+    },
+    true,
+  );
+}
+
 function shellInit() {
   shellFiles();
   shellFocus();
   shellPinch();
+  shellOutsideTap();
   shellSizeKeys();
   shellGlide();
   shellBetween();

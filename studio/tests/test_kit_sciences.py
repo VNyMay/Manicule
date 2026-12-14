@@ -239,7 +239,18 @@ def test_panels_round_trip_the_source(app):
     check(not result, f"panels should show real controls and keep the source: {result}")
 
 
+def test_sources_cannot_break_out_of_the_page():
+    import uuid
+
+    from lib.science import render_music
+
+    tune = f"X:1\nT:</script><b>{uuid.uuid4().hex}\nM:4/4\nK:C\nCDEF|GABc|"
+    ok, text = render_music([tune])[0]
+    check(ok and "<svg" in text, f"a tune holding </script> must still draw: {text[:300]}")
+
+
 ENGINE = [
+    test_sources_cannot_break_out_of_the_page,
     test_every_block_builds_and_prints_the_right_content,
     test_new_blocks_start_empty_and_never_error,
     test_bad_options_give_plain_problems_not_crashes,

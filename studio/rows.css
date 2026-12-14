@@ -48,6 +48,7 @@
   opacity: 0.4;
   cursor: grab;
   touch-action: none;
+  transition: opacity var(--fast) var(--ease);
 }
 
 .rw-row:hover .rw-grip,
@@ -187,6 +188,7 @@
   display: inline-flex;
   align-items: center;
   opacity: 0;
+  transition: opacity var(--fast) var(--ease);
 }
 
 .rw-row:hover .rw-tools,
@@ -424,10 +426,154 @@
 }
 
 html.flow-mode #panel {
-  max-height: calc((100vh - 16px) / var(--ui) - 56px * var(--ui) - 58px);
+  max-height: calc((100dvh - var(--kb, 0px) - 16px) / var(--ui) - 56px * var(--ui) - 58px);
 }
 
 [data-theme='dark'] .rw,
 [data-theme='ink'] .rw {
   color-scheme: dark;
+}
+
+.sheet .sheet-name {
+  padding: 0 8px 0 10px;
+  font: 600 13px/1 var(--f-ui);
+  letter-spacing: 0;
+  color: inherit;
+}
+
+.sheet-table td {
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+.sheet-table .sheet-grip {
+  transition: opacity var(--fast) var(--ease), width var(--mid) var(--ease), height var(--mid) var(--ease), background-color var(--mid) var(--ease);
+}
+
+.sheet-table :is(.row-handle, .col-handle):active .sheet-grip {
+  opacity: 0.6;
+}
+
+.sheet-table .corner {
+  transition: background-color var(--fast) var(--ease);
+}
+
+.sheet-table .corner:active {
+  background: rgb(var(--accent-rgb) / 0.22);
+}
+
+.sheet.below .sheet-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+div.sheet:not(.below) .sheet-scroll {
+  margin: 0 -28px 0 -12px;
+}
+
+.fb > div.sheet:not(.below) .sheet-scroll {
+  margin: 0 -6px 0 -34px;
+}
+
+.sheet:not(.below) .sheet-table {
+  --u: calc(var(--pt, 1px) * var(--sheet-zoom, 1));
+  font-size: calc(var(--sheet-pt, 10) * var(--u));
+  line-height: 1.3;
+}
+
+.sheet:not(.below) .sheet-table td {
+  padding: calc((var(--sheet-pad-y, 2.6) + var(--sheet-row-rule, 0) / 2) * var(--u) - 0.5px) calc(var(--sheet-pad-x, 6) * var(--u));
+  border-color: rgb(20 20 20 / 0.09);
+}
+
+.sheet.look-grid {
+  --sheet-row-rule: 0.5;
+}
+
+.sheet:not(.below) .sheet-table tr:not(.head) td.nowrap {
+  white-space: nowrap;
+}
+
+.sheet:not(.below) .sheet-table tr.head td {
+  padding: calc(5 * var(--u)) calc(var(--sheet-head-x, 5) * var(--u));
+  border-bottom: max(1px, round(calc(0.8 * var(--u)), 1px)) solid #141414;
+  font-size: calc(var(--sheet-head-pt, 9.5) * var(--u));
+  vertical-align: bottom;
+}
+
+.sheet:is(.look-classic, .look-striped) .sheet-table .sheet-handles + tr > td {
+  border-top: max(1px, round(calc(1.3 * var(--u)), 1px)) solid #141414;
+}
+
+.sheet:is(.look-classic, .look-striped) .sheet-table tr:last-child > td {
+  border-bottom: max(1px, round(calc(1.3 * var(--u)), 1px)) solid #141414;
+}
+
+.sheet.look-striped .sheet-table tr.band td:not(.filled, .picked) {
+  background: #f4f4f0;
+}
+
+.sheet.look-grid .sheet-table td {
+  border-color: #cfcfc8;
+}
+
+.sheet.look-grid .sheet-table tr.head td:not(.filled) {
+  background: #f4f4f0;
+}
+
+.sheet.look-grid .sheet-table .sheet-handles + tr > td {
+  border-top: max(1px, round(calc(0.8 * var(--u)), 1px)) solid #141414;
+}
+
+.sheet.look-grid .sheet-table tr:last-child > td {
+  border-bottom: max(1px, round(calc(0.8 * var(--u)), 1px)) solid #141414;
+}
+
+.sheet.look-grid .sheet-table td[data-c='0'] {
+  border-left: max(1px, round(calc(0.8 * var(--u)), 1px)) solid #141414;
+}
+
+.sheet.look-grid .sheet-table tr > td:last-child {
+  border-right: max(1px, round(calc(0.8 * var(--u)), 1px)) solid #141414;
+}
+
+.sheet.look-minimal .sheet-table tr.head td {
+  border-bottom: max(1px, round(calc(0.6 * var(--u)), 1px)) solid #cfcfc8;
+}
+
+.sheet.head-fill .sheet-table tr.head td:not(.filled) {
+  background: var(--sheet-head);
+}
+
+.sheet.banded .sheet-table tr.band td:not(.filled, .picked) {
+  background: var(--sheet-band);
+}
+
+.fb > .sheet:not(.below) .sheet-bar {
+  max-width: max(100%, calc(100% * var(--doc-zoom, 1) / var(--ui, 1)));
+  transform: scale(calc(var(--ui, 1) / max(1, var(--doc-zoom, 1))));
+}
+
+.fb > .sheet.bar-below:not(.below) .sheet-bar {
+  transform-origin: left top;
+}
+
+@property --sheet-in {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+@keyframes sheet-grips {
+  from { --sheet-in: 0; }
+}
+
+.sheet:not(.below) {
+  animation: spot-a 220ms ease-out backwards, sheet-grips var(--slow) var(--ease) backwards;
+}
+
+.sheet.below {
+  animation: sheet-drop 220ms var(--ease-deal) backwards, sheet-grips var(--slow) var(--ease) backwards;
+}
+
+.sheet-table :is(.row-handle, .col-handle, .corner) {
+  opacity: var(--sheet-in, 1);
 }

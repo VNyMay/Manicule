@@ -189,6 +189,29 @@ def test_find_counts_caption_hits(app):
     check("caption" in said, f"find must say when its only hits are in captions, as Replace All will change them: {said!r}")
 
 
+def test_replace_moves_past_a_longer_word(app):
+    app.fresh()
+    app.settled(60)
+    app.js("(() => { const ed = FLOW.editor; ed.view.dispatch(ed.state.tr.insert(0, ed.schema.nodes.paragraph.create(null, ed.schema.text('zork one, zork two')))); })()")
+    app.js("flowFindOpen(true); const i = document.querySelector('#ffind .ffind-in'); i.value = 'zork'; i.dispatchEvent(new Event('input')); document.querySelector('#ffind .ffind-row.swap .ffind-in').value = 'zorks'; 0")
+    time.sleep(0.3)
+    one = "[...document.querySelectorAll('#ffind .pill')].find((b) => b.textContent === 'Replace').dispatchEvent(new MouseEvent('mousedown'))"
+    app.js(one)
+    time.sleep(0.2)
+    app.js(one)
+    time.sleep(0.2)
+    first = app.js("FLOW.editor.state.doc.firstChild.textContent")
+    app.js("flowFindClose(); 0")
+    check(first == "zorks one, zorks two", f"Replace should move on to the next hit, not replace its own result again: {first!r}")
+
+
+def test_find_lands_on_the_word_after_a_dotted_capital_i(app):
+    app.fresh()
+    app.settled(60)
+    hit = app.js("(() => { const ed = FLOW.editor; ed.view.dispatch(ed.state.tr.insert(0, ed.schema.nodes.paragraph.create(null, ed.schema.text('İstanbul zork')))); const m = flowFindMatches(ed.state.doc, 'zork', false)[0]; return m ? ed.state.doc.textBetween(m.from, m.to) : null; })()")
+    check(hit == "zork", f"case-blind find must mark the word itself even when lowercasing changes the text length: {hit!r}")
+
+
 def test_block_handle_follows_edits(app):
     app.fresh()
     app.settled(60)
@@ -305,6 +328,8 @@ LIVE = [
     test_pasted_images_keep_their_order,
     test_typing_and_scrolling_do_not_recount_sections,
     test_find_counts_caption_hits,
+    test_replace_moves_past_a_longer_word,
+    test_find_lands_on_the_word_after_a_dotted_capital_i,
     test_block_handle_follows_edits,
     test_focus_mode_scroll_is_still_with_reduced_motion,
     test_caret_glides_and_shows_bold_and_italic,

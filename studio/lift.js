@@ -1,7 +1,60 @@
-const LIFT = { drag: null };
+const LIFT = { drag: null, hold: null, held: false };
+const LIFT_HOLD = 380;
 
 function liftCalm() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function liftDirect(event) {
+  return event.pointerType === 'touch' || event.pointerType === 'pen';
+}
+
+function liftCapture(event) {
+  const el = event.currentTarget;
+  if (liftDirect(event) && el && el.setPointerCapture) el.setPointerCapture(event.pointerId);
+}
+
+function liftPress(el, down, tap = false) {
+  el.addEventListener('pointerdown', (event) => {
+    if (liftDirect(event)) liftHold(event, down, tap);
+    else down(event);
+  });
+  el.addEventListener('pointerup', (event) => {
+    const hold = LIFT.hold;
+    liftHoldOff();
+    if (hold && hold.tap && hold.id === event.pointerId) hold.down(hold.event);
+  });
+  el.addEventListener(
+    'touchmove',
+    (event) => {
+      if (LIFT.held && event.cancelable) event.preventDefault();
+    },
+    { passive: false },
+  );
+}
+
+function liftHold(event, down, tap) {
+  liftHoldOff();
+  const hold = { id: event.pointerId, x: event.clientX, y: event.clientY, event, down, tap };
+  hold.timer = setTimeout(() => {
+    liftHoldOff();
+    LIFT.held = Boolean(down(event));
+  }, LIFT_HOLD);
+  LIFT.hold = hold;
+  window.addEventListener('pointermove', liftHoldMove, true);
+  window.addEventListener('pointercancel', liftHoldOff, true);
+}
+
+function liftHoldMove(event) {
+  const hold = LIFT.hold;
+  if (hold && hold.id === event.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 8) liftHoldOff();
+}
+
+function liftHoldOff() {
+  if (LIFT.hold) clearTimeout(LIFT.hold.timer);
+  LIFT.hold = null;
+  window.removeEventListener('pointermove', liftHoldMove, true);
+  window.removeEventListener('pointercancel', liftHoldOff, true);
 }
 
 function liftDown(event, row, options) {
@@ -11,6 +64,7 @@ function liftDown(event, row, options) {
   window.addEventListener('pointerup', liftUp, true);
   window.addEventListener('pointercancel', liftCancel, true);
   window.addEventListener('keydown', liftKey, true);
+  return true;
 }
 
 const LIFT_OWN = ['position', 'left', 'top', 'right', 'bottom', 'margin', 'margin-top', 'margin-bottom', 'margin-left', 'margin-right', 'z-index', 'pointer-events', 'transform', 'translate', 'scale', 'rotate', 'transition', 'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'animation', 'animation-name', 'animation-duration', 'animation-delay', 'animation-fill-mode', 'opacity', 'box-shadow', 'background-color', 'background-image', 'border-radius', 'will-change', 'zoom', 'width', 'height', 'inset-block-start', 'inset-block-end', 'inset-inline-start', 'inset-inline-end', 'margin-block-start', 'margin-block-end', 'margin-inline-start', 'margin-inline-end', 'cursor'];
@@ -212,3 +266,5 @@ function liftUp() {
   const y = slot > index ? rows[slot - 1].rect.bottom - height : rows[slot].rect.top;
   liftSettle(drag, drag.home.x, y, () => drag.options.onDrop({ from: index, slot }));
 }
+
+['pointerup', 'pointercancel'].forEach((name) => window.addEventListener(name, () => (LIFT.held = false), true));

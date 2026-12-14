@@ -127,38 +127,113 @@ function thinkPaintModes() {
   requestAnimationFrame(thinkFitTitle);
 }
 
+function thinkFitBar(bar, box, modes, late = 0) {
+  const steps = ['fit-check', 'fit-design', 'fit-export', 'fit-caret', 'fit-arrow', 'fit-files'];
+  const spare = ['fit-help', 'fit-search'];
+  bar.classList.remove(...steps, ...spare);
+  bar.style.removeProperty('zoom');
+  bar.style.removeProperty('height');
+  const right = bar.querySelector('.right');
+  if (!right || !modes || !box) return;
+  const tall = bar.offsetHeight;
+  const lean = bar.classList.contains('tk-tight') ? modes.offsetWidth : modes.offsetWidth - 50;
+  const gap = Math.max(12, 2 * (parseFloat(getComputedStyle(bar).columnGap) || 0)) + 24;
+  const short = () => {
+    const scale = bar.getBoundingClientRect().width / Math.max(1, bar.offsetWidth);
+    const start = (box.getBoundingClientRect().left - bar.getBoundingClientRect().left) / scale;
+    const end = bar.clientWidth - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
+    const shown = [...right.children].filter((el) => el.getClientRects().length);
+    const need = late + shown.reduce((sum, el) => sum + el.offsetWidth, 0) + Math.max(0, shown.length - 1) * (parseFloat(getComputedStyle(right).columnGap) || 0);
+    return 60 - (end - start - need - lean - gap);
+  };
+  const fit = () => Math.floor((1000 * bar.clientWidth) / (bar.clientWidth + Math.max(0, short()))) / 1000;
+  for (const step of steps) {
+    if (short() <= 0) return;
+    bar.classList.add(step);
+  }
+  for (const step of spare) {
+    if (fit() >= 0.9) break;
+    bar.classList.add(step);
+  }
+  const zoom = Math.max(0.9, fit());
+  if (zoom >= 1) return;
+  bar.style.zoom = `calc(var(--ui) * ${zoom})`;
+  bar.style.height = `${Math.round(tall / zoom)}px`;
+}
+
+function thinkExportGrow() {
+  const button = document.getElementById('export');
+  if (!button || !button.getAnimations) return null;
+  return button.getAnimations().find((move) => move.playState === 'running' && move.effect && move.effect.getKeyframes().some((frame) => frame.width)) || null;
+}
+
+function thinkExportSpare() {
+  const text = document.querySelector('#export span');
+  if (!text || !text.getClientRects().length || typeof EXPORT_LABELS === 'undefined') return 0;
+  const style = getComputedStyle(text);
+  const pen = thinkFitTitle.pen || (thinkFitTitle.pen = document.createElement('canvas').getContext('2d'));
+  pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const widest = Math.max(...Object.values(EXPORT_LABELS).map((label) => pen.measureText(label).width));
+  return Math.max(0, Math.ceil(widest - pen.measureText(text.textContent).width));
+}
+
 function thinkFitTitle() {
   const modes = document.getElementById('modeSwitch');
   const title = $('#title');
   const bar = $('#bar');
   const root = document.documentElement;
+  if (bar && root.classList.contains('home')) {
+    thinkFitBar(bar);
+    delete bar.dataset.fit;
+  }
   if (!modes || !title || !bar || root.classList.contains('home')) return;
-  const lead = [...bar.querySelectorAll('.right > *')].find((el) => el.getClientRects().length);
-  const key = `${innerWidth}:${typeof UI !== 'undefined' ? UI.size : 1}:${title.value}:${lead ? Math.round(lead.getBoundingClientRect().left) : 0}`;
+  const fitKey = () => {
+    const shown = [...bar.querySelectorAll('.right > *')].filter((el) => el.getClientRects().length);
+    const lead = shown[0];
+    return `${innerWidth}:${typeof UI !== 'undefined' ? UI.size : 1}:${title.value}:${lead ? Math.round(lead.getBoundingClientRect().left) : 0}:${shown.map((el) => `${el.id}${el.textContent.length}`).join()}`;
+  };
+  const key = fitKey();
   if (bar.dataset.fit === key && bar.dataset.fitWidth) {
     const kept = title.parentNode.classList.contains('title-wrap') ? title.parentNode : title;
     if (kept.style.width !== bar.dataset.fitWidth) kept.style.width = bar.dataset.fitWidth;
     if (typeof modeThumb === 'function') modeThumb();
     return;
   }
-  bar.dataset.fit = key;
-  const scale = bar.getBoundingClientRect().width / Math.max(1, bar.offsetWidth);
   const box = title.parentNode.classList.contains('title-wrap') ? title.parentNode : title;
+  const style = getComputedStyle(title);
+  const pen = thinkFitTitle.pen || (thinkFitTitle.pen = document.createElement('canvas').getContext('2d'));
+  pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const want = Math.ceil(pen.measureText(title.value || title.placeholder || '').width + pad + 4);
+  const words = (title.value || '').split(/\s+/).filter(Boolean);
+  const word = words.length ? Math.ceil(Math.max(...words.map((part) => pen.measureText(part).width)) + pad + 4) : 0;
   const before = box.style.width;
   box.style.transition = 'none';
   box.style.width = '60px';
+  const grow = thinkExportGrow();
+  const late = grow ? parseFloat(grow.effect.getKeyframes().at(-1).width) - document.getElementById('export').offsetWidth || 0 : 0;
+  thinkFitBar(bar, box, modes, late);
+  bar.dataset.fit = fitKey();
+  const scale = bar.getBoundingClientRect().width / Math.max(1, bar.offsetWidth);
   const right = bar.querySelector('.right');
   const shown = right ? [...right.children].filter((el) => el.getClientRects().length) : [];
   const edge = shown.length ? Math.min(...shown.map((el) => el.getBoundingClientRect().left)) : bar.getBoundingClientRect().right;
-  const seen = (edge - title.getBoundingClientRect().left) / scale;
+  const spare = thinkExportSpare();
+  const seen = (edge - title.getBoundingClientRect().left) / scale - late - spare;
   const steady = `${innerWidth}:${typeof UI !== 'undefined' ? UI.size : 1}:${S.path || ''}`;
   if (thinkFitTitle.steady !== steady) thinkFitTitle.free = seen - 24;
   thinkFitTitle.steady = steady;
   const free = (thinkFitTitle.free = Math.min(thinkFitTitle.free, seen));
-  const style = getComputedStyle(title);
-  const pen = thinkFitTitle.pen || (thinkFitTitle.pen = document.createElement('canvas').getContext('2d'));
-  pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const want = Math.ceil(pen.measureText(title.value || title.placeholder || '').width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 4);
+  const padTo = spare ? `${spare}px` : '';
+  if (right && right.style.paddingLeft !== padTo) {
+    const padFrom = right.style.paddingLeft || '0px';
+    right.style.paddingLeft = padTo;
+    if (grow) {
+      const timing = grow.effect.getTiming();
+      const pad = right.animate([{ paddingLeft: padFrom }, { paddingLeft: padTo || '0px' }], { duration: timing.duration, easing: timing.easing });
+      pad.startTime = grow.startTime;
+    }
+  }
   box.style.width = before;
   void box.offsetWidth;
   box.style.transition = '';
@@ -179,7 +254,13 @@ function thinkFitTitle() {
   bar.dataset.fitWidth = wrap.style.width;
   title.style.width = wrap === title ? wrap.style.width : '100%';
   title.style.maxWidth = 'none';
-  wrap.classList.toggle('two', want > room);
+  const two = want > room && word <= room && room >= 140;
+  wrap.classList.toggle('two', two);
+  const across = parseFloat(getComputedStyle(bar).columnGap) || 0;
+  const lead = two ? 0 : Math.floor((Math.min(seen, free + 24) - Math.min(want, room) - 2 * across - (bar.classList.contains('tk-tight') ? wide - 50 : wide)) / 2);
+  const held = parseFloat(modes.style.marginLeft);
+  modes.style.marginLeft = two ? '' : `${Math.abs(held - lead) <= 2 ? held : Math.max(0, lead)}px`;
+  modes.style.marginRight = two ? '' : 'auto';
   requestAnimationFrame(() => (view ? tipIfClipped(view, title) : tipIfClipped(title)));
   if (typeof modeThumb === 'function') modeThumb();
 }
@@ -885,7 +966,7 @@ function thinkSpin() {
   if (THINK.spinning || !THINK.springs || !THINK.springs.size) return;
   THINK.spinning = true;
   let last = performance.now();
-  const feel = { follow: [1400, 0.92], push: [420, 0.72], glide: [260, 0.78], home: [320, 0.62] };
+  const feel = { follow: [1400, 0.92], push: [420, 0.78], glide: [260, 0.8], home: [340, 0.72] };
   const step = (now) => {
     const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
     last = now;
@@ -1200,7 +1281,7 @@ function thinkCameraTo(zoom, x, y, after = null, quick = false) {
   THINK.canvas.addEventListener('wheel', stop, { once: true, passive: true });
   THINK.canvas.addEventListener('pointerdown', stop, { once: true });
   const step = (now) => {
-    const t = Math.min(1, (now - began) / span);
+    const t = Math.max(0, Math.min(1, (now - began) / span));
     const eased = quick ? 1 - Math.pow(1 - t, 3) : t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     THINK.zoom = t < 1 ? from.zoom * Math.pow(zoom / from.zoom, eased) : zoom;
     THINK.x = t >= 1 ? x : turn ? px - wx * THINK.zoom : from.x + (x - from.x) * eased;
@@ -1830,6 +1911,7 @@ function thinkInboxDown(event) {
   THINK.list.querySelectorAll('.tk-sel').forEach((el) => el.classList.remove('tk-sel'));
   item.classList.add('tk-sel');
   THINK.drag = { kind: 'inbox', id: item.dataset.id, x: event.clientX, y: event.clientY, ghost: null, item };
+  return true;
 }
 
 function thinkCancelDrag(home = false) {
@@ -2162,6 +2244,7 @@ function thinkWheel(event) {
 
 function thinkKeys(event) {
   if (!thinkOn()) return;
+  if (typeof HIST !== 'undefined' && HIST.root) return;
   if (document.querySelector('.cmd-back:not(.leaving), #helpSheet:not(.leaving), .keys-back:not(.leaving), #keysSheet:not(.leaving)')) return;
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
@@ -2261,9 +2344,10 @@ function thinkKeys(event) {
 function thinkEvents() {
   const { canvas, root, inbox } = THINK;
   canvas.addEventListener('pointerdown', thinkDown);
-  inbox.addEventListener('pointerdown', thinkInboxDown);
+  liftPress(inbox, thinkInboxDown, true);
   window.addEventListener('pointermove', thinkMove);
   window.addEventListener('pointerup', thinkUp);
+  window.addEventListener('pointercancel', () => thinkCancelDrag(true));
   window.addEventListener('blur', () => {
     thinkCancelDrag();
     THINK.space = false;
@@ -2500,6 +2584,7 @@ function thinkInit() {
     thinkFlush();
     return baseHome.apply(this, arguments);
   };
+  if (S.path && !document.documentElement.classList.contains('home')) thinkOpened({ open: true });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', thinkInit);

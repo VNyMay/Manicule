@@ -89,7 +89,7 @@
   bottom: auto;
   border-radius: 10px;
   transition:
-    transform 320ms var(--ease-spring),
+    transform 320ms var(--ease-swing),
     width 320ms var(--ease-out),
     height 320ms var(--ease-out);
 }

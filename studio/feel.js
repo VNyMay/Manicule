@@ -69,9 +69,100 @@ const FEEL_LISTS = '.fmenu, .menu-list, .fpop-list, .cmd-list, .fpick-rows, .out
 
 const FEEL_EDGE = { list: null, vy: 0, movedAt: 0, zoneAt: 0, dwellRow: null, speed: 0, last: 0, raf: 0 };
 
-const FEEL_TILT = { '#think .tk-card': [2.5, 2] };
+const FEEL_TILT = { '#think .tk-card': TILT.card };
 
 const FEEL_QUIET = '#pages, .ProseMirror, [contenteditable="true"], [contenteditable="plaintext-only"], input, textarea, select, .tk-editing';
+
+const STILL = { x: NaN, y: NaN, on: false, kind: 'mouse', item: null, held: [], replaying: false, sheets: new WeakSet() };
+
+const STILL_ITEMS = 'button, a, label, li, [role="option"], [role="menuitem"], [role="tab"], [role="radio"], .fp-card, .iv-card, .iv-chip, .frow, .list-row, .home-doc, .home-tile, .tk-card';
+
+const STILL_MARK = 'data-hover-still';
+
+const STILL_GATE = `:where(:not([${STILL_MARK}] *))`;
+
+function hoverLive() {
+  return !STILL.on;
+}
+
+function stillSet(on) {
+  if (STILL.on === on) return;
+  STILL.on = on;
+  document.documentElement.toggleAttribute(STILL_MARK, on);
+}
+
+function stillMouse(event) {
+  if (event.pointerType) return event.pointerType === 'mouse';
+  return STILL.kind === 'mouse' && !(event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents);
+}
+
+function stillOver(event) {
+  if (STILL.replaying || !event.isTrusted || event.buttons || !stillMouse(event)) return;
+  if (Math.abs(event.clientX - STILL.x) >= 1 || Math.abs(event.clientY - STILL.y) >= 1) return;
+  if (!STILL.on && STILL.item && STILL.item.isConnected && STILL.item.contains(event.target)) return;
+  event.stopImmediatePropagation();
+  STILL.held = [...STILL.held.slice(-40), { type: event.type, target: event.target }];
+  stillSet(true);
+}
+
+function stillMove(event) {
+  STILL.kind = event.pointerType || 'mouse';
+  if (STILL.kind !== 'mouse' || (event.clientX === STILL.x && event.clientY === STILL.y && event.type === 'pointermove')) return;
+  STILL.x = event.clientX;
+  STILL.y = event.clientY;
+  STILL.item = event.target instanceof Element ? event.target.closest(STILL_ITEMS) : null;
+  if (STILL.on) stillWake(event);
+}
+
+function stillWake(event) {
+  const held = STILL.held;
+  const under = event.target instanceof Node ? event.target : null;
+  STILL.held = [];
+  stillSet(false);
+  if (!under) return;
+  const done = [];
+  STILL.replaying = true;
+  try {
+    held.forEach(({ type, target }) => {
+      if (!target.isConnected || !target.contains(under) || done.some((item) => item.type === type && item.target === target)) return;
+      done.push({ type, target });
+      const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
+      const bubbles = type.endsWith('over');
+      target.dispatchEvent(new Kind(type, { bubbles, cancelable: bubbles, composed: true, view: window, clientX: event.clientX, clientY: event.clientY, screenX: event.screenX, screenY: event.screenY, pointerId: event.pointerId || 1, pointerType: 'mouse', isPrimary: true }));
+    });
+  } finally {
+    STILL.replaying = false;
+  }
+}
+
+function stillRules(rules) {
+  [...rules].forEach((rule) => {
+    const text = rule.selectorText;
+    if (text && text.includes(':hover') && !text.includes(STILL_MARK)) rule.selectorText = text.replace(/:hover(?![\w-])/g, `:hover${STILL_GATE}`);
+    if (rule.cssRules && rule.cssRules.length) stillRules(rule.cssRules);
+  });
+}
+
+function stillSheets() {
+  [...document.styleSheets].forEach((sheet) => {
+    if (STILL.sheets.has(sheet)) return;
+    STILL.sheets.add(sheet);
+    try {
+      stillRules(sheet.cssRules);
+    } catch (error) {
+      return;
+    }
+  });
+}
+
+function stillInit() {
+  stillSet(true);
+  stillSheets();
+  ['pointerover', 'pointerenter', 'mouseover', 'mouseenter'].forEach((type) => window.addEventListener(type, stillOver, true));
+  window.addEventListener('pointermove', stillMove, { capture: true, passive: true });
+  document.addEventListener('load', (event) => event.target instanceof HTMLLinkElement && stillSheets(), true);
+  new MutationObserver(() => requestAnimationFrame(stillSheets)).observe(document.head, { childList: true, subtree: true, characterData: true });
+}
 
 function feelCalm() {
   return FEEL.calm.matches || tierLite() || document.documentElement.dataset.theme === 'contrast';
@@ -237,11 +328,14 @@ function feelTilt(target) {
 
 function feelFrame() {
   FEEL.queued = false;
+  const moved = FEEL.moved;
+  FEEL.moved = false;
   const calm = feelCalm();
-  const over = FEEL.x < 0 ? null : document.elementFromPoint(FEEL.x, FEEL.y);
+  const over = FEEL.x < 0 || !hoverLive() ? null : document.elementFromPoint(FEEL.x, FEEL.y);
   const quiet = !over || calm || FEEL.pressed || over.closest(FEEL_QUIET) || over.closest('.leaving, [inert]');
-  const item = quiet ? null : over.closest(FEEL_ITEMS);
-  const panel = quiet ? null : over.closest(FEEL_PANELS);
+  const aim = (found, now) => (found === now || moved ? found : null);
+  const item = quiet ? null : aim(over.closest(FEEL_ITEMS), FEEL.item);
+  const panel = quiet ? null : aim(over.closest(FEEL_PANELS), FEEL.panel);
   if (item !== FEEL.item) feelAim('item', item);
   if (panel !== FEEL.panel) feelAim('panel', panel);
   FEEL.item = item;
@@ -269,6 +363,7 @@ function feelMove(event) {
   const now = performance.now();
   if (FEEL.y >= 0 && now > FEEL_EDGE.movedAt) FEEL_EDGE.vy = FEEL_EDGE.vy * 0.5 + ((event.clientY - FEEL.y) / Math.max(4, now - FEEL_EDGE.movedAt)) * 0.5;
   FEEL_EDGE.movedAt = now;
+  FEEL.moved = FEEL.moved || event.clientX !== FEEL.x || event.clientY !== FEEL.y;
   FEEL.x = event.clientX;
   FEEL.y = event.clientY;
   feelEdgeWatch(event.target);
@@ -284,6 +379,7 @@ function feelLeave(event) {
 }
 
 function feelDown(event) {
+  stillMove(event);
   const button = event.target.closest && event.target.closest('button, [role="button"], .pill, .round');
   if (!button) return;
   FEEL.anchor = button;
@@ -533,7 +629,7 @@ function feelGrow(from) {
       { transformOrigin: origin, opacity: 1, offset: 0.1 },
       { transformOrigin: origin, transform: 'none', opacity: 1 },
     ],
-    { duration: 600, easing: FEEL_EASE },
+    { duration: 520, easing: FEEL_EASE },
   );
 }
 
@@ -573,17 +669,17 @@ function feelBarItems() {
 }
 
 function feelBarMarks() {
-  return new Map(['#helpBtn', '#homeBtn .logo'].map((selector) => document.querySelector(selector)).filter(Boolean).map((el) => [el, el.getBoundingClientRect().left]));
+  return new Map(['#helpBtn', '#homeBtn .logo'].map((selector) => document.querySelector(selector)).filter((el) => el && el.getClientRects().length).map((el) => [el, el.getBoundingClientRect().left]));
 }
 
 function feelBarFlip(before) {
   if (!before || feelCalm()) return;
   before.forEach((left, el) => {
-    if (!el.isConnected) return;
+    if (!el.isConnected || !el.getClientRects().length) return;
     const dx = left - el.getBoundingClientRect().left;
     if (Math.abs(dx) < 1) return;
     const target = el.matches('.logo') ? el.closest('#homeBtn') : el;
-    target.animate([{ transform: `translateX(${dx.toFixed(1)}px)` }, { transform: 'none' }], { duration: 480, easing: FEEL_EASE, composite: 'add' });
+    target.animate([{ transform: `translateX(${dx.toFixed(1)}px)` }, { transform: 'none' }], { duration: 420, easing: FEEL_EASE, composite: 'add' });
   });
 }
 
@@ -597,7 +693,8 @@ function feelBarIn() {
   root.classList.add('bar-in');
   feelBarFlip(before);
   clearTimeout(FEEL.barTimer);
-  FEEL.barTimer = setTimeout(() => root.classList.remove('bar-in'), 1200);
+  const timer = setTimeout(() => motionSettle(() => document.getAnimations().filter((run) => /^bar-/.test(run.animationName)), () => FEEL.barTimer === timer && root.classList.remove('bar-in')), 1200);
+  FEEL.barTimer = timer;
 }
 
 function feelBarHold() {
@@ -611,10 +708,10 @@ function feelOpen(from) {
   const scroll = document.getElementById('scroll');
   if (!scroll) return;
   const bar = document.getElementById('fbar');
-  const drop = () => bar && bar.dataset.floating && bar.animate([{ opacity: 0, transform: 'translateY(-10px) scale(0.97)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: 160, easing: FEEL_EASE, fill: 'backwards' });
+  const drop = () => bar && bar.dataset.floating && bar.animate([{ opacity: 0, transform: 'translateY(-6px) scale(0.985)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 160, easing: FEEL_EASE, fill: 'backwards' });
   if (!(from && from.width)) {
     feelBarIn();
-    feelHold(scroll.animate([{ opacity: 0, transform: 'translateY(16px) scale(0.99)' }, { opacity: 1, transform: 'none' }], { duration: 380, easing: FEEL_EASE }));
+    feelHold(scroll.animate([{ opacity: 0, transform: 'translateY(10px) scale(0.993)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: FEEL_EASE }));
     drop();
     return;
   }
@@ -623,20 +720,30 @@ function feelOpen(from) {
   start.classList.remove('entering');
   start.classList.add('feel-keep');
   const hide = scroll.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 2000, fill: 'both' });
+  const veil = bar && bar.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 2000, fill: 'both' });
   const essay = S.path;
   feelSettled(() => {
     hide.cancel();
+    if (veil) veil.cancel();
     if (S.path !== essay || document.documentElement.classList.contains('home')) {
       start.classList.remove('feel-keep');
       document.documentElement.classList.remove('bar-hold');
       return;
     }
-    feelBarIn();
+    let barred = false;
+    const barIn = () => {
+      if (barred || document.documentElement.classList.contains('home')) return;
+      barred = true;
+      feelBarIn();
+    };
     scroll.classList.add('feel-flying');
     const fades = [...start.children].map((child) => child.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: 'ease-out', fill: 'forwards' }));
+    if (fades.length) fades[fades.length - 1].finished.then(barIn, barIn);
+    else barIn();
     const grow = feelGrow(from);
     drop();
     const finish = () => {
+      barIn();
       scroll.classList.remove('feel-flying');
       start.classList.remove('feel-keep');
       if (!document.documentElement.classList.contains('home')) start.hidden = true;
@@ -737,7 +844,93 @@ function feelClose(page, path) {
   card.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 0, offset: 0.55 }, { opacity: 1, transform: 'none' }], { duration: 520, easing: FEEL_EASE });
 }
 
+function feelUnId(copy) {
+  copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  copy.querySelectorAll('[for], [aria-labelledby], [aria-describedby], [aria-controls]').forEach((el) => ['for', 'aria-labelledby', 'aria-describedby', 'aria-controls'].forEach((name) => el.removeAttribute(name)));
+  return copy;
+}
+
+function feelViewGhost(el) {
+  if (!el || !el.getClientRects().length) return null;
+  const copy = feelUnId(el.cloneNode(true));
+  copy.classList.add('mode-ghost', 'view-ghost');
+  copy.setAttribute('aria-hidden', 'true');
+  copy.inert = true;
+  return copy;
+}
+
+function feelViewDrop() {
+  clearTimeout(FEEL.viewTimer);
+  document.documentElement.classList.remove('view-in');
+}
+
+function feelViewIn(ghosts) {
+  const root = document.documentElement;
+  if (root.classList.contains('mode-in')) return;
+  ghosts.forEach((copy) => {
+    document.body.append(copy);
+    const done = () => copy.remove();
+    copy.addEventListener('animationend', (event) => event.target === copy && done());
+    setTimeout(done, 480);
+  });
+  root.classList.remove('view-in');
+  void root.offsetWidth;
+  root.classList.add('view-in');
+  clearTimeout(FEEL.viewTimer);
+  FEEL.viewTimer = setTimeout(() => root.classList.remove('view-in'), 520);
+}
+
+function feelOneLine(text) {
+  if (!text || !text.firstChild) return false;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const rects = [...range.getClientRects()].filter((rect) => rect.width > 0);
+  return rects.length > 0 && rects.every((rect) => Math.abs(rect.top - rects[0].top) < rects[0].height / 2);
+}
+
+function feelToastWidth(node, width) {
+  const to = node.offsetWidth;
+  const text = node.querySelector('.toast-text');
+  if (Math.abs(to - width) < 1 || feelCalm() || !feelOneLine(text) || width < to - text.offsetWidth) return;
+  if (node.widthTween) node.widthTween.cancel();
+  Object.assign(text.style, { minWidth: '0px', overflow: 'hidden', whiteSpace: 'nowrap' });
+  const tween = node.animate([{ width: `${width}px`, overflow: 'hidden' }, { width: `${to}px`, overflow: 'hidden' }], { duration: 280, easing: FEEL_EASE });
+  const done = () => ['minWidth', 'overflow', 'whiteSpace'].forEach((name) => (text.style[name] = ''));
+  tween.finished.then(done, done);
+  node.widthTween = tween;
+}
+
 function feelPlaces() {
+  if (typeof toast === 'function') {
+    const baseToast = toast;
+    toast = function () {
+      const node = document.getElementById('toast');
+      const showing = node && !node.hidden && !node.classList.contains('leaving') && node.getClientRects().length > 0;
+      if (node && node.widthTween) node.widthTween.cancel();
+      const width = showing ? node.offsetWidth : 0;
+      const result = baseToast.apply(this, arguments);
+      if (showing) feelToastWidth(node, width);
+      return result;
+    };
+  }
+  if (typeof flowShow === 'function') {
+    const baseShow = flowShow;
+    flowShow = function (on) {
+      const root = document.documentElement;
+      const live = typeof FLOW !== 'undefined' && FLOW.root && FLOW.on !== on && S.name && !root.classList.contains('home') && !root.classList.contains('think-mode') && !root.classList.contains('mode-in') && !feelCalm();
+      const bar = document.getElementById('fbar');
+      const ghosts = live && !on && bar && bar.dataset.floating ? [feelViewGhost(bar)].filter(Boolean) : [];
+      const scroll = FLOW.on !== on ? document.getElementById('scroll') : null;
+      if (scroll) scroll.style.transition = 'none';
+      const result = baseShow.apply(this, arguments);
+      if (scroll) {
+        void getComputedStyle(scroll).paddingTop;
+        scroll.style.transition = '';
+      }
+      if (live) feelViewIn(ghosts);
+      return result;
+    };
+  }
   const baseLoad = load;
   load = function (state) {
     const home = document.documentElement.classList.contains('home');
@@ -779,6 +972,7 @@ function feelScrolled(event) {
 }
 
 function feelInit() {
+  stillInit();
   feelPlaces();
   window.addEventListener('pointermove', feelMove, { passive: true });
   window.addEventListener('pointerdown', feelDown, { passive: true, capture: true });
@@ -790,6 +984,10 @@ function feelInit() {
   window.addEventListener('wheel', feelReclip, { passive: true });
   window.addEventListener('resize', feelReclip, { passive: true });
   new MutationObserver(feelWatch).observe(document.body, { childList: true });
+  new MutationObserver(() => {
+    const root = document.documentElement;
+    if (root.classList.contains('mode-in') && root.classList.contains('view-in')) feelViewDrop();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver((records) => (FEEL.item || FEEL.panel) && records.some((record) => record.target !== FEEL.tilted && !record.target.classList.contains('feel-light') && !record.target.classList.contains('menu-hl')) && feelReclip()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] });
 }
 

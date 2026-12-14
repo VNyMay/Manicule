@@ -249,7 +249,7 @@ html.home #homeBtn .word::before {
 }
 
 #toast:not([hidden]) {
-  animation: slip-in 520ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+  animation: slip-in 520ms var(--ease-deal);
 }
 
 @keyframes slip-in {
@@ -261,7 +261,7 @@ html.home #homeBtn .word::before {
 }
 
 #palette .palette-grid button {
-  animation: tile-in 360ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+  animation: tile-in 360ms var(--ease-deal) backwards;
   animation-delay: calc(var(--i, 0) * 14ms);
 }
 
@@ -337,7 +337,7 @@ html.home #homeBtn .word::before {
 }
 
 .tile .badge {
-  transition: transform 380ms cubic-bezier(0.3, 0.7, 0.2, 1.5);
+  transition: transform 380ms var(--ease-pop);
 }
 
 .tile:hover .badge {
@@ -372,8 +372,8 @@ html.home #homeBtn .word::before {
   text-align: left;
   rotate: var(--r, 0deg);
   box-shadow: 0 0 0 1px rgb(12 31 24 / 0.05), 0 2px 3px rgb(12 31 24 / 0.08), 0 16px 26px -16px rgb(12 31 24 / 0.45);
-  transition: rotate 380ms cubic-bezier(0.3, 0.7, 0.2, 1.4), translate 380ms cubic-bezier(0.3, 0.7, 0.2, 1.4), box-shadow 300ms ease;
-  animation: sheet-in 520ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+  transition: rotate 380ms var(--ease-lift), translate 380ms var(--ease-lift), box-shadow 300ms ease;
+  animation: sheet-in 520ms var(--ease-deal) backwards;
   animation-delay: calc(var(--i, 0) * 55ms);
 }
 
@@ -457,7 +457,7 @@ html.home #homeBtn .word::before {
 }
 
 #statusPill.ok .state.saved::before {
-  animation: ink 520ms cubic-bezier(0.3, 0.7, 0.2, 1.6);
+  animation: ink 520ms var(--ease-pop);
 }
 
 @keyframes ink {
@@ -497,7 +497,7 @@ html.home #homeBtn .word::before {
   height: 18px;
   border-radius: 50%;
   background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 12px no-repeat;
-  animation: ink 520ms 120ms cubic-bezier(0.3, 0.7, 0.2, 1.6) backwards;
+  animation: ink 520ms 120ms var(--ease-pop) backwards;
 }
 
 #toast.bad::before {
@@ -536,13 +536,13 @@ html.home #homeBtn .word::before {
   opacity: 0.55;
   overflow: hidden;
   white-space: nowrap;
-  transition: opacity 160ms ease, gap 260ms cubic-bezier(0.3, 0.7, 0.2, 1.3), padding 260ms cubic-bezier(0.3, 0.7, 0.2, 1.3), background-color 160ms ease, box-shadow 200ms ease, scale 120ms ease;
+  transition: opacity 160ms ease, gap 260ms var(--ease-lift), padding 260ms var(--ease-lift), background-color 160ms ease, box-shadow 200ms ease, scale 120ms ease;
 }
 
 .page-add span {
   max-width: 0;
   overflow: hidden;
-  transition: max-width 280ms cubic-bezier(0.3, 0.7, 0.2, 1.3);
+  transition: max-width 280ms var(--ease-lift);
 }
 
 .page-add:hover,
@@ -608,12 +608,19 @@ html.home #homeBtn .word::before {
   box-shadow: 0 4px 10px -4px rgb(var(--shadow) / 0.3);
   opacity: 0;
   translate: 6px 0;
-  transition: opacity 160ms ease, translate 260ms cubic-bezier(0.3, 0.7, 0.2, 1.4), background-color 140ms ease, color 140ms ease;
+  transition: opacity 160ms ease, translate 260ms var(--ease-lift), background-color 140ms ease, color 140ms ease;
 }
 
 .page:hover .page-del {
   opacity: 1;
   translate: 0 0;
+}
+
+@media (hover: none) {
+  .page.picked .page-del {
+    opacity: 1;
+    translate: 0 0;
+  }
 }
 
 .page-del:hover {
@@ -687,7 +694,7 @@ html.home #homeBtn .word::before {
 .page-add {
   opacity: 0;
   scale: 0.6;
-  transition: opacity 200ms ease, scale 380ms cubic-bezier(0.3, 0.7, 0.2, 1.6), gap 300ms cubic-bezier(0.3, 0.7, 0.2, 1.3), padding 300ms cubic-bezier(0.3, 0.7, 0.2, 1.3), background-color 160ms ease, box-shadow 220ms ease, translate 300ms cubic-bezier(0.3, 0.7, 0.2, 1.4);
+  transition: opacity 200ms ease, scale 380ms var(--ease-pop), gap 300ms var(--ease-lift), padding 300ms var(--ease-lift), background-color 160ms ease, box-shadow 220ms ease, translate 300ms var(--ease-lift);
 }
 
 .page:hover .page-add,
@@ -698,7 +705,7 @@ html.home #homeBtn .word::before {
 }
 
 .page-add svg {
-  transition: rotate 420ms cubic-bezier(0.3, 0.7, 0.2, 1.5);
+  transition: rotate 420ms var(--ease-pop);
 }
 
 .page-add:hover svg {
@@ -744,7 +751,7 @@ html.home #homeBtn .word::before {
 }
 
 .page.arrive {
-  animation: arrive 620ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+  animation: arrive 620ms var(--ease-deal);
 }
 
 @keyframes arrive {
@@ -762,7 +769,7 @@ html.home #homeBtn .word::before {
 }
 
 #pageBtn svg {
-  transition: transform 380ms cubic-bezier(0.3, 0.7, 0.2, 1.5);
+  transition: transform 380ms var(--ease-pop);
 }
 
 #pageBtn:hover svg {
@@ -770,7 +777,7 @@ html.home #homeBtn .word::before {
 }
 
 .page-del svg {
-  transition: rotate 300ms cubic-bezier(0.3, 0.7, 0.2, 1.6);
+  transition: rotate 300ms var(--ease-pop);
 }
 
 .page-del:hover svg {
@@ -786,7 +793,7 @@ html.home #homeBtn .word::before {
 
 .page-del {
   overflow: visible;
-  transition: opacity 200ms ease, translate 300ms cubic-bezier(0.3, 0.7, 0.2, 1.4), scale 200ms cubic-bezier(0.3, 0.7, 0.2, 1.5), background-color 160ms ease, color 160ms ease;
+  transition: opacity 200ms ease, translate 300ms var(--ease-lift), scale 200ms var(--ease-pop), background-color 160ms ease, color 160ms ease;
 }
 
 .page-del.heavy:hover {
@@ -835,7 +842,7 @@ html.home #homeBtn .word::before {
 }
 
 .page-del.nudge {
-  animation: nudge 380ms cubic-bezier(0.3, 0.7, 0.2, 1.2);
+  animation: nudge 380ms var(--ease-lift);
 }
 
 @keyframes nudge {
@@ -935,7 +942,7 @@ html.home #homeBtn .word::before {
   opacity: 0;
   translate: -50% 4px;
   scale: 0.8;
-  transition: opacity 200ms ease, translate 320ms cubic-bezier(0.3, 0.7, 0.2, 1.5), scale 320ms cubic-bezier(0.3, 0.7, 0.2, 1.5), background-color 160ms ease, box-shadow 200ms ease;
+  transition: opacity 200ms ease, translate 320ms var(--ease-pop), scale 320ms var(--ease-pop), background-color 160ms ease, box-shadow 200ms ease;
 }
 
 .page:hover .page-num,
@@ -959,7 +966,7 @@ html.home #homeBtn .word::before {
 }
 
 .page-num svg {
-  transition: rotate 360ms cubic-bezier(0.3, 0.7, 0.2, 1.6);
+  transition: rotate 360ms var(--ease-pop);
 }
 
 .page-num:hover svg {
@@ -975,7 +982,7 @@ html.home #homeBtn .word::before {
 }
 
 #statusPill {
-  transition: translate 260ms cubic-bezier(0.3, 0.7, 0.2, 1.4), box-shadow 260ms ease;
+  transition: translate 260ms var(--ease-lift), box-shadow 260ms ease;
 }
 
 #statusPill:hover {
@@ -984,7 +991,7 @@ html.home #homeBtn .word::before {
 }
 
 #statusPill .state::before {
-  transition: scale 260ms cubic-bezier(0.3, 0.7, 0.2, 1.8);
+  transition: scale 260ms var(--ease-pop);
 }
 
 #statusPill .state:hover::before {
@@ -1007,7 +1014,7 @@ html.home #homeBtn .word::before {
   gap: 2px;
   padding: 8px;
   border-radius: 14px;
-  animation: rail-in 300ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  animation: rail-in 300ms var(--ease-deal);
 }
 
 .cover-tools.rail .cv-tool {
@@ -1043,7 +1050,7 @@ html.home #homeBtn .word::before {
   box-shadow: 0 6px 14px -6px rgb(var(--accent-rgb) / 0.6);
   opacity: 0;
   translate: 6px 0;
-  transition: opacity 200ms ease, translate 300ms cubic-bezier(0.3, 0.7, 0.2, 1.4), scale 200ms cubic-bezier(0.3, 0.7, 0.2, 1.6), box-shadow 200ms ease;
+  transition: opacity 200ms ease, translate 300ms var(--ease-lift), scale 200ms var(--ease-pop), box-shadow 200ms ease;
 }
 
 .page:hover .page-design {
@@ -1057,7 +1064,7 @@ html.home #homeBtn .word::before {
 }
 
 .page-design svg {
-  transition: rotate 360ms cubic-bezier(0.3, 0.7, 0.2, 1.6);
+  transition: rotate 360ms var(--ease-pop);
 }
 
 .page-design:hover svg {
@@ -1085,7 +1092,7 @@ html.home #homeBtn .word::before {
   color: var(--green);
   font-weight: 600;
   font-size: 12.5px;
-  transition: translate 300ms cubic-bezier(0.3, 0.7, 0.2, 1.5), box-shadow 200ms ease, border-color 200ms ease;
+  transition: translate 300ms var(--ease-pop), box-shadow 200ms ease, border-color 200ms ease;
 }
 
 .add-cover:hover {
@@ -1095,7 +1102,7 @@ html.home #homeBtn .word::before {
 }
 
 .add-cover svg {
-  transition: rotate 360ms cubic-bezier(0.3, 0.7, 0.2, 1.5);
+  transition: rotate 360ms var(--ease-pop);
 }
 
 .add-cover:hover svg {
@@ -1138,7 +1145,7 @@ html.home #homeBtn .word::before {
 .page.picked {
   outline: 3px solid rgb(var(--accent-rgb) / 0.6);
   outline-offset: 6px;
-  transition: outline-color 200ms ease, outline-offset 260ms cubic-bezier(0.3, 0.7, 0.2, 1.5);
+  transition: outline-color 200ms ease, outline-offset 260ms var(--ease-pop);
 }
 
 .page.picked::after {
@@ -1152,7 +1159,7 @@ html.home #homeBtn .word::before {
 
 .page.picked.armed {
   outline-color: var(--danger);
-  animation: nudge 380ms cubic-bezier(0.3, 0.7, 0.2, 1.2);
+  animation: nudge 380ms var(--ease-lift);
 }
 
 .cover-toggle {
@@ -1172,7 +1179,7 @@ html.home #homeBtn .word::before {
   font-weight: 600;
   font-size: 12.5px;
   opacity: 0.75;
-  transition: opacity 180ms ease, translate 260ms cubic-bezier(0.3, 0.7, 0.2, 1.5), box-shadow 200ms ease, color 200ms ease;
+  transition: opacity 180ms ease, translate 260ms var(--ease-pop), box-shadow 200ms ease, color 200ms ease;
 }
 
 .page:hover .cover-toggle,
@@ -1207,7 +1214,7 @@ html.home #homeBtn .word::before {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
-  transition: translate 260ms cubic-bezier(0.3, 0.7, 0.2, 1.4);
+  transition: translate 260ms var(--ease-lift);
 }
 
 .cover-toggle.on .switch {
@@ -1271,7 +1278,7 @@ html.home #homeBtn .word::before {
   border: 2px solid var(--line-strong);
   opacity: 0;
   scale: 0.6;
-  transition: opacity 160ms ease, scale 260ms cubic-bezier(0.3, 0.7, 0.2, 1.7), background-color 160ms ease, border-color 160ms ease;
+  transition: opacity 160ms ease, scale 260ms var(--ease-pop), background-color 160ms ease, border-color 160ms ease;
 }
 
 #recentBox.picking .sheet-check {
@@ -1319,7 +1326,7 @@ html.home #homeBtn .word::before {
 }
 
 .fpop {
-  animation: pop-in 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  animation: pop-in 200ms var(--ease-deal);
   transform-origin: top left;
 }
 
@@ -1675,7 +1682,7 @@ html.kbd .cpop-dot:focus-visible {
   border-radius: 10px;
   background: var(--c);
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14), 0 2px 6px -2px rgb(var(--shadow) / 0.35);
-  transition: scale 200ms cubic-bezier(0.3, 0.7, 0.2, 1.6), box-shadow 200ms ease;
+  transition: scale 200ms var(--ease-pop), box-shadow 200ms ease;
 }
 
 .colour-swatch.auto {
@@ -1772,7 +1779,7 @@ html.kbd .cpop-dot:focus-visible {
   border-radius: 10px;
   text-align: left;
   color: var(--text);
-  transition: background-color 120ms ease, translate 200ms cubic-bezier(0.3, 0.7, 0.2, 1.5);
+  transition: background-color 120ms ease, translate 200ms var(--ease-pop);
 }
 
 .fpop-item:hover {
@@ -1871,7 +1878,7 @@ html.kbd .cpop-dot:focus-visible {
   background: var(--surface);
   border: 1px solid var(--edge);
   box-shadow: inset 0 1px 0 var(--hi-line), 0 16px 32px -14px rgb(var(--shadow) / 0.5);
-  animation: pop-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  animation: pop-in 220ms var(--ease-deal);
 }
 
 .multi-bar[hidden] {
@@ -1896,7 +1903,7 @@ html.kbd .cpop-dot:focus-visible {
   background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 12px center;
   color: var(--text);
   font-size: 14px;
-  transition: border-color 160ms ease, box-shadow 200ms ease, max-width 300ms cubic-bezier(0.3, 0.7, 0.2, 1.2);
+  transition: border-color 160ms ease, box-shadow 200ms ease, max-width 300ms var(--ease-lift);
 }
 
 .recent-search:focus {
@@ -2000,7 +2007,7 @@ body.marqueeing * {
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 10px 26px -14px rgb(0 0 0 / 0.35);
-  animation: tile-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+  animation: tile-in 260ms var(--ease-deal) backwards;
 }
 
 .help-card::before {
@@ -2276,6 +2283,7 @@ body.marqueeing * {
   font-size: 14px;
   line-height: 1.45;
   color: var(--muted);
+  text-wrap: pretty;
 }
 
 .tour-foot {
@@ -2318,7 +2326,7 @@ body.marqueeing * {
   box-shadow: 0 4px 10px -4px rgb(var(--shadow) / 0.3);
   opacity: 0;
   translate: 6px 0;
-  transition: opacity 160ms ease, translate 260ms cubic-bezier(0.3, 0.7, 0.2, 1.4), background-color 140ms ease, color 140ms ease;
+  transition: opacity 160ms ease, translate 260ms var(--ease-lift), background-color 140ms ease, color 140ms ease;
 }
 
 .page-dup {
@@ -2328,6 +2336,7 @@ body.marqueeing * {
 .page-move {
   top: 84px;
   cursor: grab;
+  touch-action: none;
 }
 
 .page:hover .page-tool {
@@ -2658,15 +2667,19 @@ div.sheet {
 }
 
 .sheet-table {
+  --grid-line: rgb(20 20 20 / 0.14);
   width: 100%;
   border-collapse: collapse;
+  border-spacing: 0;
   line-height: 1.35;
 }
 
 .sheet-table td {
   min-width: 3em;
-  padding: 0.35em 0.6em;
-  border: 1px solid #e3e6e8;
+  padding: 0.26em 0.55em;
+  border: 1px solid var(--grid-line);
+  border-radius: 0;
+  background: #ffffff;
   outline: none;
   vertical-align: top;
   caret-color: var(--green);
@@ -2675,16 +2688,21 @@ div.sheet {
 
 .sheet-table tr.head td {
   font-weight: 700;
-  border-bottom: 1.5px solid #4a4a4a;
+}
+
+.sheet.below .sheet-table td[data-c="0"] {
+  font-weight: 600;
 }
 
 .sheet-table td:focus {
-  box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / 0.75);
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--green);
+  outline-offset: -1px;
 }
 
 .sheet-table td.picked {
-  background: rgb(var(--accent-rgb) / 0.14);
-  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.5);
+  background: rgb(var(--accent-rgb) / 0.12);
 }
 
 .sheet.picking .sheet-table td.picked ::selection {
@@ -2692,32 +2710,147 @@ div.sheet {
 }
 
 .sheet-table .sheet-handles th {
-  height: 9px;
+  height: 10px;
   padding: 0;
+  border: 0;
   cursor: pointer;
 }
 
 .sheet-table .row-handle {
   width: 12px;
   padding: 0;
+  border: 0;
   cursor: pointer;
 }
 
 .sheet-table .corner {
   width: 12px;
-}
-
-.sheet-table .row-handle:hover,
-.sheet-table .col-handle:hover,
-.sheet-table .corner:hover {
-  background: rgb(var(--accent-rgb) / 0.35);
-  border-radius: 4px;
+  border: 0;
 }
 
 .sheet-table .sheet-handles th:not(.corner),
 .sheet-table .row-handle {
-  background: rgb(var(--accent-rgb) / 0.08);
-  border-radius: 4px;
+  position: relative;
+  background: transparent;
+}
+
+.sheet-table .sheet-grip {
+  position: absolute;
+  background: var(--green);
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease), width var(--mid) var(--ease), height var(--mid) var(--ease), background-color var(--mid) var(--ease);
+}
+
+.sheet-table .row-handle .sheet-grip {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+}
+
+.sheet-table .col-handle .sheet-grip {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+}
+
+.sheet-table :is(.row-handle, .col-handle):hover .sheet-grip {
+  opacity: 0.35;
+}
+
+.sheet-table :is(.row-handle, .col-handle).on .sheet-grip {
+  opacity: 1;
+}
+
+.sheet-table .row-handle.lit .sheet-grip {
+  width: 100%;
+  opacity: 1;
+}
+
+.sheet-table .col-handle.lit .sheet-grip {
+  height: 100%;
+  opacity: 1;
+}
+
+.sheet-table .shaded .sheet-grip {
+  background: var(--shade);
+  opacity: 1;
+}
+
+.sheet-table .col-handle.shaded.on .sheet-grip {
+  height: 5px;
+}
+
+.sheet-table .row-handle.shaded.on .sheet-grip {
+  width: 5px;
+}
+
+.sheet-table .corner:hover {
+  background: rgb(var(--accent-rgb) / 0.12);
+}
+
+.fb > .sheet {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.fb > .sheet.below {
+  border-radius: 0;
+  border-top: 1px solid var(--grid-line, rgb(20 20 20 / 0.14));
+  box-shadow: none;
+}
+
+.sheet-table td.filled {
+  background: var(--cell-fill);
+}
+
+.sheet-table td.filled.picked {
+  background: linear-gradient(rgb(var(--accent-rgb) / 0.2), rgb(var(--accent-rgb) / 0.2)), var(--cell-fill);
+}
+
+.sheet-table td.ink-light,
+.sheet.head-dark .sheet-table tr.head td:not(.filled) {
+  color: #ffffff;
+}
+
+.sheet.head-fill .sheet-table tr.head td:not(.filled) {
+  background: var(--sheet-head);
+}
+
+.sheet.banded .sheet-table tr.band td:not(.filled, .picked) {
+  background: var(--sheet-band);
+}
+
+.sheet .sheet-bar > * {
+  flex: none;
+}
+
+.sheet.below .sheet-bar {
+  max-width: calc(100% + 12px);
+}
+
+.sheet .sheet-bar .folded {
+  display: none !important;
+}
+
+.sheet .sheet-bar .pill.small {
+  white-space: nowrap;
+}
+
+.sheet-what {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sheet-del {
+  color: var(--danger);
+}
+
+.list-row:disabled .sheet-del {
+  color: inherit;
 }
 
 .page.sheeting .tool,
@@ -2892,7 +3025,7 @@ div.sheet {
   z-index: 6;
   padding: 8px 10px 10px 22px;
   box-shadow: 0 0 0 1px rgb(var(--accent-rgb) / 0.35), 0 18px 40px -20px rgb(0 0 0 / 0.45);
-  animation: sheet-drop 220ms cubic-bezier(0.2, 0.9, 0.3, 1.1) backwards;
+  animation: sheet-drop 220ms var(--ease-deal) backwards;
 }
 
 .sheet.below .sheet-bar {
@@ -2910,10 +3043,8 @@ div.sheet {
 
 .sheet .sheet-name {
   padding: 0 8px;
-  font-family: var(--f-hand);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--green);
+  font: 600 13px/1 var(--f-ui);
+  color: inherit;
   white-space: nowrap;
 }
 

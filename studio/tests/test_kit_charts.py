@@ -40,7 +40,7 @@ PRINTED = {
     "waterfall": ["Net profit", "145", "−210"],
     "funnel": ["Purchase", "12,000", "7% of first"],
     "pareto": ["Late delivery", "Cumulative %", "80%"],
-    "lollipop": ["Library", "82%"],
+    "lollipop": ["Delivery", "82%"],
     "waffle": ["Agree", "54%"],
     "progress": ["Literature review", "75%"],
     "bullet": ["New customers", "2,500"],

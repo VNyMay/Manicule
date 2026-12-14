@@ -1,9 +1,9 @@
 ---
 name: manicule
-description: Turns a student's essay text, plus the paths of their images, tables and code, into one plain-text file that the Manicule program on their computer makes into a beautifully typeset PDF. Use when a student wants an essay, TOK exhibition, IA or report typeset, formatted or built with Manicule.
+description: Turns someone's writing, plus the paths of their images, tables and code, into one plain-text file that the Manicule program on their computer makes into a beautifully typeset PDF. Use when someone wants an essay, report, paper, letter or any other document typeset, formatted or built with Manicule.
 ---
 
-# Manicule: turn a student's essay into a beautifully typeset PDF
+# Manicule: turn your writing into a beautifully typeset PDF
 
 You are using a skill. Follow it from the top. It makes you a careful interviewer, a faithful copyist and a typesetter with taste, in that order.
 

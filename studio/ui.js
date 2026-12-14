@@ -20,7 +20,54 @@ const SIZES = [
 const UI = {
   theme: localStorage.getItem('studio.theme') || 'periwinkle',
   size: Number(localStorage.getItem('studio.size')) || 1.12,
+  kb: 0,
+  touch: false,
 };
+
+const KEYS_APPLE = /mac|iphone|ipad|ipod/i.test((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '');
+const KEYS_MAC = { Alt: '⌥', Shift: '⇧', Ctrl: '⌘' };
+const KEYS_SIGNS = { Enter: '↩', Up: '↑', Down: '↓', Left: '←', Right: '→' };
+
+function keyLabel(text) {
+  if (!KEYS_APPLE || !text) return text;
+  return String(text).replace(/(?:(?:Ctrl|Alt|Shift)\+)+([A-Za-z0-9]+|[^\s/A-Za-z0-9])?/g, (chord, key = '') => {
+    const mods = chord.split('+').slice(0, -1);
+    const marks = Object.keys(KEYS_MAC).filter((mod) => mods.includes(mod)).map((mod) => KEYS_MAC[mod]).join('');
+    return key === 'click' ? `${marks}-click` : `${marks}${KEYS_SIGNS[key] || key}`;
+  });
+}
+
+function pasteHint() {
+  return matchMedia('(pointer: coarse)').matches ? 'Touch and hold to paste' : keyLabel('Press Ctrl+V to paste');
+}
+
+function viewHigh() {
+  return UI.kb ? document.documentElement.clientHeight - UI.kb : window.innerHeight;
+}
+
+function viewKeyboard() {
+  const view = window.visualViewport;
+  if (!view) return;
+  const root = document.documentElement;
+  const fit = () => {
+    const cover = Math.abs(view.scale - 1) < 0.01 ? Math.round(root.clientHeight - view.height - view.offsetTop) : 0;
+    const kb = cover > 40 ? cover : 0;
+    if (kb === UI.kb) return;
+    UI.kb = kb;
+    if (kb) root.style.setProperty('--kb', `${kb}px`);
+    else root.style.removeProperty('--kb');
+    root.classList.toggle('kb-up', kb > 0);
+    if (typeof insertPlace === 'function') insertPlace();
+    if (!kb || typeof FLOW === 'undefined' || !FLOW.editor || !FLOW.editor.isFocused) return;
+    requestAnimationFrame(() => FLOW.editor && FLOW.editor.commands.scrollIntoView());
+  };
+  view.addEventListener('resize', fit);
+  view.addEventListener('scroll', fit);
+}
+
+viewKeyboard();
+
+window.addEventListener('pointerdown', (event) => (UI.touch = event.pointerType === 'touch'), true);
 
 if (!localStorage.getItem('studio.periwinkled')) {
   if (UI.theme === 'light') UI.theme = 'periwinkle';
@@ -55,12 +102,29 @@ function leaveTime(node) {
   return Math.max(90, Math.min(420, longest || 130));
 }
 
+function focusKeep(node) {
+  const back = document.activeElement;
+  node.focusBack = back && back !== document.body && !node.contains(back) ? back : null;
+}
+
+function focusReturn(node) {
+  const back = node && node.focusBack;
+  if (!back) return;
+  node.focusBack = null;
+  const here = document.activeElement;
+  if (here && here !== document.body && !node.contains(here)) return;
+  if (!back.isConnected || back.closest('[inert], [hidden]')) return;
+  if (typeof FLOW !== 'undefined' && FLOW.editor && back === FLOW.editor.view.dom) FLOW.editor.commands.focus(null, { scrollIntoView: false });
+  else back.focus({ preventScroll: true });
+}
+
 function conceal(node, remove = false) {
   if (!node) return;
   if (node.hidden || node.classList.contains('leaving')) {
     if (remove && !node.classList.contains('leaving')) node.remove();
     return;
   }
+  if (node.focusBack) focusReturn(node);
   if (!node.isConnected || !node.getClientRects().length) {
     if (remove) node.remove();
     else node.hidden = true;
@@ -129,7 +193,7 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
   const tops = seen.map((row) => Math.round(row.getBoundingClientRect().top));
   const lines = [...new Set(tops)].sort((a, b) => (side === 'up' ? b - a : a - b));
   const count = Math.min(8, lines.length);
-  node.style.setProperty('--mstep', `${Math.round(Math.min(16, 84 / Math.max(1, count - 1)) * 10) / 10}ms`);
+  node.style.setProperty('--mstep', `${Math.round(Math.min(12, 60 / Math.max(1, count - 1)) * 10) / 10}ms`);
   const rows = seen.map((row, index) => {
     row.style.setProperty('--mi', String(Math.min(count - 1, lines.indexOf(tops[index]))));
     row.classList.add('mrow');
@@ -142,8 +206,19 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
 
 const MOTION_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
+const TILT = { sheet: [5, 4], desk: [3, 2], card: [1.6, 1.2], other: [4, 3] };
+
 function motionCalm() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function motionSettle(runs, done) {
+  const live = runs().filter((run) => run instanceof CSSAnimation && run.playState === 'running' && run.effect && run.effect.getComputedTiming().iterations !== Infinity);
+  if (!live.length) {
+    done();
+    return;
+  }
+  Promise.allSettled(live.map((run) => run.finished)).then(() => motionSettle(runs, done));
 }
 
 const FRAME_MS = 1000 / 60;
@@ -183,6 +258,7 @@ function springStep(at, goal, k, z, dt) {
 function countText(node, from, to, format = (value) => Math.round(value).toLocaleString()) {
   if (!node) return;
   cancelAnimationFrame(node.countFrame);
+  node.style.minWidth = '';
   if (!Number.isFinite(from) || !Number.isFinite(to) || from === to || motionCalm()) return;
   const final = format(to);
   const text = node.textContent;
@@ -192,13 +268,16 @@ function countText(node, from, to, format = (value) => Math.round(value).toLocal
   const tail = text.slice(at + final.length);
   const began = performance.now();
   const span = Math.min(720, 280 + Math.abs(to - from) * 1.5);
+  const end = node.offsetWidth;
   const step = (now) => {
-    const t = Math.min(1, (now - began) / span);
+    const t = Math.max(0, Math.min(1, (now - began) / span));
     const eased = 1 - Math.pow(1 - t, 3);
     node.textContent = head + format(from + (to - from) * eased) + tail;
     if (t < 1) node.countFrame = requestAnimationFrame(step);
+    else node.style.minWidth = '';
   };
   node.textContent = head + format(from) + tail;
+  if (end > node.offsetWidth) node.style.minWidth = `${end}px`;
   node.countFrame = requestAnimationFrame(step);
 }
 
@@ -253,6 +332,14 @@ function glidePulse(target) {
   target.pulseTimer = setTimeout(() => target.classList.remove('glide-pulse'), 1000);
 }
 
+function scrollZoom(scroller) {
+  return scroller.getBoundingClientRect().height / Math.max(1, scroller.offsetHeight) || 1;
+}
+
+function scrollAt(scroller, y) {
+  return scroller.scrollTop + (y - scroller.getBoundingClientRect().top) / scrollZoom(scroller);
+}
+
 function glideScroll(scroller, top, target = null) {
   if (!scroller) return;
   cancelAnimationFrame(scroller.glideFrame);
@@ -274,7 +361,7 @@ function glideScroll(scroller, top, target = null) {
   scroller.addEventListener('wheel', stop, { once: true, passive: true });
   scroller.addEventListener('pointerdown', stop, { once: true });
   const step = (now) => {
-    const t = Math.min(1, (now - began) / span);
+    const t = Math.max(0, Math.min(1, (now - began) / span));
     const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     scroller.scrollTop = from + (goal - from) * eased;
     if (t < 1) scroller.glideFrame = requestAnimationFrame(step);
@@ -537,7 +624,7 @@ function showMenu(button, choices, current, onPick, up) {
         role: radio ? 'menuitemradio' : 'menuitem',
         'aria-checked': radio ? String(item.value === current) : null,
         disabled: item.disabled ? 'disabled' : null,
-        html: `<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${item.hint}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`,
+        html: `<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${keyLabel(item.hint)}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`,
         onclick: () => {
           if (item.disabled) return;
           closeMenu();
@@ -582,13 +669,15 @@ function showMenu(button, choices, current, onPick, up) {
   const height = node.getBoundingClientRect().height;
   const room = window.innerHeight - rect.bottom;
   const above = up || (room < height + 16 && rect.top > room);
+  const space = (above ? rect.top : room) - 16;
+  if (height > space) node.style.maxHeight = `${Math.max(96, space) / k}px`;
   const menuWidth = node.getBoundingClientRect().width;
   const leftEdge = rect.left + menuWidth > window.innerWidth - 16 ? rect.right - menuWidth : rect.left;
   node.style.left = `${Math.max(12, Math.min(leftEdge, window.innerWidth - menuWidth - 16)) / k}px`;
-  node.style.top = `${(above ? Math.max(8, rect.top - height - 8) : rect.bottom + 8) / k}px`;
+  node.style.top = `${(above ? Math.max(8, rect.top - node.getBoundingClientRect().height - 8) : rect.bottom + 8) / k}px`;
   button.classList.add('open');
   popState(button, true);
-  if (buttons[active]) buttons[active].classList.add('active');
+  if (buttons[active] && (radio || search || document.documentElement.classList.contains('kbd'))) buttons[active].classList.add('active');
   menuGrow(node, button);
   const move = (event) => {
     if (!openMenu || openMenu.node !== node) return;
@@ -600,7 +689,9 @@ function showMenu(button, choices, current, onPick, up) {
     if (!visible.length) return;
     const at = visible.indexOf(active);
     const last = visible.length - 1;
-    if (event.key === 'ArrowDown') highlight(visible[at < 0 || at === last ? 0 : at + 1]);
+    const lit = at >= 0 && buttons[active].classList.contains('active');
+    if (!lit && (event.key === 'ArrowDown' || event.key === 'Enter' || (event.key === ' ' && event.target !== search))) highlight(visible[at < 0 ? 0 : at]);
+    else if (event.key === 'ArrowDown') highlight(visible[at < 0 || at === last ? 0 : at + 1]);
     else if (event.key === 'ArrowUp') highlight(visible[at <= 0 ? last : at - 1]);
     else if (event.key === 'Home') highlight(visible[0]);
     else if (event.key === 'End') highlight(visible[last]);
@@ -729,7 +820,7 @@ function tweenSize(target) {
   const span = 320;
   cancelAnimationFrame(tweenSize.frame);
   const step = (now) => {
-    const t = Math.min(1, (now - begin) / span);
+    const t = Math.max(0, Math.min(1, (now - begin) / span));
     const eased = 1 - (1 - t) ** 4;
     root.style.setProperty('--ui', String(from + (target - from) * eased));
     if (t < 1) tweenSize.frame = requestAnimationFrame(step);
@@ -749,6 +840,7 @@ function tweenSize(target) {
 function openColours(from) {
   const box = document.getElementById('appearance');
   if (!box) return;
+  if (shut(box) && box.render) box.render();
   toggleShown(box);
   if (!shut(box)) menuGrow(box, from, '.theme, .panel-body > :not(.themes)');
 }
@@ -757,7 +849,7 @@ function buildAppearance() {
   const box = h('div', { id: 'appearance', hidden: true });
   const render = () => {
     box.replaceChildren(
-      h('div', { class: 'panel-head' }, h('span', { text: 'Appearance' }), h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(box) })),
+      h('div', { class: 'panel-head' }, h('span', { text: 'App colours' }), h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(box) })),
       h(
         'div',
         { class: 'panel-body' },
@@ -792,6 +884,7 @@ function buildAppearance() {
     );
   };
   render();
+  box.render = render;
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-label', 'App colours');
   document.body.append(box);

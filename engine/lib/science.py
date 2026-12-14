@@ -31,7 +31,7 @@ if (failure) throw new Error(failure.message || String(failure));
 
 
 def render_in_browser(sources, library, script, kind):
-    payload = json.dumps(sources).replace("<", "\u003c")
+    payload = json.dumps(sources).replace("</", "<\\/")
     with tempfile.TemporaryDirectory() as work:
         page = Path(work) / "render.html"
         page.write_text(

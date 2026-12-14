@@ -240,7 +240,11 @@ def unpack(eb_path, dest_parent):
     source = Path(eb_path)
     parent = Path(dest_parent)
     stem = clean_stem(source.stem)
-    with zipfile.ZipFile(source) as bundle:
+    try:
+        bundle = zipfile.ZipFile(source)
+    except zipfile.BadZipFile:
+        raise ValueError(NOT_OURS) from None
+    with bundle:
         infos = bundle.infolist()
         if any(not safe(info.filename) for info in infos):
             raise ValueError("This file is not safe to open")

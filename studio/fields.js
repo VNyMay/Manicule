@@ -7,7 +7,7 @@ const FIELDS = {
 const FIELDS_PICK = 'input[type=number], input[type=date], input[type=range], input[type=checkbox], input[type=search], input[type=file], select, textarea';
 const FIELDS_SKIP = '[data-native], .ProseMirror, [contenteditable="true"]';
 const FIELDS_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const FIELDS_SPRING = 'cubic-bezier(0.34, 1.3, 0.64, 1)';
+const FIELDS_SPRING = 'cubic-bezier(0.34, 1.2, 0.64, 1)';
 const FIELDS_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FIELDS_WEEK_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const FIELDS_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -867,6 +867,8 @@ function fieldsCheck(input) {
   mark.innerHTML = FIELDS_TICK;
   input.addEventListener('change', (event) => {
     if (!event.isTrusted || fieldsCalm()) return;
+    const from = parseFloat(getComputedStyle(mark).scale);
+    mark.style.setProperty('--pop-from', Number.isFinite(from) ? from.toFixed(3) : '1');
     mark.classList.remove('pop');
     void mark.offsetWidth;
     mark.classList.add('pop');

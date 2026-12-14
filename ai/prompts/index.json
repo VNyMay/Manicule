@@ -1,0 +1,57 @@
+[
+ {
+  "id": "general",
+  "name": "Anything",
+  "words": 1428
+ },
+ {
+  "id": "essay",
+  "name": "Essay",
+  "words": 4171
+ },
+ {
+  "id": "report",
+  "name": "Report",
+  "words": 4200
+ },
+ {
+  "id": "research",
+  "name": "Research paper",
+  "words": 4031
+ },
+ {
+  "id": "science",
+  "name": "Lab report",
+  "words": 4168
+ },
+ {
+  "id": "maths",
+  "name": "Maths",
+  "words": 4241
+ },
+ {
+  "id": "code",
+  "name": "Code project",
+  "words": 3326
+ },
+ {
+  "id": "letter",
+  "name": "Letter or CV",
+  "words": 2855
+ },
+ {
+  "id": "worksheet",
+  "name": "Worksheet or quiz",
+  "words": 3623
+ },
+ {
+  "id": "plan",
+  "name": "Plan or proposal",
+  "words": 4189
+ },
+ {
+  "id": "everything",
+  "name": "Full guide",
+  "words": 31927
+ }
+]

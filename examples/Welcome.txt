@@ -4,6 +4,7 @@ author: Your name
 session: May 2027
 cover-style: banner
 cover-color: #027554
+section-breaks: no
 ---
 
 # Writing
@@ -21,13 +22,15 @@ Press **Insert** in the Studio to add a table, a chart, a map, an image and more
 :::table
 caption: A small table.
 ---
-Item | Price | Stock
-Pens | 1.20 | 40
-Notebooks | 3.50 | 12
+| Item | Price | Stock |
+|---|---|---|
+| Pens | 1.20 | 40 |
+| Notebooks | 3.50 | 12 |
 :::
 
 :::map
 focus: Egypt
+width: 60%
 caption: A map of Egypt.
 :::
 

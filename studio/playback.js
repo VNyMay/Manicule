@@ -802,13 +802,14 @@ function pbLayout() {
 function pbRow(moment, index) {
   const step = PB.steps[moment.index];
   const said = moment.text.replace(/\s+/g, ' ').trim();
+  const plain = histFriendly(moment.text.replace(/^\s*:::.*$/gm, '')).replace(/\s+/g, ' ').trim() || said;
   const size = said ? proofCount(moment.how === 'b' ? pbWords(step.end) : histWordsOf(`---\n${moment.text}`) || 0, 'word') : `${proofCount(moment.gone, 'character')} removed`;
   const days = new Set(PB.axis.parts.map((part) => new Date(part.start).toDateString())).size > 1;
   return h(
     'button',
     { type: 'button', class: `list-row pb-moment pb-${moment.how} next`, 'data-step': moment.index, style: `--i:${Math.min(index, 12)}`, onclick: () => pbSeek(step.end, 520, moment.index) },
     h('span', { class: 'pb-row' }, h('b', { text: PB_NAMES[moment.how] }), h('small', { text: days ? `${proofDay(step.t)}, ${proofTime(step.t)}` : proofTime(step.t) })),
-    said ? h('span', { class: 'pb-quote', text: said.slice(0, 240) }) : null,
+    said ? h('span', { class: 'pb-quote', text: plain.slice(0, 240) }) : null,
     h('em', { text: size }),
   );
 }
@@ -882,7 +883,7 @@ function pbSwap(show) {
     if (show) {
       node.style.cssText = '';
       node.inert = false;
-      if (!calm) node.animate([{ opacity: 0, translate: '0 12px' }, { opacity: 1, translate: '0 0' }], { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      if (!calm) node.animate([{ opacity: 0, translate: '0 12px' }, { opacity: 1, translate: '0 0' }], { duration: 360, delay: 120, fill: 'backwards', easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       return;
     }
     const box = node.getBoundingClientRect();
@@ -892,7 +893,7 @@ function pbSwap(show) {
       return;
     }
     pbPin(node, box, base, zoom);
-    node.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.985 }], { duration: 190, easing: 'cubic-bezier(0.4, 0, 1, 1)' }).onfinish = () => {
+    node.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.985 }], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)' }).onfinish = () => {
       if (node.inert) node.style.display = 'none';
     };
   });
@@ -972,7 +973,7 @@ function pbClose() {
     const box = node.getBoundingClientRect();
     const base = node.parentElement.getBoundingClientRect();
     pbPin(node, box, base, pbZoom(node.parentElement, base));
-    node.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.985 }], { duration: 190, easing: 'cubic-bezier(0.4, 0, 1, 1)' }).onfinish = () => node.remove();
+    node.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.985 }], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)' }).onfinish = () => node.remove();
   });
 }
 

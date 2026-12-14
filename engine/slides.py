@@ -428,7 +428,7 @@ def compile_essay(essay):
     compiler, head, body, title, report = compile_text(essay)
     if report.errors:
         count = len(report.errors)
-        raise ValueError(f"Fix {'this problem' if count == 1 else f'these {count} problems'} first.")
+        raise ValueError(f"Fix {'this problem' if count == 1 else f'these {count} problems'} first: {report.errors[0].split(': ', 1)[-1]}")
     for job in compiler.jobs:
         if job["kind"] == "chart":
             job["spec"]["width"] = CHART_WIDTH

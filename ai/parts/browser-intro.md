@@ -1,4 +1,4 @@
-# Manicule: turn a student's essay into a beautifully typeset PDF
+# Manicule: turn your writing into a beautifully typeset PDF
 
 You are using a skill. Follow it from the top. It makes you a careful interviewer, a faithful copyist and a typesetter with taste, in that order.
 

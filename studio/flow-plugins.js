@@ -4,7 +4,11 @@ const FLOW_NUM_KEY = new TT.PluginKey('flowNum');
 function flowFindMatches(doc, term, caseSensitive) {
   const out = [];
   if (!term) return out;
-  const needle = caseSensitive ? term : term.toLowerCase();
+  const fold = (value) => (caseSensitive ? value : [...value].map((ch) => {
+    const low = ch.toLowerCase();
+    return low.length === ch.length ? low : ch;
+  }).join(''));
+  const needle = fold(term);
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
     let text = '';
@@ -18,7 +22,7 @@ function flowFindMatches(doc, term, caseSensitive) {
         text += '￼';
       }
     });
-    const hay = caseSensitive ? text : text.toLowerCase();
+    const hay = fold(text);
     let index = hay.indexOf(needle);
     while (index >= 0) {
       out.push({ from: at[index], to: at[index + needle.length - 1] + 1 });
@@ -311,7 +315,8 @@ function flowHeadingWordDecos(doc) {
     const has = (flag) => new RegExp(`(^|[\\s{])${flag}(?=[\\s}])`).test(tail);
     const show = has('showwords') || (!item.out && !has('hidewords') && (all || (sections && item.level === 1)));
     if (!show) return;
-    const text = ` - ${Number(item.words).toLocaleString('en')} ${item.words === 1 ? 'word' : 'words'}`;
+    const count = Number(item.words) || 0;
+    const text = ` - ${count.toLocaleString('en')} ${count === 1 ? 'word' : 'words'}`;
     out.push(TT.Decoration.widget(item.offset + node.nodeSize - 1, () => {
       const span = document.createElement('span');
       span.className = 'hwords';
@@ -337,9 +342,11 @@ function flowExtensions() {
       codeBlock: false,
       horizontalRule: false,
       link: false,
+      listItem: false,
       trailingNode: false,
       dropcursor: { color: 'var(--flow-accent, #1f7a3d)', width: 3 },
     }),
+    FlowListItem(),
     FlowParagraph(),
     FlowHeading(),
     FlowQuote(),
@@ -419,10 +426,11 @@ function flowMount() {
         setTimeout(() => flowLinkMenu(link), 0);
         return false;
       },
-      handlePaste: (view, event) => flowPasteFiles(event) || flowPastePlain(view, event),
+      handlePaste: (view, event, slice) => flowPasteFiles(event) || flowPastePlain(view, event) || flowPasteIntoList(view, slice),
       transformPasted: (slice, view) => (view && view.dragging ? slice : flowPastedIds(slice)),
-      transformPastedHTML: (html) => flowWordLists(html)
-        .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (whole, attrs, inner) => `<a${attrs}>${inner.replace(/text-decoration(-line)?\s*:\s*underline\s*;?/gi, '').replace(/<\/?u>/gi, '')}</a>`)
+      transformPastedHTML: (html) => flowPasteCode(flowPasteTables(flowWordLists(html)))
+        .replace(/<(\/?)h[4-6]\b/gi, '<$1h3')
+        .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (whole, attrs, inner) => `<a${attrs.replace(/text-decoration(-line)?\s*:\s*underline[^;"']*;?/gi, '')}>${inner.replace(/text-decoration(-line)?\s*:\s*underline[^;"']*;?/gi, '').replace(/<\/?u>/gi, '')}</a>`)
         .replace(/color\s*:\s*(#1155cc|rgb\(17,\s*85,\s*204\)|#0563c1)\s*;?/gi, ''),
       handleDrop: (view, event) => flowDropFiles(view, event),
     },

@@ -118,7 +118,7 @@ def snapshot(folder, source, keep=FOREVER, force=False, seal=False, note=None):
     files = snapshots(folder)
     now = time.time()
     last = files[-1] if files else None
-    if last is not None and last.read_text(encoding="utf-8") == source:
+    if last is not None and last.read_text(encoding="utf-8", errors="replace") == source:
         if seal and last.name not in data["sealed"]:
             data["sealed"].append(last.name)
             store(folder, data)
@@ -182,9 +182,9 @@ def listing(folder):
         key = f"w3:{stat.st_mtime_ns}:{stat.st_size}:{previous[0] if previous else ''}:{previous[1] if previous else ''}"
         cached = data["stats"].get(file.name)
         if not isinstance(cached, dict) or cached.get("key") != key:
-            text = texts.get(file.name) or file.read_text(encoding="utf-8")
+            text = texts.get(file.name) or file.read_text(encoding="utf-8", errors="replace")
             if previous:
-                old = texts.get(previous[0]) or (folder / previous[0]).read_text(encoding="utf-8")
+                old = texts.get(previous[0]) or (folder / previous[0]).read_text(encoding="utf-8", errors="replace")
                 added, removed = changes(old, text)
             else:
                 added, removed = 0, 0
@@ -217,7 +217,7 @@ def read(folder, name):
     file = Path(folder) / Path(name).name
     if file.suffix != ".txt" or not file.is_file():
         raise FileNotFoundError("This version is no longer kept")
-    return file.read_text(encoding="utf-8")
+    return file.read_text(encoding="utf-8", errors="replace")
 
 
 def rename(folder, name, label):

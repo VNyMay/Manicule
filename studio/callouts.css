@@ -218,6 +218,9 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 0.22em;
   caret-color: var(--tone, currentColor);
+  transition:
+    background-color var(--fast) ease,
+    text-decoration-color var(--fast) ease;
 }
 
 .fcall-title:empty::before {

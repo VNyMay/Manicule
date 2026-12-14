@@ -117,6 +117,20 @@ def deck(folder, theme="midnight", density="balanced", name=ESSAY):
     return slides.build_slides(folder / name, folder / "out" / f"deck-{theme}-{density}.pdf", theme, density)
 
 
+def photo_seams(pdf):
+    seams = []
+    with pymupdf.open(pdf) as doc:
+        for number, page in enumerate(doc, 1):
+            width, height = page.rect.width, page.rect.height
+            boxes = [pymupdf.Rect(info["bbox"]) for info in page.get_image_info()]
+            edges = {round(box.x0, 1) for box in boxes if abs(box.x1 - width) < 1 and box.y0 < 1 and abs(box.y1 - height) < 1 and width / 3 < box.x0 < width - 1}
+            for edge in sorted(edges):
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2), clip=pymupdf.Rect(edge - 4, height - 160, edge + 4, height))
+                rows = [(pix.pixel(0, y), pix.pixel(pix.width - 1, y)) for y in range(pix.height)]
+                seams.append((number, max(abs(a - b) for left, right in rows for a, b in zip(left, right))))
+    return seams
+
+
 def check_deck(done, failures, label, slides_expected=None):
     sizes, texts = page_sizes(done["path"])
     if slides_expected is not None and done["slides"] != slides_expected:
@@ -138,6 +152,14 @@ def check_deck(done, failures, label, slides_expected=None):
                 failures.append(f"{label}: the label '{word}' appears on a slide")
     with pymupdf.open(done["path"]) as doc:
         outline = [entry[1] for entry in doc.get_toc()]
+        for number, page in enumerate(doc, 1):
+            lines = [line.strip() for line in page.get_text().splitlines() if line.strip()]
+            doubled = [line for before, line in zip(lines, lines[1:]) if line == before]
+            if doubled or lines.count(f"{number} / {len(doc)}") > 1:
+                failures.append(f"{label}: slide {number} prints text twice: {doubled or lines[-2:]}")
+    for number, step in photo_seams(done["path"]):
+        if step > 6:
+            failures.append(f"{label}: slide {number} shows a seam where the photo fades into the slide (step {step})")
     for word in ("Thesis", "Research question"):
         if word in outline:
             failures.append(f"{label}: the bookmark '{word}' names a slide by its role")
@@ -152,6 +174,8 @@ def main():
 
         done = deck(folder)
         texts = check_deck(done, failures, "demo", 10)
+        if not photo_seams(done["path"]):
+            failures.append("demo: the photo slide no longer fades into the slide")
         notes = done["notes"].read_text(encoding="utf-8")
         if notes.count("\nSlide ") + notes.startswith("Slide ") != done["slides"]:
             failures.append("demo: speaker notes do not have one block per slide")

@@ -540,6 +540,7 @@ html:not(.flow-mode) .note-count-sep {
   width: 24px;
   height: 24px;
   color: var(--muted);
+  transition: color var(--fast) ease;
 }
 
 .note-row.done:hover .note-row-back {

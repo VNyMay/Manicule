@@ -1,11 +1,11 @@
 const CV_PRESETS = {
   classic: (ink) => [
-    cvTextBox('{subject}', { x: '10', y: '12', w: '80', size: '13', bold: '1', upper: '1', spacing: '1.2' }),
-    cvTextBox('{title}', { x: '12', y: '40', w: '76', size: '22', bold: '1' }),
-    { kind: 'line', p: { x: '30', y: '55', w: '40', bw: '1', border: '#141414' }, text: '' },
-    ...(typeof whoIB === 'function' && whoIB() ? [cvTextBox('Research question', { x: '20', y: '57.5', w: '60', size: '9.5', bold: '1', upper: '1', spacing: '1.6', color: '#5d5d58' })] : []),
-    cvTextBox('{question}', { x: '12', y: '61', w: '76', size: '14', italic: '1' }),
-    cvTextBox('Word count: {words}', { x: '20', y: '88', w: '60', size: '12' }),
+    cvTextBox('{subject}', { x: '10', y: '8.4', w: '80', size: '12', bold: '1', upper: '1', spacing: '1.2' }),
+    cvTextBox('{title}', { x: '12', y: '36.5', w: '76', size: '22', bold: '1', line: '1.26' }),
+    { kind: 'line', p: { x: '36', y: '46', w: '28', bw: '0.8', border: '#141414' }, text: '' },
+    ...(typeof whoIB === 'function' && whoIB() ? [cvTextBox('Research question', { x: '20', y: '48', w: '60', size: '9', bold: '1', upper: '1', spacing: '1.6', color: '#5d5d58' })] : []),
+    cvTextBox('{question}', { x: '12', y: typeof whoIB === 'function' && whoIB() ? '51' : '48.5', w: '76', size: '13', italic: '1', line: '1.6' }),
+    cvTextBox('{author}\nWord count: {words}', { x: '20', y: '85', w: '60', size: '11', line: '1.6' }),
   ],
   formal: (ink) => [
     cvTextBox('{subject}', { x: '10', y: '14', w: '80', size: '12', bold: '1', upper: '1', spacing: '1.5' }),
@@ -71,16 +71,58 @@ function cvKeepContent(boxes) {
   const lines = [...head.matchAll(/^cover-line\s*:\s*(.+)$/gim)].map((match) => match[1].trim()).filter(Boolean);
   const labels = { candidate: 'Candidate number: {candidate}', supervisor: 'Supervisor: {supervisor}' };
   const fields = ['author', 'candidate', 'school', 'supervisor', 'session', 'course', 'date'].filter((key) => headerValue(key)).map((key) => labels[key] || `{${key}}`);
-  const extra = lines.filter((line) => !(headerValue('session') && /^session\s*:/i.test(line)));
-  const bottom = texts.find((box) => box.text.includes('{author}'));
+  const session = headerValue('session');
+  const term = (session || '').replace(/\s*session$/i, '').toLowerCase();
+  const extra = lines.filter((line) => !(session && (/^session\s*:/i.test(line) || (/\bsession$/i.test(line) && line.toLowerCase().includes(term)))) && !(headerValue('candidate') && /^candidate\b/i.test(line)) && !(headerValue('supervisor') && /^supervisor\b/i.test(line)));
+  let bottom = texts.find((box) => box.text.includes('{author}'));
   if (bottom) {
     const join = bottom.text.includes('    ') && !bottom.text.includes('\n') ? '    ' : '\n';
     const parts = [...fields, ...extra, ...(bottom.text.includes('{words}') ? ['Word count: {words}'] : [])];
     if (parts.length) bottom.text = parts.join(join);
   } else if (fields.length || extra.length) {
-    boxes.push(cvTextBox([...fields, ...extra].join('\n'), { x: '20', y: '74', w: '60', size: '12', line: '1.6' }));
+    bottom = cvTextBox([...fields, ...extra].join('\n'), { x: '20', y: '74', w: '60', size: '12', line: '1.6' });
+    boxes.push(bottom);
   }
+  cvClearTitle(boxes, bottom);
+  cvFitFoot(boxes, bottom);
   return boxes;
+}
+
+function cvPrintHeight(box) {
+  const { host, el, k, page } = cvProbe(box);
+  const height = el.getBoundingClientRect().height;
+  host.remove();
+  return (height / k / page.h) * 100;
+}
+
+function cvClearTitle(boxes, foot) {
+  const main = boxes.find((box) => box.kind === 'text' && box.text.trim() === '{title}');
+  if (!main || main === foot || (main.p.h !== undefined && main.p.h !== '')) return;
+  const top = cvNum(main, 'y', 0);
+  const floor = foot ? cvNum(foot, 'y', 100) : 100;
+  const below = boxes.filter((box) => box !== main && box !== foot && cvNum(box, 'y', 0) > top && cvNum(box, 'y', 0) < floor);
+  if (!below.length) return;
+  const reach = top + cvPrintHeight(main) + (24 / cvPage().h) * 100;
+  const shift = reach - Math.min(...below.map((box) => cvNum(box, 'y', 0)));
+  if (shift <= 0) return;
+  below.forEach((box) => {
+    box.p.y = String(Math.round((cvNum(box, 'y', 0) + shift) * 100) / 100);
+  });
+}
+
+function cvFitFoot(boxes, foot) {
+  if (!foot || (foot.p.h !== undefined && foot.p.h !== '')) return;
+  const page = cvPage();
+  const y = cvNum(foot, 'y', 0);
+  const after = boxes.filter((box) => box !== foot && box.kind === 'text' && cvNum(box, 'y', 0) > y + 0.01).map((box) => cvNum(box, 'y', 0) - 1.5);
+  const floor = Math.min(100 - ((25 * 72) / 25.4 / page.h) * 100, ...after);
+  const lift = y + cvPrintHeight(foot) - floor;
+  if (lift <= 0) return;
+  boxes
+    .filter((box) => box === foot || (box.kind !== 'image' && box.kind !== 'rect' && cvNum(box, 'y', 0) >= y - 4 && cvNum(box, 'y', 0) <= y + 0.01))
+    .forEach((box) => {
+      box.p.y = String(Math.floor((cvNum(box, 'y', 0) - lift) * 100) / 100);
+    });
 }
 
 function cvInk() {
@@ -124,6 +166,7 @@ function cvStart(target, pageIndex) {
 
 function cvEnterPage(style) {
   if (!S.pages.length) return;
+  const again = CV.mode === 'page';
   if (typeof FLOW !== 'undefined' && FLOW.on) {
     FLOW.backToWrite = true;
     flowShow(false);
@@ -151,14 +194,32 @@ function cvEnterPage(style) {
   S.sel = null;
   S.settingsOpen = true;
   S.coverOpen = false;
+  cvFitPage(again);
   $('#scroll').scrollTo({ top: 0, behavior: 'smooth' });
   cvDrawPage();
   cvTools();
 }
 
+function cvFitPage(again) {
+  if (!again) CV.zoomWas = null;
+  if (typeof pageScale !== 'function' || !S.pages.length || S.scale <= pageScale() + 0.001) return;
+  if (CV.zoomWas === null || CV.zoomWas === undefined) CV.zoomWas = S.zoom;
+  setZoom('page');
+}
+
 function cvExitPage() {
   if (CV.mode !== 'page') return;
   if (S.edit && S.edit.cover) closeEditor();
+  if (CV.zoomWas !== null && CV.zoomWas !== undefined && S.zoom === 'page') {
+    if (typeof FLOW !== 'undefined' && FLOW.backToWrite) {
+      S.zoom = CV.zoomWas;
+      layout();
+      queueMicrotask(() => {
+        if (FLOW.on) layout();
+      });
+    } else setZoom(CV.zoomWas);
+  }
+  CV.zoomWas = null;
   CV.mode = null;
   CV.root = null;
   CV.target = null;
@@ -212,6 +273,7 @@ function cvDrawPage() {
   layer.style.fontFamily = docFont();
   layer.replaceChildren();
   CV.boxes.forEach((box, index) => layer.append(cvElement(box, index)));
+  layer.querySelectorAll('.cvb-title').forEach((el) => cvSetBreaks(el, CV.boxes[el.dataset.i]));
   cvSelection();
   cvInspectPanel();
 }

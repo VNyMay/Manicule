@@ -68,6 +68,7 @@ const FP_ICONS = {
   cloud: '<path d="M17.5 19H8.5a6 6 0 1 1 5.7-7.9h1.3a4 4 0 0 1 2 7.9z"/>',
   drive: '<path d="M21.5 12.5h-19"/><path d="M5.6 5.6 2.5 12.5v5a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-5l-3.1-6.9A2 2 0 0 0 16.6 4.5H7.4a2 2 0 0 0-1.8 1.1z"/><path d="M6.5 16h.01M10 16h.01"/>',
   usb: '<rect x="7" y="9.5" width="10" height="12" rx="2"/><path d="M9 9.5v-6h6v6M10.5 6h.01M13.5 6h.01"/>',
+  network: '<rect x="3" y="3.5" width="18" height="7" rx="1.8"/><rect x="3" y="13.5" width="18" height="7" rx="1.8"/><path d="M7 7h.01M7 17h.01"/>',
   essays: '<path d="M6 3.5h9l3.5 3.5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1z"/><path d="M8.5 15.5c2-3.4 4.4-5.3 7-6.2-.7 2.6-2.5 5-6 6.4"/>',
   grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',
   rows: '<path d="M3.5 6h17M3.5 12h17M3.5 18h17"/>',
@@ -221,6 +222,67 @@ function fpSortControl(state, key, apply) {
   return control;
 }
 
+function fpFilterControl(options, value, onPick) {
+  const choices = options.map((option) => ({ value: option.value, label: option.value === 'any' && options.length > 1 ? 'All types' : option.label }));
+  const wrap = h('div', { class: 'fp-filter-wrap' });
+  let quiet = false;
+  const makeDrop = (current) => {
+    const drop = dropdown({
+      choices,
+      value: current,
+      className: 'fp-sort fp-filter-drop',
+      onPick: (picked) => {
+        const index = options.findIndex((option) => option.value === picked);
+        const button = wrap.seg.querySelectorAll('button')[index];
+        quiet = true;
+        if (button) button.click();
+        quiet = false;
+      },
+    });
+    drop.title = 'Type';
+    return drop;
+  };
+  wrap.seg = segmented(options, value, (picked) => {
+    if (!quiet) {
+      const fresh = makeDrop(picked);
+      wrap.drop.replaceWith(fresh);
+      wrap.drop = fresh;
+    }
+    onPick(picked);
+  });
+  wrap.seg.classList.add('fp-filter');
+  wrap.drop = makeDrop(value);
+  wrap.append(wrap.seg, wrap.drop);
+  const fit = () => {
+    const tools = wrap.parentNode;
+    if (!wrap.isConnected || !tools) return;
+    const over = () => wrap.seg.scrollWidth > wrap.seg.clientWidth + 1;
+    const crowded = () => {
+      const boxes = [...tools.children].map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.height);
+      return tools.scrollWidth > tools.clientWidth + 1 || boxes.some((a) => boxes.some((b) => a.top >= b.bottom - 0.5));
+    };
+    const held = wrap.classList.contains('tight');
+    wrap.classList.remove('tight');
+    tools.classList.remove('fp-hush');
+    if (!over()) return;
+    tools.classList.add('fp-hush');
+    if (!over()) return;
+    tools.classList.remove('fp-hush');
+    wrap.classList.toggle('held', held);
+    wrap.classList.add('tight');
+    if (crowded()) tools.classList.add('fp-hush');
+  };
+  wrap.fit = fit;
+  if (typeof ResizeObserver !== 'function') return wrap;
+  requestAnimationFrame(() => {
+    const tools = wrap.parentNode;
+    if (!tools) return;
+    const watch = new ResizeObserver(fit);
+    [tools.parentNode || tools, ...tools.children].forEach((el) => el !== wrap && !el.classList.contains('fp-status') && watch.observe(el));
+  });
+  return wrap;
+}
+
 function fpSortBy(state, key, apply, value, flip = true) {
   state.rev = flip && state.sort === value ? !state.rev : false;
   state.sort = value;
@@ -310,7 +372,7 @@ function fpBuild(origin) {
   ui.places = h('nav', { class: 'fp-places', 'aria-label': 'Places' });
   ui.drives = h('div', { class: 'fp-places fp-drives' });
   ui.recent = h('div', { class: 'fp-places fp-recents' });
-  ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places, h('div', { class: 'fp-side-head', text: 'Drives' }), ui.drives, h('div', { class: 'fp-side-head fp-recent-head', text: 'Recent', hidden: true }), ui.recent);
+  ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places, h('div', { class: 'fp-side-head', text: 'This PC' }), ui.drives, h('div', { class: 'fp-side-head fp-recent-head', text: 'Recent', hidden: true }), ui.recent);
   ui.backBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Back (Alt+Left)', 'aria-label': 'Back', html: fpIcon('back', 17), onclick: () => fpHistory(-1) });
   ui.aheadBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', html: fpIcon('forward', 17), onclick: () => fpHistory(1) });
   ui.upBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Up (Backspace)', 'aria-label': 'Up', html: fpIcon('parent', 17), onclick: () => fpUp() });
@@ -339,11 +401,10 @@ function fpBuild(origin) {
   ui.tools = h('div', { class: 'fp-tools' });
   if (o.mode === 'open') {
     const options = [...(o.groups.length > 1 ? [{ value: 'any', label: 'All' }] : []), ...o.groups.map((group) => ({ value: o.groups.length > 1 ? group.label : 'any', label: group.label }))];
-    ui.filter = segmented(options, 'any', (value) => {
+    ui.filter = fpFilterControl(options, 'any', (value) => {
       FP.filter = value;
       fpApply(true);
     });
-    ui.filter.classList.add('fp-filter');
     ui.tools.append(ui.filter);
     if (o.accept) {
       ui.all = h('button', { type: 'button', class: 'pill quiet small fp-all', 'aria-pressed': 'false', text: 'Show all files' });
@@ -360,6 +421,7 @@ function fpBuild(origin) {
   ui.count = h('span', { class: 'fp-status' });
   ui.tools.append(ui.count, ui.sort, ui.views);
   ui.grid = h('div', { class: `fp-grid ${FP.view}`, role: 'listbox', 'aria-label': 'Files', 'aria-multiselectable': o.multiple ? 'true' : 'false', tabindex: '0' });
+  fpGlowWatch(ui.grid, () => FP.ui.grid === ui.grid && fpGlow(true));
   ui.glow = h('div', { class: 'fp-glow', 'aria-hidden': 'true' });
   ui.head = fpHead(FP, 'pick', () => fpApply(true));
   ui.pane = h('div', { class: 'fp-pane' }, ui.head, ui.grid);
@@ -392,6 +454,7 @@ function fpBuild(origin) {
   ui.preview = h('aside', { class: 'fp-preview' }, ui.big, ui.pname, ui.pmeta);
   ui.drop = h('div', { class: 'fp-drop', html: `${fpIcon('downloads', 30)}<span>Drop to add</span>` });
   ui.sheet = h('div', { class: `fp-sheet fp-${o.mode}` }, ui.side, ui.main, ui.preview, ui.drop);
+  fpSqueezeWatch(ui);
   ui.root = h('div', { class: 'fp-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title }, ui.sheet);
   ui.root.addEventListener('mousedown', (event) => {
     if (event.target === ui.root) fpDone(null);
@@ -685,8 +748,8 @@ function fpCrumb(crumb, last, go) {
 }
 
 function fpCrumbRow(ui, crumbs, make, go) {
-  const build = (hide) => {
-    const shown = hide ? [crumbs[0], null, ...crumbs.slice(hide + 1)] : crumbs;
+  const build = (hide, bare = false) => {
+    const shown = bare ? [null, crumbs[crumbs.length - 1]] : hide ? [crumbs[0], null, ...crumbs.slice(hide + 1)] : crumbs;
     const parts = [];
     shown.forEach((crumb, index) => {
       if (index) parts.push(h('span', { class: 'fp-crumb-sep', html: icon('chevron', 13) }));
@@ -694,19 +757,68 @@ function fpCrumbRow(ui, crumbs, make, go) {
         parts.push(make(crumb, index === shown.length - 1));
         return;
       }
-      const hidden = crumbs.slice(1, hide + 1);
+      const hidden = bare ? crumbs.slice(0, -1) : crumbs.slice(1, hide + 1);
       const more = h('button', { type: 'button', class: 'pill quiet small fp-crumb fp-crumb-more', title: hidden.map((item) => item.name).join(' / '), 'aria-label': 'More folders', text: '…' });
       more.addEventListener('click', () => showMenu(more, hidden.map((item) => ({ value: item.path, label: item.name.replace(/&/g, '&amp;').replace(/</g, '&lt;') })), null, (value) => go(value, more)));
       parts.push(more);
     });
     ui.crumbs.replaceChildren(...parts);
   };
-  let hide = 0;
-  build(hide);
-  while (ui.crumbs.scrollWidth > ui.crumbs.clientWidth + 1 && hide < crumbs.length - 2) {
-    hide += 1;
+  const over = () => {
+    const last = ui.crumbs.lastElementChild;
+    if (!last) return 0;
+    const box = ui.crumbs.getBoundingClientRect();
+    const style = getComputedStyle(ui.crumbs);
+    return Math.max(0, last.getBoundingClientRect().right - (box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)));
+  };
+  const roomFromSearch = () => {
+    const search = ui.search;
+    if (!search || !search.isConnected) return;
+    const row = ui.crumbs.getBoundingClientRect();
+    for (let tries = 0; tries < 4 && over() > 0.01; tries += 1) {
+      const box = search.getBoundingClientRect();
+      if (!box.width || box.top >= row.bottom || box.bottom <= row.top) return;
+      const scale = box.width / (search.offsetWidth || box.width) || 1;
+      const least = parseFloat(getComputedStyle(search).minWidth) || 0;
+      const width = box.width / scale;
+      if (width <= least + 0.01) return;
+      search.style.maxWidth = `${Math.max(least, width - over() / scale - 0.5)}px`;
+    }
+  };
+  const fit = () => {
+    let hide = 0;
+    if (ui.search) ui.search.style.maxWidth = '';
     build(hide);
-  }
+    while (over() > 0.01 && hide < crumbs.length - 2) {
+      hide += 1;
+      build(hide);
+    }
+    if (over() > 0.01 && crumbs.length > 1) build(0, true);
+    if (over() > 0.01) roomFromSearch();
+  };
+  ui.crumbFit = () => {
+    cancelAnimationFrame(ui.crumbFrame);
+    ui.crumbs.classList.add('fitting');
+    fit();
+    ui.crumbs.classList.remove('fitting');
+    ui.crumbWidth = ui.crumbs.clientWidth;
+  };
+  ui.crumbFit();
+  if (ui.crumbWatch || typeof ResizeObserver !== 'function') return;
+  ui.crumbWatch = new ResizeObserver(() => {
+    cancelAnimationFrame(ui.crumbFrame);
+    ui.crumbFrame = requestAnimationFrame(() => ui.crumbs.isConnected && ui.crumbs.clientWidth !== ui.crumbWidth && ui.crumbFit());
+  });
+  ui.crumbWatch.observe(ui.crumbs);
+}
+
+function fpSqueezeWatch(ui) {
+  const fold = () => {
+    const k = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
+    ui.sheet.classList.toggle('fp-squeeze', innerWidth / k <= 1100);
+  };
+  fold();
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fold).observe(ui.sheet);
 }
 
 function fpCrumbs(answer) {
@@ -718,6 +830,7 @@ function fpSlide(direction, into = null, back = '') {
   const ui = FP.ui;
   const oldGrid = ui.grid;
   const fresh = h('div', { class: `fp-grid ${FP.view}`, role: 'listbox', 'aria-label': 'Files', 'aria-multiselectable': FP.opts.multiple ? 'true' : 'false', tabindex: '0' });
+  fpGlowWatch(fresh, () => FP.ui.grid === fresh && fpGlow(true));
   ui.grid = fresh;
   fpApply(false);
   fpSwap(ui, oldGrid, fresh, { direction, into, back: back ? FP.cards.find((card) => card.item.dir && fpInside(back, card.dataset.path)) : null });
@@ -756,15 +869,15 @@ function fpSwap(ui, oldGrid, fresh, { direction = 0, into = null, back = null } 
   if (back) back.scrollIntoView({ block: 'nearest' });
   settle();
   const gone = () => oldGrid.remove();
-  const out = { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' };
-  const enter = { duration: 420, delay: 40, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' };
+  const out = { duration: 180, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' };
+  const enter = { duration: 300, delay: 20, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' };
   if (into && direction > 0) {
     const centre = fpCentre(into, stage);
     const [x, y] = centre.split(' ').map(parseFloat);
     oldGrid.style.transformOrigin = `${x}px ${y + top}px`;
     fresh.style.transformOrigin = centre;
-    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(1.12)' }], out).finished.then(gone, gone);
-    fresh.animate([{ opacity: 0, transform: 'scale(0.55)' }, { opacity: 1, transform: 'none' }], enter);
+    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(1.05)' }], out).finished.then(gone, gone);
+    fresh.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'none' }], enter);
     return;
   }
   if (back && direction < 0) {
@@ -772,11 +885,11 @@ function fpSwap(ui, oldGrid, fresh, { direction = 0, into = null, back = null } 
     const [x, y] = centre.split(' ').map(parseFloat);
     oldGrid.style.transformOrigin = `${x}px ${y + top}px`;
     fresh.style.transformOrigin = `${x}px ${y + ui.pane.scrollTop}px`;
-    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(0.55)' }], out).finished.then(gone, gone);
-    fresh.animate([{ opacity: 0, transform: 'scale(1.08)' }, { opacity: 1, transform: 'none' }], enter);
+    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(0.92)' }], out).finished.then(gone, gone);
+    fresh.animate([{ opacity: 0, transform: 'scale(1.03)' }, { opacity: 1, transform: 'none' }], enter);
     return;
   }
-  const shift = 48 * direction;
+  const shift = 24 * direction;
   oldGrid.style.transformOrigin = '';
   oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: direction === 0 ? 'scale(0.985)' : `translateX(${-shift}px)` }], out).finished.then(gone, gone);
   fresh.animate([{ opacity: 0, transform: direction === 0 ? 'scale(1.015)' : `translateX(${shift}px)` }, { opacity: 1, transform: 'none' }], enter);
@@ -804,26 +917,54 @@ function fpView(value) {
 function fpSeen(state) {
   const view = state.ui.pane.getBoundingClientRect();
   const out = new Map();
+  state.seen = new Map();
   state.cards.forEach((card) => {
     if (!card.isConnected) return;
     const box = card.getBoundingClientRect();
-    if (box.bottom > view.top - 80 && box.top < view.bottom + 80) out.set(card.dataset.path, box);
+    if (box.bottom <= view.top - 80 || box.top >= view.bottom + 80) return;
+    out.set(card.dataset.path, box);
+    state.seen.set(card.dataset.path, card);
   });
   return out;
 }
 
+function fpLeave(state, cards, before, back) {
+  const kept = new Set([...cards.map((card) => card.dataset.path), ...Object.values(back)]);
+  const grid = state.ui.grid;
+  const base = grid.getBoundingClientRect();
+  const k = base.width / Math.max(1, grid.offsetWidth) || 1;
+  const calm = fpCalm();
+  (state.seen || new Map()).forEach((card, path) => {
+    const was = before.get(path);
+    if (kept.has(path) || !was || card.isConnected || !card.animate || card.getAnimations().length) return;
+    card.classList.add('fp-gone');
+    card.classList.remove('focus', 'on');
+    card.setAttribute('aria-hidden', 'true');
+    card.style.left = `${(was.left - base.left) / k}px`;
+    card.style.top = `${(was.top - base.top) / k}px`;
+    card.style.width = `${was.width / k}px`;
+    card.style.height = `${was.height / k}px`;
+    grid.append(card);
+    card.animate(calm ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.96)' }], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }).finished.then(() => card.remove(), () => card.remove());
+  });
+  state.seen = null;
+}
+
 function fpFlip(state, cards, before, back = {}) {
   const view = state.ui.pane.getBoundingClientRect();
+  const calm = fpCalm();
+  fpLeave(state, cards, before, back);
   cards.forEach((card) => {
     const now = card.getBoundingClientRect();
     if (now.bottom < view.top - 80 || now.top > view.bottom + 80) return;
     const was = before.get(card.dataset.path) || before.get(back[card.dataset.path]);
     if (!was) {
-      card.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+      card.animate(calm ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       return;
     }
+    if (calm) return;
     if (Math.abs(was.left - now.left) < 1 && Math.abs(was.top - now.top) < 1) return;
-    card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   });
 }
 
@@ -837,7 +978,7 @@ function fpObserve(state, cards, load) {
 function fpApply(flip) {
   const ui = FP.ui;
   const focused = FP.shown[FP.focus];
-  const before = flip && !fpCalm() ? fpSeen(FP) : null;
+  const before = flip ? fpSeen(FP) : null;
   const list = fpSorted(FP.items).filter((item) => !FP.term || item.name.toLowerCase().includes(FP.term));
   FP.shown = list;
   const known = new Map(FP.cards.map((card) => [card.dataset.path, card]));
@@ -898,7 +1039,10 @@ function fpStatus() {
     if (folders) parts.push(`${folders} ${folders === 1 ? 'folder' : 'folders'}`);
     if (files) parts.push(`${files} ${files === 1 ? 'file' : 'files'}`);
   }
-  ui.count.textContent = parts.join(' · ');
+  const text = parts.join(' · ');
+  if (ui.count.textContent === text) return;
+  ui.count.textContent = text;
+  if (ui.filter && ui.filter.fit) ui.filter.fit();
 }
 
 function fpCard(item) {
@@ -933,6 +1077,18 @@ function fpCard(item) {
   });
   card.addEventListener('dblclick', () => fpReachable(item) && fpOpenItem(item));
   return card;
+}
+
+function fpGlowWatch(grid, redo) {
+  if (typeof ResizeObserver !== 'function') return grid;
+  let size = -1;
+  new ResizeObserver(() => {
+    const next = grid.clientWidth;
+    if (next === size || !grid.isConnected) return;
+    size = next;
+    redo();
+  }).observe(grid);
+  return grid;
 }
 
 function fpRefuse(card) {
@@ -1103,16 +1259,17 @@ function fpGlow(instant) {
     glow.classList.remove('shown');
     return;
   }
-  if (instant || !glow.classList.contains('shown')) glow.classList.add('jump');
+  const fresh = !glow.classList.contains('shown');
+  if (instant || fresh) glow.classList.add('jump');
   glow.style.transform = `translate(${card.offsetLeft}px, ${card.offsetTop}px)`;
   glow.style.width = `${card.offsetWidth}px`;
   glow.style.height = `${card.offsetHeight}px`;
   glow.classList.toggle('picked', FP.picked.has(card.item));
-  glow.classList.add('shown');
   if (glow.classList.contains('jump')) {
     void glow.offsetWidth;
     glow.classList.remove('jump');
   }
+  glow.classList.add('shown');
 }
 
 let fpPreviewTimer = 0;
@@ -1148,7 +1305,7 @@ function fpPreviewNow() {
 function fpCounts(list) {
   const folders = list.filter((entry) => entry.dir).length;
   const files = list.length - folders;
-  return [`${folders} ${folders === 1 ? 'folder' : 'folders'}`, `${files} ${files === 1 ? 'file' : 'files'}`];
+  return [folders ? `${folders} ${folders === 1 ? 'folder' : 'folders'}` : '', files ? `${files} ${files === 1 ? 'file' : 'files'}` : ''];
 }
 
 function fpPreviewText(ui, { title = '', doc = false, file = '', facts = [] }) {

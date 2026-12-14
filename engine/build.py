@@ -709,6 +709,16 @@ def section_list(src, pages):
     return sorted(found)
 
 
+def outline_names(src):
+    names = {}
+    for match in re.finditer(r'<h([1-6])\b[^>]*><span class="num"[^>]*>([^<]*)</span>([\s\S]*?)</h\1>', src):
+        number = html.unescape(match.group(2)).strip()
+        text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", match.group(3))).split())
+        if number and text:
+            names[" ".join(f"{number}{text}".split())] = f"{number} {text}"
+    return names
+
+
 def to_roman(n):
     out = ""
     for value, letters in ROMAN:
@@ -905,7 +915,9 @@ def watermark(page, text, font, font_file):
 
 
 def date_text(cfg):
-    value = cfg.get("date", "").strip()
+    from lib.inline import plain
+
+    value = plain(cfg.get("date", "")).strip()
     if value and value.lower() != "today":
         return value
     now = date.today()
@@ -914,9 +926,11 @@ def date_text(cfg):
 
 def number_pages(
     pdf, output, first, font_file, title, numbered=True, continuous=False, cover=True,
-    cfg=None, sections=(), fast=False, rules=None, marks=None,
+    cfg=None, sections=(), fast=False, rules=None, marks=None, names=None,
 ):
     import pymupdf
+
+    from lib.inline import plain
 
     cfg = cfg or {}
     font = pymupdf.Font(fontfile=str(font_file))
@@ -930,7 +944,7 @@ def number_pages(
         last = max((entry["n"] for entry in plan if entry), default=1)
         values = {
             "title": title,
-            "author": cfg.get("author", "").strip(),
+            "author": plain(cfg.get("author", "")).strip(),
             "date": date_text(cfg),
             "pages": convert(max(last, 1)),
         }
@@ -958,7 +972,9 @@ def number_pages(
             if text:
                 watermark(page, text, font, font_file)
         doc.set_page_labels(plan_labels(plan))
-        doc.set_metadata({"title": title, "author": "", "creator": "", "producer": ""})
+        if names:
+            doc.set_toc([[level, names.get(" ".join(name.split()), name), *rest] for level, name, *rest in doc.get_toc(simple=False)])
+        doc.set_metadata({"title": title, "author": values["author"], "creator": "", "producer": ""})
         if fast:
             doc.save(output)
             return len(doc)
@@ -1011,7 +1027,7 @@ def build(essay, output=None, check=False, keep=False):
     util.USED.clear()
 
     if essay.suffix.lower() in {".html", ".htm"}:
-        cfg, source, report = {}, essay.read_text(encoding="utf-8"), None
+        cfg, source, report = {}, util.read_text(essay), None
         font_css = fonts.prepare([meta(source, "font", "Cambria")], print)
         match = re.search(r"<title>([\s\S]*?)</title>", source)
         title = html.unescape(match.group(1).strip()) if match else essay.stem
@@ -1049,7 +1065,7 @@ def build(essay, output=None, check=False, keep=False):
         has_cover = cfg.get("cover", "yes").lower() not in OFF
         count = number_pages(
             raw, output, first, font_file, title, numbered, continuous, has_cover,
-            cfg, section_list(src, pages), rules=numbering_rules(pages), marks=pages,
+            cfg, section_list(src, pages), rules=numbering_rules(pages), marks=pages, names=outline_names(src),
         )
         stamp_overlays(src, pages, output, work)
         if essay.suffix.lower() not in {".html", ".htm"} and cfg.get("embed-project", "yes").lower() not in OFF:
@@ -1116,6 +1132,33 @@ def scan_page(page):
         spots = [spot for spot in spots if spot[0] < note_top - 1]
     SCANNED[digest] = (marks, spots, panels, note_top)
     return SCANNED[digest]
+
+
+def caption_edges(pdf, regions, idents):
+    import pymupdf
+
+    wanted = [(ident, regions[ident][0]) for ident in idents if regions.get(ident)]
+    if not wanted:
+        return
+    drawn = {}
+    with pymupdf.open(pdf) as doc:
+        for ident, span in wanted:
+            page = doc[span["page"]]
+            if span["page"] not in drawn:
+                drawn[span["page"]] = [d["rect"] for d in page.get_drawings() if d["rect"].width > 30]
+            clip = pymupdf.Rect(0, span["y0"], page.rect.width, span["y1"])
+            words = sorted((w for w in page.get_text("words", clip=clip) if not w[4].startswith("@@")), key=lambda w: (w[1], w[0]))
+            if not words:
+                continue
+            first = words[0]
+            text_end = max(w[3] for w in words if w[5] == first[5])
+            lines = [w for w in words if w[1] > text_end - 0.5]
+            rules = [rect.y0 for rect in drawn[span["page"]] if text_end + 1.5 < rect.y0 < span["y1"]]
+            table_top = min([*rules, *(w[1] for w in lines)] or [span["y1"]])
+            if table_top - text_end < 2:
+                continue
+            span["cap"] = round(text_end + min(4.0, (table_top - text_end) / 2), 2)
+            span["grid"] = round(table_top, 2)
 
 
 def studio_regions(pdf, margin=0):
@@ -1255,6 +1298,7 @@ def studio_build(essay, source, output):
                 "line-spacing", "paragraph-indent", "paragraph-spacing", "justify",
                 "heading-style", "heading-size", "heading-color", "heading-align",
                 "heading-case", "heading-font", "h2-size", "h3-size", "heading-numbers", "section-breaks", "citations", "contents-words", "heading-words", "language",
+                "table-size",
             )
         },
         "fontCss": font_css,
@@ -1280,6 +1324,7 @@ def studio_build(essay, source, output):
                 cfg, section_list(src, pages), True, rules=numbering_rules(pages), marks=pages,
             )
             sizes, regions = studio_regions(output, margin_of(cfg))
+            caption_edges(output, regions, [item["id"] for item in compiler.ranges if item["kind"] == "table"])
         finally:
             shutil.rmtree(work, ignore_errors=True)
         overlays = {key: number - 1 for key, number in pages.items() if key.startswith("ov-")}

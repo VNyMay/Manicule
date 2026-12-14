@@ -3722,6 +3722,31 @@ def test_proof_records_typing_and_pastes(app):
     check(proof_summary(app)["typed"] == after["typed"], "pasted text must not count as typed")
 
 
+def test_proof_records_menu_pastes(app):
+    app.fresh()
+    app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
+    before = proof_summary(app)
+    plain = "Canals carried coal more cheaply than carts ever could."
+    html = f"<p><b>Canals</b> {plain[7:]}</p>"
+    app.js(
+        "(() => { const blob = (type, text) => new Blob([text], { type }); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: async () => [{ types: ['text/html', 'text/plain'], getType: async (type) => blob(type, type === 'text/html' ? "
+        + json.dumps(html)
+        + " : "
+        + json.dumps(plain)
+        + ") }], readText: async () => "
+        + json.dumps(plain)
+        + " } }); })()"
+    )
+    app.caret_to_paragraph("Newcomen")
+    app.js("ctxPaste()")
+    app.wait(f"S.source.includes({json.dumps(plain[7:])})", 10, "the menu paste")
+    app.wait("api('/api/record').then((d) => d.pastes === 1)", 10, "the paste event")
+    pasted = [event for event in record_lines(app) if event["kind"] == "paste"]
+    check(len(pasted) == 1 and pasted[0]["detail"]["chars"] == len(plain), f"a menu paste should be recorded once with its length: {pasted}")
+    check(any("cheaply" in op[2] for op in pasted[0]["detail"]["ops"]), f"the record should keep the pasted text: {pasted[0]}")
+    check(proof_summary(app)["typed"] == before["typed"], "a menu paste must not count as typed")
+
+
 def test_proof_view_shows_the_numbers(app):
     app.fresh()
     app.wait("PR.chain.then(() => PR.started)", 15, "the record to start")
@@ -4022,7 +4047,14 @@ def centre_of(app, selector):
 
 
 def open_think(app):
-    app.browser.click(*centre_of(app, "#modeSwitch [data-mode=think]"))
+    spot = None
+    for _ in range(30):
+        now = centre_of(app, "#modeSwitch [data-mode=think]")
+        if now == spot:
+            break
+        spot = now
+        time.sleep(0.1)
+    app.browser.click(*spot)
     app.wait("document.documentElement.classList.contains('think-mode') && THINK.board && document.querySelectorAll('#think .tk-card').length > 0", 15, "the Think board")
     time.sleep(0.4)
 
@@ -6330,15 +6362,25 @@ def test_home_continue_writing_opens_at_the_saved_place(app):
 
 def test_home_show_all_leads_to_the_full_list(app):
     app.fresh()
-    home_open(app)
-    app.wait("/^Show all \\d+$/.test(document.getElementById('homeAll').textContent.trim())", 10, "the Show all link")
-    app.js("document.getElementById('homeAll').click()")
-    app.wait("document.getElementById('start').classList.contains('home-all')", 10, "the full list")
-    shown = app.js(
-        "({ title: document.querySelector('#recentBox .recent-title').textContent, sort: !!document.getElementById('recentSort').getClientRects().length, select: !!document.getElementById('recentSelect').getClientRects().length, cards: document.querySelectorAll('#recent button.sheet').length, hero: !!document.getElementById('homeHero').getClientRects().length })"
-    )
-    check(shown["title"] == "All documents" and shown["sort"] and shown["select"] and shown["cards"] >= 1 and not shown["hero"], f"Show all should open the full list: {shown}")
-    app.js("S.showAll = false; showStart(S.startState); 0")
+    shelf = app.essays / "Home shelf"
+    shelf.mkdir(exist_ok=True)
+    for index in range(7):
+        (shelf / f"Shelf {index}.txt").write_text(f"title: Shelf {index}\n---\n\n# One\n\nWords.\n", encoding="utf-8")
+    try:
+        home_open(app)
+        app.wait("/^Show all \\d+$/.test(document.getElementById('homeAll').textContent.trim())", 10, "the Show all link")
+        total = int(app.js("document.getElementById('homeAll').textContent.trim().split(' ').pop()"))
+        check(total >= 8, f"Show all should count every document: {total}")
+        app.js("document.getElementById('homeAll').click()")
+        app.wait("document.getElementById('start').classList.contains('home-all')", 10, "the full list")
+        app.wait(f"document.querySelectorAll('#recent button.sheet[data-path]').length === {total}", 10, "every document in the full list")
+        shown = app.js(
+            "({ title: document.querySelector('#recentBox .recent-title').textContent, sort: !!document.getElementById('recentSort').getClientRects().length, select: !!document.getElementById('recentSelect').getClientRects().length, cards: document.querySelectorAll('#recent button.sheet').length, hero: !!document.getElementById('homeHero').getClientRects().length })"
+        )
+        check(shown["title"] == "All documents" and shown["sort"] and shown["select"] and shown["cards"] == total and not shown["hero"], f"Show all should open the full list: {shown}")
+    finally:
+        app.js("S.showAll = false; showStart(S.startState); 0")
+        shutil.rmtree(shelf, ignore_errors=True)
 
 
 def test_home_always_offers_to_open_a_file(app):
@@ -7938,7 +7980,7 @@ def test_nothing_stays_frozen_after_transitions(app):
     time.sleep(1.0)
     look("essay open", "#checkBtn")
     app.js("goHome()")
-    look("home arrival", "#start .home-tile, #start .home-doc, #start .home-all-link")
+    look("home arrival", "#start .home-go, #start .home-tile, #start .home-all-link")
     app.js("openPath(" + json.dumps(str(app.essay)) + ")")
     app.wait("!document.documentElement.classList.contains('home') && S.pages.length", 20, "the essay")
     look("open from Home", "#designBtn")
@@ -7956,7 +7998,7 @@ def test_nothing_stays_frozen_after_transitions(app):
     app.js("closeSettings()")
     look("Settings closed", "#exportMore")
     app.js("goHome()")
-    look("back home", "#start .home-tile, #start .home-doc, #start .home-all-link")
+    look("back home", "#start .home-go, #start .home-tile, #start .home-all-link")
     check(not bad, f"frozen after transitions: {bad}")
 
 
@@ -8486,6 +8528,54 @@ def test_motion_is_the_same_at_every_refresh_rate(app):
     check(not bad, "every animation should move the same at 60, 120, 144 and 240 Hz:\n" + "\n".join(bad))
 
 
+def test_motion_stays_calm():
+    def peak(x1, y1, x2, y2):
+        best = 0.0
+        for i in range(1, 400):
+            t = i / 400
+            best = max(best, 3 * (1 - t) ** 2 * t * y1 + 3 * (1 - t) * t * t * y2 + t**3)
+        return (best - 1) * 100
+
+    curve = re.compile(r"cubic-bezier\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*\)")
+    tokens = dict(re.findall(r"--(ease-[\w-]+):\s*([^;]+);", (ROOT / "studio" / "motion.css").read_text(encoding="utf-8")))
+    limits = {"ease-spring": 2, "ease-lift": 3, "ease-pop": 6, "ease-deal": 2, "ease-swing": 5}
+    bad = []
+    for name, most in limits.items():
+        found = curve.search(tokens.get(name, ""))
+        if not found or peak(*map(float, found.groups())) > most:
+            bad.append(f"--{name} should overshoot at most {most}%: {tokens.get(name)}")
+    for path in sorted((ROOT / "studio").glob("*.css")) + sorted((ROOT / "studio").glob("*.js")):
+        if path.name in ("files.css", "filepicker.css", "files.js", "filepicker.js"):
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("--ease"):
+                continue
+            for found in curve.finditer(line):
+                over = peak(*map(float, found.groups()))
+                if over > 2:
+                    bad.append(f"{path.name}:{number} overshoots {over:.1f}%; use a motion.css ease token: {line.strip()[:90]}")
+    motion = (ROOT / "studio" / "motion.css").read_text(encoding="utf-8")
+    sizes = {name: float(value) for name, value in re.findall(r"--(rise|slide|shift|lift-card):\s*([\d.]+)px", motion)}
+    for name, most in {"rise": 10, "slide": 14, "shift": 28, "lift-card": 6}.items():
+        if sizes.get(name, 999) > most:
+            bad.append(f"--{name} travels {sizes.get(name)}px, at most {most}px")
+    grow = re.search(r"--grow-from:\s*([\d.]+)", motion)
+    if not grow or float(grow.group(1)) < 0.65:
+        bad.append(f"menus should grow from at least 65% of their size: {grow and grow.group(1)}")
+    tilt = re.search(r"const TILT = (\{[^}]+\});", (ROOT / "studio" / "ui.js").read_text(encoding="utf-8"))
+    spreads = [float(value) for value in re.findall(r"[\d.]+", tilt.group(1))] if tilt else [99]
+    if max(spreads) > 5:
+        bad.append(f"card tilt spreads should stay within 5 (2.5 degrees each way): {tilt and tilt.group(1)}")
+    menu = (ROOT / "studio" / "ui.js").read_text(encoding="utf-8")
+    if "Math.min(12, 60 / Math.max(1, count - 1))" not in menu:
+        bad.append("menu rows should cascade within 60ms at 12ms a row")
+    lights = [block for block in re.findall(r"^[^{}\n]*\.feel-light\b[^{}]*\{([^}]*)\}", (ROOT / "studio" / "feel.css").read_text(encoding="utf-8"), re.M) if "background" in block]
+    glow = [float(value) for block in lights for value in re.findall(r"rgba?\((?:[^()]|\([^()]*\))*/\s*([\d.]+)\)", block)]
+    if not glow or max(glow) > 0.25:
+        bad.append(f"the cursor light should stay soft: {glow or None}")
+    check(not bad, "motion should stay calm:\n" + "\n".join(bad))
+
+
 def test_motion_never_counts_frames():
     timers = {"check.js": 1, "shell.js": 1, "sources.js": 1, "storage.js": 1, "studio.js": 2, "update.js": 1}
     known = ["FEEL_EDGE.vy = FEEL_EDGE.vy * 0.5 + ((event.clientY - FEEL.y) / Math.max(4, now - FEEL_EDGE.movedAt)) * 0.5", "wait = Math.max(45, wait * 0.78)"]
@@ -8928,6 +9018,7 @@ APP_TESTS = [
     test_think_evidence_panel_leaves_the_board_clear,
     test_mode_switch_stays_put,
     test_proof_records_typing_and_pastes,
+    test_proof_records_menu_pastes,
     test_proof_view_shows_the_numbers,
     test_proof_share_writes_a_sealed_manicule,
     test_old_eb_share_is_kept_and_opens,
@@ -8996,7 +9087,7 @@ APP_TESTS = [
     test_block_panels_have_no_raw_fields_or_content_text,
     test_motion_is_the_same_at_every_refresh_rate,
 ]
-ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_guarded_lines_print_without_the_backslash, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_python_runs_on_older_versions, test_no_user_text_says_eb_or_essay_builder, test_no_user_text_says_essay_for_a_document, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_comments_never_print, test_callout_titles_print_and_old_boxes_stay, test_motion_never_counts_frames]
+ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_guarded_lines_print_without_the_backslash, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_python_runs_on_older_versions, test_no_user_text_says_eb_or_essay_builder, test_no_user_text_says_essay_for_a_document, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_comments_never_print, test_callout_titles_print_and_old_boxes_stay, test_motion_never_counts_frames, test_motion_stays_calm]
 
 
 def files_open(app, how="key"):
@@ -11150,16 +11241,63 @@ def test_effects_follow_the_device(app):
     check(app.js(f"({fake})(16, 8)") == "full", "a strong computer should get every effect")
     strong = app.js(seen)
     check(not strong["lite"], f"a strong computer should not be in the light mode: {strong}")
-    check(app.js(f"({fake})(2, 8)") == "lite" and app.js(f"({fake})(8, 2)") == "lite", "few cores or little memory should pick the light mode")
+    check(app.js(f"({fake})(2, 8)") == "full" and app.js(f"({fake})(8, 2)") == "full", "few cores or little memory must not cap motion before anything runs slowly")
+    app.js("tierSet('lite'); 0")
     weak = app.js(seen)
     check(weak["lite"] and weak["blur"] == "none", f"the light mode should drop the glass blur: {weak}")
     app.js("tierSet('full'); 0")
     check(app.js("TIER.level") == "full", "choosing Full should win over the guess")
-    app.js(f"tierSet('auto'); ({fake})(16, 8); localStorage.setItem('studio.tier.seen', 'lite'); tierApply(); 0")
-    check(app.js("TIER.level") == "lite", "a computer that was seen dropping frames should stay light")
-    app.js("tierSet('auto'); 0")
-    check(app.js("TIER.level") == "full" and app.js("localStorage.getItem('studio.tier.seen')") is None, "Auto should start again from the guess")
-    app.js("localStorage.removeItem('studio.tier'); localStorage.removeItem('studio.tier.seen'); tierApply(); 0")
+    app.js(f"tierSet('auto'); ({fake})(16, 8); 0")
+    check(app.js("TIER.level") == "full" and app.js("localStorage.getItem('studio.tier')") is None, "Auto should start again at Full")
+    app.js("localStorage.removeItem('studio.tier'); tierApply(); 0")
+
+
+def test_slow_frames_never_turn_effects_off_for_good(app):
+    app.fresh()
+    prefs = app.data / "prefs.json"
+    stored = "JSON.stringify(Object.keys(localStorage).filter((key) => key.startsWith('studio.tier')).sort().map((key) => [key, localStorage.getItem(key)]))"
+    strong = "Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 16, configurable: true }); Object.defineProperty(navigator, 'deviceMemory', { get: () => 8, configurable: true });"
+    spin = "window.__spin = true; (function spin() { const end = performance.now() + 45; while (performance.now() < end); if (window.__spin) requestAnimationFrame(spin); })();"
+
+    def saved():
+        time.sleep(0.8)
+        try:
+            return {key: value for key, value in json.loads(prefs.read_text(encoding="utf-8")).items() if key.startswith("studio.tier")}
+        except (OSError, ValueError):
+            return {}
+
+    try:
+        app.js(f"{strong} {spin} tierSet('auto'); 0")
+        app.wait("TIER.level === 'lite'", 40, "slow frames to lighten the effects for now")
+        app.js("window.__spin = false; 0")
+        check(app.js("document.documentElement.classList.contains('lite')"), "slow frames should lighten the effects while they last")
+        check(app.js(stored) == "[]" and saved() == {}, f"slow frames must never be saved: {app.js(stored)} {saved()}")
+        app.js("TIER.sampled = 0; window.dispatchEvent(new PointerEvent('pointerdown')); 0")
+        app.wait("TIER.level === 'full'", 30, "smooth frames to bring every effect back")
+        check(not app.js("document.documentElement.classList.contains('lite')"), "smooth frames should bring every effect back")
+        judged = app.js("(() => { const slow = Array(240).fill(50); const smooth = Array(240).fill(16.7); return [tierJudge(slow), tierJudge(smooth), tierJudge(smooth)]; })()")
+        check(judged == ["lite", "lite", "full"], f"a second slow spell should wait longer before coming back, but still come back: {judged}")
+        check(app.js("tierJudge(Array(240).fill(33.4))") == "full", "a steady 30 fps, as in battery saver or Low Power Mode, is not slow")
+        check(app.js(stored) == "[]" and saved() == {}, f"judging frames must never save anything: {app.js(stored)} {saved()}")
+        app.js("tierSet('full'); 0")
+        check(app.js("tierJudge(Array(240).fill(50))") == "full", "slow frames must not override a chosen Full")
+        check(app.js(stored) == '[["studio.tier","full"]]' and saved() == {"studio.tier": "full"}, f"a chosen Full should be kept: {app.js(stored)} {saved()}")
+        app.js("tierSet('lite'); 0")
+        check(app.js("tierJudge(Array(240).fill(16.7))") == "lite", "smooth frames must not override a chosen Light")
+        check(saved() == {"studio.tier": "lite"}, f"a chosen Light should be kept: {saved()}")
+        app.js("localStorage.removeItem('studio.tier'); localStorage.setItem('studio.tier.seen', 'lite'); 0")
+        check(saved() == {"studio.tier.seen": "lite"}, f"the old automatic Light should be on disk before the update: {saved()}")
+        app.browser.go(app.url)
+        app.wait("typeof tierApply === 'function' && document.readyState === 'complete'", 20, "the app to load again")
+        check(app.js(stored) == "[]" and saved() == {}, f"an automatic Light saved by an older version should be cleared: {app.js(stored)} {saved()}")
+        check(app.js("TIER.level") == "full", "with the old automatic Light cleared, Auto should start at Full")
+        app.js("localStorage.setItem('studio.tier', 'full'); localStorage.setItem('studio.tier.seen', 'lite'); 0")
+        app.browser.go(app.url)
+        app.wait("typeof tierApply === 'function' && document.readyState === 'complete'", 20, "the app to load again")
+        check(app.js(stored) == '[["studio.tier","full"]]' and saved() == {"studio.tier": "full"}, f"clearing the old automatic Light must keep a chosen Full: {app.js(stored)} {saved()}")
+        check(app.js("TIER.level") == "full", "a chosen Full should still win after the update")
+    finally:
+        app.js("window.__spin = false; localStorage.removeItem('studio.tier'); localStorage.removeItem('studio.tier.seen'); tierApply(); 0")
 
 
 def test_footnotes_keep_the_links_in_the_pdf():
@@ -11252,7 +11390,291 @@ def test_hidden_browser_rests_when_idle():
 
 
 ENGINE_TESTS += [test_side_checks_still_pass, test_hidden_browser_rests_when_idle, test_footnotes_keep_the_links_in_the_pdf, test_sample_is_the_carbon_cycle_and_builds_clean]
-APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device, test_chemistry_and_organisation_names_show_properly]
+APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device, test_slow_frames_never_turn_effects_off_for_good, test_chemistry_and_organisation_names_show_properly]
+
+
+def paste_rich(app, html, text):
+    app.js(
+        f"""(() => {{ const data = new DataTransfer(); data.setData('text/html', {json.dumps(html)}); data.setData('text/plain', {json.dumps(text)});
+        FLOW.editor.view.dom.dispatchEvent(new ClipboardEvent('paste', {{ clipboardData: data, bubbles: true, cancelable: true }})); }})()"""
+    )
+
+
+def test_pasted_tables_stay_tables(app):
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.browser.key("Enter")
+    word = "<html><body><!--StartFragment--><table class=MsoTableGrid border=1><caption>Mill towns</caption><tr><td><p class=MsoNormal>Town<o:p></o:p></p></td><td><p class=MsoNormal>Mills</p></td><td><p class=MsoNormal>Note</p></td></tr><tr><td><p>Bolton</p></td><td><p>42</p></td><td rowspan=2><p>cotton</p><p>and wool</p></td></tr><tr><td colspan=2><p>Oldham | 31</p></td></tr></table><!--EndFragment--></body></html>"
+    paste_rich(app, word, "Town\tMills\tNote\nBolton\t42\tcotton and wool\nOldham | 31")
+    app.wait("S.source.includes('Bolton')", 10, "the pasted table")
+    kinds = app.js("(() => { const out = []; FLOW.editor.state.doc.forEach((n) => { if (n.type.name === 'figureBlock' && n.attrs.src.includes('Bolton')) out.push(n.attrs.kind); if (n.type.name === 'paragraph' && n.textContent.includes('Bolton')) out.push('paragraph'); }); return out; })()")
+    check(kinds == ["pipetable"], f"a pasted table should become a table block, not run-together text: {kinds}")
+    source = app.js("S.source")
+    check("Table: Mill towns" in source, "the pasted table caption should be kept")
+    check("| Town | Mills | Note |" in source and "| Bolton | 42 | cotton and wool |" in source, f"cells should keep their own columns: {source[source.find('Mill towns'):source.find('Mill towns') + 220]!r}")
+    check("| Oldham \\| 31 | << | ^^ |" in source, "merged cells and pipes inside a cell should survive the paste")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_pasted_links_carry_no_extra_underline(app):
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.browser.key("Enter")
+    paste_rich(app, '<p>See <a href="https://example.com/a" style="color:#1155cc;text-decoration:underline solid">the page</a> and <a href="https://example.com/b"><span style="text-decoration-line: underline">this one</span></a>.</p>', "See the page and this one.")
+    app.wait("S.source.includes('example.com/b')", 10, "the pasted links")
+    marks = app.js("(() => { const out = []; FLOW.editor.state.doc.descendants((n) => { if (n.isText && /the page|this one/.test(n.text)) out.push(n.marks.map((m) => m.type.name).sort().join('+')); }); return out; })()")
+    check(marks == ["rlink", "rlink"], f"pasted links should be links only, not links plus a separate underline: {marks}")
+
+
+def test_pasted_code_and_deep_headings_keep_their_shape(app):
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.browser.key("Enter")
+    paste_rich(app, '<h4>Setup steps</h4><pre><code class="language-python">def area(r):\n    return 3.14 * r * r\n</code></pre><div class="highlight"><pre>first line<br>second line</pre></div>', "Setup steps")
+    app.wait("S.source.includes('second line')", 10, "the pasted code")
+    source = app.js("S.source")
+    check("```python\ndef area(r):\n    return 3.14 * r * r\n```" in source, f"pasted code should keep its lines, indents and language: {source[source.find('Setup'):source.find('Setup') + 160]!r}")
+    check("```\nfirst line\nsecond line\n```" in source, "line breaks inside pasted code should survive")
+    check("### Setup steps" in source, "a pasted level-4 heading should stay a heading")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_spreadsheet_paste_with_a_snapshot_stays_a_table(app):
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.browser.key("Enter")
+    app.js("window.__pics = 0; window.__insertImages = flowInsertImages; flowInsertImages = () => { window.__pics += 1; }; 0")
+    sheet = "<html><body><!--StartFragment--><table><col width=64><tr><td class=xl65>Region</td><td>Sales</td></tr><tr><td>North</td><td align=right>120</td></tr></table><!--EndFragment--></body></html>"
+    app.js(
+        f"""(() => {{ const data = new DataTransfer(); data.setData('text/html', {json.dumps(sheet)}); data.setData('text/plain', 'Region\\tSales\\nNorth\\t120');
+        data.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', {{ type: 'image/png' }}));
+        FLOW.editor.view.dom.dispatchEvent(new ClipboardEvent('paste', {{ clipboardData: data, bubbles: true, cancelable: true }})); }})()"""
+    )
+    app.wait("S.source.includes('North')", 10, "the pasted cells")
+    pics = app.js("(() => { flowInsertImages = window.__insertImages; return window.__pics; })()")
+    check(pics == 0, "a spreadsheet copy that also carries a snapshot picture should paste the cells, not the picture")
+    check("| Region | Sales |" in app.js("S.source"), "the cells should arrive as a table")
+    app.js("(() => { window.__pics = 0; flowInsertImages = () => { window.__pics += 1; }; const data = new DataTransfer(); data.setData('text/html', '<html><body><!--StartFragment--><img src=\"https://example.com/a.png\"><!--EndFragment--></body></html>'); data.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'image.png', { type: 'image/png' })); FLOW.editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); 0; })()")
+    pics = app.js("(() => { flowInsertImages = window.__insertImages; return window.__pics; })()")
+    check(pics == 1, "a copied picture should still paste as a picture")
+
+
+LIST_ITEM_STRAYS = "(() => { const out = []; FLOW.editor.state.doc.descendants((n) => { if (n.type.name === 'listItem') n.forEach((c) => { if (!['paragraph', 'bulletList', 'orderedList'].includes(c.type.name)) out.push(c.type.name); }); }); return out; })()"
+LIST_TABLE = "<table class=MsoTableGrid border=1><tr><td><p>Town</p></td><td><p>Mills</p></td></tr><tr><td><p>Bolton</p></td><td><p>42</p></td></tr></table>"
+LIST_TABLE_MD = "| Town | Mills |\n| --- | --- |\n| Bolton | 42 |"
+EMPTY_LIST_ITEM = re.compile(r"(?m)^\s*(?:[-*+]|\d+[.)])\s*$")
+
+
+def list_caret(app, text, offset=None):
+    spot = "p + n.nodeSize - 1" if offset is None else f"p + 1 + {offset}"
+    app.js(f"(() => {{ const ed = FLOW.editor; let at = null; ed.state.doc.descendants((n, p) => {{ if (at === null && n.type.name === 'paragraph' && n.textContent === {json.dumps(text)}) at = {spot}; }}); ed.commands.setTextSelection(at); ed.commands.focus(); }})()")
+
+
+def reopen_essay(app):
+    app.browser.go(app.url)
+    app.wait("document.readyState === 'complete' && typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts to load")
+    app.js(f"openPath({json.dumps(str(app.essay))})")
+    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, "the essay to reopen")
+    app.settled()
+
+
+def list_setup(app, items, caret, enter=False):
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.browser.key("Enter")
+    app.js(f"FLOW.editor.chain().focus().insertContent({json.dumps(items)}).run()")
+    list_caret(app, *caret)
+    if enter:
+        app.browser.key("Enter")
+        time.sleep(0.3)
+
+
+def list_paste_case(app, name, items, caret, html, text, want, enter=False):
+    list_setup(app, items, caret, enter)
+    paste_rich(app, html, text)
+    list_split_saved(app, name, want, "Bolton" if "Bolton" in want else want.split("\n")[-1])
+
+
+def list_split_saved(app, name, want, marker):
+    app.wait(f"S.source.includes({json.dumps(marker)})", 10, f"{name}: the new block")
+    source = app.js("S.source")
+    at = source.find(want.split("\n")[0])
+    near = source[at - 20:at + len(want) + 60]
+    check(app.js(LIST_ITEM_STRAYS) == [], f"{name}: the block must not sit inside a list item: {app.js(LIST_ITEM_STRAYS)}")
+    check(want in source, f"{name}: the block should split the list at the item boundary: {near!r}")
+    check(not EMPTY_LIST_ITEM.search(source), f"{name}: no empty list items should be left behind: {near!r}")
+    check(app.errors() == "[]", f"{name}: page errors: {app.errors()}")
+    app.settled()
+    check(app.essay.read_text(encoding="utf-8").replace("\r\n", "\n") == source, f"{name}: the split list should be saved as shown")
+    reopen_essay(app)
+    again = app.js("flowSerialize().source")
+    check(app.js("S.source") == source and again == source, f"{name}: the split list should come back the same after a reload: {again[at - 20:at + len(want) + 60]!r}")
+
+
+def test_blocks_pasted_into_a_list_are_saved(app):
+    flat = "<ul><li><p>aa</p></li><li><p>bb</p></li><li><p>cc</p></li></ul>"
+    table = LIST_TABLE_MD
+    list_paste_case(app, "end of an item", flat, ("bb",), LIST_TABLE, "Town", f"- aa\n- bb\n\n{table}\n\n- cc")
+    list_paste_case(app, "new empty item at the end", flat, ("cc",), LIST_TABLE, "Town", f"- aa\n- bb\n- cc\n\n{table}\n", enter=True)
+    list_paste_case(app, "empty item between items", flat, ("bb",), LIST_TABLE, "Town", f"- aa\n- bb\n\n{table}\n\n- cc", enter=True)
+    list_paste_case(app, "start of an item", flat, ("bb", 0), LIST_TABLE, "Town", f"- aa\n\n{table}\n\n- bb\n- cc")
+    nested = "<ul><li><p>one alpha</p><ul><li><p>two beta</p></li><li><p>three gamma</p></li></ul></li></ul>"
+    list_paste_case(app, "code after a nested item with a sibling", nested, ("two beta",), "<pre><code>x = 1</code></pre>", "x = 1", "- one alpha\n   - two beta\n\n```\nx = 1\n```\n\n- three gamma")
+    numbered = "<ol><li><p>first</p><ol><li><p>second half</p></li><li><p>third</p></li></ol></li></ol>"
+    list_paste_case(app, "mid-text in a nested numbered item", numbered, ("second half", 6), LIST_TABLE, "Town", f"1. first\n   1. second\n\n{table}\n\n2. half\n3. third")
+    numbered = "<ol><li><p>first</p></li><li><p>second half</p></li><li><p>third</p></li></ol>"
+    list_paste_case(app, "mid-text in a numbered item", numbered, ("second half", 6), LIST_TABLE, "Town", f"1. first\n2. second\n\n{table}\n\n3. half\n4. third")
+    mixed = "<ol><li><p>O1</p><ul><li><p>Na</p></li><li><p>Nb</p></li></ul></li><li><p>O2</p></li><li><p>O3</p></li></ol>"
+    list_setup(app, mixed, ("Na",))
+    paste_rich(app, LIST_TABLE, "Town")
+    list_split_saved(app, "bullets under a numbered item", "2. O2\n3. O3", "Bolton")
+    check("1. O2" not in app.js("S.source"), f"the numbered list should keep counting after the split: {app.js('S.source')[-200:]!r}")
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.browser.key("Enter")
+    app.js("FLOW.editor.chain().focus().insertContent('first item').toggleBulletList().run()")
+    check(app.js("FLOW.editor.isActive('bulletList')"), "the caret should be in a list")
+    paste_rich(app, LIST_TABLE, "Town\tMills\nBolton\t42")
+    app.wait("S.source.includes('Bolton')", 10, "the pasted table")
+    check(app.js(LIST_ITEM_STRAYS) == [], f"a pasted table must not sit inside a list item: {app.js(LIST_ITEM_STRAYS)}")
+    list_caret(app, "first item")
+    paste_rich(app, '<pre><code class="language-python">total = 0\nfor n in range(3):\n    total += n</code></pre>', "total = 0")
+    app.wait("S.source.includes('total += n')", 10, "the pasted code")
+    figure = app.js("(() => { let src = ''; FLOW.editor.state.doc.forEach((n) => { if (!src && n.type.name === 'figureBlock' && n.attrs.kind === 'pipetable') src = n.attrs.src; }); return src; })()")
+    check(figure, "the pasted table should be a top-level table block")
+    list_caret(app, "first item")
+    paste_rich(app, f'<div data-fb="" data-kind="pipetable" data-src="{figure.replace("Bolton", "Wigan").replace(chr(10), "&#10;")}"></div>', "Wigan")
+    app.wait("S.source.includes('Wigan')", 10, "the pasted table block")
+    list_caret(app, "first item")
+    paste_rich(app, "<h2>Results so far</h2><p>Second point</p>", "Results so far\nSecond point")
+    app.wait("S.source.includes('Results so far')", 10, "the pasted heading")
+    check(app.js(LIST_ITEM_STRAYS) == [], f"pasted blocks must not sit inside a list item: {app.js(LIST_ITEM_STRAYS)}")
+    source = app.js("S.source")
+    for piece in ["- first item", "| Bolton | 42 |", "| Wigan | 42 |", "```python\ntotal = 0\nfor n in range(3):\n    total += n\n```", "Results so far"]:
+        check(piece in source, f"{piece!r} should be saved: {source[source.find('first item') - 20:source.find('first item') + 400]!r}")
+    check(f"- first item\n\n## Results so far\n\nSecond point\n\n{LIST_TABLE_MD.replace('Bolton', 'Wigan')}\n\n```python" in source, f"pasted blocks should land after the list item in order: {source[source.find('first item') - 20:source.find('first item') + 400]!r}")
+    check(not EMPTY_LIST_ITEM.search(source), f"no empty list items should be left behind: {source[source.find('first item') - 20:source.find('first item') + 400]!r}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+    app.settled()
+    check(app.essay.read_text(encoding="utf-8").replace("\r\n", "\n") == source, "the pasted blocks should be saved as shown")
+    reopen_essay(app)
+    check(app.js("S.source") == source and app.js("flowSerialize().source") == source, "the pasted blocks should come back the same after a reload")
+    kept = app.js("(() => { const out = []; FLOW.editor.state.doc.forEach((n) => { if (n.type.name === 'figureBlock' && ['pipetable', 'fence'].includes(n.attrs.kind)) out.push(n.attrs.kind + ':' + (n.attrs.src.includes('Wigan') ? 'Wigan' : n.attrs.src.includes('Bolton') ? 'Bolton' : n.attrs.src.includes('total += n') ? 'code' : '')); }); return out.filter((item) => !item.endsWith(':')).sort(); })()")
+    check(kept == ["fence:code", "pipetable:Bolton", "pipetable:Wigan"], f"the reloaded document should hold the pasted blocks: {kept}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_blocks_inserted_into_a_list_leave_no_empty_items(app):
+    flat = "<ul><li><p>aa</p></li><li><p>bb</p></li><li><p>cc</p></li></ul>"
+    list_setup(app, flat, ("cc",), enter=True)
+    app.browser.type("/table")
+    app.wait("!!FLOW.slash", 5, "the slash menu")
+    time.sleep(0.3)
+    app.browser.key("Enter")
+    list_split_saved(app, "a table from the slash menu in a new empty item", "- aa\n- bb\n- cc\n\n:::table", ":::table")
+    list_setup(app, flat, ("bb",))
+    app.js("flowInsertBlocks(['| A | B |', '| --- | --- |', '| 1 | 2 |'], 'pipetable'); 0")
+    list_split_saved(app, "a table inserted at the end of an item", "- aa\n- bb\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- cc", "| 1 | 2 |")
+    list_setup(app, flat, ("bb",), enter=True)
+    app.js("flowInsertText('heading', ['## Heading']); 0")
+    app.browser.type("Mid title")
+    list_split_saved(app, "a heading made in an empty item", "- aa\n- bb\n\n## Mid title\n\n- cc", "Mid title")
+
+
+def test_layout_tables_paste_as_text_and_cells_are_escaped(app):
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.browser.key("Enter")
+    email = '<table role="presentation" width="100%"><tr><td align="center"><table width="600" cellpadding="0"><tr><td><img src="https://example.com/logo.png" alt=""></td><td><a href="https://example.com/web">View online</a></td></tr></table><table width="600"><tr><td><h1>Weekly news</h1><p>First paragraph of the letter.</p><p>Second paragraph with a <a href="https://example.com/more">link</a>.</p></td></tr><tr><td><p>Thanks for reading</p></td></tr></table></td></tr></table>'
+    paste_rich(app, email, "Weekly news\nFirst paragraph of the letter.")
+    app.wait("S.source.includes('Thanks for reading')", 10, "the pasted letter")
+    source = app.js("S.source")
+    near = source[source.find("View online") - 40:source.find("Thanks for reading") + 40]
+    check("| " not in near, f"a layout table should not become a table block: {near!r}")
+    check("# Weekly news" in source, f"headings inside a layout table should stay headings: {near!r}")
+    check("\nFirst paragraph of the letter.\n" in source, f"paragraphs inside a layout table should stay apart: {near!r}")
+    check("[link](https://example.com/more)" in source, f"links inside a layout table should stay links: {near!r}")
+    app.caret_to_paragraph("Thanks for reading")
+    paste_rich(app, "<table><tr><th>Item</th><th>Price</th></tr><tr><td>Tea</td><td>costs $5 or $10 *each* [a] `b` \\ c</td></tr></table>", "Item\tPrice")
+    app.wait("S.source.includes('| Tea |')", 10, "the pasted price table")
+    source = app.js("S.source")
+    check("| Tea | costs \\$5 or \\$10 \\*each\\* \\[a\\] \\`b\\` \\\\ c |" in source, f"cell text should be escaped so it reads as plain text: {source[source.find('| Tea'):source.find('| Tea') + 80]!r}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+APP_TESTS += [test_pasted_tables_stay_tables, test_pasted_links_carry_no_extra_underline, test_pasted_code_and_deep_headings_keep_their_shape, test_spreadsheet_paste_with_a_snapshot_stays_a_table, test_blocks_pasted_into_a_list_are_saved, test_blocks_inserted_into_a_list_leave_no_empty_items, test_layout_tables_paste_as_text_and_cells_are_escaped]
+
+
+RESIZE_LOOPS = "window.__resizeLoops = []; addEventListener('error', (event) => String(event.message).includes('ResizeObserver') && __resizeLoops.push(document.documentElement.classList.contains('home') ? 'home' : 'essay'), true);"
+
+
+def resize_loops_none(app, what):
+    loops = app.js("window.__resizeLoops || []")
+    check(not loops, f"{what} should raise no ResizeObserver loop: {loops}")
+
+
+def test_resize_watchers_never_loop(app):
+    script = app.browser.send("Page.addScriptToEvaluateOnNewDocument", {"source": RESIZE_LOOPS})["identifier"]
+    try:
+        app.fresh()
+        resize_loops_none(app, "opening an essay")
+        for width in (1100, 960, 860, 760, 1280):
+            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+            app.browser.go(app.url)
+            app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, f"the essay to reopen {width}px wide")
+            app.settled()
+            resize_loops_none(app, f"reopening the essay {width}px wide")
+        app.caret_to_paragraph("Newcomen")
+        time.sleep(0.6)
+        x, y = app.js("(() => { const s = document.querySelector('#scroll').getBoundingClientRect(); return [Math.round(s.left + s.width * 0.45), Math.round(s.top + s.height * 0.45)]; })()")
+        for view in ("write", "pages"):
+            if view == "pages":
+                app.js("flowShow(false)")
+                app.wait("!FLOW.on && document.querySelectorAll('#pages > .page img').length > 0", 15, "the pages view")
+                time.sleep(1)
+            for delta in (-100, -100, 100, 100, 100, -100):
+                wheel(app, x, y, delta)
+                time.sleep(0.5)
+            for key, code, vk in (("=", "Equal", 187), ("=", "Equal", 187), ("-", "Minus", 189), ("-", "Minus", 189)):
+                app.browser.send("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": key, "code": code, "modifiers": 2, "windowsVirtualKeyCode": vk})
+                app.browser.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": key, "code": code, "modifiers": 2, "windowsVirtualKeyCode": vk})
+                time.sleep(0.5)
+        app.js("flowShow(true)")
+        time.sleep(1)
+        resize_loops_none(app, "zooming")
+        home_open(app)
+        files_open(app)
+        files_go(app, app.folder)
+        x, y = files_point(app, ESSAY_NAME[:-4])
+        files_mouse(app, "mouseMoved", x, y)
+        for count in (1, 2):
+            files_mouse(app, "mousePressed", x, y, 1, count)
+            files_mouse(app, "mouseReleased", x, y, 0, count)
+        app.wait("!FV.node && !document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 20, "the essay to open from Files")
+        app.settled()
+        resize_loops_none(app, "opening an essay from Files")
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        home_open(app)
+        app.js("document.getElementById('homeAll').click()")
+        app.wait("document.getElementById('start').classList.contains('home-all') && !!document.querySelector('#recent button.sheet[data-path]')", 10, "the full essay list")
+        time.sleep(0.8)
+        x, y = app.js("(() => { const el = document.querySelector('#recent button.sheet[data-path]'); el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + Math.min(r.height / 2, 40)]; })()")
+        app.browser.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 1}]})
+        time.sleep(0.75)
+        app.browser.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        app.wait("!!document.querySelector('.menu.ctx-menu:not(.leaving)')", 5, "the long-press menu")
+        time.sleep(0.5)
+        app.browser.key("Escape")
+        app.wait("!document.querySelector('.menu.ctx-menu:not(.leaving)')", 5, "the menu to close")
+        time.sleep(0.5)
+        resize_loops_none(app, "a long press on Home")
+    finally:
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 5})
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+        app.browser.send("Page.removeScriptToEvaluateOnNewDocument", {"identifier": script})
+
+
+APP_TESTS += [test_resize_watchers_never_loop]
 
 
 def main():

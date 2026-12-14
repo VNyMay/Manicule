@@ -84,7 +84,7 @@
 @keyframes toast-out {
   to {
     opacity: 0;
-    transform: translate(-50%, 14px) scale(0.97);
+    transform: translate(-50%, var(--rise)) scale(0.98);
   }
 }
 
@@ -146,7 +146,8 @@
 .cmd-back.leaving .cmd-box,
 .src-back.leaving .src-box,
 .help-view.leaving > *,
-.tour.leaving .tour-note {
+.tour.leaving .tour-note,
+.theme-pick.leaving .theme-card {
   animation: card-out 170ms var(--ease-in) forwards !important;
 }
 
@@ -156,7 +157,8 @@
 }
 
 .src-back:not(.leaving) .src-box,
-.help-view:not(.leaving) > * {
+.help-view:not(.leaving) > *,
+.theme-pick:not(.leaving) .theme-card {
   animation: card-in 320ms var(--ease-out);
 }
 
@@ -305,22 +307,22 @@ html.bar-out :is(#statusPill, #dock) {
 @keyframes bar-left-in {
   from {
     opacity: 0;
-    translate: -10px 0;
+    translate: -8px 0;
   }
 }
 
 @keyframes bar-rise-in {
   from {
     opacity: 0;
-    translate: 0 7px;
+    translate: 0 6px;
   }
 }
 
 @keyframes bar-arrow-in {
   from {
     opacity: 0;
-    translate: 24px 0;
-    scale: 0.7;
+    translate: 16px 0;
+    scale: 0.8;
   }
 }
 
@@ -524,7 +526,7 @@ html.bar-out :is(#statusPill, #dock) {
 
 button.colour-swatch {
   transition:
-    scale 200ms cubic-bezier(0.3, 0.7, 0.2, 1.6),
+    scale 200ms var(--ease-pop),
     box-shadow 200ms ease,
     background-color var(--fast) ease,
     translate var(--mid) var(--ease);
@@ -561,8 +563,8 @@ button.colour-swatch {
 
 #recent button.sheet.home-card {
   transition:
-    rotate 380ms cubic-bezier(0.3, 0.7, 0.2, 1.4),
-    translate 380ms cubic-bezier(0.3, 0.7, 0.2, 1.4),
+    rotate 380ms var(--ease-lift),
+    translate 380ms var(--ease-lift),
     box-shadow 300ms ease,
     scale 200ms var(--ease-out),
     transform 300ms var(--ease-out),
@@ -576,7 +578,7 @@ button.colour-swatch {
     0 8px 12px -8px rgb(var(--shadow) / 0.4),
     0 0 0 0 rgb(var(--shadow) / 0);
   transition:
-    rotate 520ms cubic-bezier(0.3, 0.7, 0.2, 1.35),
+    rotate 520ms var(--ease-lift),
     translate 90ms ease-out,
     scale 90ms ease-out,
     transform 110ms linear,
@@ -637,11 +639,11 @@ button.colour-swatch {
 }
 
 html:not(.home):not(.focus-mode) body #scroll {
-  bottom: 0 !important;
+  bottom: var(--kb, 0px) !important;
 }
 
 html:not(.home) body :is(#statusPill, #dock) {
-  bottom: 12px !important;
+  bottom: calc(12px + var(--kb, 0px) / var(--ui)) !important;
   height: 40px !important;
   border-radius: 14px !important;
   background-color: var(--surface) !important;
@@ -649,6 +651,7 @@ html:not(.home) body :is(#statusPill, #dock) {
   transition:
     left 300ms var(--ease-out),
     right 300ms var(--ease-out),
+    bottom 300ms var(--ease-out),
     translate 300ms var(--ease-spring),
     box-shadow 260ms ease,
     opacity 220ms ease,
@@ -660,12 +663,16 @@ html:not(.home) body #statusPill {
   padding: 0 4px !important;
 }
 
+html:not(.home, .phone) body #statusPill.raised {
+  bottom: calc(64px + var(--kb, 0px) / var(--ui)) !important;
+}
+
 html:not(.home) body #dock {
   right: 14px !important;
   padding: 0 4px !important;
 }
 
-html:not(.home) body #statusPill:hover {
+html:not(.home):not(:where(.tapping)) body #statusPill:hover {
   translate: 0 -2px !important;
 }
 
@@ -818,6 +825,7 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
   .cmd-back .cmd-box,
   .src-back .src-box,
   .help-view > *,
+  .theme-pick .theme-card,
   #history .hv-sheet,
   #history .hv-stage,
   #gallery .g-head,
@@ -853,6 +861,7 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
   .src-back.leaving .src-box,
   .help-view.leaving > *,
   .tour.leaving .tour-note,
+  .theme-pick.leaving .theme-card,
   #history.leaving .hv-sheet,
   #gallery.leaving .g-head,
   #gallery.leaving .g-section {

@@ -372,7 +372,8 @@ export async function renderMap(spec) {
   ctx.countryFeature = (entry) => loadWorld('110m').countries.find((f) => f.entry === entry);
   if (vector || entries.length) getWorld();
 
-  const shadeLayers = spec.layers.filter((l) => l.kind === 'shade');
+  const blankTable = (l) => l.rows && l.rows.length > 1 && l.rows.slice(1).every((row) => row.every((cell) => !String(cell ?? '').trim()));
+  const shadeLayers = spec.layers.filter((l) => l.kind === 'shade' && !blankTable(l));
   if (shadeLayers.length > 1) throw new Error('only one shade layer is allowed per map');
   if (shadeLayers.length && tile) throw new Error("shade needs the vector basemap (basemap: world), not map tiles");
 
@@ -461,7 +462,7 @@ export async function renderMap(spec) {
     fit(projection, target, width, height, pad);
   }
   const sphereMode = ['orthographic', 'globe'].includes(projectionName);
-  if (!tile && !sphereMode) projection.clipExtent([[0, 0], [width, height]]);
+  if (!tile && !sphereMode && projection.clipExtent) projection.clipExtent([[0, 0], [width, height]]);
   const path = geoPath(projection).pointRadius(3);
   const placer = new Placer(width, height);
   const spherePath = sphereMode ? path({ type: 'Sphere' }) : null;

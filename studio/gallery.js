@@ -53,7 +53,7 @@ async function galleryCommit() {
   if (!drop) return;
   clearTimeout(drop.timer);
   GALLERY.dropping = null;
-  const answer = await api('/api/remove_template', { id: drop.item.id }).catch((error) => ({ error: String(error) }));
+  const answer = await api('/api/remove_template', { id: drop.item.id }).catch(() => ({ error: 'Could not remove the template' }));
   if (answer.error) {
     drop.cell.hidden = false;
     toast(answer.error.replace(/^\w+: /, ''), true);
@@ -107,7 +107,7 @@ function saveAsTemplate() {
     go.classList.add('busy');
     await saveNow();
     const page = S.pages && S.pages[0] ? String(S.pages[0].url).split('/').pop() : '';
-    const answer = await api('/api/save_template', { name, page }).catch((error) => ({ error: String(error) }));
+    const answer = await api('/api/save_template', { name, page }).catch(() => ({ error: 'Could not save the template' }));
     go.classList.remove('busy');
     if (answer.error) {
       toast(answer.error.replace(/^\w+: /, ''), true);
@@ -268,34 +268,40 @@ function galleryOpen() {
   return !shut(document.getElementById('gallery'));
 }
 
-async function createFrom(item) {
+async function createFrom(item, source = null) {
   if (GALLERY.busy) return;
   GALLERY.busy = true;
   const node = galleryNode();
   const tiles = document.getElementById('startTiles');
-  const picked = [...document.querySelectorAll('#gallery .g-card, #startTiles .home-tile')].filter((card) => card.dataset.template === item.id);
+  const picked = source ? [source] : [...document.querySelectorAll('#gallery .g-card, #startTiles .home-tile')].filter((card) => card.dataset.template === item.id);
   node.classList.add('busy');
   if (tiles) tiles.classList.add('busy');
   picked.forEach((card) => {
     card.classList.add('picked', 'opening');
     card.setAttribute('aria-busy', 'true');
   });
+  let made = false;
   try {
     const state = await api('/api/new', item.id ? { template: item.id } : {});
     if (state.error) throw new Error(state.error.replace(/^\w+: /, ''));
     conceal(node);
-    document.documentElement.classList.remove('gallery-open');
+    made = true;
     load(state);
   } catch (error) {
     toast(error.message || 'Could not create the document', true);
   } finally {
-    GALLERY.busy = false;
-    node.classList.remove('busy');
-    if (tiles) tiles.classList.remove('busy');
-    picked.forEach((card) => {
-      card.classList.remove('picked', 'opening');
-      card.removeAttribute('aria-busy');
-    });
+    const settle = () => {
+      if (made && !galleryOpen()) document.documentElement.classList.remove('gallery-open');
+      GALLERY.busy = false;
+      node.classList.remove('busy');
+      if (tiles) tiles.classList.remove('busy');
+      picked.forEach((card) => {
+        card.classList.remove('picked', 'opening');
+        card.removeAttribute('aria-busy');
+      });
+    };
+    if (typeof homeAfter === 'function') homeAfter(settle);
+    else settle();
   }
 }
 

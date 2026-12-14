@@ -229,6 +229,29 @@ class Api:
     def close(self):
         self._window.destroy()
 
+    def drag_files(self, paths):
+        found = [str(Path(str(item)).resolve()) for item in paths or [] if Path(str(item)).suffix.lower() == ".txt" and Path(str(item)).parent.name == "ai" and Path(str(item)).is_file()]
+        if not found:
+            return False
+        try:
+            from System import Action
+            from System.Collections.Specialized import StringCollection
+            from System.Windows.Forms import DataObject, DragDropEffects
+        except Exception:
+            return False
+        done = {}
+
+        def run():
+            files = StringCollection()
+            for item in found:
+                files.Add(item)
+            data = DataObject()
+            data.SetFileDropList(files)
+            done["effect"] = str(self._window.native.DoDragDrop(data, DragDropEffects.Copy))
+
+        self._window.native.Invoke(Action(run))
+        return done.get("effect", "None") != "None"
+
     def choose_save(self, name, directory="", kind="pdf"):
         folder = directory if directory and Path(directory).is_dir() else ""
         types = {"docx": ("Word document (*.docx)",), "manicule": ("Manicule file (*.manicule)",)}.get(kind, ("PDF (*.pdf)",))

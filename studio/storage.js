@@ -93,7 +93,7 @@ function storageSheet(preferred) {
   go.addEventListener('click', async () => {
     if (go.classList.contains('busy')) return;
     go.classList.add('busy');
-    const answer = await api('/api/storage_set', { path: picked, move: !moveRow.hidden && move.checked }).catch((error) => ({ error: String(error) }));
+    const answer = await api('/api/storage_set', { path: picked, move: !moveRow.hidden && move.checked }).catch(() => ({ error: 'Could not change where documents are kept' }));
     go.classList.remove('busy');
     if (answer.error) {
       toast(answer.error.replace(/^\w+: /, ''), true);

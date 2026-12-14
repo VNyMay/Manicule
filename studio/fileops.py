@@ -1,3 +1,5 @@
+import base64
+import binascii
 import json
 import os
 import re
@@ -13,6 +15,7 @@ RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"
 SIDECARS = (".board.json", ".record.jsonl", ".evidence")
 COPY_CAP = 5000
 ASSET_SCAN = 4000
+TAKE_CAP = 200 * 1024 * 1024
 OUTSIDE = "Only your Manicule folder can be changed here"
 
 
@@ -277,6 +280,22 @@ def new_folder(app, parent, name=None):
     return {"made": str(target)}
 
 
+def take(app, parent, name, data):
+    folder = guarded(app, parent, "dir", allow_root=True)
+    clean = clean_name(name)
+    try:
+        raw = base64.b64decode(str(data or ""), validate=True)
+    except (ValueError, binascii.Error):
+        raise Refused("Could not read that file")
+    if len(raw) > TAKE_CAP:
+        raise Refused("That file is too big to bring in")
+    stem, suffix = os.path.splitext(clean)
+    target = free(folder, stem, suffix)
+    with open(target, "xb") as out:
+        out.write(raw)
+    return {"made": str(target)}
+
+
 def rename(app, raw, name):
     source = guarded(app, raw)
     clean = clean_name(name)
@@ -436,6 +455,8 @@ def answer(app, handler, route, body):
             return listing(app, body.get("path") or str(root(app))), 200
         if route == "/api/files_folder":
             return new_folder(app, body.get("parent"), body.get("name")), 200
+        if route == "/api/files_take":
+            return take(app, body.get("parent"), body.get("name"), body.get("data")), 200
         if route == "/api/files_rename":
             return rename(app, body.get("path"), body.get("name")), 200
         if route == "/api/files_move":

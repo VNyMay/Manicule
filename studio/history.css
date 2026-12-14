@@ -267,7 +267,7 @@
   transform-origin: left top;
   max-height: 280px;
   overflow: hidden;
-  animation: hv-diff-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
+  animation: hv-diff-in 180ms var(--ease-deal) backwards;
 }
 
 .hv-diff.long {
@@ -593,6 +593,37 @@
 @media (max-width: 860px) {
   .hv-sheet {
     width: 290px;
+  }
+}
+
+@media (max-width: 1000px) {
+  .hv-bar {
+    flex-wrap: wrap;
+    row-gap: 10px;
+    padding: 10px 16px;
+  }
+
+  .hv-bar:has(.hv-toggle)::after {
+    content: '';
+    order: 4;
+    flex-basis: 100%;
+  }
+
+  .hv-bar .hv-title {
+    order: 1;
+    flex: 1 1 0;
+  }
+
+  .hv-bar .hv-grow {
+    display: none;
+  }
+
+  .hv-bar .pill {
+    order: 2;
+  }
+
+  .hv-bar :is(.hv-toggle, .hv-legend) {
+    order: 5;
   }
 }
 

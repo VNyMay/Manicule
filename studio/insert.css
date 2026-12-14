@@ -44,8 +44,10 @@ html.flow-mode #palette.ins-vis {
 
 .iv-main {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
@@ -200,7 +202,7 @@ html.flow-mode #palette.ins-vis {
 
 #palette.ins-vis .iv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--iv-min), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--iv-min), 100%), 1fr));
   gap: 14px 12px;
   padding: 4px 2px 12px;
 }
@@ -210,6 +212,18 @@ html.flow-mode #palette.ins-vis {
   flex-wrap: wrap;
   gap: 6px;
   padding: 2px 2px 12px;
+}
+
+#palette.ins-vis .iv-quick > .iv-chip {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#palette.ins-vis .iv-quick > .iv-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #palette.ins-vis .iv-card {
@@ -228,6 +242,7 @@ html.flow-mode #palette.ins-vis {
   cursor: pointer;
   animation: none;
   scroll-margin: 44px 0 10px;
+  -webkit-touch-callout: none;
 }
 
 #palette.ins-vis .iv-card:hover {
@@ -249,7 +264,13 @@ html.flow-mode #palette.ins-vis {
     var(--page-shadow);
   transition:
     translate 240ms var(--ease-spring),
+    scale var(--fast) var(--ease),
     box-shadow 200ms ease;
+}
+
+#palette.ins-vis .iv-card:active .iv-sheet {
+  scale: 0.97;
+  translate: 0 -1px;
 }
 
 #palette.ins-vis .iv-sheet img {
@@ -315,6 +336,24 @@ html.flow-mode #palette.ins-vis {
 
 #palette.ins-vis .iv-clear[hidden] {
   display: none;
+  opacity: 0;
+  scale: 0.6;
+}
+
+#palette.ins-vis .iv-clear.round {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    opacity var(--fast) ease,
+    scale var(--mid) var(--ease),
+    display var(--fast) allow-discrete;
+}
+
+@starting-style {
+  #palette.ins-vis .iv-clear.round {
+    opacity: 0;
+    scale: 0.6;
+  }
 }
 
 .iv-famwrap:has(.iv-edge-r.shown) .iv-fams {
@@ -410,6 +449,7 @@ html.flow-mode #palette.ins-vis {
   background: #ffffff;
   box-shadow: var(--page-shadow);
   color: #8a8a83;
+  align-self: flex-start;
 }
 
 .iv-look img {
@@ -424,6 +464,10 @@ html.flow-mode #palette.ins-vis {
 
 .iv-look.in img {
   opacity: 1;
+}
+
+.iv-look.now img {
+  transition: none;
 }
 
 #palette.ins-vis .iv-layout.pill {
@@ -453,11 +497,27 @@ html.flow-mode #palette.ins-vis {
 }
 
 .help-view .iv-step[disabled] {
-  opacity: 0.3;
+  opacity: 0;
+  scale: 0.8;
   pointer-events: none;
 }
 
+@media (min-width: 900px) {
+  .help-view:has(> .iv-step) {
+    padding-inline: 76px;
+  }
+
+  .help-view:has(> .iv-step) .help-view-card {
+    max-width: calc((100vw - 152px) / var(--ui));
+  }
+
+  .help-view:has(> .iv-step) .help-view-sample {
+    max-width: min(calc((100vw - 152px) / var(--ui) - 390px), 1100px);
+  }
+}
+
 .help-view.iv-swap,
+.help-view.iv-swap > .iv-step,
 .help-view.iv-swap > .help-view-card,
 .help-view.iv-swap > .help-view-card > * {
   animation: none !important;
@@ -549,7 +609,19 @@ html.flow-mode #palette.ins-vis {
 }
 
 .iv-star-glyph {
+  display: inline-block;
   color: #b8860b;
+}
+
+.iv-starbtn.flipped .iv-star-glyph {
+  animation: iv-star-pop var(--slow) var(--ease);
+}
+
+@keyframes iv-star-pop {
+  from {
+    scale: 0.4;
+    rotate: -30deg;
+  }
 }
 
 #palette.ins-vis.v-side {
@@ -683,6 +755,95 @@ html.flow-mode #palette.ins-vis {
   margin-top: 6px;
 }
 
+#palette.ins-vis.v-gallery.iv-tight {
+  grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+#palette.v-gallery.iv-tight .iv-famwrap {
+  grid-row: 2 / 4;
+}
+
+#palette.v-gallery.iv-tight .iv-peek,
+#palette.v-gallery.iv-tight .iv-peek:empty {
+  grid-column: 2;
+  grid-row: 3;
+  flex-direction: row;
+  min-height: 112px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
+  border-left: 0;
+}
+
+#palette.v-gallery.iv-tight .iv-look {
+  flex: none;
+  width: 128px;
+  min-height: 0;
+}
+
+#palette.v-gallery.iv-tight .iv-look img {
+  inset: 5px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+}
+
+#palette.v-gallery.iv-tight .iv-about {
+  flex: 1;
+  gap: 4px;
+}
+
+#palette.v-gallery.iv-tight .iv-title {
+  font-size: 14px;
+}
+
+#palette.v-gallery.iv-tight .iv-line {
+  min-height: 0;
+  -webkit-line-clamp: 2;
+  font-size: 12.5px;
+}
+
+#palette.v-gallery.iv-tight .iv-acts {
+  margin-top: auto;
+}
+
+#palette.v-gallery.iv-tight .iv-look-text {
+  font-size: 15px;
+}
+
+#palette.v-gallery.iv-narrow .iv-famwrap {
+  grid-row: 2;
+}
+
+#palette.v-gallery.iv-narrow .iv-peek,
+#palette.v-gallery.iv-narrow .iv-peek:empty {
+  grid-column: 1 / -1;
+  gap: 12px;
+}
+
+#palette.v-gallery.iv-narrow .iv-look {
+  width: 96px;
+}
+
+html.phone #palette.ins-vis .iv-peek {
+  gap: 12px;
+  min-height: 0;
+  padding: 10px 2px 12px;
+}
+
+html.phone #palette.ins-vis .iv-look {
+  width: clamp(72px, 24vw, 96px);
+}
+
+html.phone #palette.ins-vis .iv-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.phone #palette.ins-vis .iv-line {
+  -webkit-line-clamp: 1;
+}
+
 #palette.ins-vis.helping .palette-grid button {
   border: 0;
 }
@@ -792,6 +953,23 @@ html.flow-mode #palette.ins-vis {
   zoom: 1;
 }
 
+.iv-flight {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  translate: 0 0;
+  pointer-events: none;
+  zoom: 1;
+}
+
+body > .iv-flight:not(#scroll) {
+  zoom: 1;
+}
+
+.iv-flight .iv-ghost {
+  will-change: transform, opacity;
+}
+
 .iv-ghost img {
   max-width: 100%;
   max-height: 100%;
@@ -825,6 +1003,11 @@ body.iv-dragging,
 body.iv-dragging * {
   cursor: grabbing !important;
   user-select: none !important;
+}
+
+html:not(.home) body.iv-dragging :is(#statusPill, #dock) {
+  pointer-events: none;
+  opacity: 0.3;
 }
 
 ::view-transition-group(iv-pal) {

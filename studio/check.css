@@ -13,7 +13,7 @@
   top: 70px;
   right: 16px;
   width: 340px;
-  max-height: calc((100vh - 150px) / var(--ui));
+  max-height: calc((100dvh - var(--kb, 0px) - 150px) / var(--ui));
   display: flex;
   flex-direction: column;
   border-radius: 14px;
@@ -290,6 +290,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  transition: color var(--fast) ease;
 }
 
 .check-row.jump:hover .check-line {
@@ -337,6 +338,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+  transition: color var(--mid) ease;
 }
 
 .check-crit-count.full {
@@ -354,6 +356,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   line-height: 1.35;
   cursor: pointer;
   color: var(--text);
+  transition: background-color var(--fast) ease;
 }
 
 .check-tick:hover {
@@ -409,12 +412,16 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   opacity: 1;
 }
 
+.check-crit.check-own {
+  padding-top: 0;
+}
+
 .check-own-input {
   width: 100%;
   height: 34px;
   margin-top: 8px;
   padding: 0 11px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
@@ -422,7 +429,15 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   font-size: 13.5px;
   font-weight: 400;
   outline: none;
-  transition: border-color 140ms ease;
+  transition: border-color var(--fast) ease;
+}
+
+.check-own-list:empty + .check-own-input {
+  margin-top: 0;
+}
+
+.check-own-input:hover {
+  border-color: var(--line-strong);
 }
 
 .check-own-input:focus {

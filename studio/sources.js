@@ -44,7 +44,7 @@ const SRC_ORG = /\b(embassy|commission|ministry|office|department|council|commit
 
 const SRC_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
-const SRC_SPRING = 'cubic-bezier(0.34, 1.36, 0.64, 1)';
+const SRC_SPRING = 'cubic-bezier(0.34, 1.2, 0.64, 1)';
 
 if (typeof ICON_SET !== 'undefined') {
   Object.assign(ICON_SET, {
@@ -1277,6 +1277,7 @@ function closeSourceLookup(keep = false) {
   const root = SRC.root;
   SRC.root = null;
   SRC.view = null;
+  if (!keep) focusReturn(root);
   root.classList.add('leaving');
   const box = root.querySelector('.src-box');
   srcAnimate(root, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
@@ -1355,6 +1356,7 @@ function openSourceLookup(options = {}) {
       closeSourceLookup();
     }
   });
+  focusKeep(SRC.root);
   document.body.append(SRC.root);
   mount(start, false);
   if (options.query) paste.run(options.query);

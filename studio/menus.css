@@ -8,20 +8,20 @@
 
 .mg {
   --mx: 0px;
-  --my: -6px;
+  --my: -4px;
 }
 
 .mg[data-from='up'] {
-  --my: 6px;
+  --my: 4px;
 }
 
 .mg[data-from='right'] {
-  --mx: -8px;
+  --mx: -5px;
   --my: 0px;
 }
 
 .mg[data-from='left'] {
-  --mx: 8px;
+  --mx: 5px;
   --my: 0px;
 }
 
@@ -35,7 +35,7 @@
 @keyframes menu-grow {
   from {
     opacity: 0;
-    scale: 0.5;
+    scale: var(--grow-from);
   }
   40% {
     opacity: 1;
@@ -44,8 +44,8 @@
 
 .mg .mrow,
 #palette.mg .palette-grid button.mrow {
-  animation: menu-row 300ms var(--ease-spring) backwards;
-  animation-delay: calc(var(--mi, 0) * var(--mstep, 16ms) + 50ms);
+  animation: menu-row 260ms var(--ease-spring) backwards;
+  animation-delay: calc(var(--mi, 0) * var(--mstep, 12ms) + 30ms);
 }
 
 #palette.mg .palette-grid button:not(.mrow) {
@@ -55,7 +55,7 @@
 @keyframes menu-row {
   from {
     opacity: 0;
-    transform: translate(var(--mx), var(--my)) scale(0.94);
+    transform: translate(var(--mx), var(--my)) scale(0.96);
   }
 }
 
@@ -67,7 +67,7 @@
 @keyframes menu-shrink {
   to {
     opacity: 0;
-    scale: 0.6;
+    scale: 0.8;
   }
 }
 

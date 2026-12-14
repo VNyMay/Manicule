@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -385,6 +386,34 @@ def test_thumbnails_cover_every_block():
     check(total < 4 * 1024 * 1024, f"thumbnails should stay small: {total // 1024} KB")
 
 
+def test_samples_speak_to_everyone():
+    school = re.compile(r"\b(students?|pupils?|homework|examiners?|classroom|revision|school day|class [a-c]|classes\.id|exam tomorrow|my child)\b", re.I)
+    shown = re.compile(r"\b(template|starter|hint|example|sample|placeholder|argTitle|intro|items)\s*:")
+    folder = Path(__file__).resolve().parents[1]
+    found = []
+    for file in sorted(folder.glob("kit*.js")) + [folder / "insert-items.js"]:
+        for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+            if shown.search(line) and not re.match(r"\s*words\s*:", line) and school.search(line):
+                found.append(f"{file.name}:{number} {school.findall(line)}")
+    check(not found, f"block samples are for everyone, not only schools: {found}")
+
+
+def test_every_starter_builds(app):
+    import subprocess
+    import tempfile
+
+    app.fresh()
+    starters = app.js("(() => { const was = S.source; const out = TEMPLATES.filter((t) => !t.upload).map((t) => { const lines = flowWithId(templateStarter(t)); S.source += `\\n${lines.join('\\n')}`; return [t.id, lines]; }); S.source = was; return out; })()")
+    body = "\n\n".join(f"Next: {ident}\n\n" + "\n".join(lines) for ident, lines in starters)
+    with tempfile.TemporaryDirectory() as folder:
+        essay = Path(folder) / "starters.txt"
+        essay.write_text("title: Starters\n---\n\n" + body + "\n", encoding="utf-8")
+        engine = Path(__file__).resolve().parents[2] / "engine" / "build.py"
+        done = subprocess.run([sys.executable, str(engine), str(essay), str(Path(folder) / "starters.pdf")], capture_output=True, text=True, encoding="utf-8", timeout=900)
+    errors = [line for line in done.stdout.splitlines() if line.startswith("ERROR")]
+    check(done.returncode == 0 and not errors, f"every new block should build before it is filled in: {errors[:8]}{done.stderr[-300:]}")
+
+
 def test_cards_show_the_cropped_thumbnail(app):
     from PIL import Image
 
@@ -673,7 +702,30 @@ def test_layout_flyout_switches_and_tells_the_truth(app):
     app.js(f"localStorage.setItem('studio.insertLayout', '{start}'); 0")
 
 
-STATIC = [test_thumbnails_cover_every_block]
+STATIC = [test_thumbnails_cover_every_block, test_samples_speak_to_everyone]
+
+def test_insert_lights_nothing_under_a_parked_cursor(app):
+    app.fresh()
+    app.settled(60)
+    app.caret_to_paragraph("Newcomen")
+    mouse = lambda x, y: app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0})
+    mouse(470, 330)
+    time.sleep(0.4)
+    app.js("flowAddMenu(document.querySelector('#fbar .fpick.addmenu')); 0")
+    time.sleep(1.2)
+    under = "(() => { const el = document.elementFromPoint(%d, %d); const card = el && el.closest('.iv-card, .iv-chip'); return [document.documentElement.hasAttribute('data-hover-still'), Boolean(card), card ? card.matches(':hover') : false]; })()"
+    seen = app.js(under % (470, 330))
+    check(seen[0] and seen[1], f"Insert opening under a parked cursor must not hover the card beneath it: {seen}")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": 470, "y": 330, "deltaX": 0, "deltaY": 300})
+    time.sleep(0.8)
+    check(app.js(under % (470, 330))[0], "scrolling Insert under a parked cursor must not hover anything")
+    mouse(476, 336)
+    time.sleep(0.5)
+    seen = app.js(under % (476, 336))
+    check(not seen[0] and (not seen[1] or seen[2]), f"moving the mouse should hover again: {seen}")
+    press(app, "Escape")
+    press(app, "Escape")
+
 
 TESTS = [
     test_slash_and_palette_list_the_same_things,
@@ -691,12 +743,14 @@ TESTS = [
     test_a_sample_travels_or_drops_onto_the_page,
     test_layout_fits_every_size,
     test_layout_flyout_switches_and_tells_the_truth,
+    test_insert_lights_nothing_under_a_parked_cursor,
     test_cards_show_the_cropped_thumbnail,
     test_heading_for_the_detail_keeps_the_card,
     test_a_block_opens_bigger,
+    test_every_starter_builds,
 ]
 
-ONCE = [test_layout_flyout_switches_and_tells_the_truth, test_cards_show_the_cropped_thumbnail]
+ONCE = [test_layout_flyout_switches_and_tells_the_truth, test_cards_show_the_cropped_thumbnail, test_insert_lights_nothing_under_a_parked_cursor, test_every_starter_builds]
 
 
 def main():

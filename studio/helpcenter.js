@@ -55,8 +55,8 @@ function helpOpen() {
     'div',
     { class: 'help-acts' },
     ...[
-      action('route', 'Take the tour', () => startTour(true), open),
-      action('textIcon', 'Keyboard shortcuts', () => flowShortcuts(), typeof flowShortcuts === 'function'),
+      action('signpost', 'Take the tour', () => startTour(true), open),
+      action('keyboard', 'Keyboard shortcuts', () => flowShortcuts(), typeof flowShortcuts === 'function'),
       action('box', 'What each block does', () => {
         reveal($('#palette'));
         const toggle = $('#palette .palette-help');
@@ -65,7 +65,7 @@ function helpOpen() {
       action('copy', 'Save as template', () => saveAsTemplate(), open && typeof saveAsTemplate === 'function'),
       action('folder', 'Show this document in its folder', () => api('/api/reveal', {}), open),
       action('bibliography', 'Look at the sample', () => openSample()),
-      action('clock', "What's new", () => whatsNew(true), typeof whatsNew === 'function'),
+      action('news', "What's new", () => whatsNew(true), typeof whatsNew === 'function'),
       action('warn', 'Report a problem', () => reportOpen(), typeof reportOpen === 'function'),
     ].filter(Boolean),
   );
@@ -88,7 +88,7 @@ function helpOpen() {
       });
     }
     const fill = () => {
-      list.replaceChildren(...rows.slice(0, 40).map(([q, a]) => h('details', { class: 'help-q', 'data-key': q }, h('summary', { text: q }), h('p', { text: a }))));
+      list.replaceChildren(...rows.slice(0, 40).map(([q, a]) => h('details', { class: 'help-q', 'data-key': q }, h('summary', { text: q }), h('p', { text: keyLabel(a) }))));
       if (!rows.length) list.append(h('div', { class: 'fempty', text: 'Nothing found' }));
     };
     if (list.isConnected) flipKeyed('#helpSheet .help-q', 'data-key', fill);
@@ -96,6 +96,25 @@ function helpOpen() {
   };
   search.addEventListener('input', draw);
   search.addEventListener('keydown', (event) => event.stopPropagation());
+  const step = (event) => {
+    const rows = [search, ...list.querySelectorAll('.help-q > summary')];
+    const at = rows.indexOf(document.activeElement);
+    if (at < 0) return;
+    let next = -1;
+    if (event.key === 'ArrowDown') next = Math.min(rows.length - 1, at + 1);
+    else if (event.key === 'ArrowUp') next = Math.max(0, at - 1);
+    else if (event.key === 'Enter' && at === 0 && rows.length > 1) {
+      rows[1].parentNode.open = true;
+      next = 1;
+    }
+    if (next < 0) return;
+    event.preventDefault();
+    rows[next].focus({ preventScroll: true });
+    if (typeof feelReveal === 'function') feelReveal(rows[next]);
+    else rows[next].scrollIntoView({ block: 'nearest' });
+  };
+  search.addEventListener('keydown', step);
+  list.addEventListener('keydown', step);
   draw();
   const back = h('div', { id: 'helpSheet', class: 'keys-back' });
   const card = h(
@@ -110,6 +129,7 @@ function helpOpen() {
   back.addEventListener('mousedown', (event) => {
     if (event.target === back) helpClose();
   });
+  focusKeep(back);
   document.body.append(back);
   setTimeout(() => search.focus({ preventScroll: true }), 0);
 }
@@ -149,7 +169,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 
 async function openSample() {
-  const state = await api('/api/sample').catch((error) => ({ error: String(error) }));
+  const state = await api('/api/sample').catch(() => ({ error: 'Could not open the sample' }));
   if (state.error) return toast(state.error, true);
   load(state);
   setTimeout(() => S.sample && toast('Sample. Changes here are not kept.', false, [{ label: 'Keep a copy', run: keepSample }]), 900);
@@ -158,7 +178,7 @@ async function openSample() {
 async function keepSample() {
   if (!S.sample) return;
   if (typeof settle === 'function') await settle();
-  const state = await api('/api/sample_keep').catch((error) => ({ error: String(error) }));
+  const state = await api('/api/sample_keep').catch(() => ({ error: 'Could not keep a copy' }));
   if (state.error) return toast(state.error, true);
   load(state);
   toast('Kept in your documents', 'ok');

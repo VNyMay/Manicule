@@ -19,7 +19,7 @@ from .tables import (
     read_delimited, read_file, sort_rows,
 )
 from .util import (
-    MM_PX, OPTION, Options, Report, css_length, paper_size, length_px, parse_range, resolve, slug, split_attrs, suggest,
+    MM_PX, OPTION, Options, Report, css_length, paper_size, length_px, parse_range, read_text, resolve, slug, split_attrs, suggest,
 )
 
 LANGUAGES = {
@@ -74,6 +74,42 @@ COVER_ITEMS = (
     ("session", "Session"), ("course", "Course"), ("date", "Date"),
 )
 COLOR = re.compile(r"^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)$")
+FILL_TOKEN = re.compile(r"(?:^|\s)fill=(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)(?=\s|$)")
+
+
+def paint_list(value, report, where):
+    found = []
+    for part in re.split(r"[\s,]+", (value or "").strip()):
+        if not part:
+            continue
+        if part.lower() == "auto":
+            found.append(None)
+        elif COLOR.match(part):
+            found.append(part)
+        else:
+            report.error(where, f"'{part}' is not a colour such as #1f4e79 or navy")
+    return found
+
+
+def ink_for(color):
+    digits = color.lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{3}|[0-9a-fA-F]{6}", digits):
+        return "inherit"
+    if len(digits) == 3:
+        digits = "".join(c * 2 for c in digits)
+    red, green, blue = (int(digits[k:k + 2], 16) for k in (0, 2, 4))
+    return "#ffffff" if 0.299 * red + 0.587 * green + 0.114 * blue < 150 else "inherit"
+
+
+def cell_fill(text):
+    whole = re.fullmatch(r"\s*\[(.*)\]\{([^{}]*)\}\s*", text)
+    if not whole:
+        return text, None
+    found = FILL_TOKEN.search(whole.group(2))
+    if not found:
+        return text, None
+    rest = FILL_TOKEN.sub(" ", whole.group(2)).strip()
+    return (f"[{whole.group(1)}]{{{rest}}}" if rest and whole.group(1).strip() else whole.group(1)), found.group(1)
 TITLE_STEPS = ((60, 1), (105, 0.88), (160, 0.76))
 END_WORDS = ("references", "bibliography", "works cited", "sources", "appendix", "appendices", "bibliographie", "références", "annexe", "annexes", "المراجع", "المصادر", "قائمة المراجع", "الملاحق", "ملحق")
 FRONT_WORDS = {"abstract", "acknowledgements", "acknowledgments", "preface", "declaration", "foreword", "contents"}
@@ -92,6 +128,8 @@ TABLE_STYLES = {"classic", "grid", "striped", "minimal"}
 SCIENCE_KEYS = {"src", "smiles", "width", "caption", "id", "source", "align", "wrap", "color", "stereo"}
 SAMPLE_CAPTIONS = {f"{word} caption." for word in ("figure", "table", "chart", "map", "molecule", "music", "diagram", "timeline", "mind map", "swot")}
 STARTER_KEYS = {"caption", "id", "width", "align", "wrap", "source", "type", "x", "y", "xlabel", "ylabel", "gap", "cols", "place", "style"}
+REFERENCE_LOOK = re.compile(r"\b(?:1[5-9]\d\d|20\d\d)[a-z]?\b|\bn\.\s?d\.", re.I)
+EMPTY_NAMES = {"swot": "SWOT", "pest": "PEST", "pestle": "PESTLE", "bmc": "Business model canvas", "leancanvas": "Lean canvas", "lean-canvas": "Lean canvas", "fsm": "State machine", "seq": "Sequence diagram"}
 EMPTY_HIDDEN = {"table", "chart", "landscape", "glossary", "checklist", "steps", "columns", "abstract", "swot", "timeline", "fsm", "seq", "pseudocode", "code", "figures"}
 NO_BODY = {"pagebreak", "blank", "numbering", "spacer", "wc-start", "wc-end", "list-of-figures", "list-of-tables", "contents", "landscape-start", "landscape-end"}
 DIRECTIVES = (
@@ -101,16 +139,21 @@ DIRECTIVES = (
 )
 
 TABLE_KEYS = {"sci", "group-digits", "src", "file", "csv", "data", "path", "sheet", "cols", "rows", "sort", "decimals", "thousands", "align",
-              "group", "total", "size", "width", "caption", "id", "source", "note", "header", "header-rows", "split", "style", "transpose", "place", "wrap"}
+              "group", "total", "size", "width", "caption", "id", "source", "note", "header", "header-rows", "split", "style", "transpose", "place", "wrap",
+              "head-color", "bands"}
 CHART_KEYS = {"type", "src", "file", "csv", "data", "path", "sheet", "x", "y", "width", "ratio", "xlabel", "ylabel", "xlog",
               "ylog", "legend", "grid", "lines", "markers", "labels", "bins", "xmin", "xmax", "ymin", "ymax", "hline",
-              "vline", "f", "function", "domain", "caption", "id", "source", "align", "wrap", "yerr", "xerr", "trendline"}
+              "vline", "f", "function", "domain", "caption", "id", "source", "align", "wrap", "yerr", "xerr", "trendline", "colors"}
 DIAGRAM_KEYS = {"direction", "width", "caption", "id", "source", "title", "align", "wrap"}
 GRID_KEYS = {"cols", "width", "caption", "id", "source", "align", "wrap"}
 FIGURES_KEYS = {"cols", "width", "caption", "id", "source", "align", "wrap"}
+IMAGE_KEYS = {"src", "file", "path", "caption", "id", "width", "size", "height", "align", "source", "alt", "border", "wrap", "float", "slot"}
+HEAD_KEYS = {"chart": CHART_KEYS, "table": TABLE_KEYS, "figure": IMAGE_KEYS, "figures": FIGURES_KEYS, "diagram": DIAGRAM_KEYS,
+             "molecule": SCIENCE_KEYS, "music": SCIENCE_KEYS, "map": geo.MAP_KEYS}
 NUMBER_WORDS = {"hide", "skip", "start", "restart", "numbers", "roman", "Roman", "letters", "Letters"}
 TEXT_KEYS = {"page", "size", "align", "style", "indent", "font", "color", "bg", "spacing", "line", "weight"}
 DIRECTIVE = re.compile(r"^:::\s*([A-Za-z][\w-]*)\s*(.*?)\s*$")
+HEAD_OPTION = re.compile(r"([A-Za-z][\w-]*)=(\"[^\"]*\"|'[^']*'|\S+)(?:\s+|\Z)")
 HEADING = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
 LIST_ITEM = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 NOTE_DEF = re.compile(r"^\[\^([\w-]+)\]:\s*(.*)$")
@@ -143,17 +186,30 @@ def to_float(text):
         text = text.replace(",", "")
     text = text.rstrip("%")
     try:
-        return float(text)
+        value = float(text)
     except ValueError:
         return None
+    return value if math.isfinite(value) else None
 
 
 def parse_number(text):
-    match = re.fullmatch(r"\s*(-?[\d.]*)\s*\*?\s*(pi|π)?\s*", text)
+    match = re.fullmatch(r"(-?(?:\d+(?:\.\d*)?|\.\d+)?)\s*(?:\*\s*)?(pi|π)?", text.strip())
     if not match or (not match.group(1) and not match.group(2)):
         return to_float(text)
     factor = float(match.group(1)) if match.group(1) not in ("", "-") else (-1.0 if match.group(1) == "-" else 1.0)
     return factor * (math.pi if match.group(2) else 1.0)
+
+
+def head_options(args, known):
+    pairs, at = [], 0
+    while known and at < len(args):
+        match = HEAD_OPTION.match(args, at)
+        if not match or match.group(1).lower().replace("_", "-") not in known:
+            return []
+        value = match.group(2)
+        pairs.append((match.group(1), value[1:-1] if len(value) > 1 and value[0] in "\"'" and value[-1] == value[0] else value))
+        at = match.end()
+    return pairs
 
 
 class Compiler(*KITS):
@@ -202,7 +258,7 @@ class Compiler(*KITS):
         if not stack and self.source_text is not None:
             raw = self.source_text.removeprefix("\ufeff").splitlines()
         else:
-            raw = path.read_text(encoding="utf-8-sig").splitlines()
+            raw = read_text(path).splitlines()
         if not stack:
             raw = printed_lines(raw)
             self.main_lines = raw
@@ -911,7 +967,7 @@ class Compiler(*KITS):
 
     def do_para(self, block):
         self.ensure_section(block.line)
-        cls = ' class="ref"' if self.role == "end" and self.section_open and self.in_references() else ""
+        cls = ' class="ref"' if self.role == "end" and self.section_open and REFERENCE_LOOK.search(block.data["text"]) and self.in_references() else ""
         self.emit(f"<p{cls}>{self.inline(block.data['text'], block.line)}</p>")
 
     def in_references(self):
@@ -1073,11 +1129,15 @@ class Compiler(*KITS):
             elif name in CALLOUTS or name in {"box", "question", "note", "proof"}:
                 self.callout(name, args, body, line)
             return
+        pairs = head_options(args or "", HEAD_KEYS.get(name))
+        if pairs:
+            body = [Line(line.file, line.no, f"{key}: {value}") for key, value in pairs] + body
+            args = ""
         if not self.blank_body(body):
             handler(args, body, line)
             return
         unnamed = getattr(self, "unnamed", [])
-        saved = (len(self.out), len(self.jobs), dict(self.counters), {key: len(items) for key, items in self.lists.items()}, len(unnamed), len(self.report.errors), len(self.report.warnings))
+        saved = (len(self.out), len(self.jobs), dict(self.counters), {key: len(items) for key, items in self.lists.items()}, len(unnamed), len(self.report.errors), len(self.report.warnings), len(getattr(self, "floats", [])))
         handler(args, body, line)
         if len(self.report.errors) == saved[5] and name not in EMPTY_HIDDEN:
             return
@@ -1091,17 +1151,18 @@ class Compiler(*KITS):
         for key, size in saved[3].items():
             del self.lists[key][size:]
         del getattr(self, "unnamed", [])[saved[4] :]
+        del getattr(self, "floats", [])[saved[7] :]
         if real:
             self.report.errors.extend(real)
         else:
-            self.report.warn(line.where, f"{name} is empty")
+            self.report.warn(line.where, f"{EMPTY_NAMES.get(name, name)} is empty")
 
     @staticmethod
     def option_errors(body, errors):
         words = set()
         for ln in body:
             match = OPTION.match(ln.text.strip())
-            if match and match.group(2).strip():
+            if match and match.group(2).strip() and match.group(1).lower() != "id":
                 words.add(match.group(1).lower().replace("_", "-"))
                 if len(match.group(2).strip()) > 1:
                     words.add(match.group(2).strip().lower())
@@ -1364,6 +1425,10 @@ class Compiler(*KITS):
             self.report.error(line.where, f"image not found: {text}{near}")
         return path
 
+    def missing_file(self, name):
+        if self.studio:
+            self.emit(f'<figure class="fig"><div class="slot-box miss"><span>{escape(name.strip())} not found</span></div></figure>')
+
     def text_width_px(self):
         paper = paper_size(self.cfg)
         return (paper[0] - 2 * float(self.cfg["margins"])) * MM_PX
@@ -1383,6 +1448,10 @@ class Compiler(*KITS):
     def figure(self, opts, line):
         self.ensure_section(line)
         src = opts.get("src") or opts.get("file") or opts.get("path")
+        slot = opts.get("slot")
+        if not src and slot:
+            self.picture_slot(opts, line, slot)
+            return
         if not src:
             self.report.error(line.where, "figure needs 'src: path/to/image.png'")
             return
@@ -1406,9 +1475,9 @@ class Compiler(*KITS):
             self.plain_figures += 1
             anchor, cap = f"fig-plain{self.plain_figures}", ""
         source = self.source_line(opts, line)
-        opts.finish({"src", "file", "path", "caption", "id", "width", "size", "height", "align", "source", "alt", "border",
-                     "wrap", "float"})
+        opts.finish(IMAGE_KEYS)
         if path is None:
+            self.missing_file(src)
             return
         self.check_resolution(path, length_px(width, self.text_width_px()), line)
         classes = "fig" + (f" wrap wrap-{wrap}" if wrap else "")
@@ -1416,6 +1485,25 @@ class Compiler(*KITS):
         self.emit(
             f'<figure class="{classes}" id="{anchor}"{box}><img class="{border.strip()}" src="{path.as_uri()}" alt="{alt}" style="{style}">'
             f"{cap}{source}</figure>"
+        )
+
+    def picture_slot(self, opts, line, slot):
+        wrap = (opts.get("wrap") or opts.get("float") or "").lower()
+        wrap = wrap if wrap in {"left", "right"} else ""
+        width = css_length(opts.get("width") or opts.get("size") or ("36%" if wrap else self.cfg["image-width"]), self.report, line.where) or "86%"
+        if opts.get("caption"):
+            anchor, cap, label = self.caption("fig", opts, line)
+        else:
+            self.plain_figures += 1
+            anchor, cap = f"fig-plain{self.plain_figures}", ""
+        source = self.source_line(opts, line)
+        opts.finish({"slot", "caption", "id", "width", "size", "height", "align", "source", "alt", "border", "wrap", "float"})
+        self.report.warn(line.where, f"picture to add: {slot}")
+        classes = "fig slot" + (f" wrap wrap-{wrap}" if wrap else "")
+        box = f' style="width:{width}"' if wrap else ""
+        self.emit(
+            f'<figure class="{classes}" id="{anchor}"{box}><div class="slot-box" data-slot="{attr(slot)}" style="width:{"100%" if wrap else width}">'
+            f'<span>{escape(slot)}</span></div>{cap}{source}</figure>'
         )
 
     def dir_figure(self, args, body, line):
@@ -1462,6 +1550,7 @@ class Compiler(*KITS):
             path = resolve(src, self.bases)
             if path is None:
                 self.report.error(where, f"table file not found: {src}")
+                self.missing_file(src)
                 return
             try:
                 rows = read_file(path, sheet)
@@ -1494,6 +1583,12 @@ class Compiler(*KITS):
             rows = pick_rows(rows, opts.get("rows"), self.report, where)
         width_cols = max(len(r) for r in rows)
         rows = [r + [""] * (width_cols - len(r)) for r in rows]
+        fills = {}
+        for r, row in enumerate(rows):
+            for i, cell in enumerate(row):
+                row[i], fill = cell_fill(cell)
+                if fill:
+                    fills[(r, i)] = fill
 
         header_on = opts.flag("header", True)
         head_rows = max(1, int(opts.number("header-rows", 1))) if header_on else 0
@@ -1551,6 +1646,9 @@ class Compiler(*KITS):
                 extra += f' colspan="{colspan}"'
                 cls += " sp"
             cls = cls.strip()
+            if (r, i) in fills:
+                ink = ink_for(fills[(r, i)])
+                extra += f' style="background:{fills[(r, i)]}{f";color:{ink}" if ink != "inherit" else ""}"'
             return f'<{tag}{f" class={chr(34)}{cls}{chr(34)}" if cls else ""}{extra}>'
 
         if header_on:
@@ -1611,6 +1709,19 @@ class Compiler(*KITS):
         if table_style not in TABLE_STYLES:
             self.report.error(where, f"table style must be one of: {', '.join(sorted(TABLE_STYLES))}")
             table_style = "classic"
+        paint = []
+        head_fill = [c for c in paint_list(opts.get("head-color"), self.report, where) if c]
+        if head_fill:
+            paint.append(f"--tbl-head:{head_fill[0]};--tbl-head-ink:{ink_for(head_fill[0])}")
+            table_style += " fill-head"
+        bands = (opts.get("bands") or "").strip()
+        if bands and bands.lower() not in {"no", "off", "false"}:
+            band = [c for c in paint_list(bands, self.report, where) if c] if bands.lower() not in {"yes", "on", "true"} else ["#eef3f0"]
+            if band:
+                paint.append(f"--tbl-band:{band[0]}")
+                table_style += " fill-bands"
+        if paint:
+            style = ";".join([style, *paint]) if style else ";".join(paint)
         opts.finish(TABLE_KEYS)
         self.emit(
             f'<figure class="tbl{breakable}{classes}" id="{anchor}"{box}>{cap}<table class="data{size_class} table-{table_style}"'
@@ -1645,6 +1756,7 @@ class Compiler(*KITS):
             path = resolve(src, self.bases)
             if path is None:
                 self.report.error(where, f"code file not found: {src}")
+                self.missing_file(src)
                 return
             text = path.read_text(encoding="utf-8", errors="replace")
             name = name or path.name
@@ -1696,6 +1808,7 @@ class Compiler(*KITS):
             path = resolve(src, self.bases)
             if path is None:
                 self.report.error(line.where, f"file not found: {src}")
+                self.missing_file(src)
                 return
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
             rows = [("", [html.escape(t)], False) for t in lines]
@@ -1787,8 +1900,9 @@ class Compiler(*KITS):
             found = resolve(opts.get("src"), self.bases)
             if found is None:
                 self.report.error(line.where, f"music file not found: {opts.get('src')}")
+                self.missing_file(opts.get("src"))
                 return
-            content = found.read_text(encoding="utf-8-sig")
+            content = read_text(found)
         if not content:
             self.report.error(line.where, "music needs ABC notation (or 'src: tune.abc')")
             return
@@ -1930,22 +2044,31 @@ class Compiler(*KITS):
         width_px = round(length_px(width_css, self.text_width_px()))
         ratio = opts.get("ratio")
         if ratio and ":" in ratio:
-            a, b = ratio.split(":")
-            ratio = float(a) / float(b)
+            a, _, b = ratio.partition(":")
+            a, b = to_float(a), to_float(b)
+            ratio = a / b if a and b else None
+        else:
+            ratio = to_float(ratio) if ratio else None
+        if opts.get("ratio") and not (ratio and ratio > 0):
+            self.report.error(where, f"'ratio' must look like 3:2 or 1.5, not '{opts.get('ratio')}'")
+            ratio = None
         spec = {
-            "type": kind, "width": width_px, "ratio": float(ratio) if ratio else None,
+            "type": kind, "width": width_px, "ratio": ratio,
             "xlabel": latex_to_text(opts.get("xlabel")), "ylabel": latex_to_text(opts.get("ylabel")), "xlog": opts.flag("xlog"), "ylog": opts.flag("ylog"),
             "legend": (opts.get("legend") or "").lower() or None, "grid": opts.flag("grid", True),
             "lines": opts.flag("lines") if opts.get("lines") is not None else None,
             "markers": opts.flag("markers") if opts.get("markers") is not None else None,
             "labels": opts.flag("labels") if kind not in {"pie", "donut"} else (opts.get("labels") or "").lower() or None,
-            "bins": int(opts.number("bins", 0)) or None, "alt": opts.get("caption") or "Chart",
+            "bins": int(min(max(opts.number("bins", 0), 0), 500)) or None, "alt": opts.get("caption") or "Chart",
             "hlines": [], "vlines": [],
             "trend": (opts.get("trendline") or "").strip().lower() in {"linear", "yes", "on", "true", "line"} or None,
+            "colors": paint_list(opts.get("colors"), self.report, where) or None,
         }
         for key in ("xmin", "xmax", "ymin", "ymax"):
             if opts.get(key) is not None:
                 spec[key] = parse_number(opts.get(key))
+                if spec[key] is None:
+                    self.report.error(where, f"'{key}' must be a number, not '{opts.get(key)}'")
         for axis, store in (("hline", "hlines"), ("vline", "vlines")):
             for value in opts.all(axis):
                 number, _, label = value.partition("|")
@@ -1978,6 +2101,7 @@ class Compiler(*KITS):
                 path = resolve(src, self.bases)
                 if path is None:
                     self.report.error(where, f"chart data file not found: {src}")
+                    self.missing_file(src)
                     return
                 try:
                     rows = read_file(path, opts.get("sheet"))
@@ -1993,6 +2117,12 @@ class Compiler(*KITS):
             spec["series"] = self.chart_series(rows, opts, kind, where)
             if spec["series"] is None:
                 return
+            for axis in ("x", "y"):
+                if kind in {"line", "scatter"} and spec.get(f"{axis}log") and any(v is not None and v <= 0 for s in spec["series"] for v in s[axis]):
+                    self.report.error(where, f"'{axis}log' needs every {axis} value above 0")
+        for low, high in (("xmin", "xmax"), ("ymin", "ymax")):
+            if spec.get(low) is not None and spec.get(high) is not None and spec[low] >= spec[high]:
+                self.report.error(where, f"'{low}' must be less than '{high}'")
 
         anchor, cap, _ = self.caption("fig", opts, line)
         source = self.source_line(opts, line)
