@@ -12,6 +12,10 @@ html.fv-open .menu.ctx-menu {
   z-index: 2700 !important;
 }
 
+html.phone:is(.fv-open, .fp-open) body > :is(.menu, .fmenu, #fv-none):not([hidden]) {
+  z-index: 2700 !important;
+}
+
 html.home #bar .right > #filesBtn {
   display: inline-grid;
 }
@@ -49,14 +53,14 @@ html:is(.bar-out, .bar-hold).home #bar .right > #filesBtn {
 }
 
 .fv-sheet .fp-card.fv-in {
-  animation: fv-card-in 280ms var(--ease) backwards;
-  animation-delay: calc(var(--i, 0) * 12ms + 40ms);
+  animation: fv-card-in calc(420ms * var(--pace)) var(--ease-spring) backwards;
+  animation-delay: calc(var(--i, 0) * calc(18ms * var(--pace)) + calc(60ms * var(--pace)));
 }
 
 @keyframes fv-card-in {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.985);
+    transform: translateY(calc(10px * var(--reach))) scale(calc(1 - 0.04 * var(--reach)));
   }
 }
 
@@ -67,7 +71,7 @@ html:is(.bar-out, .bar-hold).home #bar .right > #filesBtn {
 .fv-sheet .fp-card.fv-lifted {
   opacity: 0.3;
   transform: scale(0.95);
-  transition: opacity 180ms ease, transform 220ms var(--ease);
+  transition: opacity calc(180ms * var(--pace)) ease, transform calc(260ms * var(--pace)) var(--ease-spring);
 }
 
 .fv-sheet .fp-card.renaming {

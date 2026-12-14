@@ -180,14 +180,14 @@ def test_section_pill_shows_no_tip_for_the_open_section(app):
     app.fresh()
     try:
         app.js("openSettings(); 0")
-        app.wait("document.querySelectorAll('.spill .tk-mode').length > 2", 10, "the settings sections")
+        app.wait("document.querySelectorAll('.set-nav .set-tab').length > 2", 10, "the settings sections")
         time.sleep(0.8)
-        spot = app.js("(() => { const r = document.querySelectorAll('.spill .tk-mode')[2].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        spot = app.js("(() => { const r = document.querySelectorAll('.set-nav .set-tab')[2].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
         app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0], "y": spot[1]})
         time.sleep(0.1)
         app.browser.click(*spot)
         time.sleep(1.0)
-        state = app.js("(() => { const tip = document.getElementById('tip'); const on = document.querySelector('.spill .tk-mode.on'); return { tip: !tip.hidden && !tip.classList.contains('leaving'), named: !!(on.dataset.tip || on.title) }; })()")
+        state = app.js("(() => { const tip = document.getElementById('tip'); const on = document.querySelector('.set-nav .set-tab.on'); return { tip: !tip.hidden && !tip.classList.contains('leaving'), named: !!(on.dataset.tip || on.title) }; })()")
         check(not state["tip"] and not state["named"], f"the open section already shows its name, so no tooltip should repeat it: {state}")
     finally:
         app.js("closeSettings(); 0")

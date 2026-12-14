@@ -22,7 +22,7 @@ Be brief. Ask one thing at a time. Use plain words, no jargon. Never lecture.
 
 **6. Say what to do next.** After the file, tell them in three short lines:
 1. Copy the file (the copy button on the box).
-2. In Manicule, press **Write with AI**, then **Paste reply**, paste, and press **Create**.
+2. In Manicule, press **AI help**, then **Paste reply**, paste, and press **Create**.
 3. Drop each picture onto its box, then press **Check** and **Export**.
 
 Then list the picture slots you used, one per line, so they know which picture goes where.

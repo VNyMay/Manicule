@@ -815,7 +815,7 @@ def test_inserting_a_block_starts_empty_and_fills_from_the_panel(app):
         "(() => { const row = [...document.querySelectorAll('#panel .rw-row:not(.rw-labels)')].pop(); const inputs = row.querySelectorAll('input'); const put = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; put(inputs[0], 'Venue'); put(inputs[1], '1200'); put(inputs[2], '1350'); })()"
     )
     app.wait(
-        "/:::budget\\n(id: [\\w-]+\\n)?---\\nVenue \\| 1200 \\| 1350\\n:::/.test(S.source)",
+        "/:::budget\\n((id: [\\w-]+\\n)?---\\n)?Venue \\| 1200 \\| 1350\\n:::/.test(S.source)",
         10,
         "the typed budget line in the text",
     )

@@ -11,7 +11,7 @@ from . import diagrams, geo, science
 from .styling import KEYS as STYLE_KEYS, style_css
 from .kits import FIGURE_KEYS, KIT_DIRECTIVES, KITS
 from .fonts import parse_family
-from .inline import HARD_BREAK, attr, clean_math, escape, is_plain, plain, plain_math, render_inline
+from .inline import HARD_BREAK, REF, attr, clean_math, escape, is_plain, plain, plain_math, render_inline
 from .labels import latex_to_text
 from .tabs import printed_lines
 from .tables import (
@@ -19,7 +19,7 @@ from .tables import (
     read_delimited, read_file, sort_rows,
 )
 from .util import (
-    MM_PX, OPTION, Options, Report, css_length, paper_size, length_px, parse_range, read_text, resolve, slug, split_attrs, suggest,
+    MM_PX, OPTION, Options, Report, caption_state, caption_text, css_length, paper_size, length_px, parse_range, read_text, resolve, slug, split_attrs, suggest,
 )
 
 LANGUAGES = {
@@ -1071,7 +1071,7 @@ class Compiler(*KITS):
 
     def do_image(self, block):
         attrs = block.data["attrs"]
-        pairs = [["src", block.data["src"]], ["caption", block.data["alt"]]]
+        pairs = [["src", block.data["src"]]] + ([["caption", block.data["alt"]]] if block.data["alt"].strip() else [])
         for key, value in attrs.items():
             if key == "id":
                 pairs.append(["id", value])
@@ -1121,7 +1121,7 @@ class Compiler(*KITS):
 
     def do_dir(self, block):
         name, args, body, line = block.data["name"], block.data["args"], block.data["body"], block.line
-        body = [ln for ln in body if not self.sample_caption(ln.text)]
+        body = [Line(ln.file, ln.no, "caption:") if self.sample_caption(ln.text) else ln for ln in body]
         handler = getattr(self, f"dir_{name.replace('-', '_')}", None)
         if handler is None:
             if name in MERMAID_BLOCKS:
@@ -1383,8 +1383,12 @@ class Compiler(*KITS):
 
     # ---- numbered floats -------------------------------------------------------------
     def caption(self, kind, opts, line, extra_class=""):
-        text = opts.get("caption")
+        state = caption_state(opts)
+        text = caption_text(opts)
         ident = opts.get("id", "")
+        wanted = getattr(self, "wanted_refs", None)
+        if state == "none" or state == "absent" and not (ident and (wanted is None or (kind, ident) in wanted)):
+            return self.uncaptioned(kind, ident, line, state)
         self.counters[kind] += 1
         n = self.counters[kind]
         anchor = f"{kind}-{ident or 'n' + str(n)}"
@@ -1399,12 +1403,25 @@ class Compiler(*KITS):
             if kind in self.lists:
                 self.lists[kind].append((label, anchor, cap))
             return anchor, f'<figcaption class="cap"><b class="lab">{label}:</b> {cap}</figcaption>', label
+        if state == "absent":
+            if kind in self.lists:
+                self.lists[kind].append((label, anchor, ""))
+            return anchor, f'<figcaption class="cap"><b class="lab">{label}</b></figcaption>', label
         self.report.warn(line.where, f"{label.lower()} has no caption (add 'caption: ...')")
         if kind in self.lists:
             self.lists[kind].append((label, anchor, ""))
         if self.studio:
             return anchor, f'<figcaption class="cap"><b class="lab">{label}:</b> <span class="ph">Caption</span></figcaption>', label
         return anchor, f'<figcaption class="cap"><b class="lab">{label}</b></figcaption>', label
+
+    def uncaptioned(self, kind, ident, line, state="absent"):
+        self.plain_figures += 1
+        self.bare_lines = getattr(self, "bare_lines", set())
+        self.bare_lines.add(line.no)
+        if ident:
+            self.bare_ids = getattr(self, "bare_ids", {})
+            self.bare_ids[(kind, ident)] = (LABELS[kind].lower(), state)
+        return f"{kind}-{ident or 'plain' + str(self.plain_figures)}", "", ""
 
     def source_line(self, opts, line):
         source = opts.get("source")
@@ -1465,15 +1482,14 @@ class Compiler(*KITS):
         height = css_length(opts.get("height"), self.report, line.where) if opts.get("height") else None
         align = (opts.get("align") or "center").lower()
         path = self.image_file(src, line)
-        alt = attr(opts.get("alt") or plain(opts.get("caption", "")))
+        alt = attr(opts.get("alt") or plain(caption_text(opts)))
         style = f"width:{'100%' if wrap else width};" + (f"max-height:{height};object-fit:contain;" if height else "")
         style += {"left": "margin:0 auto 0 0;", "right": "margin:0 0 0 auto;"}.get("" if wrap else align, "")
         border = " border" if opts.flag("border") else ""
-        if opts.get("caption"):
+        if caption_state(opts) == "empty" and not opts.get("id"):
+            anchor, cap, label = self.uncaptioned("fig", "", line)
+        else:
             anchor, cap, label = self.caption("fig", opts, line)
-        else:  # an image without a caption is just a picture: no label, no number
-            self.plain_figures += 1
-            anchor, cap = f"fig-plain{self.plain_figures}", ""
         source = self.source_line(opts, line)
         opts.finish(IMAGE_KEYS)
         if path is None:
@@ -1491,11 +1507,10 @@ class Compiler(*KITS):
         wrap = (opts.get("wrap") or opts.get("float") or "").lower()
         wrap = wrap if wrap in {"left", "right"} else ""
         width = css_length(opts.get("width") or opts.get("size") or ("36%" if wrap else self.cfg["image-width"]), self.report, line.where) or "86%"
-        if opts.get("caption"):
-            anchor, cap, label = self.caption("fig", opts, line)
+        if caption_state(opts) == "empty" and not opts.get("id"):
+            anchor, cap, label = self.uncaptioned("fig", "", line)
         else:
-            self.plain_figures += 1
-            anchor, cap = f"fig-plain{self.plain_figures}", ""
+            anchor, cap, label = self.caption("fig", opts, line)
         source = self.source_line(opts, line)
         opts.finish({"slot", "caption", "id", "width", "size", "height", "align", "source", "alt", "border", "wrap", "float"})
         self.report.warn(line.where, f"picture to add: {slot}")
@@ -2059,7 +2074,7 @@ class Compiler(*KITS):
             "lines": opts.flag("lines") if opts.get("lines") is not None else None,
             "markers": opts.flag("markers") if opts.get("markers") is not None else None,
             "labels": opts.flag("labels") if kind not in {"pie", "donut"} else (opts.get("labels") or "").lower() or None,
-            "bins": int(min(max(opts.number("bins", 0), 0), 500)) or None, "alt": opts.get("caption") or "Chart",
+            "bins": int(min(max(opts.number("bins", 0), 0), 500)) or None, "alt": caption_text(opts) or "Chart",
             "hlines": [], "vlines": [],
             "trend": (opts.get("trendline") or "").strip().lower() in {"linear", "yes", "on", "true", "line"} or None,
             "colors": paint_list(opts.get("colors"), self.report, where) or None,
@@ -2320,9 +2335,14 @@ class Compiler(*KITS):
                 return f'<span class="bad">[{kind}:{ident}?]</span>'
             return f'<a class="xref" href="#{hit[1]}">{hit[0]}</a>'
 
+        bare = getattr(self, "bare_ids", {})
         for kind, ident, where in self.refs:
             if (kind, ident) in self.registry:
                 self.cited.add((kind, ident))
+            elif (kind, ident) in bare:
+                name, state = bare[(kind, ident)]
+                hint = "remove 'caption: none' to give it a number" if state == "none" else "add 'caption: ...' to give it a number"
+                self.report.error(where, f"reference @{kind}:{ident} cannot be numbered: that {name} has no caption ({hint})")
             else:
                 self.report.error(where, f"reference @{kind}:{ident} does not exist{suggest(ident, known.get(kind, []))}"
                                   + (f" (known {kind} ids: {', '.join(known[kind])})" if kind in known else f" (no {kind} has an id yet)"))
@@ -2339,6 +2359,7 @@ class Compiler(*KITS):
 
     def build(self):
         lines = self.load(self.path)
+        self.wanted_refs = {(m.group(1), m.group(2).rstrip("-")) for ln in lines for m in REF.finditer(ln.text) if not ln.text[: m.start()].endswith("\\")}
         lines = self.front_matter(lines)
         assets = self.cfg.get("assets")
         if assets:

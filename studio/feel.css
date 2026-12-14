@@ -7,8 +7,7 @@
   overflow: hidden;
   pointer-events: none;
   opacity: 0;
-  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.07), transparent 72%);
-  mix-blend-mode: multiply;
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(255 255 255 / 0.3), rgb(var(--accent-rgb) / 0.04) 46%, transparent 72%);
   transition: opacity 140ms var(--ease-out);
   will-change: transform, opacity;
 }
@@ -19,16 +18,38 @@
 }
 
 .feel-light.feel-panel {
-  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.045), transparent 75%);
+  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(255 255 255 / 0.16), rgb(var(--accent-rgb) / 0.025) 50%, transparent 75%);
 }
 
 :root:is([data-theme='dark'], [data-theme='ink']) .feel-light {
-  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.15), rgb(var(--accent-rgb) / 0.045) 45%, transparent 72%);
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.2), rgb(var(--accent-rgb) / 0.06) 45%, transparent 72%);
   mix-blend-mode: screen;
 }
 
 :root:is([data-theme='dark'], [data-theme='ink']) .feel-light.feel-panel {
+  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.1), transparent 70%);
+}
+
+html.medium .feel-light {
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.07), transparent 72%);
+  mix-blend-mode: multiply;
+}
+
+html.medium .feel-light.feel-panel {
+  background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.045), transparent 75%);
+}
+
+html.medium:is([data-theme='dark'], [data-theme='ink']) .feel-light {
+  background: radial-gradient(circle var(--size, 120px) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.15), rgb(var(--accent-rgb) / 0.045) 45%, transparent 72%);
+  mix-blend-mode: screen;
+}
+
+html.medium:is([data-theme='dark'], [data-theme='ink']) .feel-light.feel-panel {
   background: radial-gradient(circle calc(var(--size, 120px) * 1.4) at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.07), transparent 70%);
+}
+
+html:not(.glow) .feel-light {
+  display: none !important;
 }
 
 .feel-page {
@@ -54,10 +75,29 @@
 }
 
 .feel-spring {
-  animation: feel-spring 380ms var(--ease-out);
+  animation: feel-spring 460ms var(--ease-out);
+}
+
+html:is(.medium, .lite) .feel-spring {
+  animation: feel-spring-calm 380ms var(--ease-out);
 }
 
 @keyframes feel-spring {
+  0% {
+    scale: 0.965;
+  }
+  42% {
+    scale: 1.025;
+  }
+  72% {
+    scale: 0.995;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes feel-spring-calm {
   0% {
     scale: 0.97;
   }
@@ -103,11 +143,23 @@
     scale 140ms var(--ease-out);
 }
 
+#think .tk-card {
+  --lift-s: 1.035;
+  --lift-r: -0.6deg;
+  --lift-y: -4px;
+}
+
+html:is(.medium, .lite) #think .tk-card {
+  --lift-s: 1.025;
+  --lift-r: -0.4deg;
+  --lift-y: -3px;
+}
+
 #think .tk-card.tk-lifted {
   z-index: 50;
-  scale: 1.025;
-  rotate: -0.4deg;
-  translate: 0 -3px;
+  scale: var(--lift-s);
+  rotate: var(--lift-r);
+  translate: 0 var(--lift-y);
   box-shadow:
     0 0 0 2px var(--accent-fg),
     0 2px 4px rgb(var(--shadow) / 0.1),
@@ -128,14 +180,38 @@
 }
 
 #think .tk-card.tk-drop {
-  animation: tk-drop 440ms var(--ease-out);
+  animation: tk-drop 520ms var(--ease-out);
+}
+
+html:is(.medium, .lite) #think .tk-card.tk-drop {
+  animation: tk-drop-calm 440ms var(--ease-out);
 }
 
 @keyframes tk-drop {
   0% {
-    scale: 1.025;
-    rotate: -0.4deg;
-    translate: 0 -3px;
+    scale: var(--lift-s);
+    rotate: var(--lift-r);
+    translate: 0 var(--lift-y);
+    box-shadow:
+      0 2px 4px rgb(var(--shadow) / 0.1),
+      0 14px 24px -8px rgb(var(--shadow) / 0.28),
+      0 46px 60px -26px rgb(var(--shadow) / 0.6);
+  }
+  45% {
+    scale: 0.992;
+    rotate: 0.15deg;
+    translate: 0 1px;
+  }
+  75% {
+    scale: 1.004;
+  }
+}
+
+@keyframes tk-drop-calm {
+  0% {
+    scale: var(--lift-s);
+    rotate: var(--lift-r);
+    translate: 0 var(--lift-y);
     box-shadow:
       0 2px 4px rgb(var(--shadow) / 0.1),
       0 14px 24px -8px rgb(var(--shadow) / 0.28),
@@ -149,7 +225,7 @@
 }
 
 #think .tk-card.tk-in {
-  animation: tk-card-in 340ms var(--ease-out) calc(var(--i, 0) * 24ms + 30ms) backwards;
+  animation: tk-card-in calc(400ms * var(--pace)) var(--ease-out) calc((var(--i, 0) * 28ms + 30ms) * var(--pace)) backwards;
 }
 
 #think.tk-enter .tk-wires {
@@ -157,14 +233,14 @@
 }
 
 #think .tk-item.tk-in {
-  animation: tk-item-in 320ms var(--ease-out) calc(var(--i, 0) * 22ms + 60ms) backwards;
+  animation: tk-item-in calc(380ms * var(--pace)) var(--ease-out) calc((var(--i, 0) * 26ms + 60ms) * var(--pace)) backwards;
 }
 
 @keyframes tk-card-in {
   from {
     opacity: 0;
-    translate: 0 var(--rise);
-    scale: 0.97;
+    translate: 0 calc(var(--rise) * 1.2);
+    scale: calc(1 - var(--rise) / 300px);
   }
 }
 
@@ -217,23 +293,23 @@ html body .mode-ghost::before {
 html.mode-in #think:not(.mode-ghost) .tk-world,
 html.mode-in :is(#shape:not(.sh-enter), #proof:not(.pf-enter)):not(.mode-ghost) > *,
 html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > * {
-  animation: mode-in 340ms var(--ease-out) backwards;
+  animation: mode-in calc(440ms * var(--pace)) var(--ease-out) backwards;
 }
 
 html.mode-in #think:not(.mode-ghost) > .tk-inbox {
   animation:
-    tk-inbox-back 320ms var(--ease-out) backwards,
-    mode-side-in 380ms var(--ease-out) 40ms backwards;
+    tk-inbox-back calc(400ms * var(--pace)) var(--ease-out) backwards,
+    mode-side-in calc(480ms * var(--pace)) var(--ease-out) 40ms backwards;
 }
 
 html.mode-in #think:not(.mode-ghost) :is(.tk-rail, .tk-dock) {
-  animation: mode-bar-in 340ms var(--ease-out) 40ms backwards;
+  animation: mode-bar-in calc(420ms * var(--pace)) var(--ease-out) 40ms backwards;
 }
 
 html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-floating]:not(.mode-ghost) {
   animation:
-    fbar-in 360ms var(--ease-out) backwards,
-    mode-bar-in 340ms var(--ease-out) 40ms backwards;
+    fbar-in calc(440ms * var(--pace)) var(--ease-out) backwards,
+    mode-bar-in calc(420ms * var(--pace)) var(--ease-out) 40ms backwards;
 }
 
 @keyframes mode-ghost-out {
@@ -260,8 +336,8 @@ html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-float
 @keyframes mode-bar-in {
   from {
     opacity: 0;
-    translate: 0 -6px;
-    scale: 0.985;
+    translate: 0 calc(var(--rise) * -0.7);
+    scale: calc(1 - var(--rise) / 500px);
   }
 }
 
@@ -270,7 +346,7 @@ html:not(.mode-never) body:not(.mode-never) #fbar.mode-ghost.view-ghost {
 }
 
 html.view-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > :not([hidden]) {
-  animation: view-in 240ms var(--ease-out) backwards;
+  animation: view-in calc(320ms * var(--pace)) var(--ease-out) backwards;
 }
 
 @keyframes view-bar-out {
@@ -283,7 +359,7 @@ html.view-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mod
 @keyframes view-in {
   from {
     opacity: 0;
-    translate: 0 calc(var(--rise) * 0.5);
+    translate: 0 calc(var(--rise) * 0.6);
   }
 }
 
@@ -331,8 +407,8 @@ html.view-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mod
 }
 
 .flow-doc.flow-ghost.up {
-  scale: 1.018;
-  rotate: -0.35deg;
+  scale: 1.025;
+  rotate: -0.5deg;
   box-shadow:
     0 0 0 1px rgb(12 31 24 / 0.05),
     0 12px 24px -10px rgb(12 31 24 / 0.22),
@@ -391,4 +467,11 @@ body.feel-dragging * {
 
 #start.home-landing .home-sheet.front {
   opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:is(.medium, .lite) .flow-doc.flow-ghost.up {
+    scale: 1.018;
+    rotate: -0.35deg;
+  }
 }

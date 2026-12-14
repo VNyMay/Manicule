@@ -5,7 +5,7 @@ const AI_OLD_NAMES = { Everything: 'Full guide' };
 
 function aiNode() {
   if (AIHUB.node) return AIHUB.node;
-  const node = h('div', { id: 'aiHub', role: 'dialog', 'aria-label': 'Write with AI', hidden: true });
+  const node = h('div', { id: 'aiHub', role: 'dialog', 'aria-label': 'AI help', hidden: true });
   document.body.append(node);
   document.addEventListener('mousedown', (event) => {
     if (node.hidden || node.classList.contains('leaving')) return;
@@ -35,7 +35,7 @@ async function aiOpen(anchor = null, tab = 'ask') {
   }
   AIHUB.anchor = anchor;
   AIHUB.tab = tab;
-  if (!AIHUB.kinds) await aiKinds();
+  if (!AIHUB.kinds) aiKinds();
   if (anchor && anchor.classList) anchor.classList.add('open');
   aiRender();
   node.style.zIndex = String(popLayer(anchor && anchor.nodeType ? anchor : document.body, 70));
@@ -81,17 +81,40 @@ function aiPlace() {
   node.dataset.side = bottom === null ? 'down' : 'up';
 }
 
-async function aiKinds() {
-  try {
-    const answer = await api('/api/ai_kinds');
-    AIHUB.kinds = answer.items || [];
-    AIHUB.files = Boolean(answer.files);
-  } catch (error) {
-    AIHUB.kinds = [];
-  }
-  if (!AIHUB.kinds.some((item) => item.id === AIHUB.kind)) AIHUB.kind = 'general';
-  if (aiShown()) aiRender();
+function aiKinds() {
+  AIHUB.kindsLoad = AIHUB.kindsLoad || api('/api/ai_kinds')
+    .then((answer) => {
+      AIHUB.kinds = answer.items || [];
+      AIHUB.files = Boolean(answer.files);
+    })
+    .catch(() => {
+      AIHUB.kinds = [];
+      AIHUB.kindsLoad = null;
+    })
+    .then(() => {
+      if (!AIHUB.kinds.some((item) => item.id === AIHUB.kind)) AIHUB.kind = 'general';
+      if (!aiShown()) return;
+      aiRender();
+      if (!aiPhone()) aiPlace();
+      if (AIHUB.tab === 'ask') aiPick(AIHUB.kind, false);
+    });
+  return AIHUB.kindsLoad;
 }
+
+function aiWarm() {
+  if (!AIHUB.kinds) aiKinds();
+  const ident = AIHUB.kind;
+  AIHUB.loading = AIHUB.loading || {};
+  if (AIHUB.made[ident] || AIHUB.loading[ident]) return;
+  AIHUB.loading[ident] = api('/api/ai_prompt', { id: ident })
+    .then((made) => {
+      if (!made.error) AIHUB.made[ident] = made;
+    })
+    .catch(() => null)
+    .finally(() => delete AIHUB.loading[ident]);
+}
+
+window.addEventListener('load', () => setTimeout(() => (window.requestIdleCallback || setTimeout)(() => aiWarm()), 2500));
 
 function aiRender() {
   const node = aiNode();
@@ -108,7 +131,7 @@ function aiRender() {
   );
   tabs.classList.add('ai-tabs');
   node.replaceChildren(
-    h('div', { class: 'ai-head' }, h('span', { class: 'ai-title', html: `${icon('sparkle', 17)}<span>Write with AI</span>` }), h('button', { type: 'button', class: 'round small ai-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 16), onclick: aiClose })),
+    h('div', { class: 'ai-head' }, h('span', { class: 'ai-title', html: `${icon('sparkle', 17)}<span>AI help</span>` }), h('button', { type: 'button', class: 'round small ai-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 16), onclick: aiClose })),
     tabs,
     h('div', { class: 'ai-body' }),
   );

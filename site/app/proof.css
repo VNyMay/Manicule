@@ -113,8 +113,8 @@
 }
 
 #proof.pf-enter .pf-fact {
-  animation: fade-in 300ms ease backwards;
-  animation-delay: calc(120ms + min(var(--i, 0), 8) * 30ms);
+  animation: fade-in calc(420ms * var(--pace)) ease backwards;
+  animation-delay: calc(calc(140ms * var(--pace)) + min(var(--i, 0), 8) * calc(30ms * var(--pace)));
 }
 
 .pf-legend {
@@ -210,11 +210,11 @@
 
 #proof.pf-enter .pf-line {
   stroke-dasharray: var(--len, 2000);
-  animation: pf-draw 720ms 140ms cubic-bezier(0.45, 0, 0.2, 1) both;
+  animation: pf-draw calc(1000ms * var(--pace)) calc(180ms * var(--pace)) cubic-bezier(0.45, 0, 0.2, 1) both;
 }
 
 #proof.pf-enter .pf-area {
-  animation: fade-in 420ms 480ms ease backwards;
+  animation: fade-in calc(600ms * var(--pace)) calc(700ms * var(--pace)) ease backwards;
 }
 
 @keyframes pf-draw {
@@ -235,7 +235,7 @@
 
 #proof.pf-enter :is(.pf-dot, .pf-paste, .pf-mile, .pf-label) {
   animation: pf-pop 420ms var(--ease-lift) backwards;
-  animation-delay: calc(280ms + var(--at, 0.5) * 520ms);
+  animation-delay: calc(calc(400ms * var(--pace)) + var(--at, 0.5) * calc(700ms * var(--pace)));
 }
 
 @keyframes pf-pop {
@@ -366,8 +366,8 @@
 }
 
 #proof.pf-enter .pf-row {
-  animation: fade-in 320ms ease backwards;
-  animation-delay: calc(200ms + min(var(--i, 0), 12) * 22ms);
+  animation: fade-in calc(360ms * var(--pace)) ease backwards;
+  animation-delay: calc(calc(260ms * var(--pace)) + min(var(--i, 0), 12) * calc(24ms * var(--pace)));
 }
 
 .pf-when {
@@ -655,8 +655,8 @@
 }
 
 #proof.pf-enter .pf-in {
-  animation: fade-in 300ms ease backwards;
-  animation-delay: calc(160ms + min(var(--i, 0), 8) * 30ms);
+  animation: fade-in calc(380ms * var(--pace)) ease backwards;
+  animation-delay: calc(calc(240ms * var(--pace)) + min(var(--i, 0), 8) * calc(40ms * var(--pace)));
 }
 
 .pf-big {

@@ -342,7 +342,7 @@ function parseBlock(kind, lines) {
 }
 
 function serializeBlock(model) {
-  const rows = model.rows.filter((row) => row.raw !== undefined || row.value !== '');
+  const rows = model.rows.filter((row) => row.raw !== undefined || row.value !== '' || row.key === 'caption');
   const body = trimBody(model.body);
   if (model.kind === 'raw') return model.body;
   if (model.kind === 'image') {
@@ -369,7 +369,7 @@ function serializeBlock(model) {
     return out.concat(body);
   }
   const out = [`:::${model.name}${model.args ? ` ${model.args}` : ''}`];
-  rows.forEach((row) => out.push(row.raw !== undefined ? row.raw : `${row.key}: ${row.value}`));
+  rows.forEach((row) => out.push(row.raw !== undefined ? row.raw : row.value === '' ? `${row.key}:` : `${row.key}: ${row.value}`));
   if (body.length) {
     const lead = body[0].match(OPTION_LINE);
     const schema = schemaOf(model.name);

@@ -336,7 +336,7 @@ function captionZone(dom, node, getPos) {
   const crop = dom.querySelector('.fb-crop');
   if (!captionable(kind) || !crop) return;
   const model = captionModel(node.attrs.src, kind);
-  if (!model) return;
+  if (!model || !captionOn(model)) return;
   const text = rowGet(model, 'caption');
   const source = rowGet(model, 'source');
   const above = CAPTION_ABOVE.has(kind);

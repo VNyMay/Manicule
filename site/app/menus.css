@@ -8,20 +8,20 @@
 
 .mg {
   --mx: 0px;
-  --my: -4px;
+  --my: calc(-6px * var(--reach));
 }
 
 .mg[data-from='up'] {
-  --my: 4px;
+  --my: calc(6px * var(--reach));
 }
 
 .mg[data-from='right'] {
-  --mx: -5px;
+  --mx: calc(-8px * var(--reach));
   --my: 0px;
 }
 
 .mg[data-from='left'] {
-  --mx: 5px;
+  --mx: calc(8px * var(--reach));
   --my: 0px;
 }
 
@@ -44,8 +44,8 @@
 
 .mg .mrow,
 #palette.mg .palette-grid button.mrow {
-  animation: menu-row 260ms var(--ease-spring) backwards;
-  animation-delay: calc(var(--mi, 0) * var(--mstep, 12ms) + 30ms);
+  animation: menu-row calc(300ms * var(--pace)) var(--ease-spring) backwards;
+  animation-delay: calc(var(--mi, 0) * var(--mstep, calc(16ms * var(--pace))) + calc(50ms * var(--pace)));
 }
 
 #palette.mg .palette-grid button:not(.mrow) {
@@ -55,7 +55,7 @@
 @keyframes menu-row {
   from {
     opacity: 0;
-    transform: translate(var(--mx), var(--my)) scale(0.96);
+    transform: translate(var(--mx), var(--my)) scale(calc(1 - 0.06 * var(--reach)));
   }
 }
 

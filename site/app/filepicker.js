@@ -61,6 +61,8 @@ const FP_MIME = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
+const FP_SIDECARS = ['.board.json', '.record.jsonl', '.evidence'];
+
 const FP_ICONS = {
   desktop: '<rect x="2.5" y="3.5" width="19" height="13" rx="2.2"/><path d="M8 20.5h8M12 16.5v4"/>',
   documents: '<path d="M14.5 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7.5z"/><path d="M14 2.5v4a1.5 1.5 0 0 0 1.5 1.5h4"/><path d="M8.5 12.5h7M8.5 16.5h5"/>',
@@ -119,6 +121,14 @@ function fpGroupsFor(accept) {
   const rest = [...accept].filter((ext) => !known.has(ext));
   if (rest.length) groups.push({ label: 'Files', exts: new Set(rest) });
   return groups;
+}
+
+function fpOwnFiles(items) {
+  const names = new Set(items.map((item) => item.name.toLowerCase()));
+  return (item) => {
+    const lower = item.name.toLowerCase();
+    return FP_SIDECARS.some((ending) => lower.endsWith(ending) && names.has(`${lower.slice(0, -ending.length)}.txt`));
+  };
 }
 
 function fpFits(item) {
@@ -372,7 +382,8 @@ function fpBuild(origin) {
   ui.places = h('nav', { class: 'fp-places', 'aria-label': 'Places' });
   ui.drives = h('div', { class: 'fp-places fp-drives' });
   ui.recent = h('div', { class: 'fp-places fp-recents' });
-  ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places, h('div', { class: 'fp-side-head', text: 'This PC' }), ui.drives, h('div', { class: 'fp-side-head fp-recent-head', text: 'Recent', hidden: true }), ui.recent);
+  ui.drivesHead = h('div', { class: 'fp-side-head fp-drives-head', text: 'This PC' });
+  ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places, ui.drivesHead, ui.drives, h('div', { class: 'fp-side-head fp-recent-head', text: 'Recent', hidden: true }), ui.recent);
   ui.backBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Back (Alt+Left)', 'aria-label': 'Back', html: fpIcon('back', 17), onclick: () => fpHistory(-1) });
   ui.aheadBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', html: fpIcon('forward', 17), onclick: () => fpHistory(1) });
   ui.upBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Up (Backspace)', 'aria-label': 'Up', html: fpIcon('parent', 17), onclick: () => fpUp() });
@@ -588,7 +599,9 @@ function fpSide(info) {
   const ui = FP.ui;
   const icons = { desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', cloud: 'cloud', essays: 'essays' };
   ui.places.replaceChildren(...(info.places || []).map((item) => fpPlaceButton(item, icons[item.icon] || 'folder')), h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
-  ui.drives.replaceChildren(...(info.drives || []).map((item) => fpPlaceButton(item, item.icon === 'usb' ? 'usb' : 'drive')));
+  ui.drives.replaceChildren(...(info.drives || []).map((item) => fpPlaceButton(item, item.icon === 'usb' ? 'usb' : item.icon === 'folder' ? 'folder' : 'drive')));
+  ui.drivesHead.textContent = info.side || 'This PC';
+  ui.drivesHead.hidden = !(info.drives || []).length;
   fpRecent(info.recent || []);
 }
 
@@ -869,15 +882,16 @@ function fpSwap(ui, oldGrid, fresh, { direction = 0, into = null, back = null } 
   if (back) back.scrollIntoView({ block: 'nearest' });
   settle();
   const gone = () => oldGrid.remove();
+  const rich = tierRich();
   const out = { duration: 100, easing: 'ease-out', fill: 'forwards' };
-  const enter = { duration: 300, delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' };
+  const enter = { duration: rich ? 420 : 300, delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' };
   if (into && direction > 0) {
     const centre = fpCentre(into, stage);
     const [x, y] = centre.split(' ').map(parseFloat);
     oldGrid.style.transformOrigin = `${x}px ${y + top}px`;
     fresh.style.transformOrigin = centre;
-    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(1.05)' }], out).finished.then(gone, gone);
-    fresh.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'none' }], enter);
+    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: rich ? 'scale(1.12)' : 'scale(1.05)' }], out).finished.then(gone, gone);
+    fresh.animate([{ opacity: 0, transform: rich ? 'scale(0.6)' : 'scale(0.9)' }, { opacity: 1, transform: 'none' }], enter);
     return;
   }
   if (back && direction < 0) {
@@ -885,8 +899,8 @@ function fpSwap(ui, oldGrid, fresh, { direction = 0, into = null, back = null } 
     const [x, y] = centre.split(' ').map(parseFloat);
     oldGrid.style.transformOrigin = `${x}px ${y + top}px`;
     fresh.style.transformOrigin = `${x}px ${y + ui.pane.scrollTop}px`;
-    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: 'scale(0.92)' }], out).finished.then(gone, gone);
-    fresh.animate([{ opacity: 0, transform: 'scale(1.03)' }, { opacity: 1, transform: 'none' }], enter);
+    oldGrid.animate([{ opacity: start.opacity, transform: 'none' }, { opacity: 0, transform: rich ? 'scale(0.6)' : 'scale(0.92)' }], out).finished.then(gone, gone);
+    fresh.animate([{ opacity: 0, transform: rich ? 'scale(1.08)' : 'scale(1.03)' }, { opacity: 1, transform: 'none' }], enter);
     return;
   }
   const shift = 24 * direction;
@@ -964,7 +978,7 @@ function fpFlip(state, cards, before, back = {}) {
     }
     if (calm) return;
     if (Math.abs(was.left - now.left) < 1 && Math.abs(was.top - now.top) < 1) return;
-    card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    card.animate([{ transform: `translate(${was.left - now.left}px, ${was.top - now.top}px)` }, { transform: 'none' }], { duration: tierPace(340, 260), easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   });
 }
 
@@ -979,7 +993,8 @@ function fpApply(flip) {
   const ui = FP.ui;
   const focused = FP.shown[FP.focus];
   const before = flip ? fpSeen(FP) : null;
-  const list = fpSorted(FP.items).filter((item) => !FP.term || item.name.toLowerCase().includes(FP.term));
+  const own = fpOwnFiles(FP.items);
+  const list = fpSorted(FP.items).filter((item) => (FP.all || !own(item)) && (!FP.term || item.name.toLowerCase().includes(FP.term)));
   FP.shown = list;
   const known = new Map(FP.cards.map((card) => [card.dataset.path, card]));
   const cards = list.map((item, index) => {

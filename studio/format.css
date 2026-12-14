@@ -75,11 +75,32 @@
 }
 
 .menu.swatches {
-  flex-direction: row;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(6, 28px);
   gap: 6px;
-  width: 176px;
+  width: auto;
   padding: 10px;
+}
+
+.menu.swatches .swatch-title {
+  grid-column: 1 / -1;
+}
+
+.swatch-foot {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.swatch-foot .swatch-reset {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  white-space: nowrap;
 }
 
 .swatch-dot {

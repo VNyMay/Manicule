@@ -303,7 +303,7 @@ function homeTiles() {
   const open = $('#openEssay');
   open.className = 'home-tile more pill quiet';
   open.innerHTML = `${icon('folder', 16)}<span>Open a file</span>`;
-  const ai = h('button', { type: 'button', id: 'aiStart', class: 'home-tile more pill quiet', html: `${icon('sparkle', 16)}<span>Write with AI</span>` });
+  const ai = h('button', { type: 'button', id: 'aiStart', class: 'home-tile more pill quiet', html: `${icon('sparkle', 16)}<span>AI help</span>` });
   ai.addEventListener('click', () => typeof aiOpen === 'function' && aiOpen(ai));
   box.replaceChildren(homeTile({ id: '', name: 'Blank' }), ...picked.map(homeTile), h('div', { class: 'home-links' }, more, open, ai));
   [...box.children].forEach((tile, index) => tile.style.setProperty('--i', index));
@@ -425,11 +425,12 @@ async function homeCapture() {
     HOME.from = { path: S.path, left: box.left, top: box.top, width: box.width, height: box.height };
     const peek = typeof flowPeekAt === 'function' ? flowPeekAt(pos) : null;
     const $pos = view.state.doc.resolve(pos);
-    const from = peek && peek.line && $pos.depth ? Math.max($pos.start(1), pos - peek.line.length) : pos;
+    const to = peek && $pos.depth ? Math.min($pos.end(1), pos + (peek.extra || 0)) : pos;
+    const from = peek && peek.line && $pos.depth ? Math.max($pos.start(1), to - peek.line.length) : pos;
     const marks = [];
-    if (from < pos) {
+    if (from < to) {
       const a = view.domAtPos(from);
-      const b = view.domAtPos(pos);
+      const b = view.domAtPos(to);
       const range = document.createRange();
       range.setStart(a.node, a.offset);
       range.setEnd(b.node, b.offset);

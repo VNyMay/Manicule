@@ -1527,22 +1527,37 @@ def test_cover_panel_switches_sections_with_the_pill(app):
 def test_settings_sections_and_labels(app):
     app.fresh()
     app.js("openSettings('essay'); 0")
-    app.wait("!!document.querySelector('#panel .spill .tk-mode')", 5, "settings")
+    app.wait("!!document.querySelector('#panel .set-nav .set-tab')", 5, "settings")
     time.sleep(0.5)
     try:
-        tabs = app.js("[...document.querySelectorAll('#panel .spill .tk-mode')].map((b) => b.dataset.section)")
-        check(tabs == ["essay", "page", "headings", "contents", "file"], f"settings sections: {tabs}")
+        tabs = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab')].map((b) => b.dataset.section)")
+        check(tabs == ["appearance", "writing", "essay", "page", "headings", "contents", "record", "file", "about"], f"settings sections: {tabs}")
+        names = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab')].map((b) => b.textContent.trim())")
+        check(names == ["Appearance", "Writing", "Document", "Page", "Headings", "Contents", "Proof and record", "Storage", "About"], f"every section should be named: {names}")
+        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "essay", "openSettings should open the asked section")
+        cut = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab span')].filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent)")
+        check(not cut, f"section names should not be cut off: {cut}")
         for tab in tabs:
-            press(app, f"#panel .spill [data-section={tab}]")
-            time.sleep(0.5)
-            check(app.js("document.querySelector('#panel .spill .on').dataset.section") == tab, f"clicking {tab} should switch to it")
-            fit = app.js(f"{PILL_FIT}('#panel .spill')")
-            check(fit < 0.5, f"the thumb should fit {tab}: {fit}")
+            press(app, f"#panel .set-nav [data-section={tab}]")
+            time.sleep(0.4)
+            check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == tab, f"clicking {tab} should switch to it")
+            check(app.js("document.querySelectorAll('#panel .set-page:not([hidden])').length") == 1, f"{tab}: one section at a time")
             labels = app.js(LABELS_SHOWN)
-            check(labels["seen"] and not labels["bad"], f"{tab}: labels covered: {labels['bad']}")
+            check(not labels["bad"], f"{tab}: labels covered: {labels['bad']}")
+        app.js("document.querySelector('#panel .set-nav .on').focus()")
+        app.browser.key("ArrowUp")
+        time.sleep(0.3)
+        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "file", "the up arrow should go to the section above")
+        check(app.js("document.activeElement === document.querySelector('#panel .set-nav .on')"), "the arrow keys should move focus with the section")
+        app.browser.key("Home")
+        time.sleep(0.3)
+        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "appearance", "Home should go to the first section")
+        app.js("closeSettings(); openSettings(); 0")
+        time.sleep(0.4)
+        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "appearance", "Settings should remember the last section")
         app.js("closeSettings(); openSettings('contents'); 0")
         time.sleep(0.4)
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "contents", "openSettings should open the asked section")
+        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "contents", "openSettings should open the asked section")
         app.js("closeSettings(); flowStats(); 0")
         time.sleep(0.6)
         labels = app.js(LABELS_SHOWN)
@@ -1550,6 +1565,202 @@ def test_settings_sections_and_labels(app):
         check(app.errors() == "[]", f"page errors: {app.errors()}")
     finally:
         app.js("document.getElementById('statsSheet') && document.getElementById('statsSheet').remove(); closeSettings(); 0")
+
+
+MOTION_STUB = """(() => {
+  if (!window.__mlKeep) window.__mlKeep = { levels: window.motionLevels, set: window.motionLevelSet, glow: window.motionGlowSet };
+  window.__ml = { level: 'medium', max: 'medium', auto: true, glow: false, glowAllowed: true, calls: [] };
+  window.motionLevels = () => ({ level: __ml.level, max: __ml.max, auto: __ml.auto, glow: __ml.glow, glowAllowed: __ml.glowAllowed });
+  window.motionLevelSet = (level) => { __ml.calls.push(['level', level]); __ml.level = level; __ml.auto = false; document.dispatchEvent(new Event('motionlevel')); };
+  window.motionGlowSet = (on) => { __ml.calls.push(['glow', on]); __ml.glow = Boolean(on); document.dispatchEvent(new Event('motionlevel')); };
+  return true;
+})()"""
+
+SETTING_STATE = """(() => ({
+  theme: localStorage.getItem('studio.theme'),
+  size: localStorage.getItem('studio.size'),
+  spelling: localStorage.getItem('studio.spelling'),
+  stamps: localStorage.getItem('studio.stamps'),
+  keep: localStorage.getItem('studio.keep'),
+  language: headerValue('language'),
+  citations: headerValue('citations'),
+  subject: headerValue('subject'),
+  paper: headerValue('paper'),
+  margins: headerValue('margins'),
+  headingAlign: headerValue('heading-align'),
+  contentsDepth: headerValue('contents-depth'),
+  cover: headerValue('cover'),
+  embed: headerValue('embed-project'),
+}))()"""
+
+
+def settings_pick(app, section, label, choice):
+    app.js(f"document.querySelector('#panel .set-nav').show('{section}'); 0")
+    time.sleep(0.35)
+    row = f"[...document.querySelectorAll('#panel .set-page:not([hidden]) .set-row')].find((r) => r.querySelector('label').textContent === {json.dumps(label)})"
+    kind = app.js(f"(() => {{ const r = {row}; if (!r) return null; return r.querySelector('.segments') ? 'seg' : r.querySelector('input[type=checkbox]') ? 'box' : r.querySelector('.drop, .numbox') ? 'drop' : 'other'; }})()")
+    check(kind, f"{section}: no {label} row")
+    if kind == "seg":
+        app.js(f"(() => {{ const r = {row}; [...r.querySelectorAll('.segments button')].find((b) => b.textContent.trim().startsWith({json.dumps(choice)})).click(); }})()")
+    elif kind == "box":
+        app.js(f"(() => {{ const r = {row}; const box = r.querySelector('input[type=checkbox]'); if (box.checked !== {json.dumps(choice)}) box.click(); }})()")
+    else:
+        app.js(f"(() => {{ const r = {row}; const d = r.querySelector('.drop, .numbox-arrow'); d.scrollIntoView({{ block: 'nearest' }}); d.click(); }})()")
+        time.sleep(0.4)
+        app.js(f"(() => {{ const item = [...document.querySelectorAll('.menu:not(.leaving) .item, .menu:not(.leaving) button')].find((b) => b.textContent.trim() === {json.dumps(choice)}); item.click(); }})()")
+    time.sleep(0.4)
+
+
+def test_settings_save_and_restore_every_setting(app):
+    app.fresh()
+    app.js(MOTION_STUB)
+    try:
+        app.js("openSettings('appearance'); 0")
+        app.wait("!!document.querySelector('#panel .set-page[data-section=appearance]:not([hidden]) .themes .theme')", 5, "the theme grid in Settings")
+        time.sleep(0.4)
+        cards = app.js("[...document.querySelectorAll('#panel .set-page .themes .theme')].map((c) => c.dataset.pick)")
+        check(cards == [t for t in app.js("THEMES.map((t) => t.id)")], f"Settings should show every theme: {cards}")
+        before = app.js("document.documentElement.dataset.theme")
+        press(app, "#panel .themes .theme[data-pick=dark]")
+        time.sleep(0.5)
+        check(app.js("document.documentElement.dataset.theme") == "dark" and app.js("localStorage.getItem('studio.theme')") == "dark", "the theme grid in Settings should change and keep the theme")
+        check(app.js("document.querySelector('#panel .themes .theme.on').dataset.pick") == "dark", "the picked theme card should be marked")
+        check(app.js("document.querySelector('#panel .themes .theme[data-pick=dark]').getAttribute('aria-checked')") == "true", "the picked theme should be checked for screen readers")
+        motion = app.js("[...document.querySelectorAll('#panel .set-motion .segments button')].map((b) => [b.textContent.trim(), b.classList.contains('on'), b.classList.contains('off')])")
+        check(motion == [["Heavy", False, True], ["MediumAuto", True, False], ["Light", False, False]], f"Motion should show Heavy, Medium and Light with levels above the most allowed turned off and Auto marked: {motion}")
+        settings_pick(app, "appearance", "Motion", "Light")
+        check(app.js("__ml.calls").count(["level", "light"]) == 1, f"picking Light should ask for the light level: {app.js('__ml.calls')}")
+        check(app.js("document.querySelector('#panel .set-motion .segments button.on').textContent.trim()") == "Light", "Light should show as picked")
+        check(not app.js("!!document.querySelector('#panel .set-motion .set-auto')"), "a picked level should drop the Auto mark")
+        settings_pick(app, "appearance", "Glow", True)
+        check(["glow", True] in app.js("__ml.calls") and app.js("__ml.glow"), "the Glow switch should turn glow on")
+        app.js("__ml.glowAllowed = false; __ml.max = 'heavy'; document.dispatchEvent(new Event('motionlevel')); 0")
+        time.sleep(0.3)
+        check(app.js("document.querySelector('#panel .set-glow input').disabled"), "Glow should be off limits when the device cannot glow")
+        check(not app.js("document.querySelector('#panel .set-motion .segments button').classList.contains('off')"), "Heavy should open up when it is allowed")
+        settings_pick(app, "appearance", "Interface size", "L")
+        settings_pick(app, "writing", "Language", "Français")
+        settings_pick(app, "writing", "Citation style", "MLA 9")
+        settings_pick(app, "writing", "Language", "English")
+        if app.js("typeof spellOn === 'function' && spellOn()"):
+            app.js("closeSettings(); openSettings('writing'); 0")
+            time.sleep(0.4)
+            settings_pick(app, "writing", "Spelling", "American")
+        settings_pick(app, "essay", "Cover", False)
+        settings_pick(app, "essay", "Editable PDF", False)
+        settings_pick(app, "page", "Paper", "Letter")
+        settings_pick(app, "headings", "Align", "Centre")
+        settings_pick(app, "contents", "Depth", "Sections only")
+        settings_pick(app, "record", "Timestamps", "Off")
+        settings_pick(app, "record", "Keep versions", "1 year")
+        app.wait("!S.dirty && S.lastSent === S.source", 15, "the essay to save")
+        state = app.js(SETTING_STATE)
+        want = {"theme": "dark", "size": "1.25", "stamps": "off", "keep": "365", "language": "", "citations": "mla", "paper": "Letter", "headingAlign": "center", "contentsDepth": "1", "cover": "no", "embed": "no"}
+        wrong = {key: (state.get(key), value) for key, value in want.items() if state.get(key) != value}
+        check(not wrong, f"settings should be saved under their usual keys: {wrong}")
+        if state["spelling"] is not None:
+            check(state["spelling"] == "en-US", f"spelling should be kept: {state['spelling']}")
+        app.js("closeSettings(); 0")
+        time.sleep(0.4)
+        app.js("S.dirty = false; location.reload(); 0")
+        time.sleep(1.5)
+        app.wait("document.readyState === 'complete' && typeof openPath === 'function'", 20, "the app to reload")
+        app.js(f"openPath({json.dumps(str(app.essay))})")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (S.path || '').endsWith(" + json.dumps(app.essay.name) + ")", 20, "the essay to reopen")
+        app.settled(60)
+        app.js(MOTION_STUB)
+        app.js("__ml.level = 'light'; __ml.auto = false; __ml.glow = true; 0")
+        again = app.js(SETTING_STATE)
+        lost = {key: (again.get(key), state.get(key)) for key in want if again.get(key) != state.get(key)}
+        check(not lost, f"settings should survive a reload: {lost}")
+        check(app.js("document.documentElement.dataset.theme") == "dark", "the theme should come back after a reload")
+        app.js("openSettings('appearance'); 0")
+        app.wait("!!document.querySelector('#panel .set-page[data-section=appearance]:not([hidden])')", 5, "Settings again")
+        time.sleep(0.4)
+        shown = app.js("""(() => {
+          const page = (id) => document.querySelector(`#panel .set-page[data-section=${id}]`);
+          const on = (id, label) => { const r = [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); const b = r && r.querySelector('.segments button.on'); return b ? b.textContent.trim() : null; };
+          const drop = (id, label) => { const r = [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); const d = r && r.querySelector('.drop'); return d ? d.textContent.trim() : null; };
+          const box = (id, label) => { const r = [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); return r ? r.querySelector('input[type=checkbox]').checked : null; };
+          return {
+            theme: page('appearance').querySelector('.theme.on').dataset.pick,
+            size: on('appearance', 'Interface size'),
+            motion: on('appearance', 'Motion'),
+            glow: box('appearance', 'Glow'),
+            citations: drop('writing', 'Citation style'),
+            paper: drop('page', 'Paper'),
+            align: drop('headings', 'Align'),
+            depth: drop('contents', 'Depth'),
+            cover: box('essay', 'Cover'),
+            embed: box('essay', 'Editable PDF'),
+            stamps: on('record', 'Timestamps'),
+            keep: on('record', 'Keep versions'),
+          };
+        })()""")
+        expect = {"theme": "dark", "size": "L", "motion": "Light", "glow": True, "citations": "MLA 9", "paper": "Letter", "align": "Centre", "depth": "Sections only", "cover": False, "embed": False, "stamps": "Off", "keep": "1 year"}
+        off = {key: (shown.get(key), value) for key, value in expect.items() if shown.get(key) != value}
+        check(not off, f"Settings should show what was saved: {off}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+        check(before != "dark", "the test should start from another theme")
+    finally:
+        app.js("closeSettings(); localStorage.removeItem('studio.stamps'); localStorage.removeItem('studio.keep'); localStorage.removeItem('studio.spelling'); UI.theme = 'periwinkle'; UI.size = 1.12; applyAppearance(); if (window.__mlKeep) { window.motionLevels = __mlKeep.levels; window.motionLevelSet = __mlKeep.set; window.motionGlowSet = __mlKeep.glow; delete window.__mlKeep; } 0")
+
+
+MENU_SHAPE = """(() => {
+  const menu = [...document.querySelectorAll('.fmenu, .menu')].find((node) => !node.classList.contains('leaving') && !node.hidden && node.getClientRects().length);
+  if (!menu) return null;
+  const rows = [...menu.querySelectorAll('.frow, .menu-list .list-row')].filter((row) => !row.hidden);
+  const plain = rows.filter((row) => !/\\bst-/.test(row.className));
+  const heights = [...new Set(plain.map((row) => Math.round(row.getBoundingClientRect().height)))];
+  const labels = rows.map((row) => (row.querySelector('.frow-main, .menu-label, span:last-child') || row).textContent.trim());
+  const danger = rows.map((row, at) => (row.classList.contains('danger') ? at : -1)).filter((at) => at >= 0);
+  const icons = rows.map((row) => Boolean(row.querySelector('.frow-icon, .menu-icon, .frow-check')));
+  const lefts = [...new Set(rows.map((row) => Math.round((row.querySelector('.frow-main, .menu-label') || row).getBoundingClientRect().left)))];
+  return {
+    labels,
+    heights,
+    lefts,
+    titles: [...menu.querySelectorAll('.frow-title')].map((node) => node.textContent),
+    dangerLast: danger.every((at, i) => at === rows.length - danger.length + i),
+    dangerSplit: danger.length === 0 || danger[0] === 0 || rows[danger[0]].classList.contains('sep-top') || rows[danger[0]].classList.contains('ruled'),
+    mixedIcons: icons.some(Boolean) && !icons.every(Boolean),
+  };
+})()"""
+
+
+def menu_shape(app, opener, what):
+    app.js("(() => { closeMenu(); flowPopClose(); })(); 0")
+    time.sleep(0.3)
+    app.js(opener)
+    time.sleep(0.6)
+    shape = app.js(MENU_SHAPE)
+    check(shape, f"{what} should open")
+    check(len(shape["labels"]) == len(set(shape["labels"])), f"{what} lists an action twice: {shape['labels']}")
+    check(shape["dangerLast"] and shape["dangerSplit"], f"{what} should keep destructive actions at the end, set apart: {shape['labels']}")
+    check(len(shape["heights"]) == 1, f"{what} rows should share one height: {shape['heights']}")
+    check(not shape["mixedIcons"] and len(shape["lefts"]) == 1, f"{what} labels should line up: {shape['lefts']}")
+    return shape
+
+
+def test_menus_are_grouped_and_calm(app):
+    app.fresh()
+    try:
+        shape = menu_shape(app, "(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && n.textContent.startsWith('Evaluation')) at = p; }); flowBlockMenu(at, FLOW.editor.view.nodeDOM(at)); })(); 0", "the block menu")
+        check(shape["labels"][:3] == ["Move up", "Move down", "Duplicate"] and shape["labels"][-1] == "Delete", f"the block menu should lead with its everyday actions and end with Delete: {shape['labels']}")
+        check(shape["titles"] == ["Turn into", "Heading"], f"the block menu should name its groups: {shape['titles']}")
+        design = menu_shape(app, "document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); 0", "the Design menu")
+        more = menu_shape(app, "floatbarMore(document.querySelector('#fbar .fbtn.more')); 0", "the toolbar More menu")
+        check(not set(design["labels"]) & set(more["labels"]), f"the Design and More menus should not repeat each other: {set(design['labels']) & set(more['labels'])}")
+        menu_shape(app, "openExportMenu(); 0", "the Export menu")
+        app.caret_to_paragraph("Newcomen")
+        app.js("(() => { const p = [...document.querySelectorAll('.flow-doc p')].find((x) => x.textContent.includes('Newcomen')); const r = p.getBoundingClientRect(); p.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 8 })); })(); 0")
+        time.sleep(0.6)
+        shape = app.js(MENU_SHAPE)
+        check(shape and shape["labels"][:3] == ["Cut", "Copy", "Paste"], f"the right-click menu should start with the clipboard: {shape}")
+        check(len(shape["heights"]) == 1, f"right-click rows should share one height: {shape['heights']}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.js("(() => { closeMenu(); flowPopClose(); })(); 0")
 
 
 def test_chart_panel_groups_into_sections(app):
@@ -4915,10 +5126,19 @@ def test_toolbar_is_one_floating_pill(app):
     app.browser.click(*centre_of(app, "#fbar .fbtn.more"))
     app.wait("!!document.querySelector('.fmenu')", 5, "the More menu")
     labels = app.js("[...document.querySelectorAll('.fmenu .frow-main')].map((el) => el.textContent)")
-    for label in ["Undo", "Redo", "Align", "Text effects", "Find in document", "Cover page", "Fonts, margins and page", "App colours"]:
+    for label in ["Undo", "Redo", "Align", "Text effects", "Find in document"]:
         check(label in labels, f"{label} should be in the More menu: {labels}")
-    for label in ["Numbered list", "Comment", "Table", "Image", "Quote"]:
-        check(label not in labels, f"{label} should not crowd the More menu at full width: {labels}")
+    for label in ["Numbered list", "Comment", "Table", "Image", "Quote", "Cover page", "Fonts, margins and page", "App colours"]:
+        check(label not in labels, f"{label} should not crowd the More menu at full width, the Design menu has it: {labels}")
+    app.browser.key("Escape")
+    app.wait("!document.querySelector('.fmenu')", 5, "Escape to close the menu")
+    app.js("document.getElementById('designBtn').style.display = 'none'; 0")
+    app.browser.click(*centre_of(app, "#fbar .fbtn.more"))
+    app.wait("!!document.querySelector('.fmenu')", 5, "the More menu without the Design button")
+    labels = app.js("[...document.querySelectorAll('.fmenu .frow-main')].map((el) => el.textContent)")
+    app.js("document.getElementById('designBtn').style.display = ''; 0")
+    for label in ["Cover page", "Fonts, margins and page", "App colours"]:
+        check(label in labels, f"{label} should move into the More menu when the Design button is hidden: {labels}")
     app.browser.key("Escape")
     app.wait("!document.querySelector('.fmenu')", 5, "Escape to close the menu")
     app.js("FLOW.editor.commands.focus()")
@@ -6250,7 +6470,7 @@ def test_captions_edit_on_the_page(app):
     check(flow_lines_starting(app, "caption: Census population"), "the caption should save to the source")
     open_block(app, "chart")
     labels = app.js("[...document.querySelectorAll('#panel label')].map((l) => l.textContent)")
-    check("Caption" not in labels, f"the caption is edited on the page, not in the panel: {labels}")
+    check(labels.count("Caption") == 1 and app.js("!!document.querySelector('#panel .cap-switch')"), f"the panel has one Caption switch and the caption is edited on the page: {labels}")
 
 
 def test_block_panels_have_no_raw_fields_or_content_text(app):
@@ -6304,7 +6524,7 @@ def test_context_menu_opens_and_acts(app):
     card = app.js("(() => { const c = document.querySelector('#recent button.sheet[data-path]'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     right_click(app, *card)
     labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => b.textContent.trim())")
-    check(labels == ["Open", "Rename", "Duplicate", "Remove from list", "Show in folder"], f"right-click on an essay card should offer the card actions: {labels}")
+    check(labels == ["Open", "Rename", "Duplicate", "Show in folder", "Remove from list"], f"right-click on an essay card should offer the card actions: {labels}")
     app.browser.key("Escape")
     time.sleep(0.4)
     check(not app.js("!!document.querySelector('.menu.ctx-menu:not(.leaving)')"), "Escape should close the menu")
@@ -6458,11 +6678,12 @@ NATIVE_SEEN = """(() => {
 
 
 def native_sections(app, where, **need):
-    tabs = app.js("[...document.querySelectorAll('#panel .spill .tk-mode')].map((b) => b.dataset.section)") or [None]
+    nav = "#panel :is(.spill, .set-nav)"
+    tabs = app.js(f"[...document.querySelectorAll('{nav} :is(.tk-mode, .set-tab)')].map((b) => b.dataset.section)") or [None]
     places = {}
     for tab in tabs:
         if tab:
-            app.js(f"document.querySelector('#panel .spill').show('{tab}', false); 0")
+            app.js(f"document.querySelector('{nav}').show('{tab}', false); 0")
             time.sleep(0.3)
             check(app.js("document.querySelectorAll('#panel .spill-page:not([hidden])').length") == 1, f"{where}/{tab}: one section at a time")
         found = app.js(NATIVE_LEFT)
@@ -8537,13 +8758,39 @@ def test_motion_stays_calm():
         return (best - 1) * 100
 
     curve = re.compile(r"cubic-bezier\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*\)")
-    tokens = dict(re.findall(r"--(ease-[\w-]+):\s*([^;]+);", (ROOT / "studio" / "motion.css").read_text(encoding="utf-8")))
-    limits = {"ease-spring": 2, "ease-lift": 3, "ease-pop": 6, "ease-deal": 2, "ease-swing": 5}
+    motion = (ROOT / "studio" / "motion.css").read_text(encoding="utf-8")
+    blocks = {name: re.search(selector + r"\s*\{([^}]*)\}", motion, re.M) for name, selector in {"heavy": r"^:root", "medium": r"^html\.medium", "light": r"^html\.lite"}.items()}
+    blocks = {name: dict(re.findall(r"--([\w-]+):\s*([^;]+);", found.group(1))) if found else {} for name, found in blocks.items()}
+    for name in blocks:
+        blocks[name] = {**blocks["heavy"], **blocks[name]}
+    eases = {
+        "heavy": {"ease-spring": 6, "ease-lift": 12, "ease-pop": 20, "ease-deal": 8, "ease-swing": 12},
+        "medium": {"ease-spring": 2, "ease-lift": 3, "ease-pop": 6, "ease-deal": 2, "ease-swing": 5},
+        "light": {"ease-spring": 0.5, "ease-lift": 0.5, "ease-pop": 0.5, "ease-deal": 0.5, "ease-swing": 0.5},
+    }
+    travel = {"heavy": {"rise": 14, "slide": 18, "shift": 48, "lift-card": 10}, "medium": {"rise": 10, "slide": 14, "shift": 28, "lift-card": 6}, "light": {"rise": 4, "slide": 6, "shift": 12, "lift-card": 3}}
+    grows = {"heavy": 0.45, "medium": 0.65, "light": 0.9}
     bad = []
-    for name, most in limits.items():
-        found = curve.search(tokens.get(name, ""))
-        if not found or peak(*map(float, found.groups())) > most:
-            bad.append(f"--{name} should overshoot at most {most}%: {tokens.get(name)}")
+    over = {}
+    for level, limits in eases.items():
+        for name, most in limits.items():
+            found = curve.search(blocks[level].get(name, ""))
+            over[(level, name)] = peak(*map(float, found.groups())) if found else 999
+            if over[(level, name)] > most:
+                bad.append(f"{level}: --{name} should overshoot at most {most}%: {blocks[level].get(name)}")
+        for name, most in travel[level].items():
+            size = re.match(r"\s*([\d.]+)px", blocks[level].get(name, ""))
+            if not size or float(size.group(1)) > most:
+                bad.append(f"{level}: --{name} travels {blocks[level].get(name)}, at most {most}px")
+        grow = re.match(r"\s*([\d.]+)", blocks[level].get("grow-from", ""))
+        if not grow or float(grow.group(1)) < grows[level]:
+            bad.append(f"{level}: menus should grow from at least {grows[level]:.0%} of their size: {blocks[level].get('grow-from')}")
+        pace = re.match(r"\s*([\d.]+)", blocks[level].get("pace", ""))
+        if not pace or not 0.6 <= float(pace.group(1)) <= 1:
+            bad.append(f"{level}: --pace should stay between 0.6 and 1: {blocks[level].get('pace')}")
+    for name in eases["heavy"]:
+        if not over[("heavy", name)] >= over[("medium", name)] >= over[("light", name)]:
+            bad.append(f"--{name} should calm down from heavy to medium to light: {[round(over[(level, name)], 1) for level in eases]}")
     for path in sorted((ROOT / "studio").glob("*.css")) + sorted((ROOT / "studio").glob("*.js")):
         if path.name in ("files.css", "filepicker.css", "files.js", "filepicker.js"):
             continue
@@ -8551,29 +8798,30 @@ def test_motion_stays_calm():
             if line.lstrip().startswith("--ease"):
                 continue
             for found in curve.finditer(line):
-                over = peak(*map(float, found.groups()))
-                if over > 2:
-                    bad.append(f"{path.name}:{number} overshoots {over:.1f}%; use a motion.css ease token: {line.strip()[:90]}")
-    motion = (ROOT / "studio" / "motion.css").read_text(encoding="utf-8")
-    sizes = {name: float(value) for name, value in re.findall(r"--(rise|slide|shift|lift-card):\s*([\d.]+)px", motion)}
-    for name, most in {"rise": 10, "slide": 14, "shift": 28, "lift-card": 6}.items():
-        if sizes.get(name, 999) > most:
-            bad.append(f"--{name} travels {sizes.get(name)}px, at most {most}px")
-    grow = re.search(r"--grow-from:\s*([\d.]+)", motion)
-    if not grow or float(grow.group(1)) < 0.65:
-        bad.append(f"menus should grow from at least 65% of their size: {grow and grow.group(1)}")
-    tilt = re.search(r"const TILT = (\{[^}]+\});", (ROOT / "studio" / "ui.js").read_text(encoding="utf-8"))
+                rise = peak(*map(float, found.groups()))
+                if rise > 2:
+                    bad.append(f"{path.name}:{number} overshoots {rise:.1f}%; use a motion.css ease token: {line.strip()[:90]}")
+    ui = (ROOT / "studio" / "ui.js").read_text(encoding="utf-8")
+    tilt = re.search(r"const TILT = (\{[^}]+\});", ui)
+    calm = re.search(r"const TILT_CALM = ([\d.]+);", ui)
     spreads = [float(value) for value in re.findall(r"[\d.]+", tilt.group(1))] if tilt else [99]
-    if max(spreads) > 5:
-        bad.append(f"card tilt spreads should stay within 5 (2.5 degrees each way): {tilt and tilt.group(1)}")
-    menu = (ROOT / "studio" / "ui.js").read_text(encoding="utf-8")
-    if "Math.min(12, 60 / Math.max(1, count - 1))" not in menu:
-        bad.append("menu rows should cascade within 60ms at 12ms a row")
-    lights = [block for block in re.findall(r"^[^{}\n]*\.feel-light\b[^{}]*\{([^}]*)\}", (ROOT / "studio" / "feel.css").read_text(encoding="utf-8"), re.M) if "background" in block]
-    glow = [float(value) for block in lights for value in re.findall(r"rgba?\((?:[^()]|\([^()]*\))*/\s*([\d.]+)\)", block)]
-    if not glow or max(glow) > 0.25:
-        bad.append(f"the cursor light should stay soft: {glow or None}")
-    check(not bad, "motion should stay calm:\n" + "\n".join(bad))
+    if max(spreads) > 8:
+        bad.append(f"heavy card tilt spreads should stay within 8 (4 degrees each way): {tilt and tilt.group(1)}")
+    if not calm or max(spreads) * float(calm.group(1)) > 5:
+        bad.append(f"medium card tilt should stay within 5 (2.5 degrees each way): {calm and calm.group(1)}")
+    if "Math.min(12, 60 / Math.max(1, count - 1))" not in ui or "Math.min(16, 84 / Math.max(1, count - 1))" not in ui:
+        bad.append("menu rows should cascade within 84ms at 16ms a row on heavy and within 60ms at 12ms a row otherwise")
+    feel = (ROOT / "studio" / "feel.css").read_text(encoding="utf-8")
+    lights = re.findall(r"^([^{}\n]*\.feel-light\b[^{}]*)\{([^}]*)\}", feel, re.M)
+    glow = {"heavy": [], "medium": []}
+    for selector, block in lights:
+        if "background" in block:
+            glow["medium" if "html.medium" in selector else "heavy"] += [float(value) for value in re.findall(r"rgba?\((?:[^()]|\([^()]*\))*/\s*([\d.]+)\)", block)]
+    if not glow["heavy"] or max(glow["heavy"]) > 0.3:
+        bad.append(f"the heavy cursor light should stay as soft as 4.0: {glow['heavy'] or None}")
+    if not glow["medium"] or max(glow["medium"]) > 0.15:
+        bad.append(f"the medium cursor light should stay soft: {glow['medium'] or None}")
+    check(not bad, "motion should stay within each level's range:\n" + "\n".join(bad))
 
 
 def test_motion_never_counts_frames():
@@ -8989,6 +9237,8 @@ APP_TESTS = [
     test_designer_snaps_to_equal_spacing_and_shows_styles,
     test_cover_panel_switches_sections_with_the_pill,
     test_settings_sections_and_labels,
+    test_settings_save_and_restore_every_setting,
+    test_menus_are_grouped_and_calm,
     test_chart_panel_groups_into_sections,
     test_block_panel_labels_are_never_covered,
     test_think_rail_thumb_glides,
@@ -11252,6 +11502,89 @@ def test_effects_follow_the_device(app):
     app.js("localStorage.removeItem('studio.tier'); tierApply(); 0")
 
 
+def test_motion_level_setting_reaches_everything_at_once(app):
+    app.fresh()
+    probe = """(() => {
+      const root = document.documentElement;
+      const style = getComputedStyle(root);
+      const light = document.querySelector('.feel-light') || document.body.appendChild(Object.assign(document.createElement('div'), { className: 'feel-light' }));
+      return { motion: root.dataset.motion, lite: root.classList.contains('lite'), medium: root.classList.contains('medium'), glow: root.classList.contains('glow'), lift: style.getPropertyValue('--ease-lift').trim(), rise: style.getPropertyValue('--rise').trim(), pace: style.getPropertyValue('--pace').trim(), calm: feelCalm(), rich: tierRich(), blur: getComputedStyle(document.getElementById('fbar')).backdropFilter, light: getComputedStyle(light).display, levels: motionLevels() };
+    })()"""
+    app.js("window.__levels = []; document.addEventListener('motionlevel', (event) => window.__levels.push(event.detail)); 0")
+    seen = {}
+    for level in ("heavy", "medium", "light", "heavy"):
+        check(app.js(f"motionLevelSet('{level}')") is True, f"{level} should be allowed on a strong computer")
+        seen[level] = app.js(probe)
+        check(seen[level]["levels"]["level"] == level and not seen[level]["levels"]["auto"], f"{level} should be the level now: {seen[level]}")
+    heavy, medium, light = seen["heavy"], seen["medium"], seen["light"]
+    check(heavy["motion"] == "heavy" and not heavy["lite"] and not heavy["medium"] and heavy["rich"] and not heavy["calm"], f"Heavy should switch every surface to the full motion: {heavy}")
+    check(heavy["glow"] and heavy["light"] != "none" and heavy["levels"]["glow"] and heavy["levels"]["glowAllowed"], f"Heavy should light buttons under the cursor: {heavy}")
+    check(medium["motion"] == "medium" and medium["medium"] and not medium["rich"] and not medium["calm"], f"Medium should calm the motion but keep it: {medium}")
+    check(light["motion"] == "light" and light["lite"] and light["calm"] and light["blur"] == "none" and light["light"] == "none", f"Light should keep only simple fades: {light}")
+    check(not light["levels"]["glowAllowed"] and not light["levels"]["glow"], f"Light should not offer the glow: {light}")
+    check(heavy["lift"] != medium["lift"] != light["lift"] and heavy["rise"] != medium["rise"] != light["rise"] and float(heavy["pace"]) > float(medium["pace"]) > float(light["pace"]), f"each level should change the shared motion tokens: {heavy} {medium} {light}")
+    told = app.js("window.__levels.map((one) => one.level)")
+    check(told == ["heavy", "medium", "light", "heavy"] or told[-4:] == ["heavy", "medium", "light", "heavy"], f"every change should be announced once with a motionlevel event: {told}")
+    check(app.js("motionGlowSet(false)") is True and not app.js("document.documentElement.classList.contains('glow')"), "turning the glow off should apply at once")
+    check(app.js("getComputedStyle(document.querySelector('.feel-light')).display") == "none" and app.js("motionLevels().glow") is False, "with the glow off no cursor light should show")
+    check(app.js("motionGlowSet(true)") is True and app.js("document.documentElement.classList.contains('glow')"), "turning the glow back on should apply at once")
+    app.js("motionLevelSet('light'); 0")
+    check(app.js("motionGlowSet(true)") is False and not app.js("document.documentElement.classList.contains('glow')"), "the glow cannot be turned on at the Light level")
+    check(app.js("motionLevelSet('fast')") is False and app.js("motionLevels().level") == "light", "unknown levels should be refused")
+    check(app.js("motionLevelSet('auto')") is True and app.js("motionLevels()") == {"level": "heavy", "max": "heavy", "auto": True, "glow": True, "glowAllowed": True, "reduced": False}, f"Auto should pick the highest level a strong computer can handle: {app.js('motionLevels()')}")
+    app.js("localStorage.setItem('studio.tier', 'full'); localStorage.removeItem('studio.glow'); tierApply(); 0")
+
+
+def test_motion_level_above_the_device_cannot_be_chosen(app):
+    app.fresh()
+    fake = "(cores, memory) => { Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => cores, configurable: true }); Object.defineProperty(navigator, 'deviceMemory', { get: () => memory, configurable: true }); return tierApply(); }"
+    try:
+        app.js("motionLevelSet('heavy'); 0")
+        app.js(f"({fake})(2, 2); 0")
+        weak = app.js("motionLevels()")
+        check(weak["max"] in ("medium", "light") and weak["level"] == weak["max"], f"a weak device should cap the motion at what it can handle: {weak}")
+        check(not app.js("document.documentElement.classList.contains('glow')") and not weak["glowAllowed"], f"a weak device should not offer the glow: {weak}")
+        check(app.js("motionLevelSet('heavy')") is False, "Heavy must not be choosable above the device's ability")
+        check(app.js("motionLevels().level") == weak["max"] and app.js("TIER.level") != "full", "a refused level must not apply")
+        check(app.js("motionGlowSet(true)") is False, "the glow must not be choosable on a weak device")
+        check(app.js("motionLevelSet('light')") is True and app.js("motionLevels().level") == "light", "a lower level should still be choosable")
+        app.js("motionLevelSet('auto'); 0")
+        check(app.js("motionLevels().level") == weak["max"], "Auto should pick the highest level the device can handle")
+        app.js(f"({fake})(16, 8); 0")
+        check(app.js("motionLevelSet('heavy')") is True and app.js("motionLevels().level") == "heavy", "a strong device should allow Heavy again")
+    finally:
+        app.js(f"({fake})(16, 8); localStorage.setItem('studio.tier', 'full'); tierApply(); 0")
+
+
+def test_motion_level_holds_across_restarts(app):
+    app.fresh()
+    prefs = app.data / "prefs.json"
+
+    def saved():
+        time.sleep(0.8)
+        try:
+            return {key: value for key, value in json.loads(prefs.read_text(encoding="utf-8")).items() if key in ("studio.tier", "studio.glow")}
+        except (OSError, ValueError):
+            return {}
+
+    try:
+        check(app.js("motionLevelSet('medium')") is True and app.js("motionGlowSet(false)") is True, "Medium with no glow should be choosable")
+        check(saved() == {"studio.tier": "medium", "studio.glow": "off"}, f"the motion choice should be stored in prefs: {saved()}")
+        for _ in range(2):
+            app.browser.go(app.url)
+            app.wait("typeof motionLevels === 'function' && document.readyState === 'complete'", 20, "the app to load again")
+            levels = app.js("motionLevels()")
+            check(levels["level"] == "medium" and not levels["auto"] and not levels["glow"], f"the motion choice should hold after a restart: {levels}")
+            check(app.js("document.documentElement.classList.contains('medium') && !document.documentElement.classList.contains('glow')"), "the restarted app should apply the stored level at once")
+        app.js("motionLevelSet('auto'); motionGlowSet(true); 0")
+        check(saved() == {"studio.glow": "on"}, f"Auto should clear the stored level: {saved()}")
+        app.browser.go(app.url)
+        app.wait("typeof motionLevels === 'function' && document.readyState === 'complete'", 20, "the app to load again")
+        check(app.js("motionLevels()") == {"level": "heavy", "max": "heavy", "auto": True, "glow": True, "glowAllowed": True, "reduced": False}, f"Auto should come back as Auto: {app.js('motionLevels()')}")
+    finally:
+        app.js("localStorage.setItem('studio.tier', 'full'); localStorage.removeItem('studio.glow'); tierApply(); 0")
+
+
 def test_slow_frames_never_turn_effects_off_for_good(app):
     app.fresh()
     prefs = app.data / "prefs.json"
@@ -11268,15 +11601,23 @@ def test_slow_frames_never_turn_effects_off_for_good(app):
 
     try:
         app.js(f"{strong} {spin} tierSet('auto'); 0")
-        app.wait("TIER.level === 'lite'", 40, "slow frames to lighten the effects for now")
+        app.wait("TIER.level === 'medium'", 75, "sustained slow frames to step the motion down one level for now")
         app.js("window.__spin = false; 0")
-        check(app.js("document.documentElement.classList.contains('lite')"), "slow frames should lighten the effects while they last")
+        check(app.js("document.documentElement.classList.contains('medium') && !document.documentElement.classList.contains('lite')"), "sustained slow frames should step down one level, not straight to Light")
         check(app.js(stored) == "[]" and saved() == {}, f"slow frames must never be saved: {app.js(stored)} {saved()}")
         app.js("TIER.sampled = 0; window.dispatchEvent(new PointerEvent('pointerdown')); 0")
         app.wait("TIER.level === 'full'", 30, "smooth frames to bring every effect back")
-        check(not app.js("document.documentElement.classList.contains('lite')"), "smooth frames should bring every effect back")
-        judged = app.js("(() => { const slow = Array(240).fill(50); const smooth = Array(240).fill(16.7); return [tierJudge(slow), tierJudge(smooth), tierJudge(smooth)]; })()")
-        check(judged == ["lite", "lite", "full"], f"a second slow spell should wait longer before coming back, but still come back: {judged}")
+        check(not app.js("document.documentElement.classList.contains('medium')"), "smooth frames should bring every effect back")
+        app.js("tierSet('auto'); 0")
+        spike = app.js("(() => { const slow = Array(240).fill(50); const smooth = Array(240).fill(16.7); return [tierJudge(slow), tierJudge(smooth), tierJudge(slow), tierJudge(smooth), tierJudge(slow)]; })()")
+        check(spike == ["full"] * 5, f"a strong machine must never step down for a short spike: {spike}")
+        app.js("tierSet('auto'); 0")
+        judged = app.js("(() => { const slow = Array(240).fill(50); const smooth = Array(240).fill(16.7); return [tierJudge(slow), tierJudge(slow), tierJudge(smooth), tierJudge(slow), tierJudge(slow), tierJudge(smooth), tierJudge(smooth)]; })()")
+        check(judged == ["full", "medium", "full", "full", "medium", "medium", "full"], f"a second slow spell should wait longer before coming back, but still come back: {judged}")
+        app.js("tierSet('auto'); 0")
+        steps = app.js("(() => { const slow = Array(240).fill(50); const smooth = Array(240).fill(16.7); return [slow, slow, slow, slow, slow, slow, smooth, smooth, smooth, smooth].map((frames) => tierJudge(frames)); })()")
+        check(steps == ["full", "medium", "medium", "lite", "lite", "lite", "lite", "medium", "medium", "full"], f"slow frames should step down one level at a time and climb back the same way: {steps}")
+        app.js("tierSet('auto'); 0")
         check(app.js("tierJudge(Array(240).fill(33.4))") == "full", "a steady 30 fps, as in battery saver or Low Power Mode, is not slow")
         check(app.js(stored) == "[]" and saved() == {}, f"judging frames must never save anything: {app.js(stored)} {saved()}")
         app.js("tierSet('full'); 0")
@@ -11390,7 +11731,7 @@ def test_hidden_browser_rests_when_idle():
 
 
 ENGINE_TESTS += [test_side_checks_still_pass, test_hidden_browser_rests_when_idle, test_footnotes_keep_the_links_in_the_pdf, test_sample_is_the_carbon_cycle_and_builds_clean]
-APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device, test_slow_frames_never_turn_effects_off_for_good, test_chemistry_and_organisation_names_show_properly]
+APP_TESTS += [test_typing_does_no_wasted_work, test_effects_follow_the_device, test_motion_level_setting_reaches_everything_at_once, test_motion_level_above_the_device_cannot_be_chosen, test_motion_level_holds_across_restarts, test_slow_frames_never_turn_effects_off_for_good, test_chemistry_and_organisation_names_show_properly]
 
 
 def paste_rich(app, html, text):

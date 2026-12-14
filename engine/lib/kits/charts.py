@@ -40,7 +40,7 @@ from .charts_draw import (
 )
 from .drawing import Placer
 from ..tables import parse_pipe, read_delimited, read_file
-from ..util import Options, css_length, length_px, resolve, suggest
+from ..util import Options, caption_text, css_length, length_px, resolve, suggest
 
 COMMENT = re.compile(r"^\s*(%%|//(\s|$))")
 DATA = {"src", "file", "csv", "data", "path", "sheet"}
@@ -320,7 +320,7 @@ def frame_across(
     ph = pitch * len(cats)
     bottom = 26 + (20 if xlabel else 0) + (leg_h + 8 if leg_h else 0)
     H = top + ph + bottom
-    svg = Svg(W, H, c.opts.get("caption") or c.name)
+    svg = Svg(W, H, caption_text(c.opts) or c.name)
     pw = W - left - 20
     scale = Scale(
         low, high, pw, target or max(3, math.floor(pw / 80)), fixed[0], fixed[1], False
@@ -388,7 +388,7 @@ def draw_stacked(c, cats, series):
         band = ph / len(cats)
     else:
         svg = Svg(
-            c.width, c.width / c.ratio(1.6), c.opts.get("caption") or "Stacked bars"
+            c.width, c.width / c.ratio(1.6), caption_text(c.opts) or "Stacked bars"
         )
         box, scale, band = frame_up(
             svg,
@@ -620,7 +620,7 @@ def draw_area(c, rows, labels, series):
         if len(series) > 1 and c.opts.get("legend", "").lower() != "none"
         else []
     )
-    svg = Svg(c.width, c.width / c.ratio(1.7), c.opts.get("caption") or "Area chart")
+    svg = Svg(c.width, c.width / c.ratio(1.7), caption_text(c.opts) or "Area chart")
     box, scale, at, where = draw_xy_frame(
         c,
         svg,
@@ -694,7 +694,7 @@ def draw_combo(c, labels, series):
     ]
     if c.opts.get("legend", "").lower() == "none":
         items = []
-    svg = Svg(c.width, c.width / c.ratio(1.6), c.opts.get("caption") or "Combo chart")
+    svg = Svg(c.width, c.width / c.ratio(1.6), caption_text(c.opts) or "Combo chart")
     right = None
     if right_on:
         probe = matched(llo, lhi, 5, 100)
@@ -798,7 +798,7 @@ def draw_radar(c, axes_names, series):
     radius = min(W / 2 - longest - 24, 140.0)
     radius = max(radius, 60.0)
     H = radius * 2 + 56 + (leg_h + 8 if leg_h else 0)
-    svg = Svg(W, H, c.opts.get("caption") or "Radar chart")
+    svg = Svg(W, H, caption_text(c.opts) or "Radar chart")
     cx, cy = W / 2, 26 + radius
 
     def spot(i, value):
@@ -899,7 +899,7 @@ def draw_heatmap(c, rows):
     cell_h = min(max(22.0, cell_w * 0.62), 34.0)
     key_on = c.flag("key", True)
     H = head + cell_h * len(names) + (46 if key_on else 8)
-    svg = Svg(W, H, c.opts.get("caption") or "Heatmap")
+    svg = Svg(W, H, caption_text(c.opts) or "Heatmap")
     top = head
     if c.text("xlabel"):
         svg.text(
@@ -992,7 +992,7 @@ def draw_slope(c, names, series):
     side = min(longest + 16, W * 0.3)
     span = W - 2 * side
     H = max(220.0, min(420.0, 36 + 22 * len(names) * 1.2))
-    svg = Svg(W, H, c.opts.get("caption") or "Slope chart")
+    svg = Svg(W, H, caption_text(c.opts) or "Slope chart")
     top, bottom = 34, H - 14
     scale = (
         Scale(low, high, bottom - top, 4, low, high, True)
@@ -1131,7 +1131,7 @@ def draw_multiples(c, rows, labels, series):
     cell_w = (W - gap * (cols - 1)) / cols
     cell_h = cell_w / c.ratio(1.5)
     H = lines * (cell_h + 26) + 4
-    svg = Svg(W, H, c.opts.get("caption") or "Small multiples")
+    svg = Svg(W, H, caption_text(c.opts) or "Small multiples")
     every_value = [v for s in series for v in s["values"] if v is not None]
     accent = c.colours(1)[0]
     for k, s in enumerate(series):
@@ -1242,7 +1242,7 @@ def draw_candles(c, rows):
     high = max(v[1] for v in candles)
     pad = (high - low) * 0.05 or 1
     svg = Svg(
-        c.width, c.width / c.ratio(1.8), c.opts.get("caption") or "Candlestick chart"
+        c.width, c.width / c.ratio(1.8), caption_text(c.opts) or "Candlestick chart"
     )
     box, scale, band = frame_up(
         svg,
@@ -1309,7 +1309,7 @@ def draw_pyramid(c, names, series):
     probe = Scale(0, top_value, side, max(2, math.floor(side / 70)))
     colours = c.colours(2)
     H = head + pitch * len(rows) + 30 + (20 if c.text("xlabel") else 0)
-    svg = Svg(W, H, c.opts.get("caption") or "Population pyramid")
+    svg = Svg(W, H, caption_text(c.opts) or "Population pyramid")
     mid_left = 10 + side
     mid_right = mid_left + gutter
     svg.text(mid_left - 4, 14, left_s["name"], "end", FS, weight="600")
@@ -1460,7 +1460,7 @@ def draw_bubble(c, rows):
     )
     W = c.width
     H = W / c.ratio(1.5)
-    svg = Svg(W, H, c.opts.get("caption") or "Bubble chart")
+    svg = Svg(W, H, caption_text(c.opts) or "Bubble chart")
     biggest = max(p["size"] for p in points) or 1
     reach = min(W, H) * 0.075
     xs = [p["x"] for p in points]
@@ -1624,7 +1624,7 @@ def draw_waterfall(c, rows):
         else []
     )
     svg = Svg(
-        c.width, c.width / c.ratio(1.7), c.opts.get("caption") or "Waterfall chart"
+        c.width, c.width / c.ratio(1.7), caption_text(c.opts) or "Waterfall chart"
     )
     box, scale, band = frame_up(
         svg,
@@ -1682,7 +1682,7 @@ def draw_funnel(c, rows):
     span = W - names_w - info_w - 10
     pitch, h = 34.0, 26.0
     H = pitch * len(rows) + 6
-    svg = Svg(W, H, c.opts.get("caption") or "Funnel")
+    svg = Svg(W, H, caption_text(c.opts) or "Funnel")
     centre = names_w + span / 2
     top_value = max(r[1] for r in rows) or 1
     colour = c.colours(1)[0]
@@ -1748,7 +1748,7 @@ def draw_pareto(c, rows):
         {"name": c.text("ylabel") or "Count", "color": colours[0]},
         {"name": "Cumulative %", "color": colours[1], "kind": "line", "mark": 0},
     ]
-    svg = Svg(c.width, c.width / c.ratio(1.7), c.opts.get("caption") or "Pareto chart")
+    svg = Svg(c.width, c.width / c.ratio(1.7), caption_text(c.opts) or "Pareto chart")
     right = {"label": "", "width": tw("100%")}
     box, scale, band = frame_up(
         svg,
@@ -1872,7 +1872,7 @@ def draw_waffle(c, rows):
         grid_w = min(cell_w - 20, 130.0)
         lines = math.ceil(len(rows) / per)
         H = lines * (grid_w + 46)
-        svg = Svg(W, H, c.opts.get("caption") or "Waffle chart")
+        svg = Svg(W, H, caption_text(c.opts) or "Waffle chart")
         for k, (name, value, _, _) in enumerate(rows):
             col, line_i = k % per, k // per
             x0 = col * cell_w + (cell_w - grid_w) / 2
@@ -1907,7 +1907,7 @@ def draw_waffle(c, rows):
     for i in rest[: max(0, target - sum(cells))]:
         cells[i] += 1
     H = grid_w + 8
-    svg = Svg(W, H, c.opts.get("caption") or "Waffle chart")
+    svg = Svg(W, H, caption_text(c.opts) or "Waffle chart")
     x0 = (W - grid_w - 230) / 2 if W > grid_w + 230 else 4
     owner = []
     for k, count in enumerate(cells):
@@ -1967,7 +1967,7 @@ def draw_progress(c, rows):
     )
     pitch = 26.0
     H = pitch * len(rows) + 4
-    svg = Svg(W, H, c.opts.get("caption") or "Progress")
+    svg = Svg(W, H, caption_text(c.opts) or "Progress")
     track = W - names_w - info_w
     colour = c.colours(1)[0]
     for i, (name, value, total, percent) in enumerate(rows):
@@ -2037,7 +2037,7 @@ def draw_bullets(c, rows):
     names_w = min(190.0, max(tw(r["name"]) for r in rows)) + 14
     pitch = 46.0
     H = pitch * len(rows) + 4
-    svg = Svg(W, H, c.opts.get("caption") or "Bullet chart")
+    svg = Svg(W, H, caption_text(c.opts) or "Bullet chart")
     track = W - names_w - 16
     colour = c.colours(1)[0]
     shades = ["#d9d9d2", "#e6e6e0", "#f1f1ec"]
@@ -2121,7 +2121,7 @@ def draw_gauges(c, rows):
     radius = min(cell / 2 - 16, 120.0)
     lines = math.ceil(len(rows) / per)
     H = lines * (radius + 56)
-    svg = Svg(W, H, c.opts.get("caption") or "Gauge")
+    svg = Svg(W, H, caption_text(c.opts) or "Gauge")
     colour = c.colours(1)[0]
     thick = max(10.0, radius * 0.2)
 
@@ -2195,7 +2195,7 @@ def tree_items(c):
 def draw_treemap(c, groups):
     W = c.width
     H = W / c.ratio(1.6)
-    svg = Svg(W, H, c.opts.get("caption") or "Treemap")
+    svg = Svg(W, H, caption_text(c.opts) or "Treemap")
     total = sum(g["value"] for g in groups) or 1
     colours = c.colours(len(groups))
     nested = any(g["children"] for g in groups)
@@ -2323,7 +2323,7 @@ def draw_sankey(c, nodes, links):
     W = c.width
     longest_left = max(tw(f"{name}  {c.fmt(0)}") for name in nodes) + 30
     H = W / c.ratio(1.7)
-    svg = Svg(W, H, c.opts.get("caption") or "Sankey diagram")
+    svg = Svg(W, H, caption_text(c.opts) or "Sankey diagram")
     inner_w = W - 2 * min(longest_left, W * 0.22)
     x_off = min(longest_left, W * 0.22)
     box, depth, last, value = sankey_layout(nodes, links, inner_w, H - 8)
@@ -2446,7 +2446,7 @@ def draw_rating(c, rows, out_of):
     shape = c.choice("shape", {"dots", "bar"}, "dots")
     pitch = 24.0
     H = pitch * len(rows) + 4
-    svg = Svg(W, H, c.opts.get("caption") or "Ratings")
+    svg = Svg(W, H, caption_text(c.opts) or "Ratings")
     colour = c.colours(1)[0]
     count = int(round(out_of))
     dot = 6.2
@@ -2500,7 +2500,7 @@ def draw_parliament(c, rows):
         + legend_height([{"name": f"{r[0]} {int(r[1])}"} for r in rows], W - 20)
         + 8
     )
-    svg = Svg(W, H, c.opts.get("caption") or "Seats")
+    svg = Svg(W, H, caption_text(c.opts) or "Seats")
     cx, cy = W / 2, outer + 8
     spots, dot = seats(total)
     owner = []
@@ -2589,7 +2589,7 @@ def draw_ranges(c, rows):
                 svg.text(left + scale(b) + 5, y + 4, c.fmt(b), "start", FS - 1.5, MUTE)
         axis_lines(svg, box)
         return svg.markup()
-    svg = Svg(c.width, c.width / c.ratio(1.7), c.opts.get("caption") or "Range chart")
+    svg = Svg(c.width, c.width / c.ratio(1.7), caption_text(c.opts) or "Range chart")
     box, scale, band = frame_up(
         svg,
         c,

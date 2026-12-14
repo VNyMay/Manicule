@@ -1324,7 +1324,11 @@ def studio_build(essay, source, output):
                 cfg, section_list(src, pages), True, rules=numbering_rules(pages), marks=pages,
             )
             sizes, regions = studio_regions(output, margin_of(cfg))
-            caption_edges(output, regions, [item["id"] for item in compiler.ranges if item["kind"] == "table"])
+            bare = getattr(compiler, "bare_lines", set())
+            caption_edges(output, regions, [item["id"] for item in compiler.ranges if item["kind"] == "table" and item["id"] not in bare])
+            for item in compiler.ranges:
+                if item["kind"] == "table" and item["id"] in bare and regions.get(item["id"]):
+                    regions[item["id"]][0]["bare"] = True
         finally:
             shutil.rmtree(work, ignore_errors=True)
         overlays = {key: number - 1 for key, number in pages.items() if key.startswith("ov-")}

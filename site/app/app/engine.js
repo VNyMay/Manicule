@@ -198,7 +198,23 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     if (name === '/api/sharpen') return { pages: [] };
     if (name === '/api/peek_page') {
       const page = last.path === ctx.path ? last.pages[Number(body.page) || 0] : null;
-      return { url: page ? page.url : '' };
+      if (!page) return { url: '' };
+      if (!api || typeof api.setPeek !== 'function') return { url: '' };
+      let shot = null;
+      try {
+        shot = await thumbPng(page, Math.min(1000, Math.round(page.w * 1.3)));
+      } catch (error) {
+        try {
+          shot = new Uint8Array(await (await fetch(page.url)).arrayBuffer());
+        } catch (inner) {
+          shot = null;
+        }
+      }
+      try {
+        return { url: shot && shot.length ? await api.setPeek(ctx.path, shot) : '' };
+      } catch (error) {
+        return { url: '' };
+      }
     }
     if (name === '/api/fonts') {
       await start();

@@ -7,6 +7,8 @@ const FEEL = {
   tilted: null,
   anchor: null,
   anchorAt: 0,
+  lit: null,
+  litPanel: null,
   lights: { item: [], panel: [] },
   calm: window.matchMedia('(prefers-reduced-motion: reduce)'),
 };
@@ -316,7 +318,8 @@ function feelTilt(target) {
   if (!target) return;
   const match = Object.keys(FEEL_TILT).find((selector) => target.matches(selector));
   if (!match || target.closest('.tk-moving') || target.classList.contains('tk-editing')) return;
-  const [ry, rx] = FEEL_TILT[match];
+  const k = tierRich() ? 1 : TILT_CALM;
+  const [ry, rx] = FEEL_TILT[match].map((spread) => spread * k);
   const rect = target.getBoundingClientRect();
   const x = Math.max(0, Math.min(1, (FEEL.x - rect.left) / rect.width));
   const y = Math.max(0, Math.min(1, (FEEL.y - rect.top) / rect.height));
@@ -336,8 +339,13 @@ function feelFrame() {
   const aim = (found, now) => (found === now || moved ? found : null);
   const item = quiet ? null : aim(over.closest(FEEL_ITEMS), FEEL.item);
   const panel = quiet ? null : aim(over.closest(FEEL_PANELS), FEEL.panel);
-  if (item !== FEEL.item) feelAim('item', item);
-  if (panel !== FEEL.panel) feelAim('panel', panel);
+  const glow = document.documentElement.classList.contains('glow');
+  const lit = glow ? item : null;
+  const litPanel = glow ? panel : null;
+  if (lit !== FEEL.lit) feelAim('item', lit);
+  if (litPanel !== FEEL.litPanel) feelAim('panel', litPanel);
+  FEEL.lit = lit;
+  FEEL.litPanel = litPanel;
   FEEL.item = item;
   FEEL.panel = panel;
   Object.values(FEEL.lights)
@@ -629,7 +637,7 @@ function feelGrow(from) {
       { transformOrigin: origin, opacity: 1, offset: 0.1 },
       { transformOrigin: origin, transform: 'none', opacity: 1 },
     ],
-    { duration: 520, easing: FEEL_EASE },
+    { duration: tierPace(600, 520), easing: FEEL_EASE },
   );
 }
 
@@ -679,7 +687,7 @@ function feelBarFlip(before) {
     const dx = left - el.getBoundingClientRect().left;
     if (Math.abs(dx) < 1) return;
     const target = el.matches('.logo') ? el.closest('#homeBtn') : el;
-    target.animate([{ transform: `translateX(${dx.toFixed(1)}px)` }, { transform: 'none' }], { duration: 420, easing: FEEL_EASE, composite: 'add' });
+    target.animate([{ transform: `translateX(${dx.toFixed(1)}px)` }, { transform: 'none' }], { duration: tierPace(480, 420), easing: FEEL_EASE, composite: 'add' });
   });
 }
 
@@ -708,10 +716,10 @@ function feelOpen(from) {
   const scroll = document.getElementById('scroll');
   if (!scroll) return;
   const bar = document.getElementById('fbar');
-  const drop = () => bar && bar.dataset.floating && bar.animate([{ opacity: 0, transform: 'translateY(-6px) scale(0.985)' }, { opacity: 1, transform: 'none' }], { duration: 340, delay: 160, easing: FEEL_EASE, fill: 'backwards' });
+  const drop = () => bar && bar.dataset.floating && bar.animate([{ opacity: 0, transform: tierPace('translateY(-10px) scale(0.97)', 'translateY(-6px) scale(0.985)') }, { opacity: 1, transform: 'none' }], { duration: tierPace(380, 340), delay: 160, easing: FEEL_EASE, fill: 'backwards' });
   if (!(from && from.width)) {
     feelBarIn();
-    feelHold(scroll.animate([{ opacity: 0, transform: 'translateY(10px) scale(0.993)' }, { opacity: 1, transform: 'none' }], { duration: 360, easing: FEEL_EASE }));
+    feelHold(scroll.animate([{ opacity: 0, transform: tierPace('translateY(16px) scale(0.99)', 'translateY(10px) scale(0.993)') }, { opacity: 1, transform: 'none' }], { duration: tierPace(420, 360), easing: FEEL_EASE }));
     drop();
     return;
   }
@@ -974,6 +982,10 @@ function feelScrolled(event) {
 function feelInit() {
   stillInit();
   feelPlaces();
+  document.addEventListener('motionlevel', () => {
+    FEEL.moved = true;
+    feelQueue();
+  });
   window.addEventListener('pointermove', feelMove, { passive: true });
   window.addEventListener('pointerdown', feelDown, { passive: true, capture: true });
   window.addEventListener('pointerup', feelUp, { passive: true, capture: true });

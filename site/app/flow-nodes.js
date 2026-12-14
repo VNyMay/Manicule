@@ -218,6 +218,24 @@ function flowDrawView(view, node) {
   if (crop.stale) view.classList.add('fb-stale');
 }
 
+function flowCaptionEase(view, node, before) {
+  const kind = node.attrs.kind;
+  const model = captionable(kind) ? captionModel(node.attrs.src, kind) : null;
+  const on = Boolean(model && captionOn(model));
+  if (view.capOn !== undefined && view.capOn !== on) view.capMove = true;
+  view.capOn = on;
+  if (!view.capMove || view.classList.contains('fb-stale') || !view.querySelector('.fb-crop')) return;
+  view.capMove = false;
+  const after = view.offsetHeight;
+  if (!before || Math.abs(after - before) < 2 || motionCalm()) return;
+  const root = getComputedStyle(document.documentElement);
+  view.getAnimations().forEach((anim) => anim.cancel());
+  view.animate([{ height: `${before}px`, overflow: 'hidden' }, { height: `${after}px`, overflow: 'hidden' }], {
+    duration: parseFloat(root.getPropertyValue('--slow')) || 280,
+    easing: root.getPropertyValue('--ease').trim() || 'ease-out',
+  });
+}
+
 const FlowFigure = () => TT.Node.create({
   name: 'figureBlock',
   group: 'block',
@@ -265,9 +283,11 @@ const FlowFigure = () => TT.Node.create({
         label.replaceChildren(h('span', { html: icon(flowKindIcon(current.attrs.kind), 14) }), h('span', { text: flowKindLabel(current.attrs.kind) }));
         bar.querySelector('.fb-grip').title = `${flowKindLabel(current.attrs.kind)}: drag to move`;
         dom.dataset.kind = current.attrs.kind;
+        const before = view.isConnected ? view.offsetHeight : 0;
         flowDrawView(view, current);
         if (typeof aiSlotPaint === 'function') aiSlotPaint(view, current, getPos);
         captionZone(dom, current, getPos);
+        flowCaptionEase(view, current, before);
       };
       paint();
       dom.addEventListener('mousedown', (event) => {

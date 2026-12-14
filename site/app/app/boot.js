@@ -120,6 +120,83 @@ async function startStudio() {
   window.dispatchEvent(new Event('load'));
 }
 
+function forgetDeadPages() {
+  const clean = (raw) => {
+    let all;
+    try {
+      all = JSON.parse(raw || '{}');
+    } catch (error) {
+      return null;
+    }
+    if (!all || typeof all !== 'object') return null;
+    let changed = false;
+    for (const where of Object.values(all)) {
+      if (where && where.paper && /^blob:/.test(String(where.paper.url || ''))) {
+        delete where.paper;
+        changed = true;
+      }
+    }
+    return changed ? JSON.stringify(all) : null;
+  };
+  try {
+    const local = clean(localStorage.getItem('studio.where'));
+    if (local) localStorage.setItem('studio.where', local);
+    const saved = window.SAVED_PREFS && typeof window.SAVED_PREFS === 'object' ? clean(window.SAVED_PREFS['studio.where']) : null;
+    if (saved) window.SAVED_PREFS['studio.where'] = saved;
+  } catch (error) {}
+}
+
+function firstVisit() {
+  const saved = window.SAVED_PREFS && typeof window.SAVED_PREFS === 'object' ? window.SAVED_PREFS : {};
+  return !localStorage.getItem('studio.welcomed') && !saved['studio.welcomed'];
+}
+
+async function until(test, ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    const found = test();
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
+  return null;
+}
+
+async function straightIn(first) {
+  const root = document.documentElement;
+  if (new URLSearchParams(location.search).has('home')) return;
+  let touched = false;
+  const mark = (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('#welcomeSheet')) touched = true;
+  };
+  addEventListener('pointerdown', mark, true);
+  addEventListener('keydown', mark, true);
+  try {
+    const hero = await until(() => {
+      const found = document.querySelector('#homeHero:not([hidden])');
+      return found && (found.dataset.path || found.dataset.first) ? found : null;
+    }, 15000);
+    if (!hero || !root.classList.contains('home') || touched) return;
+    if (first) {
+      await until(() => document.getElementById('welcomeSheet'), 2500);
+      const done = await until(() => !document.getElementById('welcomeSheet'), 600000);
+      if (!done) return;
+      await new Promise((resolve) => setTimeout(resolve, 260));
+      if (!root.classList.contains('home') || touched || typeof S === 'undefined' || S.name) return;
+      if (document.querySelector('#homeHero.first:not([hidden])') && typeof homeBlank === 'function') homeBlank();
+      else if (typeof homeContinue === 'function') homeContinue();
+      return;
+    }
+    if (hero.dataset.first || typeof homeContinue !== 'function' || typeof S === 'undefined' || S.name) return;
+    const api = window.MANICULE_IPAD && window.MANICULE_IPAD.api;
+    if (api && api.reachable && !(await api.reachable(hero.dataset.path))) return;
+    if (!root.classList.contains('home') || touched || S.name) return;
+    homeContinue();
+  } finally {
+    removeEventListener('pointerdown', mark, true);
+    removeEventListener('keydown', mark, true);
+  }
+}
+
 async function main() {
   installWatch();
   const registered = serviceWorker();
@@ -134,9 +211,12 @@ async function main() {
   answerWorker(api);
   patchImages(api);
   window.MANICULE_IPAD = { api, engine, marks, worker: registered, exports: exported };
+  forgetDeadPages();
+  const first = firstVisit();
   await startStudio();
   mark('studio');
   installReady();
+  straightIn(first);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && typeof window.saveOnLeave === 'function') window.saveOnLeave();
   });

@@ -41,11 +41,46 @@ function promote(model, range) {
   if (target) target.kind = 'table';
 }
 
+const CAPTION_OFF = ['none', 'off', 'no'];
+const CAPTION_HOME = { pipetable: 'table', image: 'figure', fence: 'code' };
+
+function captionOn(model) {
+  const row = model.rows.find((item) => item.key === 'caption');
+  if (!row) return false;
+  const value = String(row.value || '').trim();
+  if (CAPTION_OFF.includes(value.toLowerCase())) return false;
+  return Boolean(value) || !CAPTION_HOME[model.kind];
+}
+
+function captionTurn(model, on, range) {
+  model.rows = model.rows.filter((item) => item.key !== 'caption');
+  if (!on) {
+    const id = rowGet(model, 'id').trim();
+    const source = typeof S !== 'undefined' && typeof S.source === 'string' ? S.source : '';
+    const cited = id && new RegExp(`@(?:fig|tbl|code):${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(source);
+    if (id && !cited) model.rows = model.rows.filter((item) => item.key !== 'id');
+    return;
+  }
+  const home = CAPTION_HOME[model.kind];
+  if (home === 'table') promote(model, range);
+  else if (home) {
+    model.kind = home;
+    model.name = home;
+    if (home === 'figure') model.args = '';
+    model.closed = true;
+    const target = range || (S.panel && S.panel.range);
+    if (target) target.kind = home;
+  }
+  const at = model.rows.findIndex((item) => item.key === 'src');
+  model.rows.splice(at + 1, 0, { key: 'caption', value: '' });
+}
+
 function rowSet(model, key, value, range) {
   if (model.kind === 'pipetable' && !['caption', 'id'].includes(key) && value !== '' && value !== null && value !== undefined) promote(model, range);
   const index = model.rows.findIndex((item) => item.key === key);
   if (value === '' || value === null || value === undefined) {
-    if (index >= 0) model.rows.splice(index, 1);
+    if (index >= 0 && key === 'caption' && !CAPTION_HOME[model.kind]) model.rows[index].value = '';
+    else if (index >= 0) model.rows.splice(index, 1);
     return;
   }
   if (index >= 0) model.rows[index].value = String(value);
@@ -109,7 +144,7 @@ function wrapText(value, onInput, placeholder = '') {
     area.style.height = 'auto';
     area.style.height = `${area.scrollHeight + 2}px`;
   };
-  area.addEventListener('input', () => {
+  area.addEventListener('input', (event) => {
     if (/\n/.test(area.value)) {
       const at = area.selectionStart;
       area.value = area.value.replace(/\s*\n\s*/g, ' ');
@@ -117,6 +152,7 @@ function wrapText(value, onInput, placeholder = '') {
     }
     fit();
     onInput(area.value);
+    if (event.data === '@' && area.closest('#panel')) wrapCite(area);
   });
   area.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
@@ -126,6 +162,32 @@ function wrapText(value, onInput, placeholder = '') {
   });
   if (!grows) new ResizeObserver(fit).observe(area);
   return area;
+}
+
+function wrapCite(area) {
+  const at = area.selectionStart;
+  if (typeof flowPickList !== 'function' || area.value[at - 1] !== '@' || (at > 1 && !/[\s([]/.test(area.value[at - 2]))) return;
+  const sources = S.sources || {};
+  const entries = typeof srcEntries === 'function' ? srcEntries() : {};
+  const items = Object.keys(sources).map((key) => ({ key, label: String((sources[key] && (sources[key].label || sources[key].title)) || sources[key] || key).slice(0, 90), hint: inlinePlain(entries[key] && entries[key].title).slice(0, 48) }));
+  const put = (key) => {
+    if (!area.isConnected || area.value[at - 1] !== '@') return;
+    const cite = `[@${key}]`;
+    area.value = `${area.value.slice(0, at - 1)}${cite}${area.value.slice(at)}`;
+    area.focus();
+    area.setSelectionRange(at - 1 + cite.length, at - 1 + cite.length);
+    area.dispatchEvent(new Event('input'));
+  };
+  let extra = null;
+  if (typeof openSourceLookup === 'function') {
+    extra = h('button', { type: 'button', class: 'pill ghost small', html: `${icon('plus', 14)}<span>Add source</span>` });
+    extra.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      flowPopClose();
+      openSourceLookup({ onInsert: (key) => put(key) });
+    });
+  }
+  flowPickList(area, items, { empty: 'No sources yet', extra, onPick: (item) => put(item.key) });
 }
 
 function line(label, control, hint = '') {

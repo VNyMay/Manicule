@@ -301,7 +301,7 @@ function shapeFade(holder, old) {
     if (!ghost.isConnected) return;
     const run = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out', fill: 'forwards' });
     run.finished.catch(() => null).then(() => ghost.remove());
-    if (fresh && fresh.isConnected) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' });
+    if (fresh && fresh.isConnected) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tierPace(320, 240), delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' });
   };
   const waiting = fresh && fresh.tagName === 'IMG' && !(fresh.complete && fresh.naturalWidth);
   if (!waiting) return go();

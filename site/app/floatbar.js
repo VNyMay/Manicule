@@ -313,10 +313,22 @@ function floatbarMore(anchor) {
     { label: 'Align', icon: align, cls: 'sep-top', run: later(() => floatbarAlignMenu(anchor)) },
     { label: 'Text effects', icon: 'strike', run: later(() => flowFxMenu(anchor)) },
     { label: 'Find in document', icon: 'search', hint: 'Ctrl+F', cls: 'sep-top', run: () => flowFindOpen(false) },
-    { label: 'Cover page', icon: 'cover', cls: 'sep-top', run: later(() => openCover()) },
-    { label: 'Fonts, margins and page', icon: 'gear', run: later(() => openSettings('page')) },
-    { label: 'App colours', icon: 'palette', run: later(() => document.getElementById('themeBtn').click()) },
+    ...(floatbarDesignShown()
+      ? []
+      : [
+          { label: 'Cover page', icon: 'cover', cls: 'sep-top', run: later(() => openCover()) },
+          { label: 'Fonts, margins and page', icon: 'page', run: later(() => openSettings('page')) },
+          { label: 'App colours', icon: 'palette', run: later(() => document.getElementById('themeBtn').click()) },
+          { label: 'Settings', icon: 'gear', run: later(() => openSettings()) },
+        ]),
   ]);
+}
+
+function floatbarDesignShown() {
+  const design = document.getElementById('designBtn');
+  if (!design || !design.getClientRects().length) return false;
+  const style = getComputedStyle(design);
+  return style.visibility !== 'hidden' && Number(style.opacity) > 0.5;
 }
 
 function floatbarShow() {

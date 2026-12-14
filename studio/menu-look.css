@@ -1,0 +1,198 @@
+.fmenu:not(.fpalette, .swatches, .finput, .fsym, .tab-emoji) {
+  box-shadow: 0 0 0 1px var(--edge), var(--float-shadow);
+}
+
+.menu-list {
+  gap: 0;
+}
+
+.frow,
+.menu .menu-list .list-row {
+  gap: 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.3;
+}
+
+@media (pointer: fine) {
+  .fmenu .frow,
+  .menu .menu-list .list-row {
+    min-height: 32px;
+    padding: 5px 10px;
+  }
+}
+
+.menu .menu-list .list-row {
+  color: var(--text);
+}
+
+.frow-icon,
+.frow-icon.small,
+.menu-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.frow-icon svg,
+.menu-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.frow-hint,
+.menu-hint {
+  margin-left: auto;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.menu-hint {
+  margin-left: 0;
+}
+
+.frow-title {
+  padding: 8px 10px 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.frow-title:first-child {
+  padding-top: 4px;
+}
+
+.frow.sep-top,
+.menu .list-row.ruled,
+.frow-title:not(:first-child) {
+  position: relative;
+  margin-top: 9px;
+}
+
+.frow.sep-top::before,
+.menu .list-row.ruled::before,
+.frow-title:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 10px;
+  right: 10px;
+  height: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+}
+
+.frow.danger,
+.menu .menu-list .list-row.danger,
+.frow.danger .frow-icon,
+.menu .list-row.danger .menu-icon {
+  color: var(--danger);
+}
+
+.frow.danger:hover,
+.fmenu:not(.has-hl) .frow.danger.on {
+  background: var(--danger-bg);
+}
+
+.fmenu.has-hl:has(.frow.danger:hover) > .menu-hl,
+.menu-list.has-glide:has(> .danger:hover, > .danger.active) > .glide-hl {
+  background-color: var(--danger-bg);
+}
+
+.frow.st-h1 span {
+  font-size: 16px;
+}
+
+.frow.st-h2 span {
+  font-size: 15px;
+}
+
+.frow.st-h3 span {
+  font-size: 14px;
+}
+
+.frow.st-quote span {
+  border-left-width: 2px;
+}
+
+[data-theme='contrast'] .frow.sep-top::before,
+[data-theme='contrast'] .menu .list-row.ruled::before,
+[data-theme='contrast'] .frow-title:not(:first-child)::before {
+  border-top-color: #000000;
+}
+
+[data-theme='contrast'] :is(.frow-title, .frow-hint, .menu-hint) {
+  color: #333333;
+}
+
+.frow[class*='st-'] .frow-icon {
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+}
+
+.frow[class*='st-'] .frow-hint {
+  padding-left: 20px;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 400;
+}
+
+@media (pointer: fine) {
+  #palette .palette-head .palette-search {
+    min-height: 36px;
+    height: 36px;
+  }
+
+  #palette .palette-head > .pill {
+    height: 36px;
+  }
+}
+
+#palette .palette-help.pill {
+  padding: 0 14px 0 11px;
+}
+
+#palette .palette-help.pill b {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.6px solid currentColor;
+  border-radius: 50%;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.fpop-item {
+  border-radius: 8px;
+}
+
+.fpop-name {
+  font-size: 15px;
+}
+
+@media (pointer: fine) {
+  .fpop-item {
+    min-height: 34px;
+    padding: 5px 10px;
+  }
+}
+
+.frow.st-quote:has(.frow-icon svg) .frow-main {
+  padding-left: 0;
+  border-left: 0;
+}

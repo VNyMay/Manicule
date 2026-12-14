@@ -191,8 +191,9 @@ function shellDesign() {
     if (shellToggled(button)) return;
     flowMenu(button, [
       { label: 'Cover page', icon: 'cover', run: later(() => openCover()) },
-      { label: 'Fonts, margins and page', icon: 'gear', run: later(() => openSettings('page')) },
+      { label: 'Fonts, margins and page', icon: 'page', run: later(() => openSettings('page')) },
       { label: 'App colours', icon: 'palette', cls: 'sep-top', run: later(() => openColours(button)) },
+      { label: 'Settings', icon: 'gear', run: later(() => openSettings()) },
     ]);
   });
 }

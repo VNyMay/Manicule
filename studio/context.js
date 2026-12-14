@@ -1,5 +1,6 @@
 function ctxOpen(event, items) {
-  const shown = items.filter(Boolean);
+  const listed = items.filter(Boolean);
+  const shown = [...listed.filter((item) => !item.danger), ...listed.filter((item) => item.danger)];
   if (!shown.length) return;
   event.preventDefault();
   event.stopPropagation();
@@ -7,7 +8,7 @@ function ctxOpen(event, items) {
   if (typeof flowPopClose === 'function' && typeof FLOW !== 'undefined' && FLOW.pop) flowPopClose();
   const anchor = h('span', { class: 'ctx-anchor', style: `left:${event.clientX}px;top:${event.clientY}px` });
   document.body.append(anchor);
-  showMenu(anchor, shown.map((item, at) => ({ value: String(at), label: item.label, hint: item.hint, disabled: item.disabled, rule: item.rule, style: item.danger ? 'color:var(--danger)' : item.strong ? 'font-weight:700' : '' })), '', (value) => shown[Number(value)].run());
+  showMenu(anchor, shown.map((item, at) => ({ value: String(at), label: item.label, hint: item.hint, icon: item.icon, disabled: item.disabled, rule: item.rule, danger: item.danger, style: item.strong ? 'font-weight:700' : '' })), '', (value) => shown[Number(value)].run());
   anchor.remove();
   const node = openMenu && openMenu.node;
   if (!node) return;
@@ -101,14 +102,18 @@ function ctxEditor(event) {
     FLOW.editor.commands.focus(null, { scrollIntoView: false });
     document.execCommand(kind);
   };
+  const more = [
+    picked && typeof flowNoteAdd === 'function' && { label: 'Comment', hint: 'Ctrl+Alt+M', run: () => flowNoteAdd() },
+    picked && typeof flowLinkPop === 'function' && { label: 'Link', hint: 'Ctrl+K', run: () => flowLinkPop(flowCaretAnchor()) },
+    picked && typeof quizCanConvert === 'function' && quizCanConvert() && { label: 'Turn into questions', run: () => quizFromSelection() },
+  ].filter(Boolean);
+  if (more.length) more[0] = { ...more[0], rule: true };
   return [
     ...(miss ? flowSpellMenu(miss) : []),
     { label: 'Cut', hint: 'Ctrl+X', rule: Boolean(miss), disabled: !picked, run: copy('cut') },
     { label: 'Copy', hint: 'Ctrl+C', disabled: !picked, run: copy('copy') },
     { label: 'Paste', hint: 'Ctrl+V', run: ctxPaste },
-    picked && typeof flowNoteAdd === 'function' && { label: 'Comment', hint: 'Ctrl+Alt+M', run: () => flowNoteAdd() },
-    picked && typeof flowLinkPop === 'function' && { label: 'Link', hint: 'Ctrl+K', run: () => flowLinkPop(flowCaretAnchor()) },
-    picked && typeof quizCanConvert === 'function' && quizCanConvert() && { label: 'Turn into questions', run: () => quizFromSelection() },
+    ...more,
   ];
 }
 

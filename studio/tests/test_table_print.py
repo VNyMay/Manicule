@@ -149,14 +149,21 @@ def open_printed_table(app):
 LONG = [WIDE[0][:3]] + [[f"Plot {n}", str(10 + n), f"{20.5 + n:.1f}"] for n in range(18)]
 
 
-def open_long_table(app):
+def open_long_table(app, caption=""):
     open_block(app, "table")
-    app.js(f"SHEET.grid.rows = {json.dumps(LONG)}; SHEET.grid.sep = null; drawSheet(); sheetCommit(100); 0")
-    app.wait("S.source.includes('Plot 17') && S.lastSent === S.source && !S.dirty", 20, "the table in the essay")
+    named = f"captionTurn(S.panel.model, true); rowSet(S.panel.model, 'caption', {json.dumps(caption)}); " if caption else ""
+    app.js(f"{named}SHEET.grid.rows = {json.dumps(LONG)}; SHEET.grid.sep = null; drawSheet(); sheetCommit(100); 0")
+    app.wait(f"S.source.includes('Plot 17') && S.source.includes({json.dumps(caption)}) && S.lastSent === S.source && !S.dirty", 20, "the table in the essay")
 
 
 def test_opening_a_table_keeps_the_page_still(app):
     open_long_table(app)
+    table_settled(app, "")
+    bare = open_printed_table(app)
+    app.js("closeSheet(); if (typeof closePanel === 'function') closePanel(); 0")
+    check(bare["moved"] < 2, f"opening a table without a caption should not move the text below: {bare}")
+    check(not bare["caption"], f"a table without a caption keeps no caption strip while editing: {bare}")
+    open_long_table(app, "Yields by plot.")
     seen = {}
     for look in ("", "compact"):
         table_settled(app, look)
@@ -171,7 +178,7 @@ def test_opening_a_table_keeps_the_page_still(app):
 
 
 def test_touch_handles_stay_clear_of_the_caption(app):
-    open_long_table(app)
+    open_long_table(app, "Yields by plot.")
     app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
     try:
         seen = {}

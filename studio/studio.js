@@ -1895,13 +1895,15 @@ function plainPanel(body, model, schema, range) {
 }
 
 const SETTING_FIELDS = [
-  { group: 'Document', id: 'essay', icon: 'info' },
-  { key: 'title', label: 'Title', spec: 't' },
-  { key: 'subject', label: 'Subject', spec: 't' },
+  { group: 'Writing', id: 'writing', icon: 'proofPen' },
   { key: 'language', label: 'Language', spec: [{ value: '', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' }, { value: 'de', label: 'Deutsch' }, { value: 'it', label: 'Italiano' }, { value: 'pt', label: 'Português' }, { value: 'nl', label: 'Nederlands' }, { value: 'ar', label: 'العربية' }, { value: 'zh', label: '中文' }, { value: 'ja', label: '日本語' }, { value: 'ko', label: '한국어' }, { value: 'ru', label: 'Русский' }, { value: 'hi', label: 'हिन्दी' }, { value: 'tr', label: 'Türkçe' }] },
   { key: 'citations', label: 'Citation style', spec: [{ value: 'apa', label: 'APA 7' }, { value: 'mla', label: 'MLA 9' }, { value: 'harvard', label: 'Harvard' }, { value: 'chicago', label: 'Chicago author-date' }, { value: 'chicago-notes', label: 'Chicago footnotes' }, { value: 'ieee', label: 'IEEE' }] },
+  { group: 'Document', id: 'essay', icon: 'file' },
+  { key: 'title', label: 'Title', spec: 't' },
+  { key: 'subject', label: 'Subject', spec: 't' },
   { key: 'cover', label: 'Cover', spec: 'y' },
-  { group: 'Page', icon: 'file' },
+  { key: 'embed-project', label: 'Editable PDF', spec: 'y' },
+  { group: 'Page', icon: 'page' },
   { key: 'font', label: 'Font', spec: 'font' },
   { key: 'font-size', label: 'Font size', num: ['10', '10.5', '11', '11.5', '12', '13', '14', '16', '18'], min: 6, max: 40, empty: '11' },
   { key: 'line-spacing', label: 'Line spacing', num: [{ value: '', label: 'Automatic' }, ...['1', '1.15', '1.5', '2'].map((v) => ({ value: v, label: v === '2' ? 'Double' : v === '1' ? 'Single' : v }))], min: 1, max: 3, empty: 'Automatic' },
@@ -1927,8 +1929,6 @@ const SETTING_FIELDS = [
   { key: 'contents-words', label: 'Word counts', spec: [{ value: '', label: 'Off' }, { value: 'sections', label: 'Sections' }, { value: 'all', label: 'Sections + sub-sections' }] },
   { key: 'list-of-figures', label: 'List of figures', spec: 'y', off: true },
   { key: 'list-of-tables', label: 'List of tables', spec: 'y', off: true },
-  { group: 'File', icon: 'folder' },
-  { key: 'embed-project', label: 'Editable PDF', spec: 'y' },
 ];
 
 function citationTitle(style) {
@@ -2045,6 +2045,8 @@ function settingRow(label, field, stack = false) {
   return h('div', { class: `row set-row${stack ? ' stack' : ''}` }, h('label', { text: label }), field);
 }
 
+const DESIGN_PARTS = ['writing', 'essay', 'page', 'headings', 'contents'];
+
 function openSettings(part) {
   if (typeof modeHome === 'function') modeHome();
   if (typeof part === 'string') spillRemember('settings', part);
@@ -2058,7 +2060,7 @@ function openSettings(part) {
   root.classList.remove('wide');
   reveal(root);
   const body = h('div', { class: 'panel-body' });
-  const sections = [];
+  const sections = typeof settingsAppearance === 'function' ? [settingsAppearance()] : [];
   SETTING_FIELDS.forEach((item) => {
     if (item.group) {
       sections.push({ id: item.id || item.group.toLowerCase(), label: item.group, icon: item.icon, kids: [] });
@@ -2083,11 +2085,15 @@ function openSettings(part) {
       sections[sections.length - 1].kids.push(settingRow('Spelling', segmented([{ value: 'auto', label: 'Automatic' }, { value: 'en-GB', label: 'British' }, { value: 'en-US', label: 'American' }], spellMode(), spellPick), true));
     }
   });
-  const file = { append: (...kids) => sections[sections.length - 1].kids.push(...kids) };
-  pdfFolderRow(file);
-  file.append(settingRow('Copy', h('div', { class: 'field' }, h('button', { type: 'button', class: 'pill ghost small', html: `${icon('copy', 15)}<span>Make a copy</span>`, onclick: makeCopy }))));
-  file.append(settingRow('Versions', h('div', { class: 'field' }, h('button', { type: 'button', class: 'pill ghost small', html: `${icon('clock', 15)}<span>Show</span>`, onclick: openVersions }))));
-  file.append(settingRow('Keep versions', segmented(
+  const record = { id: 'record', label: 'Proof and record', icon: 'proofShield', kids: [] };
+  const store = { id: 'file', label: 'Storage', icon: 'folder', kids: [] };
+  const into = (section) => ({ append: (...kids) => section.kids.push(...kids) });
+  if (typeof settingsFolder === 'function') settingsFolder(into(store));
+  pdfFolderRow(into(store));
+  store.kids.push(settingRow('Copy', h('div', { class: 'field' }, h('button', { type: 'button', class: 'pill ghost small', html: `${icon('copy', 15)}<span>Make a copy</span>`, onclick: makeCopy }))));
+  if (typeof proofStampsSetting === 'function') proofStampsSetting(into(record));
+  record.kids.push(settingRow('Versions', h('div', { class: 'field' }, h('button', { type: 'button', class: 'pill ghost small', html: `${icon('clock', 15)}<span>Show</span>`, onclick: openVersions }))));
+  record.kids.push(settingRow('Keep versions', segmented(
     [{ value: 0, label: 'Off' }, { value: 30, label: '30 days' }, { value: 365, label: '1 year' }, { value: 9999, label: 'Always' }],
     keepVersions(),
     (value) => {
@@ -2095,10 +2101,15 @@ function openSettings(part) {
       api('/api/save', { source: S.source, keep: value, path: S.path });
     },
   ), true));
-  if (typeof proofStampsSetting === 'function') proofStampsSetting(file);
-  body.append(sectionPanel(sections, { key: 'settings', label: 'Settings' }));
+  sections.push(record, store);
+  if (typeof settingsAbout === 'function') sections.push(settingsAbout());
+  const design = DESIGN_PARTS.includes(part);
+  const shown = sections.filter((section) => DESIGN_PARTS.includes(section.id || section.label.toLowerCase()) === design);
+  const title = design ? 'Design' : 'Settings';
+  body.append(typeof settingsScreen === 'function' ? settingsScreen(shown, part) : sectionPanel(shown, { key: 'settings', label: title }));
+  root.classList.toggle('design-doc', design);
   root.append(
-    h('div', { class: 'panel-head' }, h('span', { text: 'Settings' }), h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: closeSettings })),
+    h('div', { class: 'panel-head' }, h('span', { text: title }), h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: closeSettings })),
     body,
   );
   placeOverlays();
@@ -2484,9 +2495,9 @@ function openExportMenu() {
   showMenu(
     button,
     [
-      { value: 'pdf', label: 'PDF (.pdf)' },
-      { value: 'docx', label: 'Word (.docx)' },
-      ...(typeof openProof === 'function' ? [{ value: 'eb', label: 'Sealed copy (.manicule)' }] : []),
+      { value: 'pdf', label: 'PDF (.pdf)', icon: 'page' },
+      { value: 'docx', label: 'Word (.docx)', icon: 'file' },
+      ...(typeof openProof === 'function' ? [{ value: 'eb', label: 'Sealed copy (.manicule)', icon: 'proofShield', rule: true }] : []),
     ],
     null,
     (kind) => (kind === 'eb' ? openProof() : exportAs(kind)),
@@ -2947,8 +2958,9 @@ function bindTilt(box, selector, spread = TILT.other) {
     const rect = card.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
-    card.style.setProperty('--ry', `${((x - 0.5) * spread[0]).toFixed(2)}deg`);
-    card.style.setProperty('--rx', `${((0.5 - y) * spread[1]).toFixed(2)}deg`);
+    const k = tierRich() ? 1 : TILT_CALM;
+    card.style.setProperty('--ry', `${((x - 0.5) * spread[0] * k).toFixed(2)}deg`);
+    card.style.setProperty('--rx', `${((0.5 - y) * spread[1] * k).toFixed(2)}deg`);
     card.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
     card.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
     card.style.setProperty('--lx', (x - 0.5).toFixed(3));
@@ -3082,7 +3094,7 @@ function showStart(state) {
       more.addEventListener('click', (event) => {
         event.stopPropagation();
         const items = essayCardActions(card, path, state, true);
-        showMenu(more, items.map((item, at) => ({ value: String(at), label: item.label, style: item.danger ? 'color:var(--danger)' : '' })), '', (value) => items[Number(value)].run());
+        showMenu(more, items.map((item, at) => ({ value: String(at), label: item.label, rule: item.rule, danger: item.danger })), '', (value) => items[Number(value)].run());
       });
       return h('div', { class: 'sheet-slot' }, card, more);
     }),
@@ -3173,7 +3185,7 @@ function essayCardActions(card, path, state, full = false) {
   };
   const items = [
     { label: 'Open', run: () => openPath(path) },
-    { label: 'Rename', run: () => renameEssayCard(card, path, stem, state) },
+    { label: 'Rename', rule: true, run: () => renameEssayCard(card, path, stem, state) },
     {
       label: 'Duplicate',
       run: async () => {
@@ -3187,8 +3199,8 @@ function essayCardActions(card, path, state, full = false) {
         showStart(next);
       },
     },
-    { label: 'Remove from list', run: () => gone('/api/forget') },
     { label: 'Show in folder', run: () => api('/api/reveal', { path }) },
+    { label: 'Remove from list', rule: true, run: () => gone('/api/forget') },
   ];
   if (full) items.push({ label: 'Delete', danger: true, run: () => gone('/api/trash') });
   return items;

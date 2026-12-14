@@ -125,11 +125,13 @@ function swatchMenu(anchor, colors, onPick, reset) {
     node.append(h('div', { class: 'swatch-title', text: 'In this document' }));
     used.forEach((color) => node.append(dot(color)));
   }
-  node.append(h('button', { type: 'button', class: 'swatch-reset', html: `${icon('palette', 14)}<span>Custom</span>`, onclick: () => {
-    closeMenu();
-    openColourPop(anchor, '', onPick);
-  } }));
-  node.append(h('button', { type: 'button', class: 'swatch-reset', text: reset, onclick: () => { closeMenu(); onPick(null); } }));
+  node.append(h('div', { class: 'swatch-foot' },
+    h('button', { type: 'button', class: 'swatch-reset', html: `${icon('palette', 14)}<span>Custom</span>`, onclick: () => {
+      closeMenu();
+      openColourPop(anchor, '', onPick);
+    } }),
+    h('button', { type: 'button', class: 'swatch-reset', text: reset, onclick: () => { closeMenu(); onPick(null); } }),
+  ));
   node.addEventListener('mousedown', (event) => event.preventDefault());
   document.body.append(node);
   const k = UI.size;

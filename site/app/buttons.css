@@ -22,6 +22,8 @@
   --b-line: transparent;
   --b-edge: transparent;
   --b-lip: 0px;
+  --b-hi: transparent;
+  --b-drop: transparent;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -30,8 +32,10 @@
   color: var(--b-ink);
   background-color: var(--b-bg);
   box-shadow:
+    inset 0 1px 0 var(--b-hi),
     inset 0 0 0 1px var(--b-line),
-    0 var(--b-lip) 0 var(--b-edge);
+    0 var(--b-lip) 0 var(--b-edge),
+    0 1px 3px var(--b-drop);
   translate: 0 0;
   scale: 1;
   transition: var(--b-move);
@@ -44,7 +48,17 @@
   padding: 0 16px;
   border-radius: 999px;
   font-weight: 600;
+  letter-spacing: 0.005em;
   white-space: nowrap;
+}
+
+.pill:has(> svg:first-child):has(> span) {
+  padding-left: 13px;
+}
+
+.pill:not(:is(#bar, .on-mat) *) > svg {
+  width: 16px;
+  height: 16px;
 }
 
 .round {
@@ -76,7 +90,10 @@
 }
 
 :is(.pill, .round):disabled {
-  opacity: 0.42;
+  --b-lip: 0px;
+  --b-hi: transparent;
+  --b-drop: transparent;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -85,6 +102,15 @@
   height: 30px;
   padding: 0 13px;
   font-size: 13px;
+}
+
+.pill.small:has(> svg:first-child):has(> span) {
+  padding-left: 10px;
+}
+
+.pill.small:not(:is(#bar, .on-mat) *) > svg {
+  width: 15px;
+  height: 15px;
 }
 
 .round.small {
@@ -107,6 +133,8 @@
   --b-bg-press: var(--deep);
   --b-ink: var(--on-accent);
   --b-ink-hover: var(--on-accent);
+  --b-hi: rgb(255 255 255 / 0.18);
+  --b-drop: rgb(var(--shadow) / 0.2);
 }
 
 .pill.wide {
@@ -115,9 +143,19 @@
 }
 
 .pill.tall {
+  gap: 9px;
   height: 44px;
   padding: 0 22px;
   font-size: 15px;
+}
+
+.pill.tall:has(> svg:first-child):has(> span) {
+  padding-left: 18px;
+}
+
+.pill.tall:not(:is(#bar, .on-mat) *) > svg {
+  width: 18px;
+  height: 18px;
 }
 
 .pill.soft {
@@ -129,8 +167,15 @@
 }
 
 .pill.ghost {
+  --b-bg: var(--surface);
+  --b-bg-hover: color-mix(in srgb, var(--text) 4%, var(--surface));
+  --b-bg-press: color-mix(in srgb, var(--text) 9%, var(--surface));
   --b-line: var(--line-strong);
-  --b-bg-hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --b-drop: rgb(var(--shadow) / 0.07);
+}
+
+.pill.ghost:not(:disabled, .busy):hover {
+  --b-line: color-mix(in srgb, var(--text) 30%, var(--line-strong));
 }
 
 .pill.quiet {
@@ -149,6 +194,9 @@
   --b-ink: var(--on-accent);
   --b-ink-hover: var(--on-accent);
   --b-edge: var(--press);
+  --b-hi: rgb(255 255 255 / 0.18);
+  --b-line: rgb(0 0 0 / 0.06);
+  --b-drop: rgb(var(--shadow) / 0.16);
 }
 
 .pill.cta {
@@ -158,6 +206,8 @@
   --b-ink: var(--cta-ink);
   --b-ink-hover: var(--cta-ink);
   --b-edge: var(--cta-edge);
+  --b-hi: rgb(255 255 255 / 0.45);
+  --b-drop: rgb(var(--shadow) / 0.16);
 }
 
 .pill.danger {
@@ -167,6 +217,8 @@
   --b-ink: #ffffff;
   --b-ink-hover: #ffffff;
   --b-edge: color-mix(in srgb, var(--danger) 68%, #000000);
+  --b-hi: rgb(255 255 255 / 0.18);
+  --b-drop: rgb(var(--shadow) / 0.16);
 }
 
 .pill.soft:is(.danger, .error),
@@ -179,6 +231,16 @@
   --b-ink: var(--danger);
   --b-ink-hover: var(--danger);
   --b-edge: transparent;
+  --b-hi: transparent;
+}
+
+.pill.ghost.danger {
+  --b-bg: var(--surface);
+  --b-line: color-mix(in srgb, var(--danger) 38%, var(--line-strong));
+}
+
+.pill.ghost.danger:not(:disabled, .busy):hover {
+  --b-line: color-mix(in srgb, var(--danger) 62%, var(--line-strong));
 }
 
 .pill.soft:is(.danger, .error) {
@@ -187,6 +249,35 @@
 
 [data-theme='contrast'] .pill.ghost {
   --b-line: #000000;
+  --b-drop: transparent;
+}
+
+[data-theme='contrast'] .pill.ghost:not(:disabled, .busy):hover {
+  --b-line: #000000;
+  --b-bg-hover: #f1f1f1;
+}
+
+[data-theme='contrast'] .pill:is(.solid, .danger) {
+  --b-line: #000000;
+  --b-hi: transparent;
+}
+
+:is([data-theme='dark'], [data-theme='ink']) .pill.ghost {
+  --b-bg: color-mix(in srgb, var(--text) 4%, var(--surface));
+  --b-bg-hover: color-mix(in srgb, var(--text) 9%, var(--surface));
+  --b-bg-press: color-mix(in srgb, var(--text) 14%, var(--surface));
+  --b-drop: rgb(0 0 0 / 0.2);
+}
+
+:is([data-theme='dark'], [data-theme='ink']) .pill:is(.solid, .danger) {
+  --b-hi: rgb(255 255 255 / 0.14);
+  --b-line: transparent;
+}
+
+:is([data-theme='dark'], [data-theme='ink']) :is(.pill.soft, .pill.on, .round.on) {
+  --b-bg: rgb(var(--accent-rgb) / 0.18);
+  --b-bg-hover: rgb(var(--accent-rgb) / 0.26);
+  --b-bg-press: rgb(var(--accent-rgb) / 0.32);
 }
 
 .pill.soft.warn {
@@ -216,6 +307,13 @@
   --b-bg-hover: rgb(var(--accent-rgb) / 0.2);
   --b-ink: var(--accent-ink);
   --b-ink-hover: var(--accent-ink);
+}
+
+.pill:is(.solid, .cta, .danger, .ghost, .soft):disabled,
+.round.solid:disabled {
+  --b-lip: 0px;
+  --b-hi: transparent;
+  --b-drop: transparent;
 }
 
 :is(.pill, .round).busy {
@@ -273,7 +371,12 @@
 :is(#bar, .on-mat) .pill:is(.soft, .ghost, .quiet) {
   --b-bg: transparent;
   --b-line: transparent;
+  --b-drop: transparent;
   --b-ink: var(--on-mat);
+}
+
+:is(#bar, .on-mat) .pill.ghost:not(:disabled, .busy):hover {
+  --b-line: transparent;
 }
 
 :is(#bar, .on-mat) :is(.pill, .round).on {
@@ -288,6 +391,8 @@
   --b-ink: var(--accent-ink);
   --b-ink-hover: var(--accent-ink);
   --b-edge: rgb(var(--shadow) / 0.5);
+  --b-hi: transparent;
+  --b-line: transparent;
 }
 
 :is(#bar, .on-mat) .pill.cta {

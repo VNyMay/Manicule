@@ -231,9 +231,16 @@ function flowMenu(anchor, items) {
   flowPopClose();
   const menu = h('div', { class: 'fmenu' });
   const rows = {};
-  items.forEach((item) => {
-    const row = h('button', { type: 'button', class: `frow${item.on ? ' on' : ''} ${item.cls || ''}` });
+  const iconic = items.some((item) => item.icon || 'check' in item);
+  items.forEach((item, at) => {
+    if (item.title) {
+      menu.append(h('div', { class: 'frow-title', role: 'presentation', text: item.title }));
+      return;
+    }
+    const lead = item.danger && at && !items[at - 1].danger && !items[at - 1].title;
+    const row = h('button', { type: 'button', class: `frow${item.on ? ' on' : ''} ${item.cls || ''}${item.danger ? ' danger' : ''}${lead ? ' sep-top' : ''}` });
     if (item.icon) row.append(h('span', { class: 'frow-icon small', html: icon(item.icon, 16) }));
+    else if (iconic && !('check' in item)) row.append(h('span', { class: 'frow-icon small', 'aria-hidden': 'true' }));
     if ('check' in item) {
       row.classList.add('checkable');
       row.classList.toggle('checked', Boolean(item.check));
@@ -712,7 +719,7 @@ function flowLinkMenu(dom) {
   flowMenu(dom, [
     { label: `Open ${shown.length > 38 ? `${shown.slice(0, 36)}…` : shown}`, icon: 'link', run: () => api('/api/link', { url }).catch(() => window.open(url, '_blank', 'noopener')) },
     { label: 'Edit link', icon: 'textIcon', run: () => flowLinkPop(dom) },
-    { label: 'Remove link', icon: 'trash', cls: 'danger', run: () => editor.chain().focus().extendMarkRange('rlink').unsetMark('rlink').run() },
+    { label: 'Remove link', icon: 'trash', danger: true, run: () => editor.chain().focus().extendMarkRange('rlink').unsetMark('rlink').run() },
   ]);
 }
 

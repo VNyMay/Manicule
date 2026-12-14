@@ -5,7 +5,7 @@ from pathlib import Path
 from . import citations
 from .kits.bib import group_items, source_gaps
 from .parse import COMMENT, DIRECTIVE, END_WORDS, HEADING, NO_BODY, Compiler
-from .util import Report
+from .util import Report, caption_state, caption_text
 
 STARTER_DIR = Path(__file__).resolve().parents[2] / "studio" / "starters"
 LONG_PARAGRAPH = 300
@@ -832,12 +832,14 @@ class Inspector(Compiler):
 
     def caption(self, kind, opts, line, extra_class=""):
         result = super().caption(kind, opts, line, extra_class)
-        self.floats.append({"kind": kind, "label": result[2], "caption": opts.get("caption"), "id": opts.get("id", ""), "line": line})
+        if result[2]:
+            state = caption_state(opts)
+            self.floats.append({"kind": kind, "label": result[2], "caption": caption_text(opts), "wanted": state != "absent", "id": opts.get("id", ""), "line": line})
         return result
 
     def figure(self, opts, line):
-        if not opts.get("caption"):
-            self.floats.append({"kind": "img", "label": "Image", "caption": None, "id": "", "line": line})
+        if caption_state(opts) == "empty" and not opts.get("id"):
+            self.floats.append({"kind": "img", "label": "Image", "caption": None, "wanted": True, "id": "", "line": line})
         return super().figure(opts, line)
 
 
@@ -1205,6 +1207,8 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
             continue
         name = "Image" if item["kind"] == "img" else item["label"]
         if not item["caption"]:
+            if not item["wanted"]:
+                continue
             add("warn", f"{name} has no caption", item["line"].no)
             missing_caption += 1
         elif re.fullmatch(r"\s*[A-Za-z]+ caption\.?\s*", str(item["caption"])):

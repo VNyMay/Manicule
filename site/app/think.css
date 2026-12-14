@@ -281,12 +281,12 @@ html.think-mode:not(.home) :is(#scroll, #fbar, #dock, #statusbar, #statusPill, #
 }
 
 .tk-card.tk-raise {
-  animation: tk-raise 700ms var(--ease-out);
+  animation: tk-raise calc(820ms * var(--pace)) var(--ease-out);
 }
 
 @keyframes tk-raise {
   30% {
-    translate: 0 -5px;
+    translate: 0 calc(-7px * var(--reach));
     box-shadow: 0 0 0 2px var(--accent-fg), 0 4px 6px rgb(var(--shadow) / 0.18), 0 30px 36px -16px rgb(var(--shadow) / 0.6);
   }
 }

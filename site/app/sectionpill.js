@@ -243,7 +243,7 @@ const SPILL_BLOCK_GROUPS = [
 
 function spillBlockGroup(node) {
   if (node.classList.contains('more')) return 'more';
-  if (!node.classList.contains('sec')) return 'content';
+  if (!node.classList.contains('sec') || node.classList.contains('cap-sec')) return 'content';
   const title = node.querySelector(':scope > .group-title');
   if (!title) return node.querySelector('textarea, input') && /caption/i.test(node.textContent) ? 'layout' : 'content';
   const found = SPILL_BLOCK_GROUPS.find((group) => group.titles && group.titles.includes(title.textContent.trim()));

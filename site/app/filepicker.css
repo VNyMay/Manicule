@@ -95,7 +95,7 @@ html.fp-open #tip {
   background: rgb(var(--accent-rgb) / 0.11);
   opacity: 0;
   pointer-events: none;
-  transition: transform 260ms var(--ease), height 300ms var(--ease), opacity 200ms ease;
+  transition: transform calc(380ms * var(--pace)) var(--ease-spring), height calc(300ms * var(--pace)) var(--ease), opacity calc(200ms * var(--pace)) ease;
 }
 
 .fp-place-glow.shown {
@@ -488,7 +488,7 @@ html.fp-open #tip {
   background: rgb(var(--accent-rgb) / 0.07);
   opacity: 0;
   pointer-events: none;
-  transition: transform 240ms var(--ease), width 240ms var(--ease), height 260ms var(--ease), opacity 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  transition: transform calc(300ms * var(--pace)) var(--ease-spring), width calc(260ms * var(--pace)) var(--ease), height calc(260ms * var(--pace)) var(--ease), opacity calc(160ms * var(--pace)) ease, background-color calc(160ms * var(--pace)) ease, box-shadow calc(160ms * var(--pace)) ease;
 }
 
 .fp-glow.shown {
@@ -559,7 +559,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   width: 70%;
   height: auto;
   overflow: visible;
-  transition: transform 260ms var(--ease);
+  transition: transform calc(320ms * var(--pace)) var(--ease-spring);
 }
 
 .fp-card:hover .fp-folder-art {
@@ -574,7 +574,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   fill: var(--surface);
   stroke: rgb(var(--accent-rgb) / 0.25);
   stroke-width: 0.8;
-  transition: transform 260ms var(--ease);
+  transition: transform calc(320ms * var(--pace)) var(--ease-spring);
 }
 
 .fp-card:hover .fp-folder-sheet {
@@ -585,7 +585,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   fill: rgb(var(--accent-rgb) / 0.68);
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  transition: transform 260ms var(--ease);
+  transition: transform calc(320ms * var(--pace)) var(--ease-spring);
 }
 
 .fp-glyph {
@@ -875,7 +875,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   opacity: 0;
   transform: translate(-50%, 10px);
   pointer-events: none;
-  transition: opacity 200ms ease, transform 260ms var(--ease);
+  transition: opacity calc(200ms * var(--pace)) ease, transform calc(320ms * var(--pace)) var(--ease-spring);
 }
 
 .fp-note.shown {

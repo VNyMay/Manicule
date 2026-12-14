@@ -2634,9 +2634,25 @@ function thinkFitWatch() {
   new MutationObserver(() => {
     const now = flags();
     if (now === was) return;
+    const shown = was.split(',').includes('bar-hold') && !root.classList.contains('bar-hold');
     was = now;
+    if (shown) thinkFitShown();
     if (touch.matches) refit();
   }).observe(root, { attributes: true, attributeFilter: ['class'] });
+}
+
+function thinkFitShown() {
+  const bar = $('#bar');
+  const root = document.documentElement;
+  if (!bar || root.classList.contains('home') || root.classList.contains('bar-out') || !S.name) return;
+  const moving = root.classList.contains('bar-in');
+  root.classList.remove('bar-in');
+  delete bar.dataset.fit;
+  try {
+    thinkFitTitle();
+  } finally {
+    if (moving) root.classList.add('bar-in');
+  }
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', thinkInit);

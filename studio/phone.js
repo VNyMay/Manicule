@@ -354,8 +354,10 @@ function phoneMenuComment() {
     setTimeout(() => flowNoteAdd(), 60);
   });
   const rows = [...menu.querySelectorAll('.frow')];
+  const twin = rows.find((node) => node.textContent.trim() === 'Duplicate');
   const gone = rows.find((node) => node.textContent.trim() === 'Delete');
-  if (gone) gone.before(row);
+  if (twin) twin.after(row);
+  else if (gone) gone.before(row);
   else (rows.length ? rows[rows.length - 1].parentElement : menu).append(row);
 }
 
@@ -433,11 +435,11 @@ function phoneRows() {
     ['Check', 'check', open(() => phoneTap('checkBtn'))],
     ['Export as', 'export', open(() => phoneTap('exportMore'))],
     ['Files', 'folder', open(() => typeof openFiles === 'function' && openFiles())],
-    ['App colours', 'sparkle', open(() => phoneTap('themeBtn'))],
+    ['Settings', 'gear', open(() => openSettings())],
     ['Help', 'help', open(() => (typeof helpOpen === 'function' ? helpOpen() : phoneTap('helpBtn')))],
   ];
   if (!document.documentElement.classList.contains('home')) return rows;
-  return rows.filter(([label]) => ['Files', 'App colours', 'Help'].includes(label)).map(([label, name, run]) => (label === 'App colours' ? [label, name, open(() => phoneTap('coloursBtn'))] : [label, name, run]));
+  return rows.filter(([label]) => ['Files', 'Settings', 'Help'].includes(label)).map(([label, name, run]) => (label === 'Settings' ? ['App colours', 'sparkle', open(() => phoneTap('coloursBtn'))] : [label, name, run]));
 }
 
 function phoneModes() {

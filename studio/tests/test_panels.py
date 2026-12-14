@@ -36,6 +36,7 @@ OWN_PARTS = ", ".join(
         ".panel-help",
         ".srcs-face",
         ".numbox-arrow",
+        ".theme",
     ]
 )
 
@@ -429,7 +430,7 @@ def test_panels_use_shared_buttons_and_simple_settings_rows(app):
     time.sleep(0.6)
     bad += app.js(f"{BESPOKE}('#history', {json.dumps(OWN_PARTS)})")
     app.js("closeHistory(); 0")
-    for part in ["essay", "page", "headings", "contents", "file"]:
+    for part in ["appearance", "writing", "essay", "page", "headings", "contents", "record", "file", "about"]:
         app.js(f"openSettings('{part}'); 0")
         time.sleep(0.6)
         bad += app.js(f"{BESPOKE}('#panel', {json.dumps(OWN_PARTS)})")
@@ -455,7 +456,7 @@ def test_panel_controls_answer_hover_and_press(app):
     app.js("checkClose(); 0")
     open_sources(app)
     still += app.js(f"{STILL_HOVERS}({json.dumps(OWN_SHEETS)})")
-    app.js("closePanel(); openSettings('essay'); 0")
+    app.js("closePanel(); openSettings('writing'); 0")
     time.sleep(0.8)
     still += app.js(f"{STILL_HOVERS}({json.dumps(OWN_SHEETS)})")
     segment = press_scale(app, "#panel .segments button:not(.on)")
@@ -739,7 +740,90 @@ def test_field_rules_stay_narrow():
     check(".check-tick:active .check-box {" not in re.sub(r"/\*.*?\*/", "", (STUDIO / "check.css").read_text(encoding="utf-8"), flags=re.S), "check.css should leave the tick press to the one rule in fields.css")
 
 
+CAPTION_NODE = "(() => { let at = null; FLOW.editor.state.doc.descendants((node, pos) => { if (node.type.name === 'figureBlock' && node.attrs.src.includes('| Tea |')) at = pos; }); return at; })()"
+
+CAPTION_STATE = """(() => {
+  const at = %s;
+  const dom = at === null ? null : FLOW.editor.view.nodeDOM(at);
+  const sec = document.querySelector('#panel .cap-sec');
+  const box = sec && sec.querySelector('.cap-switch input[type=checkbox]');
+  const field = sec && sec.querySelector('.cap-text');
+  const view = dom && dom.querySelector(':scope > .fb-view');
+  return {
+    block: S.panel ? linesOf(S.panel.range).join('\\n') : '',
+    on: !!box && box.checked,
+    label: sec ? sec.querySelector('.cap-switch label').textContent.trim() : null,
+    field: !!field && !field.hidden,
+    focused: !!field && field.contains(document.activeElement),
+    zone: !!dom && !!dom.querySelector(':scope > .fb-cap'),
+    capped: !!dom && dom.classList.contains('capped'),
+    sheet: !!dom && dom.classList.contains('sheeting'),
+    tall: view ? view.offsetHeight : 0,
+  };
+})()""" % CAPTION_NODE
+
+
+def caption_panel(app):
+    for attempt in range(5):
+        if attempt:
+            app.settled(30)
+        app.js(f"(() => {{ const at = {CAPTION_NODE}; FLOW.openNext = true; FLOW.editor.commands.setNodeSelection(at); }})()")
+        try:
+            app.wait("!!S.panel && S.panel.range.kind === 'table' && linesOf(S.panel.range).join('\\n').includes('| Tea |') && !!document.querySelector('#panel .cap-sec')", 10, "the new table's panel")
+        except AssertionError:
+            continue
+        time.sleep(0.8)
+        if app.js("!!S.panel && linesOf(S.panel.range).join('\\n').includes('| Tea |')"):
+            return
+    raise AssertionError("the new table's panel kept closing")
+
+
+def caption_click(app):
+    app.js("document.querySelector('#panel .cap-sec .cap-switch input[type=checkbox]').click()")
+    time.sleep(0.5)
+    return app.js(CAPTION_STATE)
+
+
+def test_caption_switch_writes_and_removes_the_caption(app):
+    app.fresh()
+    app.caret_to_paragraph("This matters for the argument.")
+    app.js("flowInsertBlocks([':::table', '---', '| Drink | Cups |', '|---|---|', '| Tea | 3 |', '| Coffee | 2 |', ':::'], 'table'); 0")
+    app.wait("S.source.includes('| Tea | 3 |')", 10, "the new table")
+    app.settled(60)
+    caption_panel(app)
+    bare = app.js(CAPTION_STATE)
+    check(bare["label"] == "Caption", f"the switch is labelled Caption: {bare['label']}")
+    check(not bare["on"] and not bare["field"] and not bare["zone"], f"a table without a caption shows the switch off, no field and no caption zone: {bare}")
+    check(not re.search(r"^\s*(caption|id)\s*:", bare["block"], re.M), f"a new table has no caption and no automatic id: {bare['block']}")
+    check(not bare["sheet"] or not bare["capped"], f"the grid editor keeps no caption strip for a table without a caption: {bare}")
+    on = caption_click(app)
+    check(re.search(r"^caption:$", on["block"], re.M), f"turning the caption on writes an empty caption line: {on['block']}")
+    check(on["on"] and on["field"] and on["focused"] and on["zone"], f"turning it on shows and focuses the caption field and the inline zone: {on}")
+    app.settled(60)
+    time.sleep(0.6)
+    app.caret_to_paragraph("This matters for the argument.")
+    time.sleep(0.8)
+    grown = app.js(CAPTION_STATE)
+    app.js("(() => { window.__capRuns = []; const base = Element.prototype.animate; Element.prototype.animate = function (frames, options) { if (this.classList && this.classList.contains('fb-view')) window.__capRuns.push(JSON.stringify(frames)); return base.call(this, frames, options); }; return 0; })()")
+    caption_panel(app)
+    off = caption_click(app)
+    check(not re.search(r"^\s*caption\s*:", off["block"], re.M), f"turning the caption off removes the caption line: {off['block']}")
+    check(not off["on"] and not off["field"] and not off["zone"], f"with the caption off the field and the inline caption zone are gone: {off}")
+    app.caret_to_paragraph("This matters for the argument.")
+    app.settled(60)
+    time.sleep(0.8)
+    shut = app.js(CAPTION_STATE)
+    check(grown["tall"] > shut["tall"] + 8, f"the table closes up where its caption was: {grown['tall']} -> {shut['tall']}")
+    runs = app.js("window.__capRuns")
+    check(any("height" in run for run in runs), f"the table eases to its new height: {runs}")
+    check(not app.js(f"(() => {{ const dom = FLOW.editor.view.nodeDOM({CAPTION_NODE}); return !!dom.querySelector('.ph, :scope > .fb-cap'); }})()"), "no caption placeholder is left in Write")
+    words = app.js("(() => { const off = (line) => captionOn(parseBlock('table', [':::table', line, '---', '| a |', '|---|', '| 1 |', ':::'])); return [off('caption: none'), off('caption: Off'), off('caption: no'), off('caption:'), off('caption: Hi')]; })()")
+    check(words == [False, False, False, True, True], f"none, off and no read as no caption: {words}")
+    check(app.errors() == "[]", f"the switch raises no errors: {app.errors()}")
+
+
 TESTS = [
+    test_caption_switch_writes_and_removes_the_caption,
     test_check_keeps_school_tasks_for_ib_writers,
     test_area_has_no_banned_styles_or_copy,
     test_source_viewer_does_not_poll,

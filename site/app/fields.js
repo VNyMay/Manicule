@@ -7,7 +7,6 @@ const FIELDS = {
 const FIELDS_PICK = 'input[type=number], input[type=date], input[type=range], input[type=checkbox], input[type=search], input[type=file], select, textarea';
 const FIELDS_SKIP = '[data-native], .ProseMirror, [contenteditable="true"]';
 const FIELDS_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const FIELDS_SPRING = 'cubic-bezier(0.34, 1.2, 0.64, 1)';
 const FIELDS_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FIELDS_WEEK_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const FIELDS_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -794,7 +793,7 @@ function fieldsCalOpen(input, button) {
   button.setAttribute('aria-expanded', 'true');
   node.classList.add('opening');
   setTimeout(() => node.classList.remove('opening'), 600);
-  fieldsMove(node, [{ opacity: 0, transform: `translateY(${cal.above ? 8 : -8}px) scale(0.9)` }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { duration: 340, easing: FIELDS_SPRING });
+  fieldsMove(node, [{ opacity: 0, transform: `translateY(${cal.above ? 8 : -8}px) scale(0.9)` }, { opacity: 1, transform: 'translateY(0) scale(1)' }], { duration: 340, easing: motionEase('spring') });
   focusCell();
   requestAnimationFrame(watch);
 }

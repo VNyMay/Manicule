@@ -8,9 +8,11 @@
   const handheld = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
   if (handheld) {
-    $$("a.btn[data-download]").forEach((a) => {
+    $$("[data-web]").forEach((a) => (a.hidden = true));
+    $$("a.btn[data-download]:not([data-stay])").forEach((a) => {
       a.href = "app/";
       a.removeAttribute("data-download");
+      a.classList.remove("btn-ink");
       const label = $("span", a);
       if (label) label.textContent = "Open Manicule";
       const mark = $(".win", a);
@@ -47,15 +49,51 @@
   }
 
   function lights() {
-    const put = (el, e) => {
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--mx", `${e.clientX - r.left}px`);
-      el.style.setProperty("--my", `${e.clientY - r.top}px`);
-    };
     $$(".lit, .window").forEach((el) => {
-      el.addEventListener("pointermove", (e) => put(el, e), { passive: true });
-      el.addEventListener("pointerenter", (e) => put(el, e), { passive: true });
+      let host = el.classList.contains("window") ? $(".sheen", el) : null;
+      if (!host) {
+        host = document.createElement("span");
+        host.className = "beam";
+        host.setAttribute("aria-hidden", "true");
+        el.append(host);
+      }
+      const dot = document.createElement("i");
+      host.append(dot);
+      let x = 0;
+      let y = 0;
+      let id = 0;
+      const draw = () => {
+        id = 0;
+        dot.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      };
+      const put = (e) => {
+        const r = el.getBoundingClientRect();
+        x = e.clientX - r.left;
+        y = e.clientY - r.top;
+        if (!id) id = requestAnimationFrame(draw);
+      };
+      el.addEventListener("pointermove", put, { passive: true });
+      el.addEventListener("pointerenter", (e) => {
+        put(e);
+        cancelAnimationFrame(id);
+        draw();
+      }, { passive: true });
     });
+  }
+
+  function settle() {
+    const once = new Set(["reveal", "rise", "settle", "stage-rise", "peek-up", "note-in", "row-in", "hl-in", "scrawl-in"]);
+    document.addEventListener(
+      "animationend",
+      (e) => {
+        if (e.pseudoElement) return;
+        const el = e.target;
+        if (once.has(e.animationName)) el.classList.add("settled");
+        else if (e.animationName === "hand-in") el.classList.add("bob");
+        else if (e.animationName === "feed" && el.matches(".fan img:last-child")) $("#press").classList.add("fed");
+      },
+      true
+    );
   }
 
   function nav() {
@@ -71,8 +109,10 @@
         pill.style.setProperty("--o", 0);
         return;
       }
-      pill.style.setProperty("--x", `${on.offsetLeft}px`);
-      pill.style.setProperty("--w", `${on.offsetWidth}px`);
+      const x = on.offsetLeft;
+      const w = on.offsetWidth;
+      pill.style.setProperty("--x", `${x}px`);
+      pill.style.setProperty("--w", `${w}px`);
       pill.style.setProperty("--o", hovered ? 1 : 0.75);
     };
     links.forEach((a) => {
@@ -86,23 +126,43 @@
       });
     });
     const sections = links.map((a) => $(a.getAttribute("href"))).filter(Boolean);
-    const update = () => {
-      bar.classList.toggle("scrolled", scrollY > 8);
-      const line = navH() + innerHeight * 0.3;
+    const inside = new Set();
+    const pick = () => {
       let found = null;
-      for (const s of sections) {
-        const r = s.getBoundingClientRect();
-        if (r.top <= line && r.bottom > line) found = s;
-      }
+      for (const s of sections) if (inside.has(s)) found = s;
       const next = found ? links[sections.indexOf(found)] : null;
       if (next !== active) {
         active = next;
         place();
       }
     };
-    addEventListener("scroll", update, { passive: true });
-    addEventListener("resize", place);
-    update();
+    let io = null;
+    const watch = () => {
+      if (io) io.disconnect();
+      inside.clear();
+      const line = Math.round(navH() + innerHeight * 0.3);
+      io = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((e) => (e.isIntersecting ? inside.add(e.target) : inside.delete(e.target)));
+          pick();
+        },
+        { rootMargin: `${-line}px 0px ${-(innerHeight - line - 1)}px 0px` }
+      );
+      sections.forEach((s) => io.observe(s));
+    };
+    const edge = document.createElement("div");
+    edge.setAttribute("aria-hidden", "true");
+    edge.style.cssText = "position:absolute;left:0;top:0;width:1px;height:9px;pointer-events:none;visibility:hidden";
+    document.body.append(edge);
+    bar.classList.toggle("scrolled", scrollY > 8);
+    new IntersectionObserver((entries) => bar.classList.toggle("scrolled", !entries[entries.length - 1].isIntersecting)).observe(edge);
+    let wait = 0;
+    addEventListener("resize", () => {
+      place();
+      clearTimeout(wait);
+      wait = setTimeout(watch, 150);
+    });
+    watch();
   }
 
   function reveals() {
@@ -151,27 +211,39 @@
     const stage = win.parentElement;
     const s = { value: { rx: 12, ry: 0, sc: 0.95 }, target: { rx: 12, ry: 0, sc: 0.95 } };
     let pointer = 0;
+    let geo = null;
+    let shown = "";
     const apply = () => {
-      win.style.setProperty("--rx", `${s.value.rx.toFixed(3)}deg`);
-      win.style.setProperty("--ry", `${s.value.ry.toFixed(3)}deg`);
-      win.style.setProperty("--s", s.value.sc.toFixed(4));
+      const next = `perspective(1600px) rotateX(${s.value.rx.toFixed(3)}deg) rotateY(${s.value.ry.toFixed(3)}deg) scale(${s.value.sc.toFixed(4)})`;
+      if (next === shown) return;
+      shown = next;
+      win.style.transform = next;
     };
-    const aim = () => {
+    const measure = () => {
       const r = stage.getBoundingClientRect();
-      const p = clamp((innerHeight - r.top) / (innerHeight * 0.75), 0, 1);
+      geo = { top: r.top + scrollY, w: stage.offsetWidth, h: stage.offsetHeight, cw: root.clientWidth };
+    };
+    const forget = () => (geo = null);
+    const aim = () => {
+      if (!geo) measure();
+      const p = clamp((innerHeight - (geo.top - scrollY)) / (innerHeight * 0.75), 0, 1);
       const e = 1 - Math.pow(1 - p, 2);
       s.target.sc = 0.95 + 0.05 * e;
-      const fit = (root.clientWidth - 12) / stage.offsetWidth;
-      const cap = (Math.asin(clamp((fit / s.target.sc - 1) / (stage.offsetHeight * 0.0014), 0, 1)) * 180) / Math.PI;
+      const fit = (geo.cw - 12) / geo.w;
+      const cap = (Math.asin(clamp((fit / s.target.sc - 1) / (geo.h * 0.0014), 0, 1)) * 180) / Math.PI;
       s.target.rx = Math.min(12 * (1 - e), cap);
       s.target.ry = pointer * 2.2 * (1 - e * 0.5);
     };
+    stage.addEventListener("animationend", (e) => e.target === stage && forget());
+    document.fonts && document.fonts.ready.then(forget);
+    addEventListener("load", forget);
     if (calm.matches) {
       s.value = { rx: 0, ry: 0, sc: 1 };
       apply();
       return;
     }
     const run = loop((dt) => {
+      aim();
       const moving = damp(s, dt, 0.16);
       apply();
       return moving;
@@ -179,15 +251,24 @@
     aim();
     s.value = { ...s.target };
     apply();
-    addEventListener(
-      "scroll",
-      () => {
-        aim();
-        run();
+    let listening = false;
+    const follow = (on) => {
+      if (on === listening) return;
+      listening = on;
+      if (on) addEventListener("scroll", run, { passive: true });
+      else removeEventListener("scroll", run, { passive: true });
+    };
+    let first = true;
+    new IntersectionObserver(
+      (entries) => {
+        follow(entries[entries.length - 1].isIntersecting);
+        if (!first) run();
+        first = false;
       },
-      { passive: true }
-    );
+      { rootMargin: "240px 0px" }
+    ).observe(stage);
     addEventListener("resize", () => {
+      forget();
       aim();
       run();
     });
@@ -287,13 +368,30 @@
       }
     };
 
-    const progress = loop(() => {
+    let meter = null;
+    const progress = () => {
       const v = videos[index];
       const bar = $(".tab-progress i", tabs[index]);
-      const p = v.duration ? clamp(v.currentTime / v.duration, 0, 1) : 0;
-      bar.style.setProperty("--p", p.toFixed(4));
-      return inView && !v.paused;
-    });
+      if (!bar.animate) return;
+      if (!v.duration) {
+        v.addEventListener("loadedmetadata", progress, { once: true });
+        return;
+      }
+      if (!meter || meter.bar !== bar || meter.ms !== v.duration * 1000) {
+        if (meter) meter.anim.cancel();
+        const ms = v.duration * 1000;
+        meter = { bar, ms, anim: bar.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: ms, fill: "both" }) };
+      }
+      const { anim } = meter;
+      anim.currentTime = clamp(v.currentTime / v.duration, 0, 1) * meter.ms;
+      anim.playbackRate = v.playbackRate || 1;
+      if (inView && !v.paused && !v.seeking && v.readyState > 2) anim.play();
+      else anim.pause();
+    };
+    const reset = () => {
+      if (meter) meter.anim.cancel();
+      meter = null;
+    };
 
     const advance = () => select((index + 1) % tabs.length, false);
 
@@ -328,6 +426,7 @@
       if (i === index && !user) return;
       const old = panels[index];
       const oldVideo = videos[index];
+      reset();
       tabs.forEach((t, k) => {
         const on = k === i;
         t.setAttribute("aria-selected", on);
@@ -371,10 +470,12 @@
       });
     });
 
-    videos.forEach((v) => {
+    videos.forEach((v, k) => {
       v.addEventListener("ended", () => {
         if (!held) advance();
       });
+      const follow = () => k === index && meter && progress();
+      ["playing", "pause", "waiting", "seeked", "ratechange"].forEach((t) => v.addEventListener(t, follow));
     });
 
     const io = new IntersectionObserver(
@@ -445,7 +546,7 @@
     const box = $("#press");
     if (!box) return;
     const run = () => {
-      box.classList.remove("run");
+      box.classList.remove("run", "fed");
       void box.offsetWidth;
       box.classList.add("run");
     };
@@ -482,7 +583,8 @@
   function anchors() {
     let cancel = null;
     const stop = () => cancel && cancel();
-    ["wheel", "touchstart", "keydown", "pointerdown"].forEach((t) => addEventListener(t, stop, { passive: true }));
+    const breaks = ["wheel", "touchstart", "keydown", "pointerdown"];
+    const watch = (on) => breaks.forEach((t) => (on ? addEventListener : removeEventListener)(t, stop, { passive: true }));
     document.addEventListener("click", (e) => {
       const a = e.target.closest('a[href^="#"]');
       if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -521,7 +623,9 @@
         live = false;
         cancelAnimationFrame(raf);
         cancel = null;
+        watch(false);
       };
+      watch(true);
       root.style.scrollBehavior = "auto";
       const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
       const step = (now) => {
@@ -531,6 +635,7 @@
         if (t < 1) raf = requestAnimationFrame(step);
         else {
           cancel = null;
+          watch(false);
           land();
         }
       };
@@ -539,16 +644,30 @@
   }
 
   function faq() {
+    const below = $$(".last, .foot");
+    let moving = 0;
+    const lift = (on) => {
+      moving = Math.max(0, moving + (on ? 1 : -1));
+      below.forEach((el) => (el.style.willChange = moving ? "transform" : ""));
+    };
     $$(".q").forEach((d) => {
       const s = $("summary", d);
       const a = $(".a", d);
       let anim = null;
+      const done = () => {
+        anim = null;
+        lift(false);
+      };
       s.addEventListener("click", (e) => {
         if (calm.matches || !a.animate) return;
         e.preventDefault();
         const opening = !d.open || d.classList.contains("closing");
         const from = d.open ? a.getBoundingClientRect().height : 0;
-        if (anim) anim.cancel();
+        if (anim) {
+          anim.cancel();
+          lift(false);
+        }
+        lift(true);
         if (opening) {
           d.classList.remove("closing");
           d.open = true;
@@ -560,7 +679,7 @@
             ],
             { duration: 520, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }
           );
-          anim.onfinish = () => (anim = null);
+          anim.onfinish = done;
         } else {
           d.classList.add("closing");
           anim = a.animate(
@@ -573,7 +692,7 @@
           anim.onfinish = () => {
             d.open = false;
             d.classList.remove("closing");
-            anim = null;
+            done();
           };
         }
       });
@@ -615,6 +734,7 @@
   }
 
   $$("video").forEach((v) => (v.controls = false));
+  settle();
   lights();
   nav();
   reveals();

@@ -537,8 +537,8 @@ function tabsMenu(index, anchor) {
     { label: tab.icon ? 'Change emoji' : 'Choose emoji', icon: 'smile', run: () => requestAnimationFrame(() => tabsEmoji(index, anchor)) },
     ...(tab.level < 3 ? [{ label: 'Add subtab', icon: 'subtab', run: () => tabsAdd(index) }] : []),
     { label: 'Duplicate', icon: 'copy', run: () => tabsDuplicate(index) },
-    { label: 'Print this tab', icon: 'printer', check: tab.print, run: () => tabsSetPrint(index, !tab.print) },
-    { label: 'Delete', icon: 'trash', cls: 'danger', run: () => tabsDelete(index) },
+    { label: 'Print this tab', icon: 'printer', cls: 'sep-top', check: tab.print, run: () => tabsSetPrint(index, !tab.print) },
+    { label: 'Delete', icon: 'trash', danger: true, run: () => tabsDelete(index) },
   ]);
 }
 

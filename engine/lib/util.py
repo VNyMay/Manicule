@@ -108,6 +108,23 @@ class Options:
             self.report.warn(self.where, f"unknown option '{key}'{tip}")
 
 
+NO_CAPTION = {"none", "off", "no"}
+
+
+def caption_state(opts):
+    value = opts.get("caption")
+    if value is None:
+        return "absent"
+    value = str(value).strip()
+    if value.lower() in NO_CAPTION:
+        return "none"
+    return "text" if value else "empty"
+
+
+def caption_text(opts):
+    return str(opts.get("caption")).strip() if caption_state(opts) == "text" else ""
+
+
 def split_attrs(text):
     match = ATTRS.search(text)
     if not match:

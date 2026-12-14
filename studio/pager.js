@@ -12,20 +12,20 @@ function pagerMove(ghost, fresh, dir, kind, distance, rush) {
   const calm = pagerCalm();
   const runs = [];
   if (calm || kind === 'fade') {
-    const ms = calm ? 160 : 200;
+    const ms = calm ? 160 : tierPace(260, 200);
     if (ghost) runs.push(pagerDone(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-out', fill: 'forwards' }), 100));
     if (fresh) runs.push(pagerDone(fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, delay: ghost ? 70 : 0, easing: 'ease-out', fill: 'backwards' }), ms + 70));
     return Promise.all(runs);
   }
   if (kind === 'far') {
-    const ms = rush ? 200 : 260;
+    const ms = rush ? 200 : tierPace(340, 260);
     if (ghost) {
       ghost.style.zIndex = '0';
       runs.push(pagerDone(ghost.animate([{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.97)' }], { duration: 100, easing: 'ease-out', fill: 'forwards' }), 100));
     }
     if (fresh) {
       fresh.style.zIndex = '1';
-      runs.push(pagerDone(fresh.animate([{ opacity: 0, transform: 'scale(1.035)' }, { opacity: 1, transform: 'scale(1)' }], { duration: ms, delay: ghost ? 70 : 0, easing: PAGER_EASE, fill: 'backwards' }), ms + 70));
+      runs.push(pagerDone(fresh.animate([{ opacity: 0, transform: tierRich() ? 'scale(1.05)' : 'scale(1.035)' }, { opacity: 1, transform: 'scale(1)' }], { duration: ms, delay: ghost ? 70 : 0, easing: PAGER_EASE, fill: 'backwards' }), ms + 70));
     }
     return Promise.all(runs).then(() => {
       if (fresh) fresh.style.zIndex = '';

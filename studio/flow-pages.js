@@ -184,6 +184,7 @@ function flowFrontPages(blocks, rectsOf) {
   if (tabsPageless() || !tabsEdges().first) {
     FLOW.front.replaceChildren();
     FLOW.front.hidden = true;
+    flowCoverToggle(false, null);
     return;
   }
   const items = [];
@@ -211,7 +212,32 @@ function flowFrontPages(blocks, rectsOf) {
   }
   FLOW.front.replaceChildren(...items);
   FLOW.front.hidden = !items.length;
+  flowCoverToggle(coverOn, items[0] || FLOW.sheet);
   if (FLOW.replace) FLOW.replace();
+}
+
+function flowCoverToggle(on, host) {
+  document.querySelectorAll('.flow-cover-toggle').forEach((node) => node.remove());
+  if (!host) return;
+  const button = h('button', { type: 'button', class: `cover-toggle flow-cover-toggle${on ? ' on' : ''}`, contenteditable: 'false', title: on ? 'Turn the cover off' : 'Turn the cover on', html: '<span class="switch"><i></i></span><span>Cover</span>' });
+  button.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    button.classList.toggle('on');
+    setTimeout(() => {
+      commitHistory();
+      if (on) setHeader('cover', 'no');
+      else {
+        setHeader('cover', 'yes');
+        if (!headerValue('cover-style')) setHeader('cover-style', 'classic');
+      }
+      commitHistory();
+    }, 180);
+  });
+  host.append(button);
 }
 
 function flowPageLayout() {

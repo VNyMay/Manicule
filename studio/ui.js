@@ -193,7 +193,7 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
   const tops = seen.map((row) => Math.round(row.getBoundingClientRect().top));
   const lines = [...new Set(tops)].sort((a, b) => (side === 'up' ? b - a : a - b));
   const count = Math.min(8, lines.length);
-  node.style.setProperty('--mstep', `${Math.round(Math.min(12, 60 / Math.max(1, count - 1)) * 10) / 10}ms`);
+  node.style.setProperty('--mstep', `${Math.round((tierRich() ? Math.min(16, 84 / Math.max(1, count - 1)) : Math.min(12, 60 / Math.max(1, count - 1))) * 10) / 10}ms`);
   const rows = seen.map((row, index) => {
     row.style.setProperty('--mi', String(Math.min(count - 1, lines.indexOf(tops[index]))));
     row.classList.add('mrow');
@@ -206,7 +206,9 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
 
 const MOTION_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
-const TILT = { sheet: [5, 4], desk: [3, 2], card: [1.6, 1.2], other: [4, 3] };
+const TILT = { sheet: [8, 7], desk: [4, 3], card: [2.5, 2], other: [6, 5] };
+
+const TILT_CALM = 0.62;
 
 function motionCalm() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -583,6 +585,7 @@ function applyAppearance() {
   document.documentElement.style.setProperty('--ui', UI.size);
   localStorage.setItem('studio.theme', UI.theme);
   localStorage.setItem('studio.size', String(UI.size));
+  themeMarks();
 }
 
 function popState(anchor, on) {
@@ -634,11 +637,11 @@ function showMenu(button, choices, current, onPick, up) {
       'button',
       {
         type: 'button',
-        class: `list-row${item.value === current ? ' on' : ''}${item.rule ? ' ruled' : ''}`,
+        class: `list-row${item.value === current ? ' on' : ''}${item.rule || (item.danger && index && !items[index - 1].danger) ? ' ruled' : ''}${item.danger ? ' danger' : ''}`,
         role: radio ? 'menuitemradio' : 'menuitem',
         'aria-checked': radio ? String(item.value === current) : null,
         disabled: item.disabled ? 'disabled' : null,
-        html: `<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${keyLabel(item.hint)}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`,
+        html: `${item.icon ? `<span class="menu-icon">${icon(item.icon, 16)}</span>` : ''}<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${keyLabel(item.hint)}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`,
         onclick: () => {
           if (item.disabled) return;
           closeMenu();
@@ -851,6 +854,49 @@ function tweenSize(target) {
   tweenSize.frame = requestAnimationFrame(step);
 }
 
+function themeMarks() {
+  document.querySelectorAll('.themes .theme[data-pick]').forEach((card) => {
+    const on = card.dataset.pick === UI.theme;
+    card.classList.toggle('on', on);
+    card.setAttribute('aria-checked', String(on));
+  });
+}
+
+function themePick(id) {
+  UI.theme = id;
+  applyAppearance();
+}
+
+function themeGrid() {
+  return h(
+    'div',
+    { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' },
+    THEMES.map((theme) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `theme${theme.id === UI.theme ? ' on' : ''}`,
+          role: 'radio',
+          'aria-checked': String(theme.id === UI.theme),
+          'data-pick': theme.id,
+          onclick: () => themePick(theme.id),
+        },
+        h('span', { class: 'scene', style: `--m:${theme.mat};--p:${theme.paper};--k:${theme.ink}` }, h('i'), h('b')),
+        h('span', { class: 'theme-label', text: theme.name }),
+      ),
+    ),
+  );
+}
+
+function sizePicker() {
+  return segmented(
+    SIZES.map((size) => ({ value: size.value, label: size.label, title: `Interface size ${size.label}` })),
+    UI.size,
+    (value) => tweenSize(value),
+  );
+}
+
 function openColours(from) {
   const box = document.getElementById('appearance');
   if (!box) return;
@@ -868,32 +914,9 @@ function buildAppearance() {
         'div',
         { class: 'panel-body' },
         h('div', { class: 'group-title', text: 'Theme' }),
-        h(
-          'div',
-          { class: 'themes' },
-          THEMES.map((theme) =>
-            h(
-              'button',
-              {
-                class: `theme${theme.id === UI.theme ? ' on' : ''}`,
-                title: theme.name,
-                onclick: (event) => {
-                  UI.theme = theme.id;
-                  applyAppearance();
-                  box.querySelectorAll('.theme').forEach((card) => card.classList.toggle('on', card === event.currentTarget));
-                },
-              },
-              h('span', { class: 'scene', style: `--m:${theme.mat};--p:${theme.paper};--k:${theme.ink}` }, h('i'), h('b')),
-              h('span', { text: theme.name }),
-            ),
-          ),
-        ),
+        themeGrid(),
         h('div', { class: 'group-title', text: 'Interface size' }),
-        segmented(
-          SIZES.map((size) => ({ value: size.value, label: size.label, title: `Interface size ${size.label}` })),
-          UI.size,
-          (value) => tweenSize(value),
-        ),
+        sizePicker(),
       ),
     );
   };

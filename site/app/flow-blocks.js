@@ -78,25 +78,25 @@ function flowBlockMenu(pos, anchor) {
     else if (value === 'ordered') FLOW.editor.chain().focus().toggleOrderedList().run();
     else flowSetBlock(value);
   };
-  const items = [];
+  const items = [
+    { label: 'Move up', icon: 'up', run: () => flowMoveNode(pos, -1) },
+    { label: 'Move down', icon: 'down', run: () => flowMoveNode(pos, 1) },
+    { label: 'Duplicate', icon: 'copy', run: () => flowDuplicate(pos) },
+  ];
   if (textLike) {
     items.push(
-      { label: 'Text', on: node.type.name === 'paragraph', run: into('p') },
-      { label: 'Heading', cls: 'st-h1', on: node.type.name === 'heading' && node.attrs.level === 1, run: into('h1') },
-      { label: 'Sub-heading', cls: 'st-h2', on: node.type.name === 'heading' && node.attrs.level === 2, run: into('h2') },
-      { label: 'Sub-sub-heading', cls: 'st-h3', on: node.type.name === 'heading' && node.attrs.level === 3, run: into('h3') },
-      { label: 'Bullet list', on: node.type.name === 'bulletList', run: into('bullet') },
-      { label: 'Numbered list', on: node.type.name === 'orderedList', run: into('ordered') },
-      { label: 'Quote', cls: 'st-quote', on: node.type.name === 'blockquote', run: into('quote') },
+      { title: 'Turn into' },
+      { label: 'Text', icon: 'paragraph', on: node.type.name === 'paragraph', run: into('p') },
+      { label: 'Heading', icon: 'heading', cls: 'st-h1', on: node.type.name === 'heading' && node.attrs.level === 1, run: into('h1') },
+      { label: 'Sub-heading', icon: 'heading', cls: 'st-h2', on: node.type.name === 'heading' && node.attrs.level === 2, run: into('h2') },
+      { label: 'Sub-sub-heading', icon: 'heading', cls: 'st-h3', on: node.type.name === 'heading' && node.attrs.level === 3, run: into('h3') },
+      { label: 'Bullet list', icon: 'list', on: node.type.name === 'bulletList', run: into('bullet') },
+      { label: 'Numbered list', icon: 'listOrdered', on: node.type.name === 'orderedList', run: into('ordered') },
+      { label: 'Quote', icon: 'quote', cls: 'st-quote', on: node.type.name === 'blockquote', run: into('quote') },
     );
   }
-  if (node.type.name === 'heading') items.push(...flowHeadingItems(pos, node));
-  items.push(
-    { label: 'Move up', cls: 'sep-top', run: () => flowMoveNode(pos, -1) },
-    { label: 'Move down', run: () => flowMoveNode(pos, 1) },
-    { label: 'Duplicate', run: () => flowDuplicate(pos) },
-    { label: 'Delete', cls: 'danger', run: () => flowDelete(pos) },
-  );
+  if (node.type.name === 'heading') items.push({ title: 'Heading' }, ...flowHeadingItems(pos, node).map((item) => ({ ...item, cls: String(item.cls || '').replace('sep-top', '').trim() })));
+  items.push({ label: 'Delete', icon: 'trash', danger: true, run: () => flowDelete(pos) });
   flowMenu(anchor, items);
 }
 
@@ -274,8 +274,10 @@ function flowWithId(lines) {
   if (schema.optional && !(end > 0 && lines[end].trim() === '---')) return lines;
   const options = lines.slice(1, end > 0 ? end : lines.length);
   if (options.some((line) => /^\s*id\s*:/i.test(line))) return lines;
+  const caption = options.find((line) => /^\s*caption\s*:/i.test(line));
+  if (!caption || /^\s*caption\s*:\s*(none|off|no)\s*$/i.test(caption)) return lines;
   const used = new Set(Object.keys(S.labels || {}).map((key) => key.split(':')[1]));
-  const words = (options.find((line) => /^\s*caption\s*:/i.test(line)) || '').replace(/^\s*caption\s*:\s*/i, '').toLowerCase().match(/[a-z0-9]+/g) || [];
+  const words = caption.replace(/^\s*caption\s*:\s*/i, '').toLowerCase().match(/[a-z0-9]+/g) || [];
   const stop = new Set(['figure', 'caption', 'table', 'chart', 'the', 'a', 'of', 'and', 'in', 'to']);
   let base = words.filter((word) => !stop.has(word)).slice(0, 2).join('-') || name;
   if (!/^[a-z]/.test(base)) base = `${name}-${base}`;

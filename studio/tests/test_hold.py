@@ -95,7 +95,7 @@ def test_long_press_on_a_recent_essay_offers_its_actions(app):
     x, y = centre(app, "#recent button.sheet[data-path]")
     hold(app, x, y)
     labels = opened(app, "a recent essay", x, y)
-    check(labels == ["Open", "Rename", "Duplicate", "Remove from list", "Show in folder"], f"the card menu should offer the card actions: {labels}")
+    check(labels == ["Open", "Rename", "Duplicate", "Show in folder", "Remove from list"], f"the card menu should offer the card actions: {labels}")
     check(app.js("document.documentElement.classList.contains('home')"), "lifting the finger after the menu opens must not open the essay")
     check(app.js("getComputedStyle(document.querySelector('#recent button.sheet[data-path]')).userSelect") == "none", "a long press on the card should not select its text")
     shut(app)

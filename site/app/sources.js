@@ -44,7 +44,6 @@ const SRC_ORG = /\b(embassy|commission|ministry|office|department|council|commit
 
 const SRC_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
-const SRC_SPRING = 'cubic-bezier(0.34, 1.2, 0.64, 1)';
 
 if (typeof ICON_SET !== 'undefined') {
   Object.assign(ICON_SET, {
@@ -517,7 +516,7 @@ function srcPeopleView(st, slot, label, changed) {
       kind.dataset.kind = which;
       kind.title = which === 'srcGroup' ? 'Organisation' : 'Person';
       kind.innerHTML = icon(which, 15);
-      if (!first) srcAnimate(kind.firstChild, [{ opacity: 0, transform: 'scale(0.6) rotate(-20deg)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: SRC_SPRING });
+      if (!first) srcAnimate(kind.firstChild, [{ opacity: 0, transform: 'scale(0.6) rotate(-20deg)' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: motionEase('spring') });
     };
     kind.addEventListener('click', () => {
       person.org = kindIcon(person) !== 'srcGroup';
@@ -1710,7 +1709,7 @@ function srcViewChip(paper, scroll, key, info) {
     pill.style.top = `${Math.max(0, (range.top - frame.top) / zoom - 46)}px`;
     if (pill.hidden) {
       pill.hidden = false;
-      srcAnimate(pill, [{ opacity: 0, transform: 'translateY(8px) scale(0.9)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: SRC_SPRING });
+      srcAnimate(pill, [{ opacity: 0, transform: 'translateY(8px) scale(0.9)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: motionEase('spring') });
     }
   };
   let joined = false;
@@ -1802,7 +1801,7 @@ function srcViewUsesToggle(button) {
   bar.append(list);
   PEEK.uses = list;
   button.classList.add('open');
-  srcAnimate(list, [{ opacity: 0, transform: 'translateY(-8px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: SRC_SPRING });
+  srcAnimate(list, [{ opacity: 0, transform: 'translateY(-8px) scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: motionEase('spring') });
   srcRise([...list.children], 40);
 }
 

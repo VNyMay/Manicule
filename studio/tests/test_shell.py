@@ -457,6 +457,57 @@ def test_header_hides_only_what_it_must_and_resets_on_home(app):
         app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
 
 
+OPEN_SETTLED = """(() => {
+  const root = document.documentElement;
+  const bar = document.getElementById('bar');
+  if (root.classList.contains('home') || !S.name || ['bar-in', 'bar-hold', 'bar-out', 'mode-in'].some((name) => root.classList.contains(name))) return false;
+  return !bar.getAnimations({ subtree: true }).some((run) => run.playState === 'running' && Number.isFinite(run.effect.getComputedTiming().endTime));
+})()"""
+
+REVEAL_WATCH = """(() => {
+  window.__reveal = null;
+  window.__held = false;
+  new MutationObserver(() => {
+    const root = document.documentElement;
+    if (root.classList.contains('bar-hold')) __held = true;
+    if (__reveal === null && root.classList.contains('bar-in')) __reveal = CLASH.filter((item) => item.includes('modeSwitch'));
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+})()""".replace("CLASH", HEADER_CLASH)
+
+
+def test_header_fits_after_opening_straight_into_each_mode(app):
+    app.fresh()
+    path = app.js("S.path")
+    seen = {}
+    try:
+        for index, mode in enumerate(("think", "shape", "proof", "write")):
+            app.js("goHome(); 0")
+            app.wait("document.documentElement.classList.contains('home') && !!document.querySelector('#homeHero:not([hidden]) .home-go')", 15, "Home")
+            app.js(f"localStorage.setItem('studio.mode', JSON.stringify({{ [{json.dumps(path)}]: '{mode}' }})); 0")
+            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1700 - 60 * index, "height": 1060, "deviceScaleFactor": 1, "mobile": False})
+            time.sleep(2.5)
+            app.js(REVEAL_WATCH)
+            x, y = move_to(app, "#homeHero .home-go")
+            app.browser.click(x, y)
+            app.wait(f"!document.documentElement.classList.contains('home') && !!S.name && modeNow() === '{mode}'", 30, f"the essay to open in {mode}")
+            app.wait(OPEN_SETTLED, 20, f"the {mode} open to settle")
+            time.sleep(0.6)
+            seen[mode] = (app.js("__held"), app.js("__reveal"), app.js(HEADER_CLASH))
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1480, "height": 1060, "deviceScaleFactor": 1, "mobile": False})
+        app.js(f"localStorage.setItem('studio.mode', JSON.stringify({{ [{json.dumps(path)}]: 'think' }})); 0")
+        app.browser.go(app.url)
+        app.wait("document.readyState === 'complete' && typeof modeNow === 'function' && !!S.name && modeNow() === 'think'", 30, "a fresh start straight into Think")
+        app.wait(OPEN_SETTLED, 20, "the fresh start to settle")
+        time.sleep(0.6)
+        seen["fresh think"] = (True, [], app.js(HEADER_CLASH))
+    finally:
+        app.js("localStorage.removeItem('studio.mode'); 0")
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 900, "deviceScaleFactor": 1, "mobile": False})
+    assert all(held for held, _, _ in seen.values()), f"opening from the Home card should hold the bar while the card flies, or this test means nothing: {seen}"
+    assert not any(reveal for _, reveal, _ in seen.values()), f"the mode switch must already fit when the held bar comes in: {seen}"
+    assert not any(clash for _, _, clash in seen.values()), f"header controls overlap after opening straight into a mode: {seen}"
+
+
 TESTS = [
     test_menu_keys_never_outlive_their_menu,
     test_tooltips_stay_on_screen_and_glide,
@@ -474,6 +525,7 @@ TESTS = [
     test_document_tabs_and_outline_work_from_the_keyboard,
     test_header_never_overlaps_at_any_width_or_size,
     test_header_hides_only_what_it_must_and_resets_on_home,
+    test_header_fits_after_opening_straight_into_each_mode,
 ]
 
 

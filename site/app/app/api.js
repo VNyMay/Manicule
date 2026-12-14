@@ -107,7 +107,9 @@ const LIMIT = 2000000000;
 const SIDECARS = ['.board.json', '.record.jsonl', '.evidence'];
 const RESERVED_NAMES = new Set(['con', 'prn', 'aux', 'nul', ...Array.from({ length: 9 }, (_, i) => `com${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`)]);
 const OUTSIDE = 'Only your Manicule folder can be changed here';
+const PLACES_AT = '/Folders';
 const COPY_CAP = 5000;
+const TAKE_CAP = 200 * 1024 * 1024;
 const ASSET_SCAN = 4000;
 const SKIP_NAMES = new Set(['desktop.ini', 'thumbs.db', 'ntuser.dat', '$recycle.bin', 'system volume information', 'recovery', 'config.msi', 'pagefile.sys', 'hiberfil.sys', 'swapfile.sys']);
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff', '.ico', '.svg']);
@@ -1001,6 +1003,145 @@ class OpfsStore {
     await this.copy(source, target);
     await this.remove(source);
   }
+}
+
+class LinkedStore {
+  constructor(base) {
+    this.base = base;
+    this.kind = base.kind;
+    this.links = new Map();
+  }
+  link(at, handle, name) {
+    this.links.set(norm(at), { store: new OpfsStore(handle), handle, name, ok: false });
+  }
+  unlink(at) {
+    this.links.delete(norm(at));
+  }
+  top(path) {
+    const clean = norm(path);
+    for (const at of this.links.keys()) if (clean === at || under(at, clean)) return at;
+    return '';
+  }
+  async allow(link) {
+    if (link.ok) return true;
+    const handle = link.handle;
+    if (typeof handle.queryPermission !== 'function') {
+      link.ok = true;
+      return true;
+    }
+    let state = 'prompt';
+    try {
+      state = await handle.queryPermission({ mode: 'readwrite' });
+    } catch (error) {}
+    const active = globalThis.navigator?.userActivation ? globalThis.navigator.userActivation.isActive : true;
+    if (state === 'prompt' && active && typeof handle.requestPermission === 'function') {
+      try {
+        state = await handle.requestPermission({ mode: 'readwrite' });
+      } catch (error) {}
+    }
+    link.ok = state === 'granted';
+    return link.ok;
+  }
+  async route(path, quiet = false) {
+    const clean = norm(path);
+    const at = this.top(clean);
+    if (!at) return [this.base, clean];
+    const link = this.links.get(at);
+    if (!(await this.allow(link))) {
+      if (quiet) return [null, clean];
+      fail('PermissionError', `No access to ${link.name}`);
+    }
+    return [link.store, clean === at ? '/' : clean.slice(at.length)];
+  }
+  async stat(path) {
+    const [store, rel] = await this.route(path, true);
+    return store ? store.stat(rel) : null;
+  }
+  async read(path) {
+    const [store, rel] = await this.route(path, true);
+    return store ? store.read(rel) : null;
+  }
+  async slice(path, start, end) {
+    const [store, rel] = await this.route(path, true);
+    return store ? store.slice(rel, start, end) : null;
+  }
+  async list(path) {
+    const [store, rel] = await this.route(path, true);
+    return store ? store.list(rel) : null;
+  }
+  async mkdir(path) {
+    const [store, rel] = await this.route(path);
+    return store.mkdir(rel);
+  }
+  async write(path, data) {
+    const [store, rel] = await this.route(path);
+    return store.write(rel, data);
+  }
+  async append(path, data) {
+    const [store, rel] = await this.route(path);
+    return store.append(rel, data);
+  }
+  async truncate(path, size) {
+    const [store, rel] = await this.route(path);
+    return store.truncate(rel, size);
+  }
+  async remove(path) {
+    const [store, rel] = await this.route(path);
+    if (store !== this.base && rel === '/') return;
+    return store.remove(rel);
+  }
+  async cross(source, from, target, to) {
+    const found = await source.stat(from);
+    if (!found) fail('FileNotFoundError', `No such file or directory: ${from}`);
+    if (await target.stat(to)) fail('FileExistsError', `File exists: ${to}`);
+    if (!found.dir) return target.write(to, await source.read(from));
+    await target.mkdir(to);
+    for (const item of (await source.list(from)) || []) await this.cross(source, join(from, item.name), target, join(to, item.name));
+  }
+  async copy(from, to, keepTime = false) {
+    const [source, a] = await this.route(from);
+    const [target, b] = await this.route(to);
+    if (source === target) return source.copy(a, b, keepTime);
+    await this.cross(source, a, target, b);
+  }
+  async move(from, to) {
+    const [source, a] = await this.route(from);
+    const [target, b] = await this.route(to);
+    if (source === target) return source.move(a, b);
+    if (under(norm(from), norm(to))) fail('OSError', 'Cannot move a folder into itself');
+    try {
+      await this.cross(source, a, target, b);
+    } catch (error) {
+      await target.remove(b);
+      throw error;
+    }
+    await source.remove(a);
+  }
+}
+
+function linksTable() {
+  if (typeof indexedDB === 'undefined') return null;
+  const opened = new Promise((resolve, reject) => {
+    const request = indexedDB.open('manicule-links', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('links', { keyPath: 'at' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const run = async (mode, action) => {
+    const db = await opened;
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('links', mode);
+      const request = action(tx.objectStore('links'));
+      tx.oncomplete = () => resolve(request ? request.result ?? null : null);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+  return {
+    all: () => run('readonly', (links) => links.getAll()),
+    put: (row) => run('readwrite', (links) => links.put(row)),
+    drop: (at) => run('readwrite', (links) => links.delete(at)),
+  };
 }
 
 export async function openStore(prefer) {
@@ -2093,7 +2234,15 @@ function unseenName(name) {
 const nameKey = (a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
 export async function createApi(options = {}) {
-  const store = options.store || (await openStore(options.backend));
+  const space = Boolean(options.space);
+  const plainStore = options.store || (await openStore(options.backend));
+  const store = space ? new LinkedStore(plainStore) : plainStore;
+  const links = space ? options.links || linksTable() : null;
+  if (links) {
+    try {
+      for (const row of (await links.all()) || []) if (row && row.handle && typeof row.at === 'string') store.link(row.at, row.handle, row.name || basename(row.at));
+    } catch (error) {}
+  }
   const clock = options.clock || (() => Date.now());
   const random = options.random || ((bytes) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join(''));
   const device = options.device || 'this iPad';
@@ -3278,6 +3427,114 @@ export async function createApi(options = {}) {
 
   const keptOut = new Set([DATA, BACKUPS]);
 
+  const topOf = (path) => {
+    const clean = norm(path);
+    if (clean === ROOT || under(ROOT, clean)) return ROOT;
+    return space ? store.top(clean) : '';
+  };
+
+  const computer = () => {
+    const nav = globalThis.navigator;
+    const agent = String(nav?.userAgent || '');
+    return !/Android|iPhone|iPad|iPod|Mobile/.test(agent) && !(/Macintosh/.test(agent) && (nav?.maxTouchPoints || 0) > 1);
+  };
+
+  const canLink = () => space && typeof globalThis.showDirectoryPicker === 'function' && Boolean(links);
+
+  const linkedPlaces = () => (space ? [...store.links].map(([at, link]) => ({ id: 'folder', name: link.name, path: at, icon: 'folder', mine: true })) : []);
+
+  function spaceInfo() {
+    return { drives: linkedPlaces(), side: computer() ? 'This PC' : 'This device', link: canLink(), take: true, save: true, reveal: false };
+  }
+
+  async function spaceStart(raw) {
+    const text = typeof raw === 'string' ? raw : '';
+    const top = text.startsWith('/') ? topOf(text) : '';
+    if (!top) return ROOT;
+    const link = top === ROOT ? null : store.links.get(top);
+    if (link && !(await store.allow(link))) fail('PermissionError', `No access to ${link.name}`);
+    return text;
+  }
+
+  function spaceView(answer) {
+    if (!space || !answer || typeof answer.path !== 'string') return answer;
+    const top = topOf(answer.path);
+    if (!top) return answer;
+    const label = top === ROOT ? basename(ROOT) : store.links.get(top).name;
+    answer.crumbs = (answer.crumbs || []).filter((crumb) => crumb.path === top || under(top, crumb.path)).map((crumb) => (crumb.path === top ? { ...crumb, name: label } : crumb));
+    if (answer.path === top) {
+      answer.name = label;
+      answer.parent = '';
+    }
+    return answer;
+  }
+
+  async function linkFolder(handle) {
+    for (const [at, link] of store.links) {
+      try {
+        if (await link.handle.isSameEntry(handle)) {
+          link.ok = false;
+          await store.allow(link);
+          return { made: at, name: link.name };
+        }
+      } catch (error) {}
+    }
+    const name = pyStrip(String(handle.name || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '')) || 'Folder';
+    let at = join(PLACES_AT, name);
+    let number = 2;
+    while (store.links.has(at) || at === ROOT) {
+      at = join(PLACES_AT, `${name} ${number}`);
+      number += 1;
+    }
+    await links.put({ at, name: basename(at), handle });
+    store.link(at, handle, basename(at));
+    await store.allow(store.links.get(at));
+    return { made: at, name: basename(at) };
+  }
+
+  async function unlinkFolder(raw) {
+    const at = norm(pyStr(raw ?? ''));
+    if (!space || !store.links.has(at)) fail('Refused', 'That folder is not in the list');
+    store.unlink(at);
+    await links.drop(at);
+    if (S.path && (S.path === at || under(at, S.path))) S.path = null;
+    return { ok: true };
+  }
+
+  async function saveCopy(raw) {
+    const path = await readable(raw, 'file');
+    if (!topOf(path)) fail('Refused', OUTSIDE);
+    const bytes = await readBytes(path);
+    if (bytes === null) fail('FileNotFoundError', 'That is not there any more');
+    if (typeof document === 'undefined' || typeof URL === 'undefined') return { ok: false, headless: true, name: basename(path), size: bytes.length };
+    if (!computer()) return { ...(await shareBytes(bytes, basename(path))), name: basename(path) };
+    const url = URL.createObjectURL(new Blob([bytes], { type: mimeOf(path) }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = basename(path);
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return { ok: true, downloaded: true, name: basename(path) };
+  }
+
+  async function filesTake(parent, name, data) {
+    const folder = await guarded(parent, 'dir', true);
+    const clean = cleanName(name);
+    let raw;
+    try {
+      raw = fromBase64(pyStr(data ?? ''), true);
+    } catch (error) {
+      fail('Refused', 'Could not read that file');
+    }
+    if (raw.length > TAKE_CAP) fail('Refused', 'That file is too big to bring in');
+    const target = await free(folder, stemOf(clean), suffixOf(clean));
+    await store.write(target, raw);
+    return { made: target };
+  }
+
   async function guarded(raw, want = 'any', allowRoot = false) {
     let path;
     try {
@@ -3286,13 +3543,14 @@ export async function createApi(options = {}) {
       throw guardError(error);
     }
     await store.mkdir(ROOT);
-    if (path === ROOT) {
+    const top = topOf(path);
+    if (path === top) {
       if (allowRoot) return path;
       fail('Refused', OUTSIDE);
     }
-    if (!under(ROOT, path)) fail('Refused', OUTSIDE);
+    if (!top) fail('Refused', OUTSIDE);
     for (const step of [path, ...ancestors(path)]) {
-      if (step === ROOT) break;
+      if (step === top) break;
       if (keptOut.has(step) || unseenName(basename(step))) fail('Refused', OUTSIDE);
     }
     return path;
@@ -3362,7 +3620,7 @@ export async function createApi(options = {}) {
     const answer = await browseListing(raw);
     await store.mkdir(ROOT);
     const here = answer.path;
-    const mine = here === ROOT || under(ROOT, here);
+    const mine = Boolean(topOf(here));
     const names = new Set(answer.items.map((item) => item.name.toLowerCase()));
     const items = [];
     for (const item of answer.items) {
@@ -3374,8 +3632,8 @@ export async function createApi(options = {}) {
     answer.items = items;
     answer.mine = mine;
     answer.root = ROOT;
-    answer.crumbs = answer.crumbs.map((crumb) => ({ ...crumb, mine: (crumb.path === ROOT || under(ROOT, crumb.path)) && !keptOut.has(crumb.path) }));
-    return answer;
+    answer.crumbs = answer.crumbs.map((crumb) => ({ ...crumb, mine: Boolean(topOf(crumb.path)) && !keptOut.has(crumb.path) }));
+    return spaceView(answer);
   }
 
   async function filesRecent() {
@@ -3393,7 +3651,7 @@ export async function createApi(options = {}) {
       }
       if (seen.has(path)) continue;
       seen.add(path);
-      items.push(await describe({ name: basename(path), path, dir: false, modified: Math.trunc(info.mtime / 1000), size: info.size, kind: kindOf(path), ext: suffixOf(path).toLowerCase().replace(/^\./, '') }, under(ROOT, path)));
+      items.push(await describe({ name: basename(path), path, dir: false, modified: Math.trunc(info.mtime / 1000), size: info.size, kind: kindOf(path), ext: suffixOf(path).toLowerCase().replace(/^\./, '') }, Boolean(topOf(path))));
       if (items.length >= 30) break;
     }
     return { path: '', name: 'Recent', parent: '', crumbs: [], items, more: false, mine: false, root: ROOT, virtual: 'recent' };
@@ -3600,12 +3858,16 @@ export async function createApi(options = {}) {
     try {
       if (route === '/api/files_places') {
         await store.mkdir(ROOT);
-        return [{ places: [{ id: 'essays', name: 'Manicule', path: ROOT, icon: 'essays' }, { id: 'recent', name: 'Recent', path: '', icon: 'clock' }], root: ROOT, open: S.path || '' }, 200];
+        const answer = { places: [{ id: 'essays', name: 'Manicule', path: ROOT, icon: 'essays' }, { id: 'recent', name: 'Recent', path: '', icon: 'clock' }], root: ROOT, open: S.path || '' };
+        return [space ? { ...answer, ...spaceInfo() } : answer, 200];
       }
       if (route === '/api/files_list') {
         if (body.virtual === 'recent') return [await filesRecent(), 200];
-        return [await filesListing(truthy(body.path) ? body.path : ROOT), 200];
+        return [await filesListing(space ? await spaceStart(body.path) : truthy(body.path) ? body.path : ROOT), 200];
       }
+      if (route === '/api/files_take') return [await filesTake(body.parent, body.name, body.data), 200];
+      if (route === '/api/files_unlink') return [await unlinkFolder(body.path), 200];
+      if (route === '/api/files_save_copy') return [await saveCopy(body.path), 200];
       if (route === '/api/files_folder') {
         const folder = await guarded(body.parent, 'dir', true);
         const target = await free(folder, truthy(body.name) ? cleanName(body.name) : 'New folder');
@@ -4022,14 +4284,17 @@ export async function createApi(options = {}) {
     if (route.startsWith('/api/files_')) return filesAnswer(route, body);
     if (route === '/api/browse') {
       try {
-        return await browseListing(body.path);
+        return space ? spaceView(await browseListing(await spaceStart(body.path))) : await browseListing(body.path);
       } catch (error) {
         if (error instanceof PyErr && error.type === 'ValueError') return { error: error.message };
         if (isOSError(error)) return { error: plainError(error) };
         throw error;
       }
     }
-    if (route === '/api/browse_places') return { places: [{ id: 'essays', name: 'Manicule', path: ROOT, icon: 'essays' }], drives: [], recent: await picksRecent() };
+    if (route === '/api/browse_places') {
+      const answer = { places: [{ id: 'essays', name: 'Manicule', path: ROOT, icon: 'essays' }], drives: [], recent: await picksRecent() };
+      return space ? { ...answer, drives: linkedPlaces(), side: spaceInfo().side } : answer;
+    }
     if (route === '/api/pick_recent') return { recent: await picksRemember(body.paths) };
     if (route === '/api/report') return { version, system: globalThis.navigator?.userAgent || 'unknown', python: '', installed: true, log: [] };
     if (route === '/api/update_download' || route === '/api/update_install') return { stage: 'error', error: 'Updates arrive with the app.' };
@@ -4190,6 +4455,16 @@ export async function createApi(options = {}) {
     if (!isDict(body)) return json({ error: "AttributeError: 'list' object has no attribute 'get'" }, 500);
     try {
       if (route === '/api/render') return json(await render(body));
+      if (route === '/api/files_link') {
+        if (!canLink()) return json({ error: 'Not available here' });
+        let picked;
+        try {
+          picked = await globalThis.showDirectoryPicker({ id: 'manicule-folder', mode: 'readwrite' });
+        } catch (error) {
+          return json({ cancelled: true });
+        }
+        return json(await exclusive(() => linkFolder(picked)));
+      }
       if (route === '/api/pick') {
         const file = await pickFile();
         if (file === undefined) return json({ headless: true });
@@ -4286,6 +4561,23 @@ export async function createApi(options = {}) {
     exportBundle,
     fileUrl,
     setThumb: (path, png) => store.write(join(THUMBS, thumbName(path)), png),
+    reachable: async (path) => {
+      if (!space || typeof path !== 'string') return true;
+      const at = store.top(path);
+      const link = at ? store.links.get(at) : null;
+      if (!link || link.ok || typeof link.handle.queryPermission !== 'function') return true;
+      try {
+        return (await link.handle.queryPermission({ mode: 'readwrite' })) === 'granted';
+      } catch (error) {
+        return false;
+      }
+    },
+    setPeek: async (path, png) => {
+      const name = thumbName(path).replace('.png', '-at.png');
+      await store.write(join(THUMBS, name), png);
+      const found = await stat(join(THUMBS, name));
+      return `${base}thumb/${name}?t=${found ? Math.trunc(found.mtime) : Math.trunc(clock())}`;
+    },
     setExport: (name, bytes, type = mimeOf(name)) => exports.set(basename(name), { bytes, type }),
     state: () => ({ path: S.path, keep: S.keep }),
     appendRecord: (path, event) => exclusive(() => append(norm(path), event)),
@@ -4305,7 +4597,7 @@ export async function createApi(options = {}) {
 }
 
 export async function boot(options = {}) {
-  const api = await createApi({ autoShare: true, ...options });
+  const api = await createApi({ autoShare: true, space: true, ...options });
   api.install();
   const persisted = await api.persist();
   if (typeof window !== 'undefined') {

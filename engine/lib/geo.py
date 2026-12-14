@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 from .tables import parse_pipe, read_delimited, read_file
-from .util import Options, css_length, length_px, resolve, suggest
+from .util import Options, caption_text, css_length, length_px, resolve, suggest
 
 LAYER_KINDS = (
     "shade", "points", "flows", "point", "route", "line", "area", "circle", "geojson", "highlight", "label",
@@ -145,7 +145,7 @@ def build_spec(doc, opts, rest, line):
     fraction = "40%" if (opts.get("wrap") or "").lower() in {"left", "right"} else "100%"
     width = css_length(opts.get("width") or fraction, report, where) or fraction
     spec["width"] = round(length_px(width, doc.text_width_px()))
-    spec["alt"] = opts.get("alt") or opts.get("caption") or "Map"
+    spec["alt"] = opts.get("alt") or caption_text(opts) or "Map"
 
     inline = None
     texts = [ln.text for ln in rest if ln.text.strip()]

@@ -1,22 +1,38 @@
 {
-  "version": "4.1.1",
+  "version": "4.1.2",
   "name": "Fleuron",
   "items": [
     [
-      "On iPad, iPhone and Android",
-      "Open Manicule in the browser and add it to your Home Screen. It works offline."
+      "Choose your motion",
+      "Heavy, Medium or Light in Settings, with the cursor glow back. Heavy is the default on devices that can run it."
     ],
     [
-      "Smoother switches",
-      "Folders, modes and pages change without old and new text showing on top of each other."
+      "Design and Settings",
+      "Your document's look lives in Design, the app's in Settings, and the cover switch is on page 1."
     ],
     [
-      "Tablets",
-      "Comments and panels float over the page, tables can be edited, and every control is easy to tap."
+      "Calmer menus and buttons",
+      "Grouped, aligned and consistent everywhere."
     ],
     [
-      "Phones",
-      "A compact layout sized for phones, with tables you can type in and the keyboard kept out of the way."
+      "Captions when you want them",
+      "Tables and figures have no caption until you switch one on."
+    ],
+    [
+      "Cite anywhere",
+      "Type @ in a caption or source to pick a source."
+    ],
+    [
+      "AI help",
+      "Opens straight away and gets you unstuck."
+    ],
+    [
+      "Files on the web",
+      "Delete, rename, move, import and download, and add your own folders in Chrome and Edge."
+    ],
+    [
+      "Fixes",
+      "The top bar fits when a document opens in Think, the colour picker is tidy, and Home quotes end on a whole word."
     ]
   ]
 }

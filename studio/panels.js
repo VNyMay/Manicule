@@ -50,8 +50,25 @@ function yesNoLine(label, model, key, { defaultOn = false, title = '' } = {}) {
   }, title));
 }
 
-function captionSection(model) {
-  return section(null, textLine('Source', model, 'source'));
+function captionSection(model, { source = true } = {}) {
+  const on = captionOn(model);
+  const area = wrapText(on ? rowGet(model, 'caption') : '', (text) => {
+    rowSet(model, 'caption', text);
+    commitPanel(700);
+  }, 'Caption');
+  const field = stackLine('', h('div', { class: 'field' }, area));
+  field.classList.add('cap-text');
+  field.hidden = !on;
+  const toggle = line('Caption', switchField(on, (checked) => {
+    captionTurn(model, checked, S.panel && S.panel.range);
+    commitPanel(150);
+    foldTo(field, checked);
+    if (!checked) return;
+    area.value = '';
+    area.focus({ preventScroll: true });
+  }));
+  toggle.classList.add('cap-switch');
+  return h('div', { class: 'sec cap-sec' }, toggle, field, source ? textLine('Source', model, 'source') : null);
 }
 
 const MORE_OPTIONS = {
@@ -1253,6 +1270,7 @@ function codePanel(model, body, range) {
       },
     })));
   } else body.append(section(null, bodyArea(model, { label: '', placeholder: 'print("hello")', mono: true, rows: 10 })));
+  body.append(captionSection(model, { source: false }));
   moreSection(body, model, range.kind, ['numbers', 'highlight', 'caption', 'src']);
 }
 

@@ -46,7 +46,7 @@ function cmdItems() {
     if (typeof welcomeSheet === 'function') add('I write for', 'Start', () => welcomeSheet(), 'who am i school ib university teaching work templates audience', 'home');
     if (typeof openSample === 'function') add('Sample document', 'Start', () => openSample(), 'example finished demo essay', 'page');
     if (typeof aiOpen === 'function') {
-      add('Write with AI', 'Start', () => aiOpen(), 'ai chatgpt claude gemini prompt guide assistant', 'chat');
+      add('AI help', 'Start', () => aiOpen(), 'ai chatgpt claude gemini prompt guide assistant write stuck', 'chat');
       add('Paste from AI', 'Start', () => aiOpen(null, 'paste'), 'ai chatgpt claude gemini reply answer import', 'paste');
     }
     const state = S.startState || {};
@@ -61,14 +61,14 @@ function cmdItems() {
     add('Export Word', 'Document', () => exportDocx(), 'docx microsoft word document save download teacher comments', 'export');
     add('Cover designer', 'Document', () => openCover(), 'title page front', 'cover');
     add('Edit cover on the page', 'Document', () => openCoverFree(), 'design own cover word count fields custom', 'shapes');
-    add('Settings', 'Document', () => openSettings(), 'font paper margins accent contents', 'gear');
+    add('Settings', 'Document', () => openSettings(), 'font paper margins accent contents theme appearance motion glow spelling storage', 'gear');
     if (typeof checkOpen === 'function') add('Check before submitting', 'Document', () => checkOpen(), 'check submit hand in criteria word count errors warnings review proofread ready', 'checklist');
     if (typeof openShape === 'function') add('Shape', 'Document', () => openShape(), 'slides deck presentation formats export pdf word preview theme', 'shapeView');
     if (typeof openProof === 'function') add('Proof', 'Document', () => openProof(), 'writing record share review manicule eb sealed check code sessions typed pasted', 'checklist');
     add('Previous versions', 'Document', () => openVersions(), 'history restore backup version name named', 'clock');
     add('Make a copy', 'Document', () => makeCopy(), 'duplicate', 'copy');
     if (typeof aiOpen === 'function') {
-      add('Write with AI', 'Document', () => aiOpen(), 'ai chatgpt claude gemini prompt guide assistant', 'chat');
+      add('AI help', 'Document', () => aiOpen(), 'ai chatgpt claude gemini prompt guide assistant write stuck', 'chat');
       add('Paste from AI', 'Document', () => aiOpen(null, 'paste'), 'ai chatgpt claude gemini reply answer import new', 'paste');
     }
     add('All documents', 'Document', () => goHome(), 'home back menu', 'home');

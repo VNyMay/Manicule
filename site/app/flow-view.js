@@ -56,11 +56,14 @@ function flowPeekAt(pos) {
     const paras = [];
     let head = '';
     let size = 0;
+    let extra = 0;
     const own = doc.child(index);
     const leaf = (node) => (node.type.spec.leafText ? node.type.spec.leafText(node) : ' ');
     if (own.type.name === 'heading') head = own.textContent.trim();
     else {
-      const mine = doc.textBetween($pos.start(1), pos, ' ', leaf).replace(/\s+/g, ' ');
+      const rest = (doc.textBetween(pos, $pos.end(1), ' ', leaf).match(/^[^\s]*/) || [''])[0];
+      extra = rest.length;
+      const mine = `${doc.textBetween($pos.start(1), pos, ' ', leaf)}${rest}`.replace(/\s+/g, ' ');
       if (mine.trim()) paras.unshift(mine);
       size += mine.length;
     }
@@ -88,7 +91,7 @@ function flowPeekAt(pos) {
     }
     if (paras.length) paras[0] = paras[0].length > 360 ? `…${paras[0].slice(paras[0].length - 360).replace(/^\S*\s/, '')}` : paras[0];
     if (paras.length && paras[paras.length - 1].length && !paras[paras.length - 1].endsWith(line)) line = '';
-    return { head: head.slice(0, 90), paras, line, cut };
+    return { head: head.slice(0, 90), paras, line, cut, extra };
   } catch (error) {
     return null;
   }
@@ -243,7 +246,7 @@ function flowSideWidth(notes = true) {
   let side = 0;
   const ui = (typeof UI !== 'undefined' && UI.size) || 1;
   if (shown($('#outline'))) side += 276 * ui;
-  if (panel) side += root.contains('side-sheet') && !check ? 0 : 350 * ui;
+  if (panel) side += root.contains('side-sheet') && !check ? 0 : (!check && typeof settingsSide === 'function' ? settingsSide() : 350) * ui;
   else if (notes && FLOW.notes && FLOW.notes.length && !root.contains('notes-float')) side += 260;
   return side;
 }
@@ -354,7 +357,7 @@ function flowHook() {
   scrollToRange = function (range) {
     if (!FLOW.on) return baseScroll(range);
     if (FLOW.header.length && range.start <= FLOW.header.length) {
-      openSettings();
+      openSettings('essay');
       return;
     }
     tabsShowLine(range.start);
@@ -661,7 +664,7 @@ function flowHook() {
     if (open) {
       add('Find and replace', 'Edit', () => flowFindOpen(true), 'search replace swap ctrl h', 'search');
       add('Focus mode', 'View', () => flowFocusMode(), 'zen distraction free typewriter', 'eye');
-      add(`Effects: ${{ auto: 'Auto', full: 'Full', lite: 'Light' }[tierPick()]}`, 'View', () => tierCycle(), 'performance speed slow fast device laptop light lite full blur lag smooth battery', 'gauge');
+      add(`Motion: ${motionLevels().auto ? 'Auto' : { heavy: 'Heavy', medium: 'Medium', light: 'Light' }[motionLevels().level]}`, 'View', () => tierCycle(), 'effects animation performance speed slow fast device laptop heavy medium light lite full blur lag smooth battery', 'gauge');
       if (typeof quizCanConvert === 'function' && quizCanConvert()) add('Turn selection into questions', 'Edit', () => quizFromSelection(), 'quiz worksheet convert mcq multiple choice exam answers', 'quiz');
       if (typeof spellOn === 'function' && spellOn()) add(`Spelling: ${{ auto: 'Automatic', 'en-GB': 'British', 'en-US': 'American' }[spellMode()]}`, 'Edit', () => spellPick({ auto: 'en-GB', 'en-GB': 'en-US', 'en-US': 'auto' }[spellMode()]), 'spell check british american english uk us dictionary language', 'check');
       add(flowSmartOn() ? 'Turn off smart symbols' : 'Turn on smart symbols', 'Edit', () => flowSmartToggle(), 'auto correct substitution arrows dashes quotes fractions typography typing', 'textIcon');

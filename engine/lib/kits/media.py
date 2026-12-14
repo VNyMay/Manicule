@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 
 from .. import codes
 from ..inline import attr, escape
-from ..util import MM_PX, Options, css_length, length_px, paper_size
+from ..util import MM_PX, Options, caption_text, css_length, length_px, paper_size
 from . import FIGURE_KEYS
 from . import mediatools as mt
 
@@ -158,7 +158,7 @@ class Kit:
     def media_alt(self, opts):
         from ..inline import plain
 
-        return opts.get("alt") or plain(opts.get("caption", "") or "")
+        return opts.get("alt") or plain(caption_text(opts))
 
     def media_figure(self, opts, line, inner, kind, default_width, numbered=False):
         wrap, classes, margin = self.layout(opts, line)

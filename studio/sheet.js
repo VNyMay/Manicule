@@ -800,28 +800,33 @@ function sheetCaption() {
   const real = (S.ranges || []).find((range) => range.start === SHEET.range.start);
   const span = real && ((S.regions || {})[String(real.id)] || [])[0];
   const crop = host.querySelector('.fb-view > .fb-crop');
-  const on = Boolean(SHEET.mode !== 'below' && !sheetWrapped() && span && span.cap > span.y0 && span.grid >= span.cap && crop);
+  const on = Boolean(SHEET.mode !== 'below' && !sheetWrapped() && span && (span.bare || (span.cap > span.y0 && span.grid >= span.cap)) && crop);
   host.classList.toggle('capped', on);
   if (!on) {
     ['--sheet-cap', '--sheet-lift', '--sheet-rest'].forEach((name) => host.style.removeProperty(name));
     SHEET.root.style.removeProperty('--sheet-above');
+    SHEET.root.style.removeProperty('margin-top');
     return;
   }
   const scale = (typeof FLOW_L === 'number' ? FLOW_L : S.scale) * (typeof flowPageK === 'function' ? flowPageK(span.page) : 1);
-  const cap = (span.cap - span.y0) * scale;
+  const edge = span.bare ? span.y0 : span.cap;
+  const grid = span.bare ? span.y0 : span.grid;
+  const cap = (edge - span.y0) * scale;
   const zoom = (typeof flowZoom === 'function' && flowZoom()) || 1;
   const top = SHEET.root.getBoundingClientRect().top;
   const first = SHEET.root.querySelector('.sheet-table tr:not(.sheet-handles)');
   const handles = SHEET.root.querySelector('.sheet-table .sheet-handles');
   const inner = first ? (first.getBoundingClientRect().top - top) / zoom : 18;
   const reach = handles ? (handles.getBoundingClientRect().top - top) / zoom : inner;
-  const text = Math.max(span.cap - 4, 2 * span.cap - span.grid);
-  const lift = Math.max((span.grid - span.cap) * scale - inner, (text + 1 - span.cap) * scale - reach);
+  const text = Math.max(edge - 4, 2 * edge - grid);
+  const lift = span.bare ? (grid - edge) * scale - inner : Math.max((grid - edge) * scale - inner, (text + 1 - edge) * scale - reach);
   host.style.setProperty('--sheet-cap', `${cap + 2 * scale}px`);
-  host.style.setProperty('--sheet-lift', `${lift}px`);
+  host.style.setProperty('--sheet-lift', `${span.bare ? 0 : lift}px`);
+  if (span.bare) SHEET.root.style.marginTop = `${lift}px`;
+  else SHEET.root.style.removeProperty('margin-top');
   const body = SHEET.root.offsetHeight - parseFloat(getComputedStyle(SHEET.root).paddingBottom);
   host.style.setProperty('--sheet-rest', `${Math.max(0, (span.y1 - span.y0) * scale - cap - lift - body)}px`);
-  SHEET.root.style.setProperty('--sheet-above', `${cap + lift}px`);
+  SHEET.root.style.setProperty('--sheet-above', `${Math.max(span.bare ? 0 : -Infinity, cap + lift)}px`);
 }
 
 function positionSheet() {

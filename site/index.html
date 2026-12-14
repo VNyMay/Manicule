@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Manicule: just write, it formats itself</title>
-<meta name="description" content="Manicule is a free writing app for Windows, Mac and Linux. Write essays, reports, papers and documents on pages that look exactly as they print, and let the formatting take care of itself. Citations, equations, tables and charts built in. No AI, no account, your work stays on your computer.">
+<title>Manicule: just write, it draws the rest</title>
+<meta name="description" content="Manicule is a free writing app. Open it in your browser on any computer, iPad, iPhone or Android, or install it on Windows, Mac and Linux. Charts, equations, molecules, maps and diagrams, drawn from a line of text at print quality, right into your document. No more hunting across websites for one good image. Completely local, no account, no AI built in. Want it in your cloud? That's your choice.">
 <meta name="theme-color" content="#fbfaf7">
 <link rel="canonical" href="https://vnymay.github.io/Manicule/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -12,21 +12,22 @@
 <link rel="apple-touch-icon" href="img/icon-180.png">
 <link rel="preload" href="fonts/fraunces-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/fraunces-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/caveat-700.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Manicule">
-<meta property="og:title" content="Manicule: just write, it formats itself">
-<meta property="og:description" content="Essays, reports, papers and documents that format themselves. Cite as you go and export a print-ready PDF. No AI, no account. For Windows, Mac and Linux.">
+<meta property="og:title" content="Manicule: just write, it draws the rest">
+<meta property="og:description" content="Charts, equations, molecules, maps and diagrams, drawn from a line of text right into your document, at print quality. Completely local, no account. In your browser, on iPad, iPhone and Android, or on Windows, Mac and Linux.">
 <meta property="og:url" content="https://vnymay.github.io/Manicule/">
 <meta property="og:image" content="https://vnymay.github.io/Manicule/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Manicule, the paper hand logo beside the app showing a document page">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Manicule: just write, it formats itself">
-<meta name="twitter:description" content="Essays, reports, papers and documents that format themselves. Cite as you go and export a print-ready PDF. No AI, no account. For Windows, Mac and Linux.">
+<meta name="twitter:title" content="Manicule: just write, it draws the rest">
+<meta name="twitter:description" content="Charts, equations, molecules, maps and diagrams, drawn from a line of text right into your document, at print quality. Completely local, no account. In your browser, on iPad, iPhone and Android, or on Windows, Mac and Linux.">
 <meta name="twitter:image" content="https://vnymay.github.io/Manicule/img/og.png">
 <meta name="twitter:image:alt" content="Manicule, the paper hand logo beside the app showing a document page">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Manicule","description":"A free writing app for essays, reports, papers and documents that handles the formatting, with print-ready PDF export.","url":"https://vnymay.github.io/Manicule/","image":"https://vnymay.github.io/Manicule/img/og.png","applicationCategory":"BusinessApplication","operatingSystem":"Windows, macOS, Linux","downloadUrl":"https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe","license":"https://github.com/VNyMay/Manicule/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Manicule","description":"A free writing app for essays, reports, papers and documents that handles the formatting, with print-ready PDF export. It runs in the browser, on iPad, iPhone and Android, and on Windows, Mac and Linux.","url":"https://vnymay.github.io/Manicule/","image":"https://vnymay.github.io/Manicule/img/og.png","applicationCategory":"BusinessApplication","operatingSystem":"Web browser, Windows, macOS, Linux, iOS, iPadOS, Android","installUrl":"https://vnymay.github.io/Manicule/app/","downloadUrl":"https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe","license":"https://github.com/VNyMay/Manicule/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <script>document.documentElement.classList.add("js")</script>
 <link rel="stylesheet" href="site.css">
 <script src="site.js" defer></script>
@@ -52,6 +53,7 @@
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h8M3 10h8M3 14.5h8"/><path class="dots" d="M14 5.5h.01M17 5.5h.01M14 10h.01M17 10h.01M14 14.5h.01M17 14.5h.01"/></svg>
       <span>Contents</span>
     </button>
+    <a class="nav-web" href="app/" data-web>Use it now</a>
     <a class="btn btn-small lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
       <span>Download</span>
     </a>
@@ -74,18 +76,22 @@
 
 <section class="hero" id="top">
   <div class="wrap hero-copy">
-    <a class="pill-note rise" style="--d:0" href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.0">
+    <a class="pill-note rise" style="--d:0" href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.2">
       <span class="sig" aria-hidden="true">&#x2766;</span>
       <span>New in 4.1 Fleuron</span>
       <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
     </a>
     <h1 class="rise" style="--d:1">
       <img class="hero-hand" src="img/hand.webp" width="132" height="81" alt="" aria-hidden="true">
-      Just write. <em class="mark mark-now">It formats itself.</em>
+      Just write. <em class="mark mark-now">It draws the rest.</em>
     </h1>
-    <p class="lede rise" style="--d:2">Essays, reports and papers, with citations, graphs and the layout built in.</p>
+    <p class="lede rise" style="--d:2">Type a line, get a chart. Or an equation, a molecule, a map. 400+&nbsp;blocks, print-ready, right on your page.</p>
     <div class="cta rise" style="--d:3">
-      <a class="btn btn-big lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
+      <a class="btn btn-big lit" href="app/" data-web>
+        <svg class="web" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.2"/><path d="M1.8 10h16.4M10 1.8c2.2 2.3 3.3 5 3.3 8.2s-1.1 5.9-3.3 8.2c-2.2-2.3-3.3-5-3.3-8.2s1.1-5.9 3.3-8.2z"/></svg>
+        <span>Open in your browser</span>
+      </a>
+      <a class="btn btn-big btn-ink lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
         <svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1zM9.2 2.1 19 .8v8.4H9.2zM1 10.4h7.2v7L1 16.4zM9.2 10.4H19v8.4l-9.8-1.3z"/></svg>
         <span>Download for Windows</span>
       </a>
@@ -93,7 +99,7 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>
       </a>
     </div>
-    <p class="meta rise" style="--d:4">4.1 Fleuron · Windows, Mac, Linux, iPad, iPhone and Android</p>
+    <p class="meta rise" style="--d:4">4.1 Fleuron · Browser, Windows, Mac, Linux, iPad, iPhone and Android</p>
     <a class="os-link rise" style="--d:5" href="#terminal">Mac or Linux? One command
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>
     </a>
@@ -101,8 +107,8 @@
 
   <div class="wrap hero-stage rise" style="--d:6">
     <div class="peek" aria-hidden="true">
-      <img src="img/page-3.webp" width="600" height="849" alt="">
-      <img src="img/page-2.webp" width="600" height="849" alt="">
+      <img src="img/page-3.webp" width="600" height="849" decoding="async" alt="">
+      <img src="img/page-2.webp" width="600" height="849" decoding="async" alt="">
     </div>
     <div class="window tilt" id="heroWindow">
       <div class="screen">
@@ -120,9 +126,9 @@
   </div>
 
   <ul class="promises wrap reveal" aria-label="Promises">
-    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>No AI</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>No AI built in</li>
     <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.4-3.6 4-5.2 7-5.2s5.6 1.6 7 5.2"/></svg>No account</li>
-    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/></svg>Stays on your computer</li>
+    <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/></svg>Completely local</li>
     <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.5 9 18 21 6"/></svg>Works offline</li>
   </ul>
 </section>
@@ -335,6 +341,35 @@
       <h2 id="installTitle">Ready in <em class="mark">a minute.</em></h2>
     </header>
 
+    <div class="paths">
+      <article class="path lit reveal" id="mobile">
+        <div class="path-copy">
+          <span class="path-mark" aria-hidden="true"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.2"/><path d="M1.8 10h16.4M10 1.8c2.2 2.3 3.3 5 3.3 8.2s-1.1 5.9-3.3 8.2c-2.2-2.3-3.3-5-3.3-8.2s1.1-5.9 3.3-8.2z"/></svg></span>
+          <h3>In your browser</h3>
+          <p>Nothing to install. Any computer, iPad, iPhone or Android.</p>
+          <p>Add it to your Home Screen. It works offline.</p>
+          <div class="path-cta">
+            <a class="btn btn-small lit" href="app/">Open Manicule</a>
+          </div>
+        </div>
+        <img class="mobile-qr" src="img/app-qr.svg" width="116" height="116" loading="lazy" decoding="async" alt="QR code that opens the Manicule app">
+      </article>
+      <article class="path lit reveal" id="desktop">
+        <div class="path-copy">
+          <span class="path-mark" aria-hidden="true"><svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="11" rx="1.8"/><path d="M7 17.5h6M10 14v3.5"/></svg></span>
+          <h3>On your computer</h3>
+          <p>The desktop app for Windows, Mac and Linux.</p>
+          <p>Plain files on your disk.</p>
+          <div class="path-cta">
+            <a class="btn btn-small btn-ink lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download data-stay>Download for Windows</a>
+            <a class="os-link" href="#terminal">Mac or Linux? One command
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg>
+            </a>
+          </div>
+        </div>
+      </article>
+    </div>
+
     <ol class="steps">
       <li class="step lit reveal">
         <span class="step-n">1</span>
@@ -371,7 +406,7 @@
           <p class="ss-text">App: Manicule-Setup.exe<br>Publisher: Unknown publisher</p>
           <span class="ss-btn ss-run">Run anyway</span><span class="ss-btn ss-ghost">Don't run</span>
         </div>
-        <img class="ss-hand" src="img/hand.webp" width="66" height="40" alt="">
+        <img class="ss-hand" src="img/hand.webp" width="66" height="40" loading="lazy" decoding="async" alt="">
       </div>
     </div>
 
@@ -393,15 +428,6 @@
     <p class="alt reveal" id="terminal">On a Mac or Linux? Paste this in Terminal:
       <code class="copy" tabindex="0" role="button" aria-label="Copy the install command" data-copy="curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash">curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash</code>
     </p>
-
-    <div class="mobile reveal" id="mobile">
-      <div class="mobile-copy">
-        <h3>On iPad, iPhone or Android</h3>
-        <p>Open it, then add it to your Home Screen. It works offline.</p>
-        <a class="btn btn-small lit" href="app/">Open Manicule</a>
-      </div>
-      <img class="mobile-qr" src="img/app-qr.svg" width="116" height="116" alt="QR code that opens the Manicule app">
-    </div>
   </div>
 </section>
 
@@ -419,8 +445,8 @@
       </div>
       <div class="vow-item reveal">
         <p class="strike" aria-hidden="true"><span>AI</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M2 8C20 3 34 9 52 5s32 1 46-2"/></svg></p>
-        <h3>No AI</h3>
-        <p>Nothing writes for you.</p>
+        <h3>No AI built in</h3>
+        <p>It never writes for you.</p>
       </div>
       <div class="vow-item reveal">
         <p class="strike" aria-hidden="true"><span>Sign-up</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path d="M2 8C20 3 34 9 52 5s32 1 46-2"/></svg></p>
@@ -453,7 +479,7 @@
       </details>
       <details class="q reveal">
         <summary>Where is my work saved?</summary>
-        <div class="a"><p>In Documents\Manicule on your computer.</p></div>
+        <div class="a"><p>In Documents\Manicule on your computer. In the browser, it stays on that device.</p></div>
       </details>
       <details class="q reveal">
         <summary>Does it use AI?</summary>
@@ -481,13 +507,19 @@
 
 <section class="last" aria-labelledby="lastTitle">
   <div class="wrap last-in reveal">
-    <img class="last-hand" src="img/hand.webp" width="132" height="81" loading="lazy" alt="" aria-hidden="true">
+    <img class="last-hand" src="img/hand.webp" width="132" height="81" loading="lazy" decoding="async" alt="" aria-hidden="true">
     <h2 id="lastTitle">Just <em class="mark">start writing.</em></h2>
-    <a class="btn btn-big btn-paper lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
-      <svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1zM9.2 2.1 19 .8v8.4H9.2zM1 10.4h7.2v7L1 16.4zM9.2 10.4H19v8.4l-9.8-1.3z"/></svg>
-      <span>Download for Windows</span>
-    </a>
-    <p class="meta">4.1 Fleuron · Windows, Mac, Linux, iPad, iPhone and Android</p>
+    <div class="cta last-cta">
+      <a class="btn btn-big btn-paper lit" href="app/" data-web>
+        <svg class="web" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.2"/><path d="M1.8 10h16.4M10 1.8c2.2 2.3 3.3 5 3.3 8.2s-1.1 5.9-3.3 8.2c-2.2-2.3-3.3-5-3.3-8.2s1.1-5.9 3.3-8.2z"/></svg>
+        <span>Open in your browser</span>
+      </a>
+      <a class="btn btn-big btn-paper lit" href="https://github.com/VNyMay/Manicule/releases/latest/download/Manicule-Setup.exe" data-download>
+        <svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1zM9.2 2.1 19 .8v8.4H9.2zM1 10.4h7.2v7L1 16.4zM9.2 10.4H19v8.4l-9.8-1.3z"/></svg>
+        <span>Download for Windows</span>
+      </a>
+    </div>
+    <p class="meta">4.1 Fleuron · Browser, Windows, Mac, Linux, iPad, iPhone and Android</p>
   </div>
 </section>
 
@@ -505,12 +537,12 @@
       <a href="https://github.com/VNyMay/Manicule/blob/main/LICENSE">MIT licence</a>
       <a href="https://github.com/VNyMay/Manicule/issues">Report a problem</a>
     </nav>
-    <p class="foot-mark"><img src="img/hand.webp" width="33" height="20" alt="" aria-hidden="true">A manicule is the little pointing hand readers drew in the margins of books.</p>
+    <p class="foot-mark"><img src="img/hand.webp" width="33" height="20" loading="lazy" decoding="async" alt="" aria-hidden="true">A manicule is the little pointing hand readers drew in the margins of books.</p>
     <p class="foot-marks">Each release is named after a scribe's mark.
       <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.0.0"><span class="sig" aria-hidden="true">&para;</span>3.0 Pilcrow</a>
       <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.1.0"><span class="sig" aria-hidden="true">&gt;</span>3.1 Diple</a>
       <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.2.0"><span class="sig" aria-hidden="true">&divide;</span>3.2 Obelus</a>
-      <a href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.0"><span class="sig" aria-hidden="true">&#x2766;</span>4.1 Fleuron</a>
+      <a href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.2"><span class="sig" aria-hidden="true">&#x2766;</span>4.1 Fleuron</a>
     </p>
   </div>
 </footer>
