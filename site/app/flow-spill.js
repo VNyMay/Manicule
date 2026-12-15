@@ -135,7 +135,7 @@ function flowSpill() {
   const info = FLOW.pageInfo;
   if (!info || !FLOW.gaps || !FLOW.editor || !FLOW.sheet) return;
   const view = FLOW.editor.view;
-  const zoom = flowZoom();
+  const zoom = flowSeenZoom();
   const y = (value) => (value - FLOW.sheet.getBoundingClientRect().top) / zoom;
   const pager = flowSpillPager();
   const renderer = new Map(FLOW.gaps.filter((gap) => gap.kind !== 'end').map((gap) => [gap.el, gap]));

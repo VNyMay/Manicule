@@ -2125,6 +2125,11 @@ html.focus-mode .pg-band {
   transform-origin: 0 0;
 }
 
+html.flow-holding .flow-zoomer {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .flow-zoomer > .flow-sheet {
   width: var(--sheet-w);
 }

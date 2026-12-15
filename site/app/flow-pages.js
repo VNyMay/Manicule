@@ -168,6 +168,12 @@ function flowZoom() {
   return (S.scale || FLOW_L) / FLOW_L;
 }
 
+function flowSeenZoom() {
+  const width = FLOW.zoomer ? parseFloat(getComputedStyle(FLOW.zoomer).width) : 0;
+  const seen = width > 0 ? FLOW.zoomer.getBoundingClientRect().width / width : 0;
+  return seen > 0 ? seen : flowZoom();
+}
+
 function flowZoomBox() {
   if (!FLOW.zoomer) return;
   const zoom = flowZoom();
@@ -332,7 +338,7 @@ function flowSplitPos(item) {
   if (!dom || !dom.getBoundingClientRect) return null;
   const before = item.rects.slice(0, item.part).reduce((sum, rect) => sum + Math.max(0, rect.y1 - rect.y0), 0) * FLOW_L;
   const top = dom.getBoundingClientRect().top;
-  const zoom = flowZoom();
+  const zoom = flowSeenZoom();
   const walker = document.createTreeWalker(dom, NodeFilter.SHOW_TEXT);
   let best = null;
   let node = walker.nextNode();
@@ -426,7 +432,7 @@ function flowFitPages(typing = false) {
   const info = FLOW.pageInfo;
   if (!info || !FLOW.gaps || !FLOW.sheet || !FLOW.on || !S.pages.length || !S.pages[info.last]) return;
   const scale = FLOW_L;
-  const zoom = flowZoom();
+  const zoom = flowSeenZoom();
   FLOW.sheet.style.paddingTop = `${Math.max(0, info.firstTop) * scale}px`;
   const sheetTop = () => FLOW.sheet.getBoundingClientRect().top;
   const at = (value) => value / zoom;
@@ -487,7 +493,7 @@ function flowGapTarget(gap) {
 function flowGapFollower(gap) {
   const el = gap.el;
   const top = FLOW.sheet.getBoundingClientRect().top;
-  const zoom = flowZoom();
+  const zoom = flowSeenZoom();
   if (gap.kind === 'inline') return (el.getBoundingClientRect().bottom - top) / zoom;
   let next = el.nextElementSibling;
   for (let left = gap.skip || 0; next && left > 0; next = next.nextElementSibling) if (next.classList.contains('fb')) left -= 1;

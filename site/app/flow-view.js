@@ -376,6 +376,7 @@ function flowHook() {
       return;
     }
     flowMount();
+    flowHoldStart();
     clearTimeout(FLOW.rememberTimer);
     FLOW.placing = true;
     FLOW.lastSource = null;
@@ -422,6 +423,7 @@ function flowHook() {
       flowAfterRender(sent);
       if (FLOW.openFit && FLOW.pageInfo) flowOpenFit();
     }
+    if (FLOW.holding) flowHoldSettle(result);
   };
   const baseInsert = insertTemplate;
   insertTemplate = function (template) {
@@ -874,6 +876,36 @@ function flowCaretStays(tries = 4) {
 document.addEventListener('beforeinput', (event) => {
   if (FLOW.settlingInput && FLOW.root && FLOW.root.contains(event.target)) event.preventDefault();
 }, true);
+
+function flowHoldStart() {
+  clearTimeout(FLOW.holdTimer);
+  FLOW.holding = true;
+  document.documentElement.classList.add('flow-holding');
+  FLOW.holdTimer = setTimeout(flowHoldEnd, 15000);
+}
+
+async function flowHoldSettle(result) {
+  const path = S.path;
+  const done = result.fatal || !(result.pages && result.pages.length) || !FLOW.on || tabsPageless();
+  if (!done && !(FLOW.lastRects && FLOW.pageInfo)) return;
+  for (let round = 0; round < 3; round += 1) {
+    const images = FLOW.root ? [...FLOW.root.querySelectorAll('img')] : [];
+    await Promise.all([document.fonts.ready, ...images.map((img) => (img.decode ? img.decode().catch(() => 0) : 0))]);
+    if (!FLOW.holding || S.path !== path) return;
+    if (FLOW.on && FLOW.pageInfo) {
+      FLOW.pageSign = null;
+      flowMarkers();
+    }
+    if (document.fonts.status === 'loaded') break;
+  }
+  flowHoldEnd();
+}
+
+function flowHoldEnd() {
+  clearTimeout(FLOW.holdTimer);
+  FLOW.holding = false;
+  document.documentElement.classList.remove('flow-holding');
+}
 
 function flowQuiet(on) {
   if (!FLOW.root) return;

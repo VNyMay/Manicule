@@ -771,7 +771,7 @@ function flowNotesPlace() {
   notesLegend(rail, open);
   notesCount();
   const sheetTop = FLOW.sheet.getBoundingClientRect().top;
-  const zoom = flowZoom() || 1;
+  const zoom = flowSeenZoom() || 1;
   const items = [];
   const ids = new Set(open.map((note) => note.id));
   const ranges = FLOW_NOTES_KEY.getState(FLOW.editor.state).ranges;

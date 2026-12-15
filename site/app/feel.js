@@ -659,7 +659,7 @@ function feelSettled(done) {
     }
     if (y === null || y !== last) calmFrom = now;
     last = y;
-    const ready = placed && y !== null && now - calmFrom >= 4 * FRAME_MS - 1 && FLOW.sheet && FLOW.sheet.classList.contains('paged');
+    const ready = placed && y !== null && now - calmFrom >= 4 * FRAME_MS - 1 && FLOW.sheet && FLOW.sheet.classList.contains('paged') && !FLOW.holding;
     if (ready || performance.now() - began > 1100) {
       window.removeEventListener('flow-placed', mark);
       done();

@@ -227,7 +227,7 @@ class App:
         raise AssertionError(f"timed out waiting for {what or code}")
 
     def settled(self, timeout=30):
-        self.wait("typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && S.pages.length && !S.dirty && S.lastSent === S.source && !!FLOW.lastRects && !FLOW.resuming", timeout, "the pages to settle")
+        self.wait("typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && S.pages.length && !S.dirty && S.lastSent === S.source && !!FLOW.lastRects && !FLOW.resuming && !FLOW.holding", timeout, "the pages to settle")
         time.sleep(0.6)
 
     def fresh(self, view="write", keep_where=False):
@@ -2161,6 +2161,110 @@ def test_nothing_sits_between_pages(app):
     across("the long essay")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
     app.js("openPath(" + json.dumps(str(app.essay)) + ")")
+
+
+OFF_PAGE = """(seenOnly) => {
+  if (typeof FLOW === 'undefined' || !FLOW.root || FLOW.root.hidden || !FLOW.on || !FLOW.zoomer) return null;
+  const doc = FLOW.root.querySelector('.flow-doc');
+  if (!doc || !FLOW.zoomer.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+  const view = document.querySelector('#scroll').getBoundingClientRect();
+  const info = FLOW.pageInfo;
+  const margin = marginPt();
+  const boxes = FLOW.sheet.classList.contains('paged')
+    ? [...document.querySelectorAll('.pg-sheet')].map((sheet) => {
+        const p = Number(sheet.dataset.page);
+        const page = S.pages[p] || S.pages[S.pages.length - 1];
+        const rect = sheet.getBoundingClientRect();
+        const k = rect.height / page.h;
+        const real = info && p <= info.last;
+        const head = real && p in info.tops ? Math.min(margin, info.tops[p]) : margin;
+        const foot = real && p in info.ends ? Math.max(page.h - margin, info.ends[p]) : page.h - margin;
+        return { top: rect.top + (head - 3) * k, bottom: rect.top + (foot + 3) * k };
+      })
+    : (() => {
+        const rect = FLOW.sheet.getBoundingClientRect();
+        const page = S.pages[0] || { w: 595.28, h: 841.89 };
+        const k = rect.width / page.w;
+        return [{ top: rect.top, bottom: rect.top + (page.h - margin + 3) * k }];
+      })();
+  const bad = [];
+  const range = document.createRange();
+  for (const block of doc.children) {
+    const box = block.getBoundingClientRect();
+    if (seenOnly && (box.bottom < view.top || box.top > view.bottom)) continue;
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim() || node.parentElement.closest('[contenteditable=false]')) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || (seenOnly && (rect.bottom < view.top || rect.top > view.bottom))) continue;
+        if (!boxes.some((item) => rect.top >= item.top && rect.bottom <= item.bottom)) bad.push(`"${node.textContent.trim().slice(0, 28)}" at ${Math.round(rect.top)}`);
+      }
+    }
+  }
+  return bad;
+}"""
+
+
+def test_first_frame_is_already_paginated(app):
+    app.fresh()
+    body = "".join(f"<p>Extra paragraph {i} about mills, canals, coal and the towns that grew around them, written to make the essay much longer than the demo.</p>" for i in range(40))
+    app.caret_to_paragraph("The evidence supports")
+    app.js(f"FLOW.editor.commands.insertContent({json.dumps(body)}); 0")
+    app.wait("S.source.includes('Extra paragraph 39')", 20, "the long essay")
+    app.settled(90)
+    check(app.caret_to_paragraph("Extra paragraph 30"), "the long essay should have a paragraph deep inside it")
+    time.sleep(1)
+    app.js("saveNow(); 0")
+    time.sleep(1.5)
+    watch = f"""(() => {{
+  const check = {OFF_PAGE};
+  const seen = {{ frames: 0, shown: 0, bad: [], on: true }};
+  window.__firstFrames = seen;
+  const tick = () => {{
+    if (!seen.on) return;
+    seen.frames += 1;
+    let bad = null;
+    try {{ bad = check(true); }} catch (error) {{ bad = [String(error)]; }}
+    if (bad) seen.shown += 1;
+    if (bad && bad.length && seen.bad.length < 6) seen.bad.push({{ frame: seen.frames, paged: FLOW.sheet.classList.contains('paged'), lines: bad.slice(0, 3) }});
+    requestAnimationFrame(tick);
+  }};
+  requestAnimationFrame(tick);
+}})(); 0"""
+    try:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1700, "height": 1000, "deviceScaleFactor": 1.5, "mobile": False})
+        for rate in (4, 1):
+            app.js("goHome(); 0")
+            app.wait("document.documentElement.classList.contains('home')", 10, "home")
+            time.sleep(0.8)
+            app.browser.send("Emulation.setCPUThrottlingRate", {"rate": rate})
+            app.js(watch)
+            app.js("openPath(" + json.dumps(str(app.essay)) + "); 0")
+            app.settled(90)
+            time.sleep(1.5)
+            app.browser.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+            seen = app.js("(() => { __firstFrames.on = false; return __firstFrames; })()")
+            check(seen["shown"] > 10, f"CPU x{rate}: the essay should be on screen after opening, saw {seen}")
+            check(not seen["bad"], f"CPU x{rate}: every frame while the essay opens should keep each line inside a page: {seen['bad']}")
+        bad = app.js(
+            f"""(() => {{
+  const run = document.querySelector('#scroll').animate([{{ transform: 'translateY(16px) scale(0.9)' }}, {{ transform: 'none' }}], {{ duration: 1000 }});
+  run.pause();
+  FLOW.pageSign = null;
+  flowMarkers();
+  run.cancel();
+  const bad = ({OFF_PAGE})(false);
+  FLOW.pageSign = null;
+  flowMarkers();
+  return bad;
+}})()"""
+        )
+        check(not bad, f"pages laid out while the opening motion is still scaling the view must line up once it ends: {bad[:4]}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.browser.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
 
 
 def test_first_real_source_replaces_the_example(app):
@@ -9427,6 +9531,7 @@ APP_TESTS = [
     test_first_page_overflow_flows_to_next_page,
     test_click_below_last_line_stays_on_that_page,
     test_nothing_sits_between_pages,
+    test_first_frame_is_already_paginated,
     test_first_real_source_replaces_the_example,
     test_typing_while_opening_or_on_home_is_safe,
     test_sources_panel_survives_adding_a_source,

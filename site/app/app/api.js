@@ -2493,13 +2493,34 @@ export async function createApi(options = {}) {
     const hidden = keepHidden ? new Set() : await hiddenSet();
     const found = [];
     for (const item of await stored()) if ((await isFile(item)) && !hidden.has(item)) found.push(item);
-    if (await isDir(ROOT)) {
-      const own = (await essayFiles(ROOT)).filter((file) => ![BACKUPS, DATA].some((skip) => under(skip, file.path)));
-      own.sort((a, b) => b.mtime - a.mtime);
-      const before = new Set(found);
-      for (const file of own) if (!before.has(file.path) && !hidden.has(file.path)) found.push(file.path);
+    const own = (await isDir(ROOT)) ? (await essayFiles(ROOT)).filter((file) => ![BACKUPS, DATA].some((skip) => under(skip, file.path))) : [];
+    for (const at of await linkedOpen()) own.push(...(await essayFiles(at)).filter((file) => !/\/(backups?|\.trash|node_modules)\//i.test(file.path)));
+    own.sort((a, b) => b.mtime - a.mtime);
+    const before = new Set(found);
+    for (const file of own) {
+      if (before.has(file.path) || hidden.has(file.path)) continue;
+      before.add(file.path);
+      found.push(file.path);
     }
     return found;
+  }
+
+  async function linkedOpen() {
+    if (!space || !store.links) return [];
+    const open = [];
+    for (const [at, link] of store.links) {
+      let granted = link.ok;
+      if (!granted && typeof link.handle.queryPermission === 'function') {
+        try {
+          granted = (await link.handle.queryPermission({ mode: 'readwrite' })) === 'granted';
+        } catch (error) {
+          granted = false;
+        }
+        if (granted) link.ok = true;
+      }
+      if (granted) open.push(at);
+    }
+    return open;
   }
 
   async function essayTitle(path) {
