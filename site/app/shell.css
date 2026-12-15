@@ -105,6 +105,7 @@
 }
 
 #designBtn,
+#sourcesBtn,
 #checkBtn {
   gap: 7px;
 }
@@ -116,6 +117,7 @@
 
 @media (max-width: 1400px) {
   #designBtn,
+  #sourcesBtn,
   #checkBtn {
     padding-left: 14px !important;
     padding-right: 14px !important;
@@ -123,11 +125,13 @@
 }
 
 #bar.fit-check #checkBtn > span:not(.check-alert),
+#bar.fit-sources #sourcesBtn > span,
 #bar.fit-design #designBtn > span {
   display: none;
 }
 
 #bar.fit-check #checkBtn,
+#bar.fit-sources #sourcesBtn,
 #bar.fit-design #designBtn {
   padding-left: 11px !important;
   padding-right: 11px !important;
@@ -697,19 +701,49 @@ html.kbd .flow-doc:not([tabindex='-1']):focus-visible {
 }
 
 .fcite {
-  width: 300px;
-  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  min-width: 268px;
+  max-width: min(460px, calc(100vw - 16px));
+  padding: 8px;
+  border-radius: 14px;
+  outline: none;
 }
 
-.fcite-source {
+.fcite-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fcite .fcite-source.list-row {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font-size: 13px;
   font-weight: 600;
-  font-size: 13.5px;
-  line-height: 1.3;
+  line-height: 1.2;
+  transition: box-shadow var(--mid) var(--ease), background-color var(--mid) var(--ease);
+}
+
+.fcite .fcite-source.list-row:hover {
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .fcite-icon {
   display: inline-flex;
-  color: var(--deep);
+  flex: none;
+  color: var(--muted);
 }
 
 .fcite-name {
@@ -721,73 +755,201 @@ html.kbd .flow-doc:not([tabindex='-1']):focus-visible {
 }
 
 .fcite-change {
-  color: var(--deep);
-  font-size: 12px;
-}
-
-.fcite-label {
-  display: block;
-  margin: 12px 2px 6px;
+  display: inline-flex;
+  flex: none;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
 }
 
 .fcite .fpop-input {
-  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13px;
+  transition: box-shadow var(--mid) var(--ease), background-color var(--mid) var(--ease);
 }
 
-.fcite-forms {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+.fcite .fpop-input:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
-.fcite-form {
-  flex-direction: column;
-  align-items: flex-start;
+.fcite .fpop-input:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px rgb(var(--accent-rgb) / 0.55);
+}
+
+.fcite .fcite-page {
+  flex: none;
+  width: 72px;
+}
+
+.fcite-forms.segments {
+  display: flex;
+  flex-wrap: wrap;
   gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--panel);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.fcite-form b {
+.fcite-forms.segments .seg-thumb {
+  top: 0;
+  left: 0;
+  height: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px rgb(var(--shadow) / 0.08), 0 3px 8px -5px rgb(var(--shadow) / 0.45);
+}
+
+.fcite-forms.segments.ready .seg-thumb {
+  transition: left var(--slow) var(--ease-spring), top var(--slow) var(--ease-spring), width var(--slow) var(--ease-spring), height var(--slow) var(--ease-spring);
+}
+
+.fcite-forms.segments button.fcite-form {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
   font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color var(--mid) var(--ease);
+}
+
+html.phone .fcite-forms.segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+html.phone .fcite-forms.segments button.fcite-form {
+  height: 38px;
+  padding: 0 8px;
 }
 
 .fcite-form span {
-  color: var(--muted);
-  font-size: 12px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.fcite-form.on {
-  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.5);
+.fcite-forms.segments button.fcite-form.on {
+  color: var(--text);
 }
 
-.fcite-item {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px;
+.fcite-look {
+  display: -webkit-box;
+  width: 0;
+  min-width: calc(100% - 8px);
+  margin: 0 4px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.fcite-look[hidden] {
+  display: none;
+}
+
+.fcite-look .curl {
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--accent-rgb) / 0.45);
+  text-underline-offset: 2px;
+}
+
+.fcite .fcite-prefix {
+  flex: none;
+}
+
+.fcite-foot {
+  display: flex;
   align-items: center;
-  margin-bottom: 8px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 2px 0 4px;
+  border-top: 1px solid var(--line);
 }
 
-.fcite-item .fcite-source,
-.fcite-item .fcite-page {
-  grid-column: 1;
+.fcite-switch.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fcite-switch.field input[type='checkbox'] {
+  width: 34px;
+  height: 20px;
+}
+
+.fcite-switch.field input[type='checkbox']::before {
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+}
+
+.fcite-switch.field input[type='checkbox']:checked::before {
+  left: 16px;
+}
+
+.fcite-switch.field input[type='checkbox']:active::before {
+  width: 19px;
+}
+
+.fcite-switch.field input[type='checkbox']:checked:active::before {
+  left: 13px;
 }
 
 .fcite-drop {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+  flex: none;
 }
 
 .fcite-more.pill {
   --b-ink: var(--accent-ink, var(--deep));
-  margin-left: -6px;
+  align-self: flex-start;
+  margin-left: -4px;
 }
 
 .fcite-remove {
-  margin-top: 12px;
+  flex: none;
+}
+
+.flow-doc.ProseMirror .fchip.cite.cform[contenteditable='false'] {
+  white-space: normal;
+}
+
+.flow-root.cite-notes .flow-doc.ProseMirror .fchip.cite.cform,
+#flow.cite-notes .flow-doc.ProseMirror .fchip.cite.cform {
+  margin-left: 0;
+  font-size: inherit;
+  counter-increment: none;
+}
+
+#flow.cite-notes .flow-doc.ProseMirror .fchip.cite.cform::after {
+  content: none;
+}
+
+.flow-doc .fchip.cite .curl {
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--accent-rgb) / 0.45);
+  text-underline-offset: 2px;
 }
 
 #checkBtn {

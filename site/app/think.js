@@ -128,7 +128,7 @@ function thinkPaintModes() {
 }
 
 function thinkFitBar(bar, box, modes, late = 0) {
-  const steps = ['fit-check', 'fit-design', 'fit-export', 'fit-caret', 'fit-arrow', 'fit-files'];
+  const steps = ['fit-sources', 'fit-check', 'fit-design', 'fit-export', 'fit-caret', 'fit-arrow', 'fit-files'];
   const spare = ['fit-help', 'fit-search'];
   bar.classList.remove(...steps, ...spare, 'fit-outline');
   bar.style.removeProperty('zoom');
@@ -309,7 +309,7 @@ function thinkBuildModes() {
 
 function thinkBuild() {
   const well = h('div', { class: 'tk-modes spill vert', role: 'toolbar', 'aria-label': 'Tools', 'aria-orientation': 'vertical' }, h('span', { class: 'mode-thumb', 'aria-hidden': 'true' }));
-  const rail = h('div', { class: 'tk-rail spill-rail on-mat' }, well);
+  const rail = h('div', { class: 'tk-rail spill-rail' }, well);
   new ResizeObserver(() => thinkPaintRail()).observe(well);
   THINK_TOOLS.forEach((group, index) => {
     if (index) well.append(h('hr'));
@@ -329,13 +329,13 @@ function thinkBuild() {
   label.addEventListener('click', () => thinkFit(true));
   const go = h('button', { type: 'button', class: 'tk-go pill solid tall', html: `${icon('tkWrite', 16)}<span>Write from this</span>` });
   go.addEventListener('click', thinkWriteFrom);
-  const dock = h('div', { class: 'tk-dock on-mat' }, h('div', { class: 'tk-zoom' }, out, label, into), go);
+  const dock = h('div', { class: 'tk-dock' }, h('div', { class: 'tk-zoom' }, out, label, into), go);
   const wires = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   wires.setAttribute('class', 'tk-wires');
   const cards = h('div', { class: 'tk-cards' });
   const world = h('div', { class: 'tk-world' }, wires, cards);
   const canvas = h('div', { class: 'tk-canvas', tabindex: '-1' }, world, rail, dock);
-  const add = h('button', { type: 'button', class: 'tk-add pill soft small', html: `${icon('tkPlus', 14)}<span>Add</span>` });
+  const add = h('button', { type: 'button', class: 'tk-add round', title: 'Add', 'aria-label': 'Add', html: icon('tkPlus', 17) });
   add.addEventListener('click', async () => {
     const files = await chooseFiles({ multiple: true, title: 'Add to Inbox', purpose: 'think', action: 'Add', bytes: true });
     if (files && files.length) thinkTake({ files, getData: () => '' });
@@ -554,7 +554,7 @@ function thinkCard(node) {
   if (line && !['thesis', 'claim', 'image'].includes(node.kind)) card.append(h('div', { class: 'tk-sub', text: line }));
   if (node.kind === 'claim') {
     const count = thinkDescendants(node.id).filter((item) => THINK_EVIDENCE.has(item.kind)).length;
-    card.append(h('div', { class: `tk-meta${count ? '' : ' none'}`, text: count ? `${count} source${count === 1 ? '' : 's'}` : 'No sources' }));
+    if (count) card.append(h('div', { class: 'tk-meta', text: `${count} source${count === 1 ? '' : 's'}` }));
   }
   if (typeof evidenceCard === 'function') evidenceCard(node, card);
   if (node.kind !== 'thesis') card.append(h('span', { class: 'tk-handle', title: 'Link' }));
@@ -838,7 +838,7 @@ function thinkTidy() {
   const { claim, gap, rise, first, stack } = THINK_GRID;
   const tall = (node) => {
     const el = thinkCardEl(node.id);
-    return el ? el.offsetHeight : node.kind === 'claim' ? 123 : 89;
+    return el ? el.offsetHeight : node.kind === 'claim' ? 100 : 89;
   };
   const wide = (node) => THINK_KINDS[node.kind].width;
   const claims = thinkClaims();

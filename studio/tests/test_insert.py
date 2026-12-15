@@ -487,6 +487,8 @@ def test_a_block_opens_bigger(app):
     check(shown[0] == name, f"the bigger view should show {name}, got {shown[0]}")
     small = app.js(f"(() => {{ const r = {card}.querySelector('.iv-sheet').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }})()")
     check(shown[1] > small[0] * 1.5 or shown[2] > small[1] * 1.5, f"the bigger view should be clearly bigger than the card: {shown[1:]} against {small}")
+    dense = app.js("new Promise((done) => { const i = document.querySelector('.help-view img'); const probe = new Image(); probe.onload = () => done([probe.naturalWidth, i.getBoundingClientRect().width]); probe.src = i.currentSrc; })")
+    check(dense[0] >= dense[1] * 2 - 2, f"the bigger picture should carry two image pixels per screen pixel to stay sharp on a 2x screen: {dense}")
     check(app.js(menu_open), "the Insert menu should stay open behind the bigger view")
     key("Escape", 27)
     app.wait(f"!({open_view})", 5, "Escape to close the bigger view")

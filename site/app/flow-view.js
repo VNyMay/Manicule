@@ -1,6 +1,84 @@
+function flowViewLine(scroll) {
+  const box = scroll.getBoundingClientRect();
+  return box.top + Math.min(140, scroll.clientHeight / 4);
+}
+
+function flowPageHeight(page) {
+  return (flowSheetPage(page) ? flowSheetPage(page).h * flowPageK(page) : 842) * FLOW_L;
+}
+
+function flowViewSpot(scroll) {
+  if (!S.pages.length) return null;
+  const line = flowViewLine(scroll);
+  if (FLOW.on && FLOW.sheet && FLOW.zoomer) {
+    const zoom = FLOW.zoomer.getBoundingClientRect().width / Math.max(1, FLOW.zoomer.offsetWidth);
+    const y = (line - FLOW.sheet.getBoundingClientRect().top) / zoom;
+    const first = FLOW.frontCount || 0;
+    if (y < 0) {
+      const fronts = FLOW.front && !FLOW.front.hidden ? [...FLOW.front.querySelectorAll(':scope > .flow-page-sheet')].slice(0, first) : [];
+      const at = fronts.findIndex((sheet) => sheet.getBoundingClientRect().bottom > line);
+      if (at < 0) return { page: first, frac: 0 };
+      const box = fronts[at].getBoundingClientRect();
+      return { page: at, frac: Math.max(0, Math.min(1, (line - box.top) / Math.max(1, box.height))) };
+    }
+    let page = first;
+    while (page < S.pages.length - 1 && flowPageTop(page + 1) <= y) page += 1;
+    return { page, frac: Math.max(0, Math.min(1, (y - flowPageTop(page)) / flowPageHeight(page))) };
+  }
+  const sheets = [...$('#pages').children];
+  const at = sheets.findIndex((sheet) => sheet.getBoundingClientRect().bottom > line);
+  if (at < 0) return null;
+  const box = sheets[at].getBoundingClientRect();
+  return { page: at, frac: Math.max(0, Math.min(1, (line - box.top) / Math.max(1, box.height))) };
+}
+
+function flowViewGo(scroll, spot) {
+  if (!spot) return false;
+  const line = flowViewLine(scroll);
+  let target = null;
+  if (FLOW.on && FLOW.sheet && FLOW.zoomer && spot.page < (FLOW.frontCount || 0)) {
+    const sheet = FLOW.front && !FLOW.front.hidden ? FLOW.front.querySelectorAll(':scope > .flow-page-sheet')[spot.page] : null;
+    if (!sheet) return false;
+    const box = sheet.getBoundingClientRect();
+    target = box.top + spot.frac * box.height;
+  } else if (FLOW.on && FLOW.sheet && FLOW.zoomer) {
+    if (spot.page >= S.pages.length) return false;
+    const zoom = FLOW.zoomer.getBoundingClientRect().width / Math.max(1, FLOW.zoomer.offsetWidth);
+    target = FLOW.sheet.getBoundingClientRect().top + (flowPageTop(spot.page) + spot.frac * flowPageHeight(spot.page)) * zoom;
+  } else {
+    const sheet = $('#pages').children[spot.page];
+    if (!sheet) return false;
+    const box = sheet.getBoundingClientRect();
+    target = box.top + spot.frac * box.height;
+  }
+  scroll.scrollTop += target - line;
+  return true;
+}
+
+function flowViewHold(scroll, spot, on) {
+  const end = performance.now() + 320;
+  let touched = false;
+  const kinds = ['wheel', 'keydown', 'pointerdown', 'touchstart'];
+  const stop = () => {
+    touched = true;
+  };
+  kinds.forEach((kind) => window.addEventListener(kind, stop, { capture: true, passive: true }));
+  const tick = () => {
+    if (touched || FLOW.on !== on || performance.now() > end) {
+      kinds.forEach((kind) => window.removeEventListener(kind, stop, { capture: true }));
+      return;
+    }
+    const now = flowViewSpot(scroll);
+    if (!now || now.page !== spot.page || Math.abs(now.frac - spot.frac) > 0.004) flowViewGo(scroll, spot);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function flowShow(on) {
   const scroll = $('#scroll');
   const turn = FLOW.root && FLOW.on !== on && S.name ? scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight) : null;
+  const spot = turn !== null ? flowViewSpot(scroll) : null;
   if (FLOW.on !== on && typeof TOUR !== 'undefined' && TOUR.root) endTour();
   flowMount();
   FLOW.on = on;
@@ -28,7 +106,9 @@ function flowShow(on) {
     layout();
   }
   renderOutline();
-  if (turn !== null) scroll.scrollTop = turn * Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+  if (on && FLOW.zoomer) flowZoomBox();
+  if (turn !== null && !flowViewGo(scroll, spot)) scroll.scrollTop = turn * Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+  else if (spot) flowViewHold(scroll, spot, on);
   if (on && turn !== null) FLOW.editor.commands.focus(null, { scrollIntoView: false });
 }
 
@@ -45,6 +125,16 @@ function flowWhereAll() {
   } catch (error) {
     return {};
   }
+}
+
+function flowPhrase(text) {
+  const words = String(text || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const near = words.slice(-8);
+  let start = near.length - 1;
+  while (start > 0 && !/[,;:.!?)–—]$/.test(near[start - 1])) start -= 1;
+  const kept = near.length - start >= 3 ? near.slice(start) : words.slice(-6);
+  while (kept.length > 3 && kept.join(' ').length > 48) kept.shift();
+  return { line: kept.join(' '), cut: kept.length < words.length };
 }
 
 function flowPeekAt(pos) {
@@ -80,15 +170,9 @@ function flowPeekAt(pos) {
       }
     }
     const tail = paras.length ? paras[paras.length - 1] : '';
-    const marks = [...tail.matchAll(/[.!?]["')\]]?\s+/g)];
-    let from = marks.length ? marks[marks.length - 1].index + marks[marks.length - 1][0].length : 0;
-    if (tail.length - from < 24 && marks.length > 1) from = marks[marks.length - 2].index + marks[marks.length - 2][0].length;
-    let line = tail.slice(from).trim();
-    let cut = from > 0;
-    if (line.length > 110) {
-      line = line.slice(line.length - 110).replace(/^\S*\s/, '');
-      cut = true;
-    }
+    const phrase = flowPhrase(tail);
+    let line = phrase.line;
+    const cut = phrase.cut;
     if (paras.length) paras[0] = paras[0].length > 360 ? `…${paras[0].slice(paras[0].length - 360).replace(/^\S*\s/, '')}` : paras[0];
     if (paras.length && paras[paras.length - 1].length && !paras[paras.length - 1].endsWith(line)) line = '';
     return { head: head.slice(0, 90), paras, line, cut, extra };
@@ -266,7 +350,7 @@ function zoomRound(scale) {
 }
 
 function flowFitScale() {
-  const page = S.pages.length ? S.pages[0] : { w: 595 };
+  const page = S.pages.length ? S.pages[0] : { w: /letter/i.test(String((S.settings || {}).paper || '')) ? 612 : 595 };
   const scroll = $('#scroll');
   return Math.max(0.45, Math.min(1.6, zoomRound((scroll.clientWidth - 90 - flowSideWidth()) / page.w)));
 }
@@ -315,6 +399,7 @@ function flowHook() {
     flowNotesLoad();
     FLOW.noteOn = null;
     flowShow(flowWanted());
+    if (FLOW.on) layout();
     flowNotesRefresh();
     flowQuiet(true);
     setTimeout(() => {
@@ -628,6 +713,12 @@ function flowHook() {
       event.preventDefault();
       event.stopPropagation();
       flowShow(!FLOW.on);
+    } else if (mod && !event.shiftKey && !event.altKey && ['s', 'p'].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      if (!open || event.repeat) return;
+      event.stopPropagation();
+      if (event.key.toLowerCase() === 's') saveNow();
+      else exportPdf();
     } else if (mod && event.shiftKey && event.key.toLowerCase() === 'f' && open) {
       event.preventDefault();
       event.stopPropagation();

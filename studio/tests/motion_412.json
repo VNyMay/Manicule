@@ -1,0 +1,390 @@
+{
+  "toolbar Style button": {
+    "412": {
+      "moves": {
+        "background-color": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "color": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "border-color": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "transform": "140ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "box-shadow": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "max-width": "280ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "margin": "280ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "padding": "280ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "border-width": "280ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "opacity": "200ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "scale": "280ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "block bar": {
+    "412": {
+      "moves": {
+        "opacity": "140ms ease",
+        "translate": "160ms ease"
+      },
+      "plays": ""
+    }
+  },
+  "block outline": {
+    "412": {
+      "moves": {
+        "box-shadow": "160ms ease",
+        "background-color": "160ms ease"
+      },
+      "plays": ""
+    }
+  },
+  "caption": {
+    "412": {
+      "moves": {
+        "background-color": "120ms ease",
+        "border-color": "120ms ease",
+        "opacity": "200ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "block resize handle": {
+    "412": {
+      "moves": {
+        "opacity": "140ms ease"
+      },
+      "plays": ""
+    },
+    "extra": [
+      "box-shadow",
+      "scale"
+    ],
+    "why": "the calm handle grows and gains a ring on hover"
+  },
+  "paragraph handle": {
+    "412": {
+      "moves": {
+        "opacity": "140ms ease",
+        "top": "90ms ease"
+      },
+      "plays": ""
+    }
+  },
+  "page tag": {
+    "412": {
+      "moves": {
+        "opacity": "140ms ease"
+      },
+      "plays": ""
+    },
+    "extra": [
+      "translate"
+    ],
+    "why": "the calm page tag lifts into place on hover"
+  },
+  "mode switch thumb": {
+    "412": {
+      "moves": {
+        "transform": "320ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "width": "320ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "menu": {
+    "412": {
+      "moves": {},
+      "plays": "menu-grow 300ms cubic-bezier(0.16, 1, 0.3, 1) +0ms backwards"
+    }
+  },
+  "menu row": {
+    "412": {
+      "moves": {
+        "background-color": "120ms ease",
+        "color": "120ms ease",
+        "border-color": "120ms ease",
+        "box-shadow": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "opacity": "120ms ease",
+        "transform": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "scale": "120ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "translate": "200ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": "menu-row 300ms cubic-bezier(0.34, 1.36, 0.64, 1) +50ms backwards"
+    }
+  },
+  "menu glide highlight": {
+    "412": {
+      "moves": {
+        "transform": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "height": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "width": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "opacity": "140ms ease",
+        "background-color": "120ms ease"
+      },
+      "plays": ""
+    }
+  },
+  "insert gallery sheet": {
+    "412": {
+      "moves": {
+        "translate": "240ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "scale": "120ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "box-shadow": "200ms ease"
+      },
+      "plays": ""
+    }
+  },
+  "settings tab": {
+    "412": {
+      "moves": {
+        "background-color": "140ms ease",
+        "color": "140ms ease",
+        "scale": "160ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    },
+    "extra": [
+      "box-shadow"
+    ],
+    "why": "the calm selected tab has an inset ring"
+  },
+  "settings tab icon": {
+    "412": {
+      "moves": {
+        "color": "140ms ease"
+      },
+      "plays": ""
+    },
+    "extra": [
+      "transform"
+    ],
+    "why": "the calm selected tab icon tilts"
+  },
+  "segment button": {
+    "412": {
+      "moves": {
+        "background-color": "120ms ease",
+        "color": "120ms ease",
+        "border-color": "120ms ease",
+        "box-shadow": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "opacity": "120ms ease",
+        "transform": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "scale": "120ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "translate": "200ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "segment thumb": {
+    "412": {
+      "moves": {
+        "left": "280ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "width": "280ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "theme card": {
+    "412": {
+      "moves": {
+        "background-color": "120ms ease",
+        "color": "120ms ease",
+        "border-color": "120ms ease",
+        "box-shadow": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "opacity": "120ms ease",
+        "transform": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "scale": "120ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "translate": "200ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "toggle": {
+    "412": {
+      "moves": {
+        "background-color": "200ms ease"
+      },
+      "plays": ""
+    }
+  },
+  "toggle knob": {
+    "412": {
+      "moves": {
+        "left": "280ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "width": "120ms ease",
+        "box-shadow": "200ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "think rail thumb": {
+    "412": {
+      "moves": {
+        "transform": "320ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "width": "320ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "height": "320ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "think rail tool": {
+    "412": {
+      "moves": {
+        "color": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "scale": "140ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "think rail icon": {
+    "412": {
+      "moves": {
+        "transform": "320ms cubic-bezier(0.34, 1.36, 0.64, 1)"
+      },
+      "plays": ""
+    },
+    "extra": [
+      "stroke"
+    ],
+    "why": "the calm rail icon changes stroke on hover"
+  },
+  "think inbox": {
+    "412": {
+      "moves": {
+        "box-shadow": "200ms ease",
+        "background-color": "200ms ease"
+      },
+      "plays": "tk-inbox-back 320ms cubic-bezier(0.16, 1, 0.3, 1) +0ms backwards"
+    }
+  },
+  "think inbox item": {
+    "412": {
+      "moves": {
+        "background-color": "160ms ease",
+        "opacity": "200ms ease"
+      },
+      "plays": "tk-item-in 380ms cubic-bezier(0.16, 1, 0.3, 1) +60ms backwards"
+    }
+  },
+  "shape format pill": {
+    "412": {
+      "moves": {
+        "transform": "340ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "width": "340ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "height": "340ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "opacity": "160ms ease"
+      },
+      "plays": ""
+    },
+    "expect": {
+      "moves": {
+        "transform": "320ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        "width": "320ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "height": "320ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "opacity": "160ms ease"
+      },
+      "plays": ""
+    },
+    "why": "owner: the PDF / Word / Slides pill moves like the top-bar mode switch"
+  },
+  "shape format row": {
+    "412": {
+      "moves": {
+        "background-color": "140ms ease",
+        "color": "140ms ease",
+        "scale": "160ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "shape strip mark": {
+    "412": {
+      "moves": {
+        "transform": "360ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "width": "300ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "height": "300ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": "sh-mark-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) +0ms backwards"
+    },
+    "expect": {
+      "moves": {
+        "transform": "360ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "width": "300ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "height": "300ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": "sh-mark-in 420ms cubic-bezier(0.2, 0.9, 0.3, 1.2) +90ms backwards"
+    },
+    "why": "bug fix: the incoming view waits for the outgoing 100 ms fade (no double exposure)"
+  },
+  "shape swatch": {
+    "412": {
+      "moves": {
+        "box-shadow": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "translate": "300ms cubic-bezier(0.3, 0.7, 0.2, 1.35)",
+        "scale": "140ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "proof sheet": {
+    "412": {
+      "moves": {},
+      "plays": "pf-sheet-in 460ms cubic-bezier(0.16, 1, 0.3, 1) +0ms backwards"
+    },
+    "expect": {
+      "moves": {},
+      "plays": "pf-sheet-in 460ms cubic-bezier(0.16, 1, 0.3, 1) +90ms backwards"
+    },
+    "why": "bug fix: the incoming view waits for the outgoing 100 ms fade (no double exposure)"
+  },
+  "proof share icon": {
+    "412": {
+      "moves": {
+        "transform": "320ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "translate": "320ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "rotate": "320ms cubic-bezier(0.34, 1.36, 0.64, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "block panel": {
+    "412": {
+      "moves": {},
+      "plays": "panel-in 320ms cubic-bezier(0.16, 1, 0.3, 1) +0ms none"
+    }
+  },
+  "source card": {
+    "412": {
+      "moves": {
+        "background-color": "160ms ease",
+        "translate": "220ms cubic-bezier(0.34, 1.36, 0.64, 1)",
+        "scale": "160ms cubic-bezier(0.16, 1, 0.3, 1)"
+      },
+      "plays": ""
+    }
+  },
+  "home greeting": {
+    "412": {
+      "moves": {},
+      "plays": "home-rise 460ms cubic-bezier(0.16, 1, 0.3, 1) +0ms backwards"
+    }
+  },
+  "home hero text": {
+    "412": {
+      "moves": {},
+      "plays": "home-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) +80ms backwards"
+    }
+  },
+  "home start tile": {
+    "412": {
+      "moves": {
+        "background-color": "120ms ease",
+        "color": "120ms ease",
+        "border-color": "120ms ease",
+        "box-shadow": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "opacity": "120ms ease",
+        "transform": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "scale": "120ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "translate": "200ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": "home-rise 440ms cubic-bezier(0.16, 1, 0.3, 1) +300ms backwards"
+    }
+  }
+}

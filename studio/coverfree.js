@@ -189,7 +189,7 @@ function cvFieldValue(key) {
 }
 
 function cvShow(box) {
-  return box.text.replace(/\{(\w+)\}/g, (all, key) => {
+  return box.text.replace(/(?<!\])\{(\w+)\}/g, (all, key) => {
     const field = CV_FIELDS.find((item) => item[0] === key);
     if (!field) return all;
     return cvFieldValue(key) || field[1];

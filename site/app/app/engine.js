@@ -1,7 +1,7 @@
 import { EngineClient } from '../worker/engine-client.js';
 import { pageRunners } from '../runners/runners.js';
 import { internals } from './api.js';
-import { layoutPages, thumbPng, keptFrame } from './pages.js';
+import { layoutPages, keptFrame } from './pages.js';
 
 const HERE = new URL('./', import.meta.url);
 const PAGINATOR = new URL('paginator.js', HERE).href;
@@ -29,6 +29,9 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
   const timings = { boot: null, renders: [] };
   const began = performance.now();
 
+  let ready = false;
+  const WAIT = 6000;
+
   function start() {
     if (client) return client.ready;
     const runners = pageRunners((input) => client.dom(input));
@@ -40,7 +43,24 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
       timings.boot = { ms: Math.round(performance.now() - began), marks: ready.marks, snapshot: ready.snapshot };
       return ready;
     });
+    client.ready.then(() => {
+      ready = true;
+    }, () => {
+      client.terminate();
+      client = null;
+    });
     return client.ready;
+  }
+
+  function restart() {
+    if (client && !ready) return client.ready;
+    return start();
+  }
+
+  async function startSoon(ms = WAIT) {
+    if (ready) return true;
+    const waiting = start().then(() => true, () => false);
+    return Promise.race([waiting, new Promise((resolve) => setTimeout(() => resolve(false), ms))]);
   }
 
   async function walk(store, dir, out = []) {
@@ -58,7 +78,8 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     const folder = parent(essay);
     const rest = (file) => file.path.slice(folder.length + 1).split('/');
     const other = (file) => file.path !== essay && rest(file).length === 1 && /\.txt$/i.test(file.path);
-    const shared = (file) => folder !== ROOT || rest(file).length === 1 || SHARED.has(rest(file)[0]);
+    const own = `${essay.slice(folder.length + 1).replace(/\.[^.]*$/, '')}.linked`;
+    const shared = (file) => folder !== ROOT || rest(file).length === 1 || SHARED.has(rest(file)[0]) || rest(file)[0] === own;
     const files = (await walk(store, folder)).filter((file) => file.size <= LIMIT && !other(file) && shared(file));
     const send = [];
     for (const file of files) {
@@ -87,7 +108,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     const essay = ctx.path;
     if (!essay) return { fatal: 'No document is open', internal: true };
     const t0 = performance.now();
-    await start();
+    if (!(await startSoon())) return { fatal: 'The page engine is still starting', internal: true };
     const t1 = performance.now();
     await sync(ctx.store, essay, body.source);
     const made = await client.preview(essay, body.source, true);
@@ -140,11 +161,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
   }
 
   async function thumbOf(page) {
-    try {
-      return await thumbPng(page, Math.round(page.w * 0.62));
-    } catch (error) {
-      return new Uint8Array(await (await fetch(page.url)).arrayBuffer());
-    }
+    return new Uint8Array(await (await fetch(page.url)).arrayBuffer());
   }
 
   function thumbLater(essay, page) {
@@ -200,16 +217,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
       const page = last.path === ctx.path ? last.pages[Number(body.page) || 0] : null;
       if (!page) return { url: '' };
       if (!api || typeof api.setPeek !== 'function') return { url: '' };
-      let shot = null;
-      try {
-        shot = await thumbPng(page, Math.min(1000, Math.round(page.w * 1.3)));
-      } catch (error) {
-        try {
-          shot = new Uint8Array(await (await fetch(page.url)).arrayBuffer());
-        } catch (inner) {
-          shot = null;
-        }
-      }
+      const shot = await thumbOf(page).catch(() => null);
       try {
         return { url: shot && shot.length ? await api.setPeek(ctx.path, shot) : '' };
       } catch (error) {
@@ -221,8 +229,13 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
       return JSON.parse(await client.python('import ipad\nipad.font_lists()'));
     }
     if (name === '/api/check') return check(body, ctx);
-    if (name === '/api/words') {
+    if (name === '/api/links') {
       await start();
+      await sync(ctx.store, body.path, body.source);
+      return JSON.parse(await client.python(`import ipad, json\nipad.links(${JSON.stringify(body.path)}, json.loads(${JSON.stringify(JSON.stringify(String(body.source)))}))`));
+    }
+    if (name === '/api/words') {
+      if (!(await startSoon(1500))) return undefined;
       return JSON.parse(await client.python(`import ipad, json\nipad.words(${JSON.stringify(body.path || ctx.path || `${ROOT}/Essay.txt`)}, json.loads(${JSON.stringify(JSON.stringify(String(body.source)))}))`));
     }
     if (name === '/api/ai_check') {
@@ -234,6 +247,8 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
 
   return {
     start,
+    restart,
+    isReady: () => ready,
     sync,
     register: (name, handler) => routes.set(name, handler),
     route,

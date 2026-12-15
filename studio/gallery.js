@@ -282,8 +282,9 @@ async function createFrom(item, source = null) {
   });
   let made = false;
   try {
-    const state = await api('/api/new', item.id ? { template: item.id } : {});
+    let state = await api('/api/new', item.id ? { template: item.id } : {});
     if (state.error) throw new Error(state.error.replace(/^\w+: /, ''));
+    if (!item.id && typeof classicNew === 'function') state = await classicNew(state);
     conceal(node);
     made = true;
     load(state);

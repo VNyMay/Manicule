@@ -114,6 +114,14 @@ def check(checks_file, essay, source, pages, extra, ib):
     return json.dumps(checks.essay_report(Path(checks_file), Path(essay), source, pages, extra, ib))
 
 
+def links(essay, source):
+    import os
+    from lib.parse import compile_text
+
+    seen = compile_text(Path(essay), source, True)[0].bases.seen
+    return json.dumps([[key, os.path.normpath(str(found)) if found else None] for key, found in seen])
+
+
 def words(essay, source):
     import build
     from lib.parse import compile_text

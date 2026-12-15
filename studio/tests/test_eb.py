@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import os
 import re
@@ -8,6 +9,8 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 HERE = Path(__file__).resolve().parent
 STUDIO = HERE.parent
@@ -15,6 +18,29 @@ FIXTURE = STUDIO / "tests" / "demo" / "Demo Essay"
 ESSAY_NAME = "Industrial Revolution Essay.txt"
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
 CODE = re.compile(r"^RC-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$")
+FILE_URI = re.compile(r"file:///[^\"'&<>\s)]+")
+LINKED_TEXT = """title: Linked report
+---
+
+# Method
+
+The listing lives in a code folder.
+
+:::code
+src: code/main.py
+:::
+
+:::table
+src: ../scores.csv
+caption: Scores
+:::
+
+![Photo]({photo})
+
+![Logo](assets/logo.png)
+
+:::include ../shared/part.txt
+"""
 
 sys.path.insert(0, str(STUDIO))
 
@@ -551,7 +577,7 @@ def test_settings_follow_moved_essays(folder, clock):
     data.mkdir()
     essays.mkdir()
     old, new = str(folder / "Essay Builder"), str(folder / "Manicule")
-    draft, other = f"{old}\Draft\Draft.txt" if sys.platform == "win32" else f"{old}/Draft/Draft.txt", str(folder / "Elsewhere" / "Other.txt")
+    draft, other = rf"{old}\Draft\Draft.txt" if sys.platform == "win32" else f"{old}/Draft/Draft.txt", str(folder / "Elsewhere" / "Other.txt")
     moved = draft.replace(old, new, 1)
     prefs = {"studio.where": json.dumps({draft: {"pos": 4}, other: {"pos": 2}}), "studio.mode": json.dumps({draft: "think"}), "studio.theme": "periwinkle", "studio.title": "[Works Cited]{font=Cambria}"}
     (data / "prefs.json").write_text(json.dumps(prefs), encoding="utf-8")
@@ -576,6 +602,296 @@ def test_settings_follow_moved_essays(folder, clock):
     return failures
 
 
+def fingerprint(html):
+    def swap(match):
+        path = Path(url2pathname(urlparse(match.group(0)).path))
+        return f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}" if path.is_file() else f"gone:{path.name}"
+
+    return FILE_URI.sub(swap, html)
+
+
+def rendered(essay):
+    ebfile.engine()
+    from lib.parse import compile_text
+
+    compiler, head, body, title, report = compile_text(essay, essay.read_text(encoding="utf-8-sig"), True)
+    return fingerprint(body), report.errors, report.warnings
+
+
+def linked_project(folder):
+    project = folder / "author" / "Project"
+    report = project / "Report"
+    for place in (report / "code", report / "assets", project / "shared", folder / "author" / "Pictures"):
+        place.mkdir(parents=True)
+    (report / "code" / "main.py").write_text("def main():\n    return 'linked listing'\n", encoding="utf-8")
+    (report / "code" / "other.py").write_text("print('not referenced')\n", encoding="utf-8")
+    (report / "assets" / "logo.png").write_bytes(PIXEL)
+    (report / "assets" / "unused.png").write_bytes(PIXEL)
+    (report / "Notes.txt").write_text("title: Notes\n---\n", encoding="utf-8")
+    (project / "scores.csv").write_text("Name,Score\nAda,3\nGrace,5\n", encoding="utf-8")
+    (project / "shared" / "part.txt").write_text("Included from a shared folder.\n", encoding="utf-8")
+    photo = folder / "author" / "Pictures" / "photo.png"
+    photo.write_bytes(PIXEL)
+    essay = report / "Report.txt"
+    essay.write_text(LINKED_TEXT.format(photo=photo.as_posix()), encoding="utf-8")
+    return essay, photo.as_posix()
+
+
+DEVICE = """
+import json, sys, threading, urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import ebfile, record, serve
+from lib.parse import compile_text
+bundle = Path(sys.argv[1])
+serve.STATE.open(bundle)
+essay = serve.STATE.path
+compiler, head, body, title, report = compile_text(essay, essay.read_text(encoding="utf-8-sig"), True)
+server = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+listing = urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/file/code/main.py", timeout=20).read().decode("utf-8")
+server.shutdown()
+print(json.dumps({"essay": str(essay), "home": str(Path.home()), "verify": ebfile.verify(bundle), "record": record.verify(record.path_for(essay)), "body": body, "errors": report.errors, "warnings": report.warnings, "listing": listing}))
+"""
+
+
+def another_device(folder, bundle):
+    device = folder / "device"
+    for name in ("home", "data", "essays"):
+        (device / name).mkdir(parents=True)
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("MANICULE_", "ESSAY_BUILDER_"))}
+    env.update({"HOME": str(device / "home"), "USERPROFILE": str(device / "home"), "MANICULE_DATA": str(device / "data"), "MANICULE_ESSAYS": str(device / "essays")})
+    run = subprocess.run([sys.executable, "-c", DEVICE, str(bundle)], cwd=STUDIO, env=env, capture_output=True, text=True, encoding="utf-8")
+    if run.returncode:
+        raise RuntimeError(run.stderr[-800:])
+    return device, json.loads(run.stdout.strip().splitlines()[-1])
+
+
+def test_linked_files_travel(folder, clock):
+    failures = []
+    essay, photo = linked_project(folder)
+    writing(essay, clock)
+    original = essay.read_bytes()
+    body, errors, warnings = rendered(essay)
+    if errors:
+        return [f"the author's document should render cleanly first: {errors}"]
+    out = folder / "Report.manicule"
+    seal = ebfile.pack(essay, out)
+    with zipfile.ZipFile(out) as bundle:
+        names = set(bundle.namelist())
+        manifest = json.loads(bundle.read("manifest.json"))
+        sealed = bundle.read("essay.txt")
+    links = manifest.get("links") or {}
+    wanted = {"code/main.py": "main.py", "../scores.csv": "scores.csv", photo: "photo.png", "../shared/part.txt": "part.txt"}
+    if set(links) != set(wanted):
+        failures.append(f"every outside reference should be in the map, nothing else: {links}")
+    for key, name in wanted.items():
+        value = links.get(key, "")
+        if not re.fullmatch(rf"linked/\d+/{re.escape(name)}", value) or value not in names:
+            failures.append(f"{key} should be packed under linked/: {value!r}")
+    if "assets/logo.png" not in names or any(name in names for name in ("assets/unused.png", "linked/code/other.py")) or any(name.endswith("other.py") for name in names):
+        failures.append(f"only referenced files should be packed: {sorted(names)}")
+    if sealed != original or b"linked/" in sealed:
+        failures.append("the sealed text must stay byte for byte what was written")
+    if str(folder) in json.dumps({key: value for key, value in manifest.items() if key != "links"}) or any(str(folder) in value for value in links.values()):
+        failures.append(f"author paths may only appear as map keys: {manifest}")
+    if not ebfile.verify(out)["ok"]:
+        failures.append(f"the sealed file should verify: {ebfile.verify(out)}")
+    shutil.rmtree(folder / "author")
+    try:
+        device, found = another_device(folder, out)
+    except RuntimeError as error:
+        return failures + [f"the other device could not open it: {error}"]
+    opened = Path(found["essay"])
+    if found["home"] != str(device / "home") or device not in opened.parents:
+        failures.append(f"the other device should be a fresh home: {found['home']}, {opened}")
+    if not found["verify"]["ok"] or found["verify"]["code"] != seal["code"]:
+        failures.append(f"the seal should verify on the other device: {found['verify']}")
+    if not found["record"]["ok"] or found["record"]["head"] != seal["head"]:
+        failures.append(f"the record should verify on the other device: {found['record']}")
+    if opened.read_bytes() != original:
+        failures.append("the received text should be byte for byte the author's")
+    if found["listing"].splitlines() != ["def main():", "    return 'linked listing'"]:
+        failures.append(f"the studio should serve a linked file by its original reference: {found['listing']!r}")
+    if found["errors"] or found["warnings"] != warnings:
+        failures.append(f"the received document should report what the author saw: {found['errors']}, {found['warnings']}")
+    shown = fingerprint(found["body"])
+    if shown != body:
+        failures.append("every block should render exactly as it did for the author")
+    for piece in ("linked listing", "Grace", "Included from a shared folder."):
+        if piece not in shown:
+            failures.append(f"{piece!r} should be on the received page")
+    if shown.count("<img") != 2 or "gone:" in shown or "not found" in shown:
+        failures.append("both pictures should render from the packed copies")
+    from lib import util
+
+    mapped = util.linked(opened)
+    if set(mapped) != set(wanted) or not all(path.is_file() and opened.parent in path.parents for path in mapped.values()):
+        failures.append(f"the studio should find every linked file next to the document: {mapped}")
+    if not (opened.parent / f"{opened.stem}.linked" / "map.json").is_file() or "linked" not in ebfile.sidecars(opened):
+        failures.append("the linked files should sit in the document's own linked folder")
+    return failures
+
+
+def test_missing_file_asks_first(folder, clock):
+    failures = []
+    essay = folder / "Gone" / "Gone.txt"
+    essay.parent.mkdir()
+    (essay.parent / "here.png").write_bytes(PIXEL)
+    essay.write_text("title: Gone\n---\n\n:::code\nsrc: code/gone.py\n:::\n\n![Here](here.png)\n", encoding="utf-8")
+    writing(essay, clock)
+    log = record.path_for(essay).read_bytes()
+    seen = rendered(essay)[1]
+    out = folder / "Gone.manicule"
+    try:
+        ebfile.pack(essay, out)
+        failures.append("sealing with a missing file must stop and ask first")
+    except ebfile.Missing as missing:
+        if str(missing) != "gone.py is missing" or missing.problems != [("code/gone.py", "missing")]:
+            failures.append(f"the warning should be one short line naming the file: {missing!r}, {missing.problems}")
+    if out.exists() or record.path_for(essay).read_bytes() != log:
+        failures.append("a stopped seal must not write the file or touch the record")
+    seal = ebfile.pack(essay, out, anyway=True)
+    with zipfile.ZipFile(out) as bundle:
+        links = json.loads(bundle.read("manifest.json")).get("links")
+    if not ebfile.verify(out)["ok"] or seal["events"] != 11 or links != {"here.png": "linked/1/here.png"}:
+        failures.append(f"sealing anyway should still seal what is there: {links}")
+    opened = ebfile.unpack(out, folder / "Opened")
+    errors = rendered(opened)[1]
+    if errors != seen or len(errors) != 1 or "code/gone.py" not in errors[0]:
+        failures.append(f"the received copy should show the same missing file the author sealed with: {errors}, {seen}")
+    two = folder / "Two" / "Two.txt"
+    two.parent.mkdir()
+    two.write_text("title: Two\n---\n\n![A](a.png)\n\n![B](b.png)\n", encoding="utf-8")
+    try:
+        ebfile.pack(two, folder / "Two.manicule")
+        failures.append("two missing pictures must stop the seal")
+    except ebfile.Missing as missing:
+        if str(missing) != "a.png and 1 more are missing":
+            failures.append(f"several missing files should still be one line: {missing}")
+    return failures
+
+
+def test_linked_files_are_safe(folder, clock):
+    failures = []
+    system = Path(os.environ.get("SystemRoot", "C:/Windows")) / "win.ini" if sys.platform == "win32" else Path("/etc/hosts")
+    if system.is_file():
+        essay = folder / "System" / "System.txt"
+        essay.parent.mkdir()
+        essay.write_text(f"title: System\n---\n\n:::code\nsrc: {system.as_posix()}\n:::\n", encoding="utf-8")
+        try:
+            ebfile.pack(essay, folder / "System.manicule")
+            failures.append("a system file must never be packed")
+        except ebfile.Missing as missing:
+            if str(missing) != f"{system.name} can't be included":
+                failures.append(f"a refused file should be named in one line: {missing}")
+    elsewhere = folder / "Elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "main.py").write_text("print('outside')\n", encoding="utf-8")
+    essay = folder / "Linky" / "Linky.txt"
+    essay.parent.mkdir()
+    essay.write_text("title: Linky\n---\n\n:::code\nsrc: code/main.py\n:::\n", encoding="utf-8")
+    try:
+        if sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(elsewhere), str(essay.parent / "code"))
+        else:
+            os.symlink(elsewhere, essay.parent / "code")
+        made = True
+    except OSError:
+        made = False
+    if made:
+        try:
+            ebfile.pack(essay, folder / "Linky.manicule")
+            failures.append("a file reached through a link must not be packed")
+        except ebfile.Missing as missing:
+            if missing.problems != [("code/main.py", "blocked")]:
+                failures.append(f"a linked folder should be refused: {missing.problems}")
+        os.rmdir(essay.parent / "code") if sys.platform == "win32" else (essay.parent / "code").unlink()
+    big = folder / "Big" / "Big.txt"
+    big.parent.mkdir()
+    (big.parent / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    big.write_text("title: Big\n---\n\n:::table\nsrc: data.csv\n:::\n", encoding="utf-8")
+    log = record.path_for(big).read_bytes() if record.path_for(big).is_file() else b""
+    limit = ebfile.LIMIT
+    ebfile.LIMIT = 20
+    try:
+        ebfile.pack(big, folder / "Big.manicule")
+        failures.append("a seal over the size limit must be refused")
+    except ebfile.Missing:
+        failures.append("the size limit is not a missing file")
+    except ValueError as error:
+        if str(error) != ebfile.TOO_LARGE:
+            failures.append(f"the size limit should say so: {error}")
+    finally:
+        ebfile.LIMIT = limit
+    if (folder / "Big.manicule").exists() or (record.path_for(big).read_bytes() if record.path_for(big).is_file() else b"") != log:
+        failures.append("a refused seal must not write the file or touch the record")
+    manifest = {
+        "format": "eb",
+        "version": 1,
+        "title": "Evil",
+        "created": "",
+        "app": "",
+        "links": {"a": "../../owned.txt", "b": "linked/1/x.txt", "c": "linked/x.txt", "d": "essay.txt", "e": "images/ok.png"},
+    }
+    source = folder / "Evil.manicule"
+    with zipfile.ZipFile(source, "w") as bundle:
+        bundle.writestr("manifest.json", json.dumps(manifest))
+        bundle.writestr("essay.txt", "title: Evil\n---\n")
+        bundle.writestr("images/ok.png", PIXEL)
+        bundle.writestr("linked/x.txt", "skipped")
+    opened = ebfile.unpack(source, folder / "Landing")
+    stored = json.loads((opened.parent / f"{opened.stem}.linked" / "map.json").read_text(encoding="utf-8"))
+    if stored != {"e": "images/ok.png"} or (opened.parent / "x.txt").exists() or list(folder.rglob("owned.txt")):
+        failures.append(f"only safe map entries to packed files may be kept: {stored}")
+    (opened.parent / f"{opened.stem}.linked" / "map.json").write_text(json.dumps({"a": "../owned.txt", "b": "linked/../../owned.txt", "c": "C:/owned.txt", "d": "linked/1/fine.txt"}), encoding="utf-8")
+    from lib import util
+
+    if set(util.linked(opened)) != {"d"} or util.linked(opened)["d"] != opened.parent / f"{opened.stem}.linked" / "1" / "fine.txt":
+        failures.append(f"the engine must ignore unsafe map entries: {util.linked(opened)}")
+    return failures
+
+
+def test_old_mapless_files_still_open(folder, clock):
+    failures = []
+    essay, photo = linked_project(folder)
+    writing(essay, clock)
+    gather = ebfile.gather
+    ebfile.gather = lambda essay, text, packed: ({}, {}, [])
+    try:
+        ebfile.pack(essay, folder / "Old.manicule")
+    finally:
+        ebfile.gather = gather
+    with zipfile.ZipFile(folder / "Old.manicule") as bundle:
+        names = set(bundle.namelist())
+        manifest = json.loads(bundle.read("manifest.json"))
+    if "links" in manifest or any(name.startswith("linked/") for name in names):
+        failures.append(f"an old file has no map: {manifest}")
+    original = essay.read_bytes()
+    shutil.rmtree(folder / "author")
+    checked = ebfile.verify(folder / "Old.manicule")
+    opened = ebfile.unpack(folder / "Old.manicule", folder / "Opened")
+    if not checked["ok"] or opened.read_bytes() != original or not record.verify(record.path_for(opened))["ok"]:
+        failures.append(f"an old file should verify and open as before: {checked}")
+    if (opened.parent / f"{opened.stem}.linked").exists():
+        failures.append("an old file should not grow a linked folder")
+    errors = rendered(opened)[1]
+    if len(errors) != 4 or "image not found" not in " ".join(errors) or "logo" in " ".join(errors):
+        failures.append(f"an old file should render as before, outside files missing and folder files present: {errors}")
+    plain = demo(folder / "Plain")
+    writing(plain, clock)
+    ebfile.pack(plain, folder / "Plain.manicule")
+    with zipfile.ZipFile(folder / "Plain.manicule") as bundle:
+        if "links" in json.loads(bundle.read("manifest.json")):
+            failures.append("a document with no outside files should seal exactly as before")
+    reopened = ebfile.unpack(folder / "Plain.manicule", folder / "Plain opened")
+    if rendered(reopened)[0] != rendered(plain)[0]:
+        failures.append("a document with no outside files should render the same after opening")
+    return failures
+
+
 TESTS = [
     test_chain,
     test_tamper_record,
@@ -592,6 +908,10 @@ TESTS = [
     test_essays_folder_migration,
     test_library_finds_both_extensions,
     test_settings_follow_moved_essays,
+    test_linked_files_travel,
+    test_missing_file_asks_first,
+    test_linked_files_are_safe,
+    test_old_mapless_files_still_open,
 ]
 
 

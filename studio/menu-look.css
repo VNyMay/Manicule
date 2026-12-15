@@ -15,6 +15,10 @@
   line-height: 1.3;
 }
 
+:is(.frow, .menu .menu-list .list-row) > :is(.frow-main, .frow-hint, .menu-label, .menu-hint) {
+  line-height: normal;
+}
+
 @media (pointer: fine) {
   .fmenu .frow,
   .menu .menu-list .list-row {

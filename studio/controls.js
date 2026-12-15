@@ -166,28 +166,8 @@ function wrapText(value, onInput, placeholder = '') {
 
 function wrapCite(area) {
   const at = area.selectionStart;
-  if (typeof flowPickList !== 'function' || area.value[at - 1] !== '@' || (at > 1 && !/[\s([]/.test(area.value[at - 2]))) return;
-  const sources = S.sources || {};
-  const entries = typeof srcEntries === 'function' ? srcEntries() : {};
-  const items = Object.keys(sources).map((key) => ({ key, label: String((sources[key] && (sources[key].label || sources[key].title)) || sources[key] || key).slice(0, 90), hint: inlinePlain(entries[key] && entries[key].title).slice(0, 48) }));
-  const put = (key) => {
-    if (!area.isConnected || area.value[at - 1] !== '@') return;
-    const cite = `[@${key}]`;
-    area.value = `${area.value.slice(0, at - 1)}${cite}${area.value.slice(at)}`;
-    area.focus();
-    area.setSelectionRange(at - 1 + cite.length, at - 1 + cite.length);
-    area.dispatchEvent(new Event('input'));
-  };
-  let extra = null;
-  if (typeof openSourceLookup === 'function') {
-    extra = h('button', { type: 'button', class: 'pill ghost small', html: `${icon('plus', 14)}<span>Add source</span>` });
-    extra.addEventListener('mousedown', (event) => {
-      event.preventDefault();
-      flowPopClose();
-      openSourceLookup({ onInsert: (key) => put(key) });
-    });
-  }
-  flowPickList(area, items, { empty: 'No sources yet', extra, onPick: (item) => put(item.key) });
+  if (typeof flowPickList !== 'function' || typeof citeFieldPick !== 'function' || area.value[at - 1] !== '@' || (at > 1 && !/[\s([]/.test(area.value[at - 2]))) return;
+  citeFieldPick(area, at, citeFieldPlace(area));
 }
 
 function line(label, control, hint = '') {
@@ -227,8 +207,9 @@ function segmented(options, value, onPick) {
       thumb.style.width = '0px';
       return;
     }
-    thumb.style.left = `${active.offsetLeft}px`;
-    thumb.style.width = `${active.offsetWidth}px`;
+    const at = pillBox(active, box);
+    thumb.style.left = `${at.x}px`;
+    thumb.style.width = `${at.w}px`;
   };
   let first = true;
   const settle = () => {
@@ -295,7 +276,7 @@ function slider({ min, max, step = 1, value, unit = '', onInput, auto = false, d
 }
 
 function cards(options, value, onPick, columns = 3) {
-  const box = h('div', { class: 'cards', style: `grid-template-columns:repeat(${columns},1fr)` });
+  const box = h('div', { class: `cards${options.length > columns ? ' multi' : ''}`, style: `grid-template-columns:repeat(${columns},1fr)` });
   options.forEach((option) => {
     const card = h('button', {
       type: 'button',

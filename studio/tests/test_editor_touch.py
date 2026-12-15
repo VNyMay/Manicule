@@ -117,7 +117,7 @@ def test_slash_menu_and_link_box_follow_the_page(app):
 def test_slash_puts_text_types_first(app):
     app.fresh()
     new_line(app)
-    expect = {"he": "Section heading", "li": "Bulleted list", "q": "Quote", "t": "Text"}
+    expect = {"he": "Heading", "li": "Bulleted list", "q": "Quote", "t": "Text"}
     for term, first in expect.items():
         app.browser.type("/" + term)
         app.wait(f"!!FLOW.slash && FLOW.slash.term === {json.dumps(term)}", 5, f"the slash menu for {term}")

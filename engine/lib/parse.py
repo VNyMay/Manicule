@@ -11,7 +11,7 @@ from . import diagrams, geo, science
 from .styling import KEYS as STYLE_KEYS, style_css
 from .kits import FIGURE_KEYS, KIT_DIRECTIVES, KITS
 from .fonts import parse_family
-from .inline import HARD_BREAK, REF, attr, clean_math, escape, is_plain, plain, plain_math, render_inline
+from .inline import HARD_BREAK, REF, attr, clean_math, credit_lead, escape, is_plain, plain, plain_math, render_inline
 from .labels import latex_to_text
 from .tabs import printed_lines
 from .tables import (
@@ -19,7 +19,7 @@ from .tables import (
     read_delimited, read_file, sort_rows,
 )
 from .util import (
-    MM_PX, OPTION, Options, Report, caption_state, caption_text, css_length, paper_size, length_px, parse_range, read_text, resolve, slug, split_attrs, suggest,
+    MM_PX, OPTION, Bases, Options, Report, caption_state, caption_text, css_length, linked, paper_size, length_px, parse_range, read_text, resolve, slug, split_attrs, suggest,
 )
 
 LANGUAGES = {
@@ -41,9 +41,9 @@ SETTINGS = {
     "margins", "cover", "contents", "cover-line", "word-count", "word-count-label", "word-limit", "page-numbers",
     "equation-numbers", "justify", "section-breaks", "image-width", "list-of-figures", "list-of-tables", "assets",
     "caption-size", "code-size", "table-size", "accent", "heading-style", "paragraph-indent", "paragraph-spacing",
-    "look", "heading-font", "code-font", "page-numbering", "heading-size", "caption-style",
+    "look", "heading-font", "code-font", "page-numbering", "heading-size", "caption-style", "caption-side", "caption-label",
     "cover-style", "subtitle", "author", "school", "date", "candidate", "supervisor", "session", "course",
-    "cover-box", "category", "cover-image", "cover-logo", "cover-color", "cover-text", "cover-align", "math-input", "citations", "sources", "embed-project",
+    "cover-box", "category", "cover-image", "cover-credit", "cover-logo", "cover-color", "cover-text", "cover-align", "math-input", "citations", "sources", "embed-project",
     "notes", "comments", "header", "footer", "header-on-first", "footer-on-first", "page-number-format", "watermark",
     "heading-color", "heading-align", "heading-case", "h2-size", "h3-size",
     "contents-title", "contents-depth", "contents-numbers", "contents-dots", "contents-words", "heading-words", "orientation",
@@ -60,7 +60,13 @@ LOOKS = {
         "heading-numbers": "yes", "heading-style": "accent", "heading-size": "15", "justify": "no",
         "table-size": "10.5", "caption-size": "10", "caption-style": "italic", "cover": "no", "contents": "no",
     },
+    "classic": {
+        "font": "Calibri", "font-size": "11", "line-spacing": "1.25", "paragraph-spacing": "9", "margins": "25.4",
+        "heading-style": "bold", "heading-numbers": "no", "justify": "no", "section-breaks": "no", "cover": "no",
+        "contents": "no", "caption-style": "italic",
+    },
 }
+PLAIN_TITLE_SKIP = {"untitled document", "untitled essay"}
 DEFAULTS = {
     "font": "Cambria", "numbers": "text", "heading-numbers": "yes", "font-size": "11", "line-spacing": "1.8",
     "paper": "A4", "margins": "25", "cover": "yes", "contents": "yes", "word-count": "auto", "math-input": "auto",
@@ -139,8 +145,8 @@ DIRECTIVES = (
 )
 
 TABLE_KEYS = {"sci", "group-digits", "src", "file", "csv", "data", "path", "sheet", "cols", "rows", "sort", "decimals", "thousands", "align",
-              "group", "total", "size", "width", "caption", "id", "source", "note", "header", "header-rows", "split", "style", "transpose", "place", "wrap",
-              "head-color", "bands"}
+              "group", "total", "size", "width", "widths", "caption", "id", "source", "note", "header", "header-rows", "split", "style", "transpose", "place",
+              "wrap", "head-color", "bands"}
 CHART_KEYS = {"type", "src", "file", "csv", "data", "path", "sheet", "x", "y", "width", "ratio", "xlabel", "ylabel", "xlog",
               "ylog", "legend", "grid", "lines", "markers", "labels", "bins", "xmin", "xmax", "ymin", "ymax", "hline",
               "vline", "f", "function", "domain", "caption", "id", "source", "align", "wrap", "yerr", "xerr", "trendline", "colors"}
@@ -160,7 +166,76 @@ NOTE_DEF = re.compile(r"^\[\^([\w-]+)\]:\s*(.*)$")
 IMAGE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)\s*(\{.*\})?\s*$")
 COMMENT = re.compile(r"^\s*(%%|//(\s|$))")
 PLACEHOLDER = re.compile(r"\{\{(?!WORDS\}\})[A-Z][A-Z0-9 _/.,'-]*\}\}")
+CAPTION_SIDES = ("above", "below", "left", "right")
+SIDE_ROOM = 68
+OUTER_TAG = re.compile(r"^(\s*)<(\w+)\b([^>]*)>(.*)(</\2>\s*)$", re.S)
+SOURCE_TAIL = re.compile(r'((?:\s*<div class="src">(?:(?!<div\b|</div>).)*</div>)*)\s*$', re.S)
+FIRST_TAG = re.compile(r"^(\s*)<(\w+)\b([^>]*)>", re.S)
+STYLE_ATTR = re.compile(r'\sstyle="([^"]*)"')
+WIDTH_RULE = re.compile(r"(?<![-\w])width\s*:\s*([^;]+);?")
+SIDE_MARGIN = re.compile(r"(?<![-\w])margin(?:-left|-right)?\s*:\s*[^;]+;?")
+
+
+def with_class(attrs, extra):
+    if re.search(r'\sclass="', attrs):
+        return re.sub(r'\sclass="([^"]*)"', lambda m: f' class="{m.group(1)} {extra}"', attrs, count=1)
+    return f' class="{extra}"{attrs}'
+
+
+def side_width(value):
+    value = (value or "").strip().lower()
+    if not value or value == "auto":
+        return f"{SIDE_ROOM}%", False
+    if value.endswith("%"):
+        try:
+            share = float(value[:-1])
+        except ValueError:
+            return f"{SIDE_ROOM}%", False
+        return f"{min(share, SIDE_ROOM):g}%", share >= 99
+    return f"min({value}, {SIDE_ROOM}%)", False
+
+
+def place_caption(html_text, cap, side):
+    outer = OUTER_TAG.match(html_text)
+    if not outer or html_text.count(cap) != 1 or cap not in outer.group(4):
+        return html_text
+    lead, tag, attrs, inner, close = outer.groups()
+    body = inner.replace(cap, "", 1)
+    tail = SOURCE_TAIL.search(body)
+    sources = tail.group(1) if tail else ""
+    body = body[: tail.start(1)] if tail else body
+    if side in {"left", "right"} and re.search(r'\sclass="[^"]*\bwrap\b', attrs):
+        side = "below"
+    if side in {"left", "right"}:
+        style = STYLE_ATTR.search(attrs)
+        given = WIDTH_RULE.search(style.group(1)) if style else None
+        if given:
+            width, full = side_width(given.group(1))
+            rest = SIDE_MARGIN.sub("", WIDTH_RULE.sub("", style.group(1), count=1)).strip()
+            attrs = attrs.replace(style.group(0), f' style="{rest}"' if rest else "", 1)
+        else:
+            first = FIRST_TAG.match(body)
+            look = STYLE_ATTR.search(first.group(3)) if first else None
+            found = WIDTH_RULE.search(look.group(1)) if look else None
+            width, full = side_width(found.group(1) if found else None)
+            if first and not full:
+                rules = SIDE_MARGIN.sub("", WIDTH_RULE.sub("", look.group(1), count=1)) if look else ""
+                rules = f"width:100%;margin:0;{rules}".rstrip(";")
+                tag_attrs = first.group(3).replace(look.group(0), "", 1) if look else first.group(3)
+                body = f'{first.group(1)}<{first.group(2)}{tag_attrs} style="{rules}">' + body[first.end():]
+        if full:
+            side = "below"
+        else:
+            column = f'<div class="cap-col">{cap}{sources}</div>'
+            block = f'<div class="cap-blk" style="width:{width}">{body}</div>'
+            pair = column + block if side == "left" else block + column
+            return f'{lead}<{tag}{with_class(attrs, f"cap-side cap-{side}")}><div class="cap-pair">{pair}</div>{close}'
+    inner = cap + body + sources if side == "above" else body + cap + sources
+    return f"{lead}<{tag}{with_class(attrs, f'cap-{side}')}>{inner}{close}"
+
+
 SOURCE_PREFIX = re.compile(r"^(source|sources|own work|adapted|based on|image|photo|data)\b", re.I)
+NOTE_REF = re.compile(r'<sup class="fnr"[^>]*>[\s\S]*?</sup>')
 GUARDED = re.compile(r"^\\(?=\d+[.)](?:\s|$)|:::|%%|//(?:\s|$)|Table:\s)")
 
 
@@ -204,7 +279,8 @@ def head_options(args, known):
     pairs, at = [], 0
     while known and at < len(args):
         match = HEAD_OPTION.match(args, at)
-        if not match or match.group(1).lower().replace("_", "-") not in known:
+        key = match.group(1).lower().replace("_", "-") if match else ""
+        if not match or key not in known and not (key in ("caption-side", "caption-label") and "caption" in known):
             return []
         value = match.group(2)
         pairs.append((match.group(1), value[1:-1] if len(value) > 1 and value[0] in "\"'" and value[-1] == value[0] else value))
@@ -223,7 +299,7 @@ class Compiler(*KITS):
         self.main_lines = []
         self.report = report
         self.cfg = dict(DEFAULTS)
-        self.bases = [self.path.parent]
+        self.bases = Bases([self.path.parent], linked(self.path))
         self.refs, self.registry = [], {}
         self.counters = defaultdict(int)
         self.cited = set()
@@ -232,7 +308,7 @@ class Compiler(*KITS):
         self.ids = set()
         self.lists = {"fig": [], "tbl": []}
         self.h1 = self.h2 = 0
-        self.seen_heading = self.implicit_front = False
+        self.seen_heading = self.implicit_front = self.after_title = False
         self.plain_figures = 0
         self.appendix = ""
         self.text_fonts = set()
@@ -266,7 +342,7 @@ class Compiler(*KITS):
         while i < len(raw):
             match = re.match(r"^:::\s*include\s+(.+?)\s*$", raw[i])
             if match:
-                target = resolve(match.group(1), [path.parent] + self.bases)
+                target = resolve(match.group(1), self.bases.first(path.parent))
                 if target is None:
                     self.report.error(f"{path.name}:{i + 1}", f"include file not found: {match.group(1)}")
                 else:
@@ -553,6 +629,13 @@ class Compiler(*KITS):
 
     # ---- output helpers --------------------------------------------------------------
     def emit(self, html_text):
+        if getattr(self, "cap_sides", None):
+            for index, (cap, side) in enumerate(self.cap_sides):
+                found = next((item for item in (cap, cap.replace("figcaption", "div")) if item in html_text), None)
+                if found:
+                    del self.cap_sides[index]
+                    html_text = place_caption(html_text, found, side)
+                    break
         self.out.append(html_text)
 
     def inline(self, text, line):
@@ -574,6 +657,18 @@ class Compiler(*KITS):
             if title:
                 self.ref_titles = getattr(self, "ref_titles", {})
                 self.ref_titles[f"{kind}:{ident}"] = plain(str(title))
+                self.keep_title(f"{kind}:{ident}", str(title))
+
+    def keep_title(self, name, text):
+        if "]{" in text:
+            self.ref_raw = getattr(self, "ref_raw", {})
+            self.ref_raw[name] = text
+
+    def retitle(self):
+        raw = getattr(self, "ref_raw", {})
+        names = {f"title:{key}": plain(e.get("title") or key) for key, e in getattr(self, "bib_entries", {}).items()} if raw else {}
+        for name, text in raw.items():
+            self.ref_titles[name] = plain(text, names)
 
     def sub_html(self, lines, line):
         saved, self.out = self.out, []
@@ -606,8 +701,17 @@ class Compiler(*KITS):
             self.report.error(self.path.name, f"{key} file not found: {value}")
         return found
 
+    def plain_title(self):
+        if self.cfg.get("look", "").strip().lower() != "classic" or self.lead:
+            return
+        title = self.cfg.get("title", "").strip()
+        if title and plain(title).lower() not in PLAIN_TITLE_SKIP:
+            self.emit(f'<header class="doc-title">{render_inline(title, self)}</header>')
+            self.after_title = True
+
     def cover(self):
         if self.cfg["cover"].lower() in {"no", "off", "false"}:
+            self.plain_title()
             return
         name = self.path.name
         style = self.cfg.get("cover-style", "classic").strip().lower()
@@ -686,11 +790,12 @@ class Compiler(*KITS):
         subtitle = f'<p class="cv-subtitle">{subtitle}</p>' if subtitle else ""
         logo = self.cover_file("cover-logo")
         logo = f'<img class="cv-logo" src="{logo.as_uri()}" alt="">' if logo else ""
-        art = ""
+        art, shown = "", False
         if style == "image":
             picture = self.cover_file("cover-image")
             if picture:
                 art = f'<div class="cv-art" style="background-image:url(&quot;{picture.as_uri()}&quot;)"></div>'
+                shown = True
             else:
                 if not self.cfg.get("cover-image", "").strip():
                     self.report.warn(name, "cover-style image needs 'cover-image: path/to/picture.jpg' (a plain colour is used instead)")
@@ -701,13 +806,18 @@ class Compiler(*KITS):
             picture = self.cover_file("cover-image")
             if picture:
                 art = f'<div class="cv-photo"><img src="{picture.as_uri()}" alt=""></div>'
+                shown = style not in {"banner", "split"}
+        credit = self.cfg.get("cover-credit", "").strip()
+        credit = f'<div class="cv-credit">{render_inline(credit, self)}</div>' if credit and shown else ""
+        if credit and style != "image":
+            art, credit = art + credit, ""
         classes = f"cover cv cv-{style}" + (f" cv-{align}" if align else "")
         self.emit(
             f'<section class="{classes}" style="{";".join(colors)}">{art}'
             f'<div class="cv-top"><div class="cv-head">{logo}<div class="cv-kicker">{subject}</div></div>'
             f'<div class="cv-mid"><div class="cv-title">{question}</div>{asked_line}{subtitle}</div></div>'
             f'<div class="cv-bottom">{f"<div class={chr(34)}cv-meta{chr(34)}>{items}</div>" if items else ""}'
-            f'{f"<div class={chr(34)}cv-foot{chr(34)}>{foot}</div>" if foot else ""}</div></section>'
+            f'{f"<div class={chr(34)}cv-foot{chr(34)}>{foot}</div>" if foot else ""}{credit}</div></section>'
         )
 
     def cover_free(self, boxes=None, background=None, page=False, fragment=False):
@@ -724,7 +834,7 @@ class Compiler(*KITS):
         fields["words"] = "{{WORDS}}" if count == "auto" else self.cfg.get("word-count", "")
 
         def fill(text):
-            return re.sub(r"\{(\w+)\}", lambda m: fields.get(m.group(1), m.group(0)), text)
+            return re.sub(r"(?<!\])\{(\w+)\}", lambda m: fields.get(m.group(1), m.group(0)), text)
 
         number = re.compile(r"^-?\d+(?:\.\d+)?$")
         pair = re.compile(r'(\w+)=("[^"]*"|\S+)')
@@ -818,7 +928,7 @@ class Compiler(*KITS):
         heading = escape(self.cfg.get("contents-title", "").strip() or "Contents")
         self.ids.add("contents")
         if not placed:
-            self.emit(f'<section class="sec"><h1 id="contents">{heading}</h1><!--TOC-->{lists}</section>')
+            self.emit(f'<section class="{self.sec_class()}"><h1 id="contents">{heading}</h1><!--TOC-->{lists}</section>')
             return
         self.close_section()
         self.implicit_front = False
@@ -910,6 +1020,7 @@ class Compiler(*KITS):
                 flow = " flow"
             if flags & {"newpage", "pagebreak"}:
                 flow = ""
+                self.after_title = False
             self.implicit_front, self.seen_heading = False, True
             appendix = re.match(r"(?i)appendix\s+([A-Z])(?![A-Za-z])", title)
             self.appendix = appendix.group(1).upper() if appendix else ""
@@ -951,6 +1062,7 @@ class Compiler(*KITS):
         self.registry[("sec", ident)] = (label, ident)
         self.ref_titles = getattr(self, "ref_titles", {})
         self.ref_titles[f"sec:{ident}"] = title
+        self.keep_title(f"sec:{ident}", text)
         body = self.inline(text, line)
         lead = re.match(r'<span style="([^"]*)">', body)
         size = re.search(r"font-size:\s*([^;]+)", lead.group(1)) if lead else None
@@ -1113,7 +1225,7 @@ class Compiler(*KITS):
             key = match.group(1).lower().replace("_", "-") if match else None
             if indent > base:
                 j += 1
-            elif match and (src or key in known):
+            elif match and (src or key in known or key in ("caption-side", "caption-label") and "caption" in known):
                 j += 1
             else:
                 break
@@ -1235,6 +1347,9 @@ class Compiler(*KITS):
         self.emit(f'<div style="height:{size}"></div>')
 
     def sec_class(self, extra=""):
+        if self.after_title:
+            self.after_title = False
+            extra = extra if "flow" in extra.split() else f" flow{extra}"
         return f"sec{extra}{' land' if self.land_on else ''}"
 
     def dir_landscape_start(self, args, body, line):
@@ -1382,13 +1497,57 @@ class Compiler(*KITS):
             self.emit(f'<p class="ref">{self.inline(entry, line)}</p>')
 
     # ---- numbered floats -------------------------------------------------------------
+    def caption_side(self, kind, opts, line):
+        natural = "above" if kind in {"tbl", "code"} else "below"
+        given = (opts.get("caption-side") or "").strip().lower()
+        if given and given not in CAPTION_SIDES:
+            self.report.error(line.where, f"caption-side must be one of: {', '.join(CAPTION_SIDES)}, not '{given}'")
+            given = ""
+        whole = str(self.cfg.get("caption-side") or "").strip().lower()
+        side = given or (whole if whole in CAPTION_SIDES else natural)
+        if kind == "code" and side in {"left", "right"}:
+            side = "below"
+        return side, side != natural or bool(given) or whole in CAPTION_SIDES
+
     def caption(self, kind, opts, line, extra_class=""):
+        result = self.caption_inner(kind, opts, line, extra_class)
+        side, moved = self.caption_side(kind, opts, line)
+        if result[1] and moved:
+            self.cap_sides = getattr(self, "cap_sides", [])
+            self.cap_sides.append((result[1], side))
+            if kind == "tbl" and side != "above":
+                self.side_lines = getattr(self, "side_lines", set())
+                self.side_lines.add(line.no)
+        return result
+
+    def caption_labelled(self, opts, line):
+        given = (opts.get("caption-label") or "").strip().lower()
+        whole = str(self.cfg.get("caption-label") or "").strip().lower()
+        for value, where in ((given, line.where), (whole, None)):
+            if value in {"none", "off", "no", "hide", "hidden"}:
+                return False
+            if value in {"show", "on", "yes", "number", "numbered"}:
+                return True
+            if value and where:
+                self.report.error(where, f"caption-label must be 'show' or 'none', not '{value}'")
+        return True
+
+    def caption_inner(self, kind, opts, line, extra_class=""):
         state = caption_state(opts)
         text = caption_text(opts)
         ident = opts.get("id", "")
         wanted = getattr(self, "wanted_refs", None)
         if state == "none" or state == "absent" and not (ident and (wanted is None or (kind, ident) in wanted)):
             return self.uncaptioned(kind, ident, line, state)
+        if not self.caption_labelled(opts, line):
+            if state != "text":
+                return self.uncaptioned(kind, ident, line, state)
+            self.unlabelled = getattr(self, "unlabelled", 0) + 1
+            anchor = f"{kind}-{ident or 'u' + str(self.unlabelled)}"
+            if ident:
+                self.plain_refs = getattr(self, "plain_refs", {})
+                self.plain_refs[(kind, ident)] = (plain(str(text)).strip().rstrip("."), anchor, LABELS[kind].lower())
+            return anchor, f'<figcaption class="cap">{self.inline(text, line)}</figcaption>', ""
         self.counters[kind] += 1
         n = self.counters[kind]
         anchor = f"{kind}-{ident or 'n' + str(n)}"
@@ -1428,7 +1587,7 @@ class Compiler(*KITS):
         if not source:
             return ""
         text = self.inline(source, line)
-        prefix = "" if SOURCE_PREFIX.match(source.strip()) else "<i>Source:</i> "
+        prefix = "" if SOURCE_PREFIX.match(source.strip()) or credit_lead(source) else "<i>Source:</i> "
         return f'<div class="src">{prefix}{text}</div>'
 
     def image_file(self, text, line):
@@ -1636,6 +1795,14 @@ class Compiler(*KITS):
                 given = aligns[i] if aligns and i < len(aligns) and aligns[i] else None
                 classes.append(names[given] if given else "r" if numeric else "")
 
+        shares = None
+        if opts.get("widths") and not (opts.flag("transpose") or opts.get("cols")):
+            given = [float(item.rstrip("%")) for item in re.split(r"[\s,]+", opts.get("widths").strip()) if re.fullmatch(r"\d+(?:\.\d+)?%?", item)]
+            if len(given) == width_cols and all(given):
+                shares = [value * 100 / sum(given) for value in given]
+            else:
+                self.report.error(where, f"widths needs one positive number for each of the {width_cols} columns")
+
         group = None
         if opts.get("group"):
             wanted = opts.get("group").strip().lower()
@@ -1647,7 +1814,7 @@ class Compiler(*KITS):
 
         total = opts.flag("total")
         start = head_rows
-        out = []
+        out = ["<colgroup>" + "".join(f'<col style="width:{share:.4f}%">' for share in shares) + "</colgroup>"] if shares else []
 
         def merged(r, i, tag, cls=""):
             if (r, i) in covered:
@@ -1715,7 +1882,9 @@ class Compiler(*KITS):
         elif width:
             style = f"width:{css_length(width, self.report, where)};margin:{edge}"
         else:
-            style = f"width:auto;min-width:62%;margin:{edge}" if width_cols <= 3 else ""
+            style = f"width:auto;min-width:62%;margin:{edge}" if width_cols <= 3 and not shares else ""
+        if shares:
+            style = ";".join(part for part in (style, "table-layout:fixed") if part)
         breakable = " breakable" if opts.flag("split", len(rows) > 24) else ""
         anchor, cap, _ = self.caption("tbl", opts, line)
         source = self.source_line(opts, line)
@@ -2331,14 +2500,20 @@ class Compiler(*KITS):
         def fix(match):
             kind, ident = match.group(1), match.group(2)
             hit = self.registry.get((kind, ident))
+            if hit is None and (kind, ident) in getattr(self, "plain_refs", {}):
+                words, anchor, _ = self.plain_refs[(kind, ident)]
+                return f'<a class="xref" href="#{anchor}">{escape(words)}</a>'
             if hit is None:
                 return f'<span class="bad">[{kind}:{ident}?]</span>'
             return f'<a class="xref" href="#{hit[1]}">{hit[0]}</a>'
 
         bare = getattr(self, "bare_ids", {})
+        loose = getattr(self, "plain_refs", {})
         for kind, ident, where in self.refs:
             if (kind, ident) in self.registry:
                 self.cited.add((kind, ident))
+            elif (kind, ident) in loose:
+                self.report.warn(where, f"@{kind}:{ident} points to a {loose[(kind, ident)][2]} without a number, so it shows the caption text")
             elif (kind, ident) in bare:
                 name, state = bare[(kind, ident)]
                 hint = "remove 'caption: none' to give it a number" if state == "none" else "add 'caption: ...' to give it a number"
@@ -2351,11 +2526,16 @@ class Compiler(*KITS):
     def list_of(self, kind):
         entries = self.lists[kind]
         rows = "".join(
-            f'<a class="lo" href="#{anchor}"><span class="n">{label}</span><span class="t">{cap}<span class="dots"></span></span>'
-            f'<span class="pg">@PG:{anchor}@</span></a>'
+            f'<a class="lo" href="#{anchor}"><span class="n">{label}</span><span class="t">{self.entry_text(cap)}</span>'
+            f'<span class="lead"><span class="dots"><span class="fill"><span class="pg">@PG:{anchor}@</span></span></span></span></a>'
             for label, anchor, cap in entries
         )
         return f'<nav class="toc lof">{rows}</nav>' if rows else ""
+
+    def entry_text(self, text):
+        text = NOTE_REF.sub("", text)
+        text = re.sub(r"\x01(\w+):([\w-]+)\x01", lambda m: self.registry.get((m[1], m[2]), (m[0],))[0], text)
+        return re.sub(r"</?a\b[^>]*>", "", text).strip()
 
     def build(self):
         lines = self.load(self.path)
@@ -2366,7 +2546,7 @@ class Compiler(*KITS):
             folder = Path(assets.strip("\"'"))
             if folder.is_dir():
                 self.bases.append(folder)
-            else:
+            elif not self.bases.links:
                 self.report.warn(self.path.name, f"assets folder not found: {assets}")
         self.lead = lead_title(lines)
         if not self.cfg.get("title") and not self.cfg.get("question") and not self.lead:
@@ -2385,6 +2565,7 @@ class Compiler(*KITS):
         self.emit(self.notes_pages())
 
         text = self.resolve_cites("".join(self.out))
+        self.retitle()
         text = text.replace("<!--LOF-->", self.list_of("fig")).replace("<!--LOT-->", self.list_of("tbl"))
         text = self.resolve_refs(text)
         for (kind, ident), (label, anchor) in self.registry.items():

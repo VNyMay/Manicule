@@ -83,13 +83,23 @@
 
   function settle() {
     const once = new Set(["reveal", "rise", "settle", "stage-rise", "peek-up", "note-in", "row-in", "hl-in", "scrawl-in"]);
+    const done = new Set();
+    let wait = 0;
+    const flush = () => {
+      wait = 0;
+      done.forEach((el) => el.classList.add("settled"));
+      done.clear();
+    };
+    const later = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 1500 }) : (f) => setTimeout(f, 400);
     document.addEventListener(
       "animationend",
       (e) => {
         if (e.pseudoElement) return;
         const el = e.target;
-        if (once.has(e.animationName)) el.classList.add("settled");
-        else if (e.animationName === "hand-in") el.classList.add("bob");
+        if (once.has(e.animationName)) {
+          done.add(el);
+          if (!wait) wait = later(flush);
+        } else if (e.animationName === "hand-in") el.classList.add("bob");
         else if (e.animationName === "feed" && el.matches(".fan img:last-child")) $("#press").classList.add("fed");
       },
       true
@@ -176,7 +186,7 @@
         batch = 0;
         batchAt = now;
       }
-      el.style.setProperty("--rd", `${Math.min(batch, 5) * 0.08}s`);
+      el.style.setProperty("--rd", `${Math.min(batch, 4) * 0.06}s`);
       batch += 1;
       el.classList.remove("pending");
       el.classList.add("in");
@@ -289,7 +299,8 @@
     });
   }
 
-  const lite = Boolean(navigator.connection && navigator.connection.saveData);
+  const link = navigator.connection;
+  const lite = Boolean(link && (link.saveData || /(^|-)(2g|3g)$/.test(link.effectiveType || "")));
 
   function load(video) {
     if (video.dataset.loaded) return;
@@ -733,6 +744,33 @@
     });
   }
 
+  function rest() {
+    if (!("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => e.target.classList.toggle("away", !e.isIntersecting)),
+      { rootMargin: "80px 0px" }
+    );
+    $$(".hero h1, .smart-art, .last-in").forEach((el) => io.observe(el));
+  }
+
+  function live() {
+    const root = $("#live");
+    if (!root || !("IntersectionObserver" in window)) return;
+    const watch = () => {
+      const io = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          io.disconnect();
+          import("./live/live.js").then((m) => m.start(root)).catch(() => {});
+        },
+        { rootMargin: "360px 0px" }
+      );
+      io.observe(root);
+    };
+    if (document.readyState === "complete") watch();
+    else addEventListener("load", watch, { once: true });
+  }
+
   $$("video").forEach((v) => (v.controls = false));
   settle();
   lights();
@@ -746,4 +784,6 @@
   anchors();
   faq();
   toasts();
+  rest();
+  live();
 })();

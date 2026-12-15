@@ -556,12 +556,6 @@ function quizPanel(model, body) {
   const letters = rowGet(model, 'letters', 'A').trim();
   const marked = !['no', 'false', 'off', '0'].includes(rowGet(model, 'marks', 'yes').trim().toLowerCase());
   body.append(
-    section(
-      null,
-      stackLine('', segmented([{ value: 'worksheet', label: 'Worksheet' }, { value: 'exam', label: 'Exam' }], style, (value) => option('style', value === 'worksheet' ? '' : value))),
-      line('Show answers', switchField(rowGet(model, 'show', 'answers').trim().toLowerCase() !== 'blank', (on) => option('show', on ? '' : 'blank'))),
-    ),
-    section('Header', line('Title', words('title', '')), line('Subtitle', words('subtitle', '')), line('Time', words('time', '')), line('Blanks', words('fields', 'Name, Class, Date')), h('div', { class: 'field' }, intro)),
     section('Questions', list, h('div', { class: 'qz-adds' },
       adder('Question', () => push(like(0))),
       adder('Part', () => {
@@ -573,6 +567,12 @@ function quizPanel(model, body) {
         change(`[data-q="${quiz.flow.length - 1}"] .qz-ask`, quiz.flow.length - 1);
       }),
     )),
+    section(
+      null,
+      stackLine('', segmented([{ value: 'worksheet', label: 'Worksheet' }, { value: 'exam', label: 'Exam' }], style, (value) => option('style', value === 'worksheet' ? '' : value))),
+      line('Show answers', switchField(rowGet(model, 'show', 'answers').trim().toLowerCase() !== 'blank', (on) => option('show', on ? '' : 'blank'))),
+    ),
+    section('Header', line('Title', words('title', '')), line('Subtitle', words('subtitle', '')), line('Time', words('time', '')), line('Blanks', words('fields', 'Name, Class, Date')), h('div', { class: 'field' }, intro)),
     section(
       'Options',
       stackLine('Option labels', segmented([{ value: 'A', label: 'A B C' }, { value: 'a', label: 'a b c' }, { value: '1', label: '1 2 3' }, { value: 'none', label: 'None' }], ['A', 'a', '1', 'none'].includes(letters) ? letters : 'A', (value) => option('letters', value === 'A' ? '' : value))),

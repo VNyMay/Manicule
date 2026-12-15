@@ -31,6 +31,7 @@ Manicule uses these open source projects. Each keeps its own licence.
 | GHS hazard pictograms (UN GHS), SVG files from Wikimedia Commons | hazard symbols (`engine/lib/kits/sciences_ghs.json`) | public domain |
 | NASA Planetary Fact Sheet | planet data table (`engine/lib/kits/sciences_lab.py`) | public domain (US government work) |
 | Fontsource packages | fonts downloaded on demand | the font licences, mostly SIL OFL 1.1 |
+| Carlito, Fraunces, Caveat | typefaces bundled in `studio/typefaces` | SIL OFL 1.1 |
 | Chromium / Chrome / Edge | turning pages into PDFs (not included) | their own licences |
 
 Map data credits: OpenStreetMap contributors (ODbL), OpenTopoMap (CC-BY-SA), CARTO, geoBoundaries (CC BY 4.0), GeoNames (CC BY 4.0).

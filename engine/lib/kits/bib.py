@@ -1,4 +1,5 @@
 import difflib
+import html
 import re
 
 from .. import citations
@@ -37,7 +38,7 @@ class Kit:
     def bib_state(self):
         if not hasattr(self, "bib_entries"):
             self.bib_entries, self.bib_cites, self.bib_marks, self.bib_all = {}, [], 0, False
-            self.cite_map = {}
+            self.cite_map, self.cite_html, self.bib_forms = {}, {}, {}
             self.bib_notes, self.bib_names = set(), set()
         return self.bib_entries
 
@@ -45,14 +46,25 @@ class Kit:
         style = self.cfg.get("citations", "apa").strip().lower()
         return citations.ALIASES.get(style, style)
 
-    def add_cite(self, raw, narrative, where):
+    def add_cite(self, raw, narrative, where, form=None):
         self.bib_state()
+        shape = None
+        if form is not None:
+            shape = citations.read_form(form)
+            shape["text"] = form
+            narrative = narrative or shape["kind"] == "sentence"
         self.bib_cites.append((raw, narrative, where))
         token = f"{MARK}{len(self.bib_cites) - 1}{MARK}"
+        if shape is not None:
+            self.bib_forms[len(self.bib_cites) - 1] = shape
+            if citations.inline_form(shape):
+                return token
         if self.cite_style() in citations.NOTE_STYLES and hasattr(self, "note_marker") and not getattr(self, "in_note", False):
             if narrative:
                 self.bib_names.add(len(self.bib_cites) - 1)
                 self.bib_cites.append((raw, False, where))
+                if form is not None:
+                    self.bib_forms[len(self.bib_cites) - 1] = self.bib_forms[len(self.bib_cites) - 2]
                 self.bib_notes.add(len(self.bib_cites) - 1)
                 return token + f'<span class="cn">{self.note_marker(None, f"{MARK}{len(self.bib_cites) - 1}{MARK}", where)}</span>'
             self.bib_notes.add(len(self.bib_cites) - 1)
@@ -105,15 +117,20 @@ class Kit:
         if style not in citations.STYLES:
             self.report.error(self.path.name, f"citations must be one of: {', '.join(citations.STYLES)}")
             style = "apa"
-        cited, order, parsed = [], {}, []
-        for raw, narrative, where in self.bib_cites:
+        cited, order, parsed, mentioned = [], {}, [], set()
+        forms = getattr(self, "bib_forms", {})
+        for index, (raw, narrative, where) in enumerate(self.bib_cites):
             items = group_items(raw)
             good = []
             for key, suppress, locator in items:
                 if key not in entries:
-                    if not narrative:
+                    if not narrative or index in forms:
                         near = difflib.get_close_matches(key, list(entries), n=1)
                         self.report.error(where, f"source '{key}' is not defined" + (f" (did you mean '{near[0]}'?)" if near else " (add it in a :::sources block or a sources: file)"))
+                    continue
+                mentioned.add(key)
+                if index in forms and forms[index]["unlisted"]:
+                    good.append((key, suppress, locator))
                     continue
                 if entries[key] not in cited:
                     cited.append(entries[key])
@@ -128,12 +145,31 @@ class Kit:
         names = getattr(self, "bib_names", set())
         def swap(match):
             index = int(match.group(1))
-            raw, narrative, _ = self.bib_cites[index]
+            raw, narrative, where = self.bib_cites[index]
             items = parsed[index]
+            form = forms.get(index)
             if not items:
-                return raw if narrative else '<span class="bad">[source?]</span>'
+                return raw if narrative and not form else '<span class="bad">[source?]</span>'
+            if citations.inline_form(form):
+                if form["kind"] not in citations.LOCATED and any(locator for _, _, locator in items):
+                    self.report.warn(where, f"a page is not printed with the {form['kind']} form of a citation")
+                bodies = "; ".join(citations.form_body(entries[key], form, style, order.get(key, 0), locator, entries) for key, _, locator in items)
+                lead = citations.form_lead(form)
+                shown = f"{lead} {bodies}" if lead else bodies
+                label = html.unescape(f"[{raw}]{{{form['text']}}}")
+                self.cite_map[label] = html.unescape(re.sub(r"<[^>]+>", "", shown))
+                self.cite_html[label] = shown
+                return shown if form["kind"] == "title" else f"<!--cite-->{shown}<!--/cite-->"
+            if form and style == "ieee" and any(key not in order for key, _, _ in items):
+                shown = citations.cite_group(items, entries, "apa", order, narrative)
+                label = html.unescape(f"[{raw}]{{{form['text']}}}")
+                self.cite_map[label] = re.sub(r"<[^>]+>", "", shown)
+                return re.sub(r"(\s*\([^()]*\))$", r"<!--cite-->\1<!--/cite-->", shown) if narrative else f"<!--cite-->{shown}<!--/cite-->"
             if index in names:
-                return " and ".join(citations.note_names(entries[key].authors, True) or entries[key].get("title") for key, _, _ in items)
+                shown = " and ".join(citations.note_names(entries[key].authors, True) or entries[key].get("title") for key, _, _ in items)
+                if form:
+                    self.cite_map[html.unescape(f"[{raw}]{{{form['text']}}}")] = shown
+                return shown
             if index in notes or (style in citations.NOTE_STYLES and not narrative):
                 parts = []
                 for key, _, locator in items:
@@ -141,11 +177,11 @@ class Kit:
                     noted.add(key)
                     parts.append(citations.chicago_note(entries[key], locator, first).rstrip("."))
                 shown = re.sub(r"([?!])((?:</em>|”)?)\.$", r"\1\2", "; ".join(parts) + ".")
-                self.cite_map.setdefault(f"[{raw}]", re.sub(r"<[^>]+>", "", shown))
+                self.cite_map.setdefault(html.unescape(f"[{raw}]{{{form['text']}}}" if form else f"[{raw}]"), re.sub(r"<[^>]+>", "", shown))
                 return shown
             shown = citations.cite_group(items, entries, style, order, narrative)
-            label = re.sub(r"^(@[^,]+),\s*(.+)$", r"\1 [\2]", raw) if narrative else f"[{raw}]"
-            self.cite_map[label] = re.sub(r"<[^>]+>", "", shown)
+            label = f"[{raw}]{{{form['text']}}}" if form else re.sub(r"^(@[^,]+),\s*(.+)$", r"\1 [\2]", raw) if narrative else f"[{raw}]"
+            self.cite_map[html.unescape(label) if form else label] = re.sub(r"<[^>]+>", "", shown)
             if narrative:
                 return re.sub(r"(\s*\([^()]*\))$", r"<!--cite-->\1<!--/cite-->", shown)
             return f"<!--cite-->{shown}<!--/cite-->"
@@ -157,10 +193,12 @@ class Kit:
                 done[index] = swap(match)
             return done[index]
 
-        text = re.sub(f"{MARK}(\\d+){MARK}", once, text)
+        text = re.sub(r"\.<!--/cite-->\.", ".<!--/cite-->", re.sub(f"{MARK}(\\d+){MARK}", once, text))
         for item in getattr(self, "note_items", []):
             if MARK in item.get("html", ""):
-                item["html"] = re.sub(f"{MARK}(\\d+){MARK}", once, item["html"])
+                item["html"] = re.sub(r"\.<!--/cite-->\.", ".<!--/cite-->", re.sub(f"{MARK}(\\d+){MARK}", once, item["html"]))
+        for kind, rows in getattr(self, "lists", {}).items():
+            self.lists[kind] = [(label, anchor, re.sub(f"{MARK}(\\d+){MARK}", once, cap) if MARK in cap else cap) for label, anchor, cap in rows]
         if style in citations.NOTE_STYLES:
             text = re.sub(r'\s+(<span class="cn">)', r"\1", text)
             text = re.sub(r'(<span class="cn"><sup class="fnr"[^>]*>(?:<a [^>]*>)?\d+(?:</a>)?</sup></span>)([.,;:?!])', r"\2\1", text)
@@ -181,7 +219,7 @@ class Kit:
             paragraphs.append('<p class="ref"><span class="ph">No sources cited yet</span></p>')
         if not self.bib_all:
             for key, e in entries.items():
-                if e not in cited and entries:
+                if e not in cited and key not in mentioned:
                     self.report.warn(self.path.name, f"source '{key}' is never cited (use [@{key}] in the text, or 'all: yes' in :::bibliography)")
         if "<!--BIB-->" in text:
             text = text.replace("<!--BIB-->", "".join(paragraphs), 1).replace("<!--BIB-->", "")

@@ -1,13 +1,28 @@
 const HOME = { loading: false, timer: 0, paths: null, counting: false, from: null };
 
-const HOME_MODES = {
-  think: { label: 'Think', icon: 'tkThink' },
-  write: { label: 'Write', icon: 'paragraph' },
-  shape: { label: 'Shape', icon: 'mdShape' },
-  proof: { label: 'Proof', icon: 'mdProof' },
-};
+const HOME_STACK = { most: 10, guess: 2 };
 
-const HOME_DESK = { top: 6, sheet: 348 };
+const HOME_DRAW = { want: { peek: [], picture: [] }, busy: { peek: 0, picture: 0 }, most: { peek: 3, picture: 1 }, tried: new Set(), timer: 0 };
+
+const HOME_KEPT = 400;
+
+const HOME_MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+
+const HOME_DATED = new RegExp(
+  [
+    '\\d{4}[-_./]\\d{1,2}[-_./]\\d{1,2}',
+    '\\d{1,2}[-_./]\\d{1,2}[-_./]\\d{2,4}',
+    '(?<!\\d)(?:19|20)\\d{6}(?!\\d)',
+    `\\b\\d{1,2}(?:st|nd|rd|th)?[-_ ]*${HOME_MONTH}\\b\\.?(?:[-_, ]*\\d{4})?`,
+    `\\b${HOME_MONTH}\\b\\.?[-_ ]*\\d{1,2}(?:st|nd|rd|th)?\\b(?:[-_, ]*\\d{4})?`,
+    `\\b${HOME_MONTH}\\b\\.?[-_ ]*\\d{4}`,
+    '(?<!\\d)(?:19|20)\\d{2}(?!\\d)',
+  ].join('|'),
+  'gi',
+);
+
+const HOME_DEFAULT = /^(?:untitled(?: (?:essay|document|doc|file|page|report))?|new (?:document|essay|file|doc)|document|essay|doc|file)(?: \d+)?$/;
+
 
 const HOME_COVERS = '.cmd-back:not(.leaving), .keys-back:not(.leaving), .welcome:not(.leaving), .tour, .help-view:not(.leaving), #gallery:not([hidden]), #appearance:not([hidden]), .menu:not(.leaving)';
 
@@ -44,10 +59,6 @@ function homeHello() {
   if (shown) box.querySelector('i').animate([{ opacity: 0, translate: '0 0.18em' }, { opacity: 1, translate: '0 0' }], { duration: 420, easing: MOTION_EASE });
 }
 
-function homeClock(date) {
-  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
-
 function homeDay(seconds) {
   const date = new Date(seconds * 1000);
   const start = new Date();
@@ -60,10 +71,63 @@ function homeDay(seconds) {
   return { word: day, short: day, date };
 }
 
-function homeEdited(seconds) {
-  if (!seconds) return '';
+function homeAgo(seconds) {
+  const gap = Math.max(0, Date.now() / 1000 - seconds);
+  if (gap < 60) return 'just now';
+  const say = new Intl.RelativeTimeFormat([], { numeric: 'auto' });
+  if (gap < 3600) return say.format(-Math.floor(gap / 60), 'minute');
   const when = homeDay(seconds);
-  return `Edited ${when.word}, ${homeClock(when.date)}`;
+  return when.word === 'today' ? say.format(-Math.floor(gap / 3600), 'hour') : when.word;
+}
+
+function homeSeen(path, info) {
+  const seen = Number(peekRead(path).seen) || 0;
+  if (seen) return `Last opened · ${homeAgo(seen)}`;
+  return info.modified ? `Edited · ${homeAgo(info.modified)}` : '';
+}
+
+function homeOnce(key, read) {
+  if (!HOME.once) {
+    HOME.once = {};
+    queueMicrotask(() => (HOME.once = null));
+  }
+  if (!(key in HOME.once)) HOME.once[key] = read();
+  return HOME.once[key];
+}
+
+function homeStore() {
+  return homeOnce('stacks', () => {
+    try {
+      const all = JSON.parse(localStorage.getItem('studio.stacks') || '{}');
+      return all && typeof all === 'object' && !Array.isArray(all) ? all : {};
+    } catch (error) {
+      return {};
+    }
+  });
+}
+
+function homeKeep(path, pages) {
+  const count = Math.floor(Number(pages) || 0);
+  if (!path || count < 1 || homeStore()[path] === count) return;
+  const all = { ...homeStore() };
+  delete all[path];
+  all[path] = count;
+  const keys = Object.keys(all);
+  keys.slice(0, Math.max(0, keys.length - HOME_KEPT)).forEach((key) => delete all[key]);
+  try {
+    localStorage.setItem('studio.stacks', JSON.stringify(all));
+  } catch (error) {
+    return;
+  }
+  if (HOME.once) HOME.once.stacks = all;
+}
+
+function homePages(path) {
+  return Math.max(0, Math.floor(Number(peekRead(path).pages) || Number(homeStore()[path]) || 0));
+}
+
+function homePageCount(pages) {
+  return pages ? `${pages.toLocaleString()} ${pages === 1 ? 'page' : 'pages'}` : '';
 }
 
 function homeName(state, path) {
@@ -79,45 +143,292 @@ function homeWhere(path) {
 function homeFacts(state, path) {
   const info = essayInfo(state, path);
   const peek = peekRead(path);
-  return { info, words: Number(peek.words) || 0, limit: Number(peek.limit) || Number(info.limit) || 0, subject: info.subject || '' };
+  const known = Number.isFinite(Number(peek.words)) && peek.words !== undefined && peek.words !== null;
+  const read = homeLearned(path, info);
+  const words = known ? Number(peek.words) : read && Number.isFinite(read.words) ? read.words : null;
+  return { info, words, limit: Number(peek.limit) || Number(info.limit) || 0, subject: info.subject || '' };
 }
 
-function homeMode(path) {
-  const saved = typeof thinkModes === 'function' ? thinkModes()[path] : null;
-  return HOME_MODES[saved] ? saved : 'write';
+function homeGoal(words, limit) {
+  if (!limit || words === null) return null;
+  return h(
+    'div',
+    { class: 'home-prog', style: `--share:${Math.min(1, words / limit).toFixed(3)}` },
+    h('div', { class: 'home-prog-track' }, h('i')),
+    h('p', { html: `<b>${words.toLocaleString()}</b> of ${limit.toLocaleString()} words` }),
+  );
+}
+
+function homeLearned(path, info) {
+  const got = HOME.peeks && HOME.peeks[path];
+  return got && got.modified === info.modified ? got : null;
+}
+
+function homeLearn(state, path) {
+  if (!HOME.peeks) HOME.peeks = {};
+  const modified = essayInfo(state, path).modified;
+  if (homeLearned(path, { modified }) || HOME.peeking === path) return;
+  HOME.peeking = path;
+  api('/api/peek', { path })
+    .then((got) => {
+      if (!got || (!Number.isFinite(got.words) && !(got.paras || []).length)) return;
+      HOME.peeks[path] = { ...got, modified };
+      const box = $('#homeHero');
+      if (box.hidden || box.dataset.path !== path || !document.documentElement.classList.contains('home')) return;
+      const { words, limit } = homeFacts(state, path);
+      const foot = box.querySelector('.home-foot');
+      if (foot && !foot.querySelector('.home-prog')) {
+        const goal = homeGoal(words, limit);
+        if (goal) {
+          goal.classList.add('late');
+          foot.append(goal);
+        }
+      }
+      const blank = box.querySelector('.home-sheet.front.blank');
+      if (blank && (got.paras || []).length) {
+        const { sheet } = homeSheet(essayInfo(state, path), { peek: got });
+        sheet.dataset.path = path;
+        sheet.classList.add('home-inked');
+        blank.replaceWith(sheet);
+      }
+    })
+    .catch(() => null)
+    .finally(() => {
+      if (HOME.peeking === path) HOME.peeking = null;
+    });
 }
 
 function homeSheet(info, where) {
-  const paper = where.paper && where.paper.url ? where.paper : null;
+  const url = info.thumb || (where.paper && where.paper.url) || '';
   const sheet = h('div', { class: 'home-sheet front' });
-  let line = null;
-  if (paper) {
-    sheet.append(h('img', { src: paper.url, alt: '', draggable: 'false' }));
-    if (paper.pos === undefined || paper.pos === where.pos) {
-      (paper.marks || []).forEach(([x, y, w, hgt]) => {
-        sheet.append(h('i', { class: 'home-mark', style: `left:${(x * 100).toFixed(2)}%;top:${(y * 100).toFixed(2)}%;width:${(w * 100).toFixed(2)}%;height:${(hgt * 100).toFixed(2)}%` }));
-      });
-      line = Math.max(0.04, Math.min(0.96, Number(paper.y) || 0.5));
-    }
+  if (url) {
+    sheet.append(h('img', { src: url, alt: '', draggable: 'false' }));
   } else if (where.peek && (where.peek.paras || []).length) {
     sheet.classList.add('text');
     if (where.peek.head) sheet.append(h('h4', { text: where.peek.head }));
     where.peek.paras.forEach((text) => sheet.append(h('p', { text })));
-  } else if (info.thumb) {
-    sheet.append(h('img', { src: info.thumb, alt: '', draggable: 'false' }));
   } else {
     sheet.classList.add('blank');
   }
-  return { sheet, line };
+  return { sheet };
+}
+
+function homeEdges(pages) {
+  return pages ? Math.min(pages - 1, HOME_STACK.most) : HOME_STACK.guess;
+}
+
+function homeStack(path, sheet) {
+  const pages = homePages(path);
+  const edges = homeEdges(pages);
+  const seed = [...String(path)].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 997, 7);
+  const stack = h('div', { class: 'home-stack', 'data-pages': pages || '', 'data-edges': edges, style: `--edges:${edges};--at:${70 + (seed % 15)}%` });
+  stack.append(h('span', { class: 'home-ribbon', 'aria-hidden': 'true' }));
+  for (let k = edges; k > 0; k -= 1) stack.append(h('i', { class: 'home-stack-sheet', style: `--k:${k}` }));
+  stack.append(sheet);
+  return stack;
+}
+
+function homeDeepen(card, path) {
+  const stack = card.querySelector('.home-stack');
+  const top = stack && stack.querySelector(':scope > .home-sheet');
+  const pages = homePages(path);
+  if (!top || !pages || Number(stack.dataset.pages) === pages) return;
+  const edges = homeEdges(pages);
+  stack.dataset.pages = pages;
+  if (Number(stack.dataset.edges) !== edges) {
+    stack.dataset.edges = edges;
+    stack.style.setProperty('--edges', edges);
+    stack.querySelectorAll('.home-stack-sheet').forEach((leaf) => leaf.remove());
+    for (let k = edges; k > 0; k -= 1) top.before(h('i', { class: 'home-stack-sheet home-spread', style: `--k:${k}` }));
+  }
+}
+
+function homeBare(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(HOME_DATED, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function homeStem(path) {
+  return (String(path).split(/[\\/]/).pop() || '').replace(/\.(txt|pdf|docx|manicule|eb)$/i, '');
+}
+
+function homeTwins(state) {
+  const shown = S.shownRecent || [];
+  if (HOME.twins && HOME.twins.library === S.library && HOME.twins.shown === shown && HOME.twins.state === state) return HOME.twins.count;
+  const count = {};
+  new Set([...(S.library || []).map((item) => item.path), ...shown]).forEach((path) => {
+    const name = homeBare(essayInfo(state, path).title || homeStem(path));
+    if (name) count[name] = (count[name] || 0) + 1;
+  });
+  HOME.twins = { library: S.library, shown, state, count };
+  return count;
+}
+
+function homeFileLine(state, path, title) {
+  const stem = homeStem(path);
+  const bare = homeBare(stem);
+  const named = homeBare(title);
+  if (!bare || HOME_DEFAULT.test(bare) || bare === named) return '';
+  return (homeTwins(state)[named] || 0) > 1 ? stem : '';
+}
+
+function homeMetaLine(card, path, info) {
+  const where = card.querySelector('.sheet-where');
+  if (!where) return;
+  const line = [homePageCount(homePages(path)), info.modified ? homeDay(info.modified).short : ''].filter(Boolean).join(' · ');
+  where.replaceChildren(...(card.homeFile ? [h('span', { class: 'sheet-file', text: card.homeFile })] : []), line);
+}
+
+function homeFace(path, info) {
+  const where = homeOnce('where', () => (typeof flowWhereAll === 'function' ? flowWhereAll() : {}))[path] || {};
+  const learned = homeLearned(path, info);
+  return { paper: where.paper, peek: learned && (learned.paras || []).length ? learned : where.peek };
+}
+
+function homeCards(path) {
+  return [...document.querySelectorAll('#start #recent button.sheet.stacked')].filter((card) => card.dataset.path === path);
+}
+
+function homeShown() {
+  const shown = new Map();
+  document.querySelectorAll('#start #recent button.sheet.stacked').forEach((card) => {
+    if (!card.getClientRects().length) return;
+    const box = card.getBoundingClientRect();
+    const near = box.bottom > -200 && box.top < innerHeight + 400;
+    shown.set(card.dataset.path, shown.get(card.dataset.path) || near);
+  });
+  return shown;
+}
+
+function homeWant(path, info, sheet) {
+  if (!/\.txt$/i.test(path) || sheet.querySelector('img')) return;
+  const tried = `${path}|${info.modified || 0}`;
+  if (sheet.classList.contains('blank') && !HOME_DRAW.want.peek.includes(path) && !HOME_DRAW.tried.has(`peek|${tried}`)) HOME_DRAW.want.peek.push(path);
+  if (!HOME_DRAW.want.picture.includes(path) && !HOME_DRAW.tried.has(`picture|${tried}`)) HOME_DRAW.want.picture.push(path);
+  homePump();
+}
+
+function homePump() {
+  if (HOME_DRAW.timer) return;
+  const run = () => {
+    HOME_DRAW.timer = 0;
+    homeDrawNext();
+  };
+  HOME_DRAW.timer = window.requestIdleCallback ? requestIdleCallback(run, { timeout: 1200 }) : setTimeout(run, 80);
+}
+
+function homePick(kind, shown) {
+  const list = HOME_DRAW.want[kind].filter((path) => shown.has(path));
+  const path = list.find((item) => shown.get(item)) || list[0] || null;
+  HOME_DRAW.want[kind] = list.filter((item) => item !== path);
+  return path;
+}
+
+function homeDrawNext() {
+  if (!document.documentElement.classList.contains('home') || document.hidden) return;
+  const shown = homeShown();
+  ['peek', 'picture'].forEach((kind) => {
+    while (HOME_DRAW.busy[kind] < HOME_DRAW.most[kind]) {
+      const path = homePick(kind, shown);
+      if (!path) break;
+      homeFetch(kind, path);
+    }
+  });
+}
+
+function homeKnow(path, patch) {
+  const details = S.startState && S.startState.details && S.startState.details[path];
+  const item = (S.library || []).find((entry) => entry.path === path);
+  [details, item].forEach((info) => info && Object.assign(info, patch));
+}
+
+function homeInk(path, got) {
+  homeCards(path).forEach((card) => {
+    const sheet = card.querySelector('.home-stack > .home-sheet.blank');
+    if (!sheet) return;
+    const { sheet: made } = homeSheet({}, { peek: got });
+    sheet.classList.remove('blank');
+    sheet.classList.add('text', 'home-inked');
+    sheet.replaceChildren(...made.childNodes);
+  });
+}
+
+async function homePaint(path, url) {
+  const cards = homeCards(path);
+  if (!cards.length) return;
+  const images = cards.map(() => h('img', { src: url, alt: '', draggable: 'false' }));
+  await Promise.all(images.map((image) => image.decode()));
+  cards.forEach((card, at) => {
+    const sheet = card.isConnected && card.querySelector('.home-stack > .home-sheet');
+    if (!sheet || sheet.querySelector('img')) return;
+    sheet.classList.remove('blank', 'text', 'home-inked');
+    sheet.replaceChildren(images[at]);
+  });
+}
+
+async function homeFetch(kind, path) {
+  const info = essayInfo(S.startState || {}, path);
+  const modified = info.modified || 0;
+  HOME_DRAW.busy[kind] += 1;
+  HOME_DRAW.tried.add(`${kind}|${path}|${modified}`);
+  try {
+    if (kind === 'peek') {
+      if (!HOME.peeks) HOME.peeks = {};
+      const got = homeLearned(path, info) || (await api('/api/peek', { path }));
+      if (got && (got.paras || []).length) {
+        HOME.peeks[path] = { ...got, modified };
+        homeInk(path, got);
+      }
+      return;
+    }
+    const got = await api('/api/first_page', { path });
+    if (!got) return;
+    if (got.pages) {
+      homeKeep(path, got.pages);
+      homeCards(path).forEach((card) => {
+        homeDeepen(card, path);
+        homeMetaLine(card, path, info);
+      });
+    }
+    if (got.thumb) {
+      homeKnow(path, { thumb: got.thumb });
+      await homePaint(path, got.thumb);
+    }
+  } catch (error) {
+    return;
+  } finally {
+    HOME_DRAW.busy[kind] -= 1;
+    homePump();
+  }
 }
 
 function homeDesk(path, info, where) {
-  const { sheet, line } = homeSheet(info, where);
+  const { sheet } = homeSheet(info, where);
   sheet.dataset.path = path;
-  const desk = h('div', { class: 'home-desk' }, h('div', { class: 'home-sheet back' }), sheet);
-  if (line !== null) desk.append(h('img', { class: 'home-hand', src: 'hand.png', alt: '', draggable: 'false', style: `top:${Math.round(HOME_DESK.top + line * HOME_DESK.sheet)}px` }));
+  const desk = h('div', { class: 'home-desk' }, homeStack(path, sheet));
   desk.addEventListener('click', homeContinue);
   return desk;
+}
+
+function homeStacked(card, state, path, file = '') {
+  const info = essayInfo(state, path);
+  const { sheet } = homeSheet(info, homeFace(path, info));
+  sheet.classList.replace('front', 'top');
+  card.classList.add('stacked');
+  card.homeFile = file;
+  const lines = card.querySelector('.sheet-lines');
+  if (lines) lines.remove();
+  card.prepend(homeStack(path, sheet));
+  homeMetaLine(card, path, info);
+  homeWant(path, info, sheet);
+  return card;
+}
+
+function homeShelf(card, state, path) {
+  return homeStacked(card, state, path, homeFileLine(state, path, card.querySelector('.sheet-title').textContent));
 }
 
 function homeToastClear() {
@@ -127,13 +438,23 @@ function homeToastClear() {
   conceal(node);
 }
 
+function homeSame(one, two) {
+  const plain = (text) => String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return plain(one) === plain(two);
+}
+
+function homeMeta(path, info, words, limit, title = '') {
+  const subject = info.subject && !homeSame(info.subject, title) ? info.subject : '';
+  const parts = [subject, homePageCount(homePages(path)), words && !limit ? `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}` : ''].filter(Boolean);
+  return parts.length ? h('p', { class: 'home-meta' }, ...parts.map((text) => h('span', { text }))) : null;
+}
+
 function homeQuote(peek) {
-  const text = `${peek.cut ? '…' : ''}${String(peek.line).replace(/\s+/g, ' ').trim()}`;
-  const words = text.split(' ');
-  let tail = '';
-  while (words.length > 1 && (tail.length < 22 || words.length > 14)) tail = `${words.pop()}${tail ? ` ${tail}` : ''}`;
-  const head = words.join(' ');
-  return h('q', {}, head ? `${head} ` : '', h('b', { text: tail || text }), h('i', { class: 'home-caret' }));
+  const paras = (peek.paras || []).map((text) => String(text)).filter((text) => text.trim());
+  const given = String(peek.line || '').replace(/\s+/g, ' ').trim();
+  const found = given ? { line: given, cut: Boolean(peek.cut) } : flowPhrase(paras[paras.length - 1] || '');
+  if (!found.line) return null;
+  return h('p', { class: 'home-quote' }, h('span', { class: 'home-quote-line' }, found.cut ? '…' : '', h('mark', { text: found.line }), h('i', { class: 'home-caret' })));
 }
 
 function homeContinue() {
@@ -208,34 +529,30 @@ function homeHero(state, path) {
   const box = $('#homeHero');
   const { info, words, limit } = homeFacts(state, path);
   const where = homeWhere(path);
-  const peek = where.peek && where.peek.line ? where.peek : null;
-  const mode = HOME_MODES[homeMode(path)];
+  const quote = where.peek ? homeQuote(where.peek) : null;
   box.dataset.path = path;
   delete box.dataset.first;
   box.classList.remove('home-going', 'first');
-  const desk = homeDesk(path, info, where);
+  const learned = homeLearned(path, info);
+  const bare = !(where.paper && where.paper.url) && !(where.peek && (where.peek.paras || []).length) && !info.thumb;
+  const desk = homeDesk(path, info, bare && learned && (learned.paras || []).length ? { ...where, peek: learned } : where);
   const go = h('button', { type: 'button', class: 'home-go pill cta tall', html: '<span>Continue writing</span><kbd>Enter</kbd>' });
   go.addEventListener('click', homeContinue);
-  const goal = limit
-    ? h(
-        'div',
-        { class: 'home-prog', style: `--share:${Math.min(1, words / limit).toFixed(3)}` },
-        h('div', { class: 'home-prog-track' }, h('i')),
-        h('p', { html: `<b>${words.toLocaleString()}</b> of ${limit.toLocaleString()} words` }),
-      )
-    : null;
+  const goal = homeGoal(words, limit);
   box.replaceChildren(
     desk,
     h(
       'div',
       { class: 'home-info on-mat' },
-      h('div', { class: 'home-kick' }, h('span', { class: 'home-chip', html: `${icon(mode.icon, 15)}<span>${mode.label}</span>` }), h('span', { class: 'sheet-where', title: path, text: homeEdited(info.modified) })),
+      h('div', { class: 'home-kick' }, h('span', { class: 'sheet-where', title: path, text: homeSeen(path, info) })),
       h('h2', { class: 'home-title', text: homeName(state, path) }),
-      peek ? h('div', { class: 'home-last' }, homeQuote(peek)) : null,
+      homeMeta(path, info, words, limit, homeName(state, path)),
+      quote ? h('div', { class: 'home-last' }, quote) : null,
       h('div', { class: 'home-foot' }, go, goal),
     ),
   );
   box.hidden = false;
+  if (words === null || box.querySelector('.home-sheet.front.blank')) homeLearn(state, path);
 }
 
 function homeFirst() {
@@ -244,7 +561,7 @@ function homeFirst() {
   box.dataset.first = '1';
   box.classList.remove('home-going');
   box.classList.add('first');
-  const desk = h('div', { class: 'home-desk' }, h('div', { class: 'home-sheet front blank' }, h('i', { class: 'home-caret' })));
+  const desk = h('div', { class: 'home-desk' }, h('div', { class: 'home-stack', 'data-edges': 0, style: '--edges:0' }, h('div', { class: 'home-sheet front blank' }, h('i', { class: 'home-caret' }))));
   desk.addEventListener('click', homeBlank);
   const go = h('button', { type: 'button', class: 'home-go pill cta tall', html: '<span>Start writing</span><kbd>Enter</kbd>' });
   go.addEventListener('click', homeBlank);
@@ -257,7 +574,14 @@ function homeFirst() {
 function homeCard(state, path, index) {
   const card = essayCard(state, path, index);
   card.classList.add('home-card');
-  card.addEventListener('click', () => homeOpenCard(card, path));
+  card.addEventListener('click', () => {
+    if (!card.classList.contains('renaming')) homeOpenCard(card, path);
+  });
+  card.addEventListener('keydown', (event) => {
+    if (event.key !== 'Delete' || event.target !== card || card.classList.contains('renaming')) return;
+    event.preventDefault();
+    essayCardActions(card, path, state, true).find((item) => item.danger).run();
+  });
   return card;
 }
 
@@ -346,10 +670,12 @@ function homeRender(state) {
   start.classList.toggle('home-first', first);
   if (first) homeFirst();
   else homeHero(state, recent[0]);
+  const landing = document.querySelector('.feel-page') && document.querySelector('#homeHero .home-desk');
+  if (landing) landing.classList.add('quiet');
   const rest = recent.slice(1, 6);
   document.querySelector('#recentBox .recent-title').textContent = rest.length ? 'Recent' : 'Your documents';
   $('#recent').classList.remove('as-list', 'busy');
-  $('#recent').replaceChildren(...rest.map((path, index) => homeCard(state, path, index)));
+  $('#recent').replaceChildren(...rest.map((path, index) => homeStacked(homeCard(state, path, index), state, path)));
   bindTilt($('#recent'), 'button.sheet', TILT.sheet);
   bindTilt($('#homeHero'), '.home-desk', TILT.desk);
   const all = $('#homeAll');
@@ -368,20 +694,24 @@ function homeRender(state) {
   if (S.homeFresh) {
     const from = HOME.from;
     HOME.from = null;
-    start.classList.remove('home-in');
-    void start.offsetWidth;
-    start.classList.add('home-in');
-    clearTimeout(HOME.timer);
-    const timer = setTimeout(() => motionSettle(() => start.getAnimations({ subtree: true }), () => HOME.timer === timer && start.classList.remove('home-in')), 1800);
-    HOME.timer = timer;
+    homeEnter(start);
     if (from && !first && from.path === recent[0]) homeFly(from);
   }
+}
+
+function homeEnter(start) {
+  start.classList.remove('home-in');
+  void start.offsetWidth;
+  start.classList.add('home-in');
+  clearTimeout(HOME.timer);
+  const timer = setTimeout(() => motionSettle(() => start.getAnimations({ subtree: true }), () => HOME.timer === timer && start.classList.remove('home-in')), 1800);
+  HOME.timer = timer;
 }
 
 function homeFly(from) {
   const sheet = document.querySelector('#homeHero:not([hidden]) .home-sheet.front');
   const image = sheet && sheet.querySelector('img');
-  if (!image || motionCalm() || (typeof tierLite === 'function' && tierLite())) return;
+  if (!image || motionCalm() || (typeof tierLite === 'function' && tierLite()) || document.querySelector('.feel-page')) return;
   sheet.classList.add('flying');
   const to = sheet.getBoundingClientRect();
   if (!to.width || !from.width) {
@@ -468,16 +798,20 @@ async function homeCapture() {
 function homeRefresh(path) {
   const hero = document.getElementById('homeHero');
   const where = homeWhere(path);
-  if (!hero || hero.hidden || hero.dataset.path !== path || !document.documentElement.classList.contains('home') || !where.paper) return;
+  if (!hero || hero.hidden || hero.dataset.path !== path || !document.documentElement.classList.contains('home') || !where.paper || essayInfo(S.startState || {}, path).thumb) return;
   const image = new Image();
-  image.onload = () => {
-    const old = hero.querySelector('.home-desk');
-    if (!old || hero.dataset.path !== path) return;
-    const desk = homeDesk(path, essayInfo(S.startState || {}, path), where);
-    desk.classList.add('quiet');
-    old.replaceWith(desk);
-  };
   image.src = where.paper.url;
+  image
+    .decode()
+    .then(() => {
+      const old = hero.querySelector('.home-desk');
+      if (!old || hero.dataset.path !== path) return;
+      const desk = homeDesk(path, essayInfo(S.startState || {}, path), where);
+      desk.classList.add('quiet');
+      desk.classList.toggle('swap', Boolean(old.querySelector('.home-sheet.front img')));
+      old.replaceWith(desk);
+    })
+    .catch(() => null);
 }
 
 function homePoint() {
@@ -596,6 +930,18 @@ function homeInit() {
     await homeCapture();
     return baseHome.apply(this, arguments);
   };
+  const basePeek = peekSave;
+  peekSave = function (path, data) {
+    const pages = path && path === S.path && S.pages ? S.pages.length : 0;
+    homeKeep(path, (data && data.pages) || pages);
+    return basePeek.call(this, path, { ...(pages ? { pages } : {}), ...data, seen: Math.round(Date.now() / 1000) });
+  };
+  const baseCard = essayCard;
+  essayCard = function (state, path) {
+    const card = baseCard.apply(this, arguments);
+    return $('#start').classList.contains('home-all') ? homeShelf(card, state, path) : card;
+  };
+  document.addEventListener('visibilitychange', homePump);
   const baseLoad = load;
   load = function (state) {
     if (state && state.open) homeToastClear();

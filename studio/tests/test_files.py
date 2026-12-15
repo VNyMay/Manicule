@@ -383,7 +383,7 @@ def test_list_header_sorts_and_lines_up(app):
 
 LIT = """(() => [
   document.documentElement.hasAttribute('data-hover-still'),
-  [...document.querySelectorAll('.feel-light.on')].length,
+  [...document.querySelectorAll('.feel-light.on')].length + [...document.querySelectorAll('.fv-card:hover')].filter((card) => getComputedStyle(card).backgroundColor !== 'rgba(0, 0, 0, 0)').length,
   [...document.querySelectorAll('.menu-hl.on, .glide-hl.on')].filter((hl) => !hl.parentElement.querySelector('.kb, .active, [aria-selected=true]')).length,
   Boolean(document.getElementById('tip') && document.getElementById('tip').classList.contains('shown')),
 ])()"""
@@ -408,7 +408,7 @@ def test_nothing_lights_under_a_parked_cursor(app):
     time.sleep(0.5)
     seen = app.js(LIT)
     assert not seen[0] and seen[1] == 1, f"moving the mouse should light the item under it: {seen}"
-    assert app.js("getComputedStyle(document.querySelector('.feel-light.on')).transitionDuration") != "0s", "the light should keep its glide"
+    assert app.js("(() => { const light = document.querySelector('.feel-light.on'); return light ? getComputedStyle(light).transitionDuration !== '0s' : getComputedStyle(document.querySelector('.fv-card:hover')).transitionDuration.split(', ')[0] !== '0s'; })()"), "the light should keep its glide"
     x, y = app.js("(() => { const r = FV.ui.sort.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     files_mouse(app, "mouseMoved", x, y)
     app.js("FV.ui.sort.click(); 0")
@@ -509,18 +509,23 @@ def test_files_dropped_from_the_desktop_land_here(app):
         names = sorted(path.name for path in folder.iterdir())
         assert names == ["Notes.csv", "Scores 2.csv", "Scores.csv"], f"drops should never overwrite: {names}"
         assert app.js("FV.shown.filter((item) => FV.picked.has(item.path)).map((item) => item.name).sort()") == ["Notes.csv", "Scores 2.csv"], "what was dropped should be selected"
-        files_go(app, app.temp)
-        assert not app.js(f"{DROP}(['Away.csv'])"), "a folder outside Manicule should refuse a drop"
-        time.sleep(0.6)
-        assert not (app.temp / "Away.csv").exists()
-        status, answer = post(app, "/api/files_take", {"parent": str(app.temp), "name": "Away.csv", "data": ""})
-        assert answer.get("error") and not (app.temp / "Away.csv").exists(), f"the server must refuse folders outside Manicule: {answer}"
+        never = app.temp / "never opened"
+        never.mkdir(exist_ok=True)
+        status, answer = post(app, "/api/files_take", {"parent": str(never), "name": "Away.csv", "data": ""})
+        assert answer.get("error") and not (never / "Away.csv").exists(), f"the server must refuse a folder nobody opened: {answer}"
+        files_go(app, never)
+        assert app.js(f"{DROP}(['Away.csv'])"), "a folder opened in Files should take a drop"
+        app.wait("FV.cards.length === 1", 10, "the drop to land in the opened folder")
+        assert (never / "Away.csv").is_file()
+        status, answer = post(app, "/api/files_take", {"parent": str(app.data), "name": "Away.csv", "data": ""})
+        assert answer.get("error") and not (app.data / "Away.csv").exists(), f"the app data folder must stay closed: {answer}"
         status, answer = post(app, "/api/files_take", {"parent": str(folder), "name": "../Escape.csv", "data": ""})
         assert not (app.essays / "Escape.csv").exists(), f"a name must never climb out of the folder: {answer}"
         files_close(app)
         assert app.errors() == "[]", app.errors()
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(app.temp / "never opened", ignore_errors=True)
         (app.essays / "Escape.csv").unlink(missing_ok=True)
 
 

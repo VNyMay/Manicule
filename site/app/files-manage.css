@@ -1,0 +1,491 @@
+.fp-sheet {
+  --fv-field: var(--calm-field, #eef0fa);
+  --fv-line: var(--calm-line, #dde1f4);
+  --fv-accent: var(--calm-accent, #5866c4);
+  --fv-ink-2: var(--calm-ink-2, var(--muted));
+  --fv-radius: var(--calm-radius-field, 10px);
+}
+
+:root:is([data-theme='dark'], [data-theme='ink']) .fp-sheet {
+  --fv-field: var(--calm-field, rgb(255 255 255 / 0.06));
+  --fv-line: var(--calm-line, rgb(255 255 255 / 0.1));
+}
+
+.fp-sheet .fp-grid .fp-card {
+  transition: opacity 200ms ease;
+}
+
+.fp-sheet .fp-grid .fp-card:hover {
+  background: transparent;
+}
+
+html:not([data-hover-still]) .fp-sheet:not(.fv-banding) .fp-grid .fp-card:not(.on, .fp-gone, .renaming):hover {
+  background: rgb(var(--shadow) / 0.04);
+  transition: background-color 90ms ease-out, opacity 200ms ease;
+}
+
+html.fv-dragging .fv-sheet .fp-grid .fp-card:not(.on, .fv-target):hover {
+  background: transparent;
+}
+
+.fv-sheet .fp-grid .fp-card:not(.fv-target) :is(.fp-folder-art, .fp-folder-sheet, .fp-folder-front) {
+  transition-duration: 110ms;
+}
+
+.fv-sheet .fp-grid .fp-card .fp-thumb img {
+  transition: opacity 320ms ease, transform 420ms var(--ease), translate 110ms var(--ease);
+}
+
+.fv-sheet.fv-banding .fp-grid .fp-card .fp-thumb :is(img.fp-paper, .fp-page, .fp-mini),
+.fv-sheet.fv-banding .fp-grid .fp-card :is(.fp-folder-art, .fp-folder-sheet) {
+  translate: none;
+  transform: none;
+}
+
+.fp-sheet .fp-grid .fp-card.on,
+.fp-sheet .fp-grid .fp-card.on:not(.focus) {
+  background: color-mix(in srgb, var(--fv-accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fv-accent) 48%, transparent);
+  transition: background-color 120ms ease-out, box-shadow 120ms ease-out, opacity 200ms ease;
+}
+
+.fp-sheet .fp-grid .fp-card.on .fp-name {
+  color: var(--text);
+}
+
+html:not(.kbd) .fp-sheet .fp-glow {
+  visibility: hidden;
+}
+
+.fp-sheet .fp-glow.picked {
+  background: transparent;
+}
+
+html.kbd .fp-sheet .fp-glow {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--fv-accent) 62%, transparent);
+}
+
+.fv-band {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 4;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fv-accent) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fv-accent) 55%, transparent);
+  pointer-events: none;
+  will-change: transform, width, height;
+}
+
+.fv-sheet .fp-card.renaming .fp-name {
+  display: block;
+  overflow: visible;
+}
+
+.fv-sheet .fp-card .fv-rename-wrap {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  margin: -4px -6px -3px;
+  padding: 0 7px 0 0;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fv-accent) 70%, transparent), 0 4px 14px -8px color-mix(in srgb, var(--fv-accent) 60%, transparent);
+  animation: fv-field-in 200ms var(--ease-out, ease-out) backwards;
+}
+
+.fp-grid.grid .fv-rename-wrap {
+  justify-content: center;
+}
+
+.fv-sheet .fp-card .fv-rename-wrap .fv-rename {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  margin: 0;
+  padding: 0 6px 0 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  outline: none;
+  animation: none;
+}
+
+.fv-rename-ext {
+  flex: none;
+  color: var(--fv-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.fp-grid.list .fv-rename-wrap {
+  max-width: 380px;
+}
+
+@keyframes fv-field-in {
+  from {
+    opacity: 0.4;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
+.fv-sheet .fp-bar {
+  position: relative;
+}
+
+.fv-fresh.fv-off {
+  opacity: 0.42;
+}
+
+.fv-sheet .fp-bar > .fv-purge {
+  display: none;
+}
+
+.fv-sheet.fv-in-deleted .fp-bar > .fv-purge {
+  display: inline-flex;
+  flex: none;
+  margin: 0 2px;
+}
+
+.fv-sheet.fv-in-deleted .fv-purge:disabled {
+  opacity: 0.42;
+}
+
+.fv-sheet.fv-in-deleted .fp-bar > :is(.fv-make, .fv-fresh, .fv-take),
+.fv-sheet.fv-in-deleted .fp-pane:has(> .fp-grid.list) .fp-head,
+.fv-sheet.fv-in-deleted .fp-tools > .fp-sort {
+  display: none;
+}
+
+.fv-sheet .fp-card.fv-gone-item .fp-thumb {
+  filter: saturate(0.75);
+}
+
+.fv-sheet .fp-card.fv-gone-item .fp-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fv-sel-forget:hover,
+.fv-sel-forget:hover svg {
+  color: var(--danger, #b3261e);
+}
+
+.fv-ask-back {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: grid;
+  place-items: center;
+  background: rgb(var(--shadow) / 0.08);
+}
+
+.fv-ask {
+  display: grid;
+  gap: 14px;
+  min-width: 260px;
+  max-width: calc(100% - 40px);
+  padding: 18px 18px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--fv-line), 0 22px 44px -24px rgb(var(--shadow) / 0.55);
+}
+
+.fv-ask-text {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fv-ask-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
+  order: 3;
+}
+
+.fv-path {
+  display: none;
+}
+
+.fv-sheet.fv-typing .fp-crumbs {
+  display: none;
+}
+
+.fv-sheet.fv-typing .fv-path {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 72px;
+  height: 34px;
+  margin-left: 4px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--fv-radius);
+  background: var(--fv-field);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fv-accent) 70%, transparent);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.fv-sheet.fv-typing .fp-bar > .fp-search:not(:focus) {
+  width: 120px;
+}
+
+.fv-sheet.fv-typing .fv-path::selection {
+  background: color-mix(in srgb, var(--fv-accent) 22%, transparent);
+}
+
+.fv-suggest {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  display: none;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border-radius: var(--fv-radius);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--fv-line), 0 14px 32px -18px rgb(var(--shadow) / 0.45);
+}
+
+.fv-suggest.shown {
+  display: block;
+}
+
+.fv-suggest-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: default;
+}
+
+.fv-suggest-row:hover,
+.fv-suggest-row.on {
+  background: var(--fv-field);
+}
+
+.fv-suggest-row.on {
+  box-shadow: inset 0 0 0 1px var(--fv-line);
+}
+
+.fv-suggest-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--fv-ink-2);
+}
+
+.fv-suggest-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fv-selbar {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--fv-line), 0 16px 34px -20px rgb(var(--shadow) / 0.5);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 14px) scale(0.96);
+  transform-origin: 50% 100%;
+  transition: transform 220ms var(--ease-out, ease-out), opacity 160ms ease, visibility 0s linear 220ms;
+}
+
+.fv-selbar.shown {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0) scale(1);
+  transition: transform calc(380ms * var(--pace, 1)) var(--ease-spring, var(--ease-out, ease-out)), opacity 160ms ease, visibility 0s;
+}
+
+.fv-sel-count {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  padding: 0 10px 0 10px;
+  text-overflow: ellipsis;
+  color: var(--fv-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fv-sel-rule {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px 0 0;
+  background: var(--fv-line);
+}
+
+.fv-sel-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: default;
+  transition: background-color 90ms ease-out, color 90ms ease-out;
+}
+
+.fv-sel-btn[hidden] {
+  display: none;
+}
+
+.fv-sel-btn svg {
+  flex: none;
+  color: var(--fv-ink-2);
+}
+
+.fv-sel-btn:hover {
+  background: var(--fv-field);
+}
+
+.fv-sel-btn:active {
+  background: var(--fv-line);
+}
+
+.fv-sel-delete:hover,
+.fv-sel-delete:hover svg {
+  color: var(--danger, #b3261e);
+}
+
+.fv-sel-more,
+.fv-sel-clear {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+.fv-sel-more .fv-sel-label,
+.fv-sel-clear .fv-sel-label {
+  display: none;
+}
+
+.fv-sheet.fv-picking .fp-grid {
+  padding-bottom: 76px;
+}
+
+.fv-sheet.fv-picking .fv-note {
+  bottom: 70px;
+}
+
+.fv-ghost-plus {
+  position: absolute;
+  right: -7px;
+  top: -7px;
+  display: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--fv-accent, #5866c4);
+  color: #ffffff;
+  box-shadow: 0 2px 8px -2px rgb(var(--shadow) / 0.4);
+}
+
+.fv-ghost.copy .fv-ghost-plus {
+  display: grid;
+}
+
+html.fv-open .fp-back:not(.fv-back) {
+  z-index: 2600;
+}
+
+html.fv-open:has(.fv-selbar.shown) #toast {
+  bottom: calc(152px + var(--kb, 0px) / var(--ui, 1));
+}
+
+@media (max-width: 900px) {
+  .fv-sel-label {
+    display: none;
+  }
+
+  .fv-sel-btn {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+html.phone .fv-back .fv-sheet .fp-main .fv-path {
+  order: -1;
+  flex: 1 1 100%;
+  height: 44px;
+  margin: 0;
+}
+
+html.phone .fv-selbar {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+html.phone .fv-sel-btn,
+html.phone .fv-sel-more,
+html.phone .fv-sel-clear {
+  width: 42px;
+  height: 44px;
+}
+
+html.phone .fv-sel-rule {
+  display: none;
+}
+
+html.phone .fv-sel-count {
+  padding: 0 6px 0 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fv-selbar,
+  .fv-selbar.shown {
+    transform: translate(-50%, 0);
+    transition: opacity 140ms ease, visibility 0s linear 140ms;
+  }
+
+  .fv-selbar.shown {
+    transition: opacity 140ms ease, visibility 0s;
+  }
+
+  .fv-sheet .fp-card .fv-rename-wrap {
+    animation: none;
+  }
+}

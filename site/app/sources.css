@@ -118,6 +118,10 @@
   width: 100%;
 }
 
+.src-panel-add.pill:has(> svg:first-child):has(> span) {
+  padding-inline: 16px;
+}
+
 .srcs {
   gap: 10px;
 }
@@ -505,12 +509,26 @@
 }
 
 @container (max-width: 430px) {
-  .srcf-types button:not(.srcf-moretype) svg {
-    display: none;
+  .srcf-types button {
+    gap: 4px;
+    min-width: 0;
+    padding: 0 5px;
+    font-size: 12px;
   }
 
-  .srcf-types button {
-    padding: 0 6px;
+  .srcf-types button svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .srcf-types .srcf-moretype svg {
+    display: none;
+  }
+}
+
+@container (max-width: 290px) {
+  .srcf-types button:not(.srcf-moretype) svg {
+    display: none;
   }
 }
 

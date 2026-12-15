@@ -68,7 +68,7 @@ registerKit({
     },
     {
       kind: 'causechain',
-      label: 'Causes and consequences of an event',
+      label: 'Causes and consequences',
       iconPath: HM_ICON('causechain'),
       bodyTitle: 'Causes and consequences',
       words: 'cause effect consequence event long-term short-term trigger why',
@@ -294,7 +294,7 @@ registerKit({
     },
     {
       kind: 'translation',
-      label: 'Literal and idiomatic translation',
+      label: 'Translation',
       iconPath: HM_ICON('translation'),
       bodyTitle: 'Phrases',
       words: 'translation literal idiomatic meaning idiom phrase',

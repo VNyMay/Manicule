@@ -194,7 +194,7 @@ def test_section_pill_shows_no_tip_for_the_open_section(app):
         time.sleep(0.4)
 
 
-def test_proof_ledger_has_no_leading_rule_and_settles_quickly(app):
+def test_proof_ledger_is_calm_tiles_and_settles_quickly(app):
     app.fresh()
     written(app)
     app.js("closeProof(); modeSet('proof'); 0")
@@ -206,12 +206,13 @@ def test_proof_ledger_has_no_leading_rule_and_settles_quickly(app):
         slow = [item for item in timing if item[1] > 700]
         check(timing and not slow, f"Proof rows should all be in place within 700ms of opening: {slow}")
         time.sleep(1.2)
-        rule = app.js(
-            """(() => { const ledger = document.querySelector('#proof .pf-ledger'); const box = ledger.getBoundingClientRect(); const inset = parseFloat((getComputedStyle(ledger).clipPath.match(/inset\\(([^)]*)\\)/) || ['', '0 0 0 0'])[1].split(/\\s+/)[3]);
-            const starts = [...ledger.querySelectorAll('.pf-fact')].map((f) => f.getBoundingClientRect().left - box.left).filter((x) => x < 2);
-            return { inset, starts: starts.length }; })()"""
+        tiles = app.js(
+            """(() => { const facts = [...document.querySelectorAll('#proof .pf-ledger .pf-fact')]; const first = facts[0].getBoundingClientRect().top;
+            return { lines: facts.filter((f) => getComputedStyle(f).boxShadow !== 'none' || getComputedStyle(f).borderLeftWidth !== '0px').length,
+            stacked: facts.every((f) => f.querySelector('b').getBoundingClientRect().bottom <= f.querySelector('small').getBoundingClientRect().top + 1),
+            row: facts.filter((f) => Math.abs(f.getBoundingClientRect().top - first) < 1).length }; })()"""
         )
-        check(rule["starts"] >= 1 and rule["inset"] >= 2, f"the divider before the first fact on each line must be clipped whole, even on fractional pixels: {rule}")
+        check(not tiles["lines"] and tiles["stacked"] and tiles["row"] >= 2, f"the ledger should be calm tiles, each number above its label, on one aligned row with no dividers: {tiles}")
     finally:
         app.js("closeProof(); modeSet('write'); 0")
         time.sleep(0.6)
@@ -261,7 +262,7 @@ TESTS = [
     test_shape_stacks_its_panels_in_a_narrow_window,
     test_history_keeps_restore_in_reach_when_narrow,
     test_section_pill_shows_no_tip_for_the_open_section,
-    test_proof_ledger_has_no_leading_rule_and_settles_quickly,
+    test_proof_ledger_is_calm_tiles_and_settles_quickly,
     test_proof_cards_share_one_top_line,
     test_playback_quotes_read_as_plain_text,
 ]

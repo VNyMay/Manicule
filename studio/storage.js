@@ -21,7 +21,16 @@ async function storageLine() {
   const mark = info.cloud ? 'cloud' : info.icon || 'laptop';
   const say = !info.cloud && info.label ? h('span', { class: 'storage-text', text: info.label }) : h('span', { class: 'storage-text', html: text });
   const change = !info.cloud && best
-    ? h('button', { type: 'button', class: 'storage-link pill quiet small', text: `Back up with ${best.name}`, onclick: () => storageSheet(best.path) })
+    ? h('button', {
+        type: 'button',
+        class: 'storage-link pill quiet small',
+        text: `Back up with ${best.name}`,
+        onclick: () => {
+          const service = (info.services || []).find((item) => !item.used && item.root === best.root);
+          if (service) cloudAsk(service);
+          else storageSheet(best.path);
+        },
+      })
     : h('button', { type: 'button', class: 'storage-link pill quiet small', text: 'Change', onclick: () => storageSheet() });
   line.replaceChildren(h('span', { class: 'storage-icon', html: icon(mark, 16) }), say, ...(info.folders === false ? [] : [change]));
 }
@@ -108,7 +117,7 @@ function storageSheet(preferred) {
   paint();
   const back = h('div', { id: 'storageSheet', class: 'keys-back' });
   list.setAttribute('role', 'radiogroup');
-  list.setAttribute('aria-label', 'Where your documents are saved');
+  list.setAttribute('aria-label', 'Where documents are saved');
   list.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const rows = [...list.querySelectorAll('.storage-option')];
@@ -120,7 +129,7 @@ function storageSheet(preferred) {
   const card = h(
     'div',
     { class: 'keys-card storage-card' },
-    h('div', { class: 'keys-head' }, h('span', { text: 'Where your documents are saved' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: storageClose })),
+    h('div', { class: 'keys-head' }, h('span', { text: 'Where documents are saved' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: storageClose })),
     list,
     moveRow,
     h('div', { class: 'storage-foot' }, h('button', { type: 'button', class: 'pill ghost', text: 'Cancel', onclick: storageClose }), go),
@@ -132,6 +141,88 @@ function storageSheet(preferred) {
   document.body.append(back);
 }
 
+function cloudClose() {
+  conceal(document.querySelector('#cloudSheet:not(.leaving)'), true);
+}
+
+function cloudAsk(item) {
+  const info = STORE.info;
+  if (!info || !item) return;
+  cloudClose();
+  const go = h('button', { type: 'button', class: 'pill solid cloud-confirm', text: 'Move' });
+  const fact = (label, value, title) => h('div', { class: 'cloud-fact' }, h('span', { text: label }), h('b', { text: value, title: title || value }));
+  const back = h('div', { id: 'cloudSheet', class: 'keys-back' });
+  go.addEventListener('click', async () => {
+    if (go.classList.contains('busy')) return;
+    go.classList.add('busy');
+    go.textContent = 'Moving';
+    back.classList.add('moving');
+    await cloudSettle();
+    const answer = await api('/api/storage_cloud', { root: item.root }).catch(() => ({ error: 'Could not move your documents' }));
+    go.classList.remove('busy');
+    go.textContent = 'Move';
+    back.classList.remove('moving');
+    if (!answer || answer.error) {
+      toast(String((answer && answer.error) || 'Could not move your documents').replace(/^\w+: /, ''), true);
+      return;
+    }
+    cloudClose();
+    await cloudDone(answer);
+    const left = answer.left ? ` ${answer.left} ${answer.left === 1 ? 'item stayed' : 'items stayed'} behind.` : '';
+    toast(`Moved to ${answer.name || item.name}.${left}`, 'ok', answer.undo ? [{ label: 'Undo', run: () => cloudUndo(answer.undo) }] : []);
+  });
+  const count = Number(info.count) || 0;
+  back.append(
+    h(
+      'div',
+      { class: 'keys-card storage-card cloud-card', role: 'dialog', 'aria-label': `Move to ${item.name}` },
+      h('div', { class: 'keys-head' }, h('span', { text: `Move to ${item.name}` }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: cloudClose })),
+      h(
+        'div',
+        { class: 'cloud-facts' },
+        fact('Documents', String(count)),
+        fact('From', storageShort(info.current), info.current),
+        fact('To', storageShort(item.target), item.target),
+        fact('Also moves', 'Records, versions and backups'),
+      ),
+      h('div', { class: 'storage-foot' }, h('button', { type: 'button', class: 'pill ghost', text: 'Cancel', onclick: cloudClose }), go),
+    ),
+  );
+  back.addEventListener('mousedown', (event) => {
+    if (event.target === back && !back.classList.contains('moving')) cloudClose();
+  });
+  document.body.append(back);
+}
+
+async function cloudSettle() {
+  try {
+    if (typeof saveNow === 'function') await saveNow();
+    if (typeof proofFlush === 'function') await proofFlush();
+  } catch (error) {
+    return;
+  }
+}
+
+async function cloudDone(answer) {
+  STORE.info = answer;
+  if (STORE.paint) STORE.paint(answer);
+  if (document.getElementById('storageLine')) storageLine();
+  const reopen = typeof S !== 'undefined' && S.settingsOpen && Boolean(document.querySelector('#panel .cloud-where'));
+  if (typeof fvSynced === 'function') await fvSynced(answer.paths || null).catch(() => {});
+  if (reopen && !S.settingsOpen && typeof openSettings === 'function') openSettings('file');
+}
+
+async function cloudUndo(token) {
+  await cloudSettle();
+  const answer = await api('/api/storage_undo', { token }).catch(() => ({ error: 'Could not move your documents back' }));
+  if (!answer || answer.error) {
+    toast(String((answer && answer.error) || 'Could not move your documents back').replace(/^\w+: /, ''), true);
+    return;
+  }
+  await cloudDone(answer);
+  toast(answer.service ? `Back in ${answer.service}` : 'Back on this computer', 'ok');
+}
+
 document.addEventListener(
   'keydown',
   (event) => {
@@ -139,6 +230,10 @@ document.addEventListener(
       event.preventDefault();
       event.stopPropagation();
       storageClose();
+    } else if (event.key === 'Escape' && document.querySelector('#cloudSheet:not(.leaving, .moving)')) {
+      event.preventDefault();
+      event.stopPropagation();
+      cloudClose();
     }
   },
   true,
@@ -163,25 +258,22 @@ function conflictAsk() {
     savedSource = S.source;
     done();
     const copy = answer.copy;
-    toast(copy ? `Saved both. The other version is the document “${copy}”.` : 'Saved.', false, copy ? [{ label: 'Open it', run: () => openPath(`${conflictFolder()}${copy}.txt`) }] : []);
+    toast(copy ? `Kept both. The other is “${copy}”` : 'Saved', false, copy ? [{ label: 'Open it', run: () => openPath(`${conflictFolder()}${copy}.txt`) }] : []);
   });
   theirs.addEventListener('click', async () => {
     await api('/api/resolve', { mode: 'theirs', source: S.source }).catch(() => ({}));
     done();
     savedSource = null;
     await openPath(S.path);
-    toast('Switched to the other version. Yours is kept in Saved versions.', false, [{ label: 'Versions', run: () => openVersions() }]);
+    toast('Switched to the other version', false, [{ label: 'Version history', run: () => openVersions() }]);
   });
   const back = h('div', { id: 'conflictSheet', class: 'keys-back' });
   back.append(
     h(
       'div',
       { class: 'keys-card storage-card' },
-      h('div', { class: 'keys-head' }, h('span', { text: 'This document was changed somewhere else' })),
-      h('div', { class: 'conflict-choices' },
-        h('div', {}, h('b', { text: 'Keep both' }), h('span', { text: 'The other version is saved beside yours.' })),
-        h('div', {}, h('b', { text: 'Use the other version' }), h('span', { text: 'Yours stays in Saved versions.' })),
-      ),
+      h('div', { class: 'keys-head' }, h('span', { text: 'Changed somewhere else' })),
+      h('div', { class: 'conflict-choices' }, h('span', { text: 'Your version is kept either way.' })),
       h('div', { class: 'storage-foot' }, theirs, both),
     ),
   );
@@ -196,7 +288,7 @@ async function diskCheck() {
     const answer = await api('/api/disk');
     if (answer && answer.changed && S.source === savedSource && !S.dirty) {
       await openPath(S.path);
-      toast('Updated with changes made somewhere else.');
+      toast('Updated with changes from elsewhere');
     }
   } catch (error) {
     return;

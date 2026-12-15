@@ -130,7 +130,7 @@ function setStatus(kind) {
   const node = $('#status');
   node.className = kind === 'busy' || kind === 'stalled' ? 'busy' : kind === 'bad' ? 'bad' : '';
   node.textContent = kind === 'busy' ? 'Saving' : kind === 'stalled' ? 'Redrawing' : kind === 'bad' ? 'Fix needed' : 'Saved';
-  if (kind === 'ok') S.savedAt = new Date();
+  if (kind === 'ok' && S.source !== S.openedSource) S.savedAt = new Date();
   node.onclick = kind === 'bad' && typeof checkOpen === 'function' ? () => checkOpen() : null;
   node.title = kind === 'bad' ? 'See what to fix' : '';
   S.stalled = kind === 'stalled';
@@ -155,7 +155,8 @@ function updatePill(kind) {
   else if (limit) wordPart = `${words.toLocaleString()} / ${limit.toLocaleString()} words`;
   else if (words) wordPart = `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`;
   if (wordPart) parts.push(wordPart);
-  if (S.pages && S.pages.length) parts.push(`${S.pages.length} ${S.pages.length === 1 ? 'page' : 'pages'}`);
+  const pageTotal = S.pages && S.pages.length ? S.pages.length : Number(S.pagesGuess) || 0;
+  if (pageTotal) parts.push(`${pageTotal} ${pageTotal === 1 ? 'page' : 'pages'}`);
   const html = parts.map((part, index) => `<button type="button" class="pill quiet small"><span class="${index === 0 ? 'state' : ''}">${part}</span></button>`).join('');
   const sign = `${state}|${limit}|${picked}|${html}`;
   if (pill.paintSign === sign && pill.childElementCount) return;
@@ -193,10 +194,10 @@ function updatePill(kind) {
     wordsPart.parentElement.onclick = () => flowStats();
   }
   const first = segments[0].parentElement;
-  first.title = state === 'bad' ? 'See what to fix' : 'Previous versions';
+  first.title = state === 'bad' ? 'See what to fix' : 'Version history';
   first.onclick = () => (state === 'bad' && typeof checkOpen === 'function' ? checkOpen() : openVersions());
   const pagesPart = segments.find((node) => node !== segments[0] && /page/.test(node.textContent));
-  const pageCount = S.pages ? S.pages.length : 0;
+  const pageCount = pageTotal;
   if (pagesPart && pill.pagesWas !== undefined && pill.pagesWas !== pageCount) countText(pagesPart, pill.pagesWas, pageCount, (value) => String(Math.round(value)));
   pill.pagesWas = pageCount;
   if (pagesPart) {
@@ -287,6 +288,7 @@ function saveSoon() {
 }
 
 async function saveNow() {
+  if (typeof sheetFlush === 'function') sheetFlush();
   clearTimeout(saveTimer);
   saveTimer = null;
   if (!S.name || S.source === savedSource) return;
@@ -313,6 +315,7 @@ async function saveNow() {
 }
 
 function saveOnLeave() {
+  if (typeof sheetFlush === 'function') sheetFlush();
   if (!S.name || S.source === savedSource) return;
   const body = JSON.stringify({ source: S.source, leaving: true, stamp: saveStamp(), path: S.path });
   if (!navigator.sendBeacon('/api/save', new Blob([body], { type: 'application/json' }))) fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
@@ -451,8 +454,11 @@ async function applyResult(result, sent) {
   if (typeof FLOW !== 'undefined' && FLOW.outlineSoon) FLOW.outlineSoon();
   if (typeof FLOW !== 'undefined' && FLOW.on && typeof flowRenumber === 'function') flowRenumber();
   S.cites = result.cites || {};
+  S.citeHtml = result.citeHtml || {};
+  S.citeForms = result.citeForms || {};
   S.sources = result.sources || {};
   S.sourceGaps = result.sourceGaps || {};
+  if (typeof FLOW !== 'undefined' && FLOW.citeWaiting && FLOW.citeWaiting()) FLOW.citeWaiting = null;
   if (typeof srcGapsSync === 'function') srcGapsSync();
   S.pages = result.pages;
   S.dpi = result.dpi || 144;
@@ -465,7 +471,8 @@ async function applyResult(result, sent) {
   S.wordsOf = typeof sent === 'string' ? sent : S.source;
   S.title = result.title;
   const limit = parseInt(String(headerValue('word-limit') || (S.settings && S.settings['word-limit']) || '').replace(/[^\d]/g, ''), 10) || 0;
-  peekSave(S.path, { labels: S.labels, refTitles: S.refTitles, unnamed: S.unnamed, cites: S.cites, words: S.words, sectionWords: S.sectionWords, limit });
+  S.pagesGuess = S.pages.length;
+  peekSave(S.path, { labels: S.labels, refTitles: S.refTitles, unnamed: S.unnamed, cites: S.cites, citeHtml: S.citeHtml, words: S.words, sectionWords: S.sectionWords, limit, pages: S.pages.length });
   normalizeRanges();
   S.sel = start === null ? null : S.ranges.find((range) => range.start === start) || null;
   if (S.edit && !S.edit.cover) {
@@ -553,7 +560,7 @@ function layout() {
       }
       image.src = page.url;
     }
-    div.querySelectorAll('.hit, .tool, .ins, .grip, .ins-marker, .reflow, .mask, .page-add, .page-del, .page-tool, .page-num, .page-design, .cover-toggle').forEach((node) => node.remove());
+    div.querySelectorAll('.hit, .tool, .ins, .grip, .ins-marker, .reflow, .mask, .page-add, .page-del, .page-tool, .page-num, .page-design, .cover-toggle, .page-switches').forEach((node) => node.remove());
     if (S.arrivePage === i && S.pages.length) {
       S.arrivePage = null;
       div.classList.remove('arrive');
@@ -565,27 +572,7 @@ function layout() {
     div.classList.toggle('tight', gap < 56);
     div.style.setProperty('--inset', `${Math.max(10, 10 - gap)}px`);
     const coverOn = !/^(no|off|false)$/i.test(S.settings.cover || 'yes');
-    if (i === 0) {
-      div.append(h('button', {
-        type: 'button',
-        class: `cover-toggle${coverOn ? ' on' : ''}`,
-        title: coverOn ? 'Turn the cover off' : 'Turn the cover on',
-        html: '<span class="switch"><i></i></span><span>Cover</span>',
-        onclick: (event) => {
-          event.stopPropagation();
-          event.currentTarget.classList.toggle('on');
-          setTimeout(() => {
-            commitHistory();
-            if (coverOn) setHeader('cover', 'no');
-            else {
-              setHeader('cover', 'yes');
-              if (!headerValue('cover-style')) setHeader('cover-style', 'classic');
-            }
-            commitHistory();
-          }, 180);
-        },
-      }));
-    }
+    if (i === 0) div.append(frontSwitches(coverOn, frontContentsOn()));
     const designFirst = firstRangeOn(i);
     if ((i === 0 && coverOn && S.front) || designFirst) {
       div.append(h('button', {
@@ -760,7 +747,7 @@ function deleteBlocks() {
   S.multi = null;
   restoreSource(all.join('\n'));
   paintMultiBar();
-  toast('Blocks deleted. Ctrl+Z brings them back.');
+  toast('Blocks deleted', false, [{ label: 'Undo', run: () => undo(-1) }]);
 }
 
 function paintMultiBar() {
@@ -953,6 +940,7 @@ function headingLook(level, zoom) {
     decoration = 'underline';
     points = level === 1 ? 17 : 14;
   } else if (look === 'plain' && level === 1) points = 17;
+  else if (look === 'bold') points = [16, 13, 11.5][level - 1];
   else if (look === 'accent') {
     color = set.accent || '#1f4e79';
     if (level === 1) {
@@ -970,7 +958,7 @@ function headingLook(level, zoom) {
   const where = String(set['heading-align'] || '').trim().toLowerCase();
   const align = level < 3 && ['center', 'centre', 'right'].includes(where) ? (where === 'right' ? 'right' : 'center') : '';
   const font = String(set['heading-font'] || '').split(',')[0].trim();
-  return { size: points * S.scale, weight, italic: level === 3, height, color, decoration, upper, align, font };
+  return { size: points * S.scale, weight, italic: level === 3 && look !== 'bold', height, color, decoration, upper, align, font };
 }
 
 function inPlace(range) {
@@ -1429,7 +1417,7 @@ function removePage(pageIndex) {
     commitHistory();
     setHeader('cover', 'no');
     commitHistory();
-    toast('Cover removed. Ctrl+Z brings it back.');
+    toast('Cover removed', false, [{ label: 'Undo', run: () => undo(-1) }]);
     return;
   }
   const doomed = pageRanges(pageIndex);
@@ -1453,7 +1441,7 @@ function removePage(pageIndex) {
   S.sel = null;
   [...doomed].sort((a, b) => b.start - a.start).forEach((range) => remove(range));
   commitHistory();
-  toast('Page removed. Ctrl+Z brings it back.');
+  toast('Page removed', false, [{ label: 'Undo', run: () => undo(-1) }]);
 }
 
 function pageWeight(pageIndex) {
@@ -1563,7 +1551,7 @@ function confirmHeavyPages(list, label) {
     void div.offsetWidth;
     div.classList.add('armed');
   });
-  toast(`These pages have a lot on them. Press ${label} again to remove them.`);
+  toast(`Press ${label} again to remove these pages`);
   return false;
 }
 
@@ -1594,7 +1582,7 @@ function removePages(list) {
   S.sel = null;
   [...doomed].sort((a, b) => b.start - a.start).forEach((range) => remove(range));
   commitHistory();
-  toast('Pages removed. Ctrl+Z brings them back.');
+  toast('Pages removed', false, [{ label: 'Undo', run: () => undo(-1) }]);
 }
 
 function pageText(index) {
@@ -1617,7 +1605,7 @@ function confirmHeavy(index, label) {
     void div.offsetWidth;
     div.classList.add('armed');
   }
-  toast(`This page has a lot on it. Press ${label} again to remove it.`);
+  toast(`Press ${label} again to remove this page`);
   return false;
 }
 
@@ -1904,6 +1892,7 @@ const SETTING_FIELDS = [
   { key: 'cover', label: 'Cover', spec: 'y' },
   { key: 'embed-project', label: 'Editable PDF', spec: 'y' },
   { group: 'Page', icon: 'page' },
+  { key: 'look', label: 'Design', spec: [{ value: '', label: 'Standard' }, { value: 'document', label: 'Document' }, { value: 'compact', label: 'Compact' }, { value: 'classic', label: 'Classic' }] },
   { key: 'font', label: 'Font', spec: 'font' },
   { key: 'font-size', label: 'Font size', num: ['10', '10.5', '11', '11.5', '12', '13', '14', '16', '18'], min: 6, max: 40, empty: '11' },
   { key: 'line-spacing', label: 'Line spacing', num: [{ value: '', label: 'Automatic' }, ...['1', '1.15', '1.5', '2'].map((v) => ({ value: v, label: v === '2' ? 'Double' : v === '1' ? 'Single' : v }))], min: 1, max: 3, empty: 'Automatic' },
@@ -1912,7 +1901,7 @@ const SETTING_FIELDS = [
   { key: 'accent', label: 'Accent', spec: 'c' },
   { group: 'Headings', icon: 'heading' },
   { key: 'heading-font', label: 'Font', spec: 'font' },
-  { key: 'heading-style', label: 'Style', spec: [{ value: '', label: 'Line under' }, { value: 'underline', label: 'Underlined' }, { value: 'plain', label: 'Plain' }, { value: 'accent', label: 'Accent colour' }] },
+  { key: 'heading-style', label: 'Style', spec: [{ value: '', label: 'Line under' }, { value: 'underline', label: 'Underlined' }, { value: 'plain', label: 'Plain' }, { value: 'bold', label: 'Bold' }, { value: 'accent', label: 'Accent colour' }] },
   { key: 'heading-size', label: 'Size', num: [{ value: '', label: 'Automatic' }, ...['13', '14', '15', '16', '17', '18', '20', '22', '24'].map((v) => ({ value: v, label: `${v} pt` }))], min: 6, max: 72, empty: 'Automatic' },
   { key: 'heading-color', label: 'Colour', spec: 'c' },
   { key: 'heading-align', label: 'Align', spec: [{ value: '', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }] },
@@ -1933,6 +1922,21 @@ const SETTING_FIELDS = [
 
 function citationTitle(style) {
   return { mla: 'Works Cited', chicago: 'Bibliography', 'chicago-notes': 'Bibliography' }[String(style || 'apa').toLowerCase()] || 'References';
+}
+
+function frontRange(source) {
+  const all = String(source || '').replace(/^\ufeff/, '').split('\n');
+  let first = 0;
+  while (first < all.length && (!all[first].trim() || /^\s*%%/.test(all[first]))) first += 1;
+  if (first >= all.length || !/^(title|subject|author|name|date|cover|contents|word-limit|paper|font|citations|course|school|teacher|session|candidate|design|style|language|numbering|section-breaks)\s*:/i.test(all[first])) return null;
+  const end = all.findIndex((line, at) => at > first && line.trim() === '---');
+  return end < 0 ? null : [first + 1, end + 1];
+}
+
+function pagesGuess(source, peek) {
+  if (Number(peek.pages) > 0) return Number(peek.pages);
+  const body = String(source || '').split(/\n---\s*\n/).slice(1).join('\n');
+  return body.length < 1200 && !/^:::|^!\[|^\|/m.test(body) ? 1 : 0;
 }
 
 function headerSettings(source) {
@@ -2066,7 +2070,8 @@ function openSettings(part) {
       sections.push({ id: item.id || item.group.toLowerCase(), label: item.group, icon: item.icon, kids: [] });
       return;
     }
-    const current = placedPage(item.key) ? 'yes' : headerValue(item.key) || (item.key === 'citations' ? 'apa' : '');
+    const given = placedPage(item.key) ? 'yes' : headerValue(item.key) || (item.key === 'citations' ? 'apa' : '');
+    const current = item.key === 'look' ? given.toLowerCase().replace(/^essay$/, '') : given;
     const row = { value: item.spec === 'y' ? (item.off ? (/^(yes|on|true)$/i.test(current) ? 'yes' : 'no') : /^(no|off|false)$/i.test(current) ? 'no' : 'yes') : current };
     let field;
     if (item.num) {
@@ -2281,7 +2286,7 @@ function bindTips() {
   const show = (node, glide) => {
     if (!node.isConnected || Date.now() < quiet) return;
     const [words, keys] = tipParts(node.dataset.tip);
-    tip.replaceChildren(h('span', { text: keyLabel(words) }), keys ? h('kbd', { class: 'tip-keys', text: keyLabel(keys) }) : '');
+    tip.replaceChildren(h('span', { text: keyLabel(words).replace(/\S{24,}/g, (word) => word.replace(/([_./\\-])/g, '$1\u200b')) }), keys ? h('kbd', { class: 'tip-keys', text: keyLabel(keys) }) : '');
     tip.classList.toggle('glide', glide && !motionCalm() && !tip.hidden);
     reveal(tip);
     const rect = node.getBoundingClientRect();
@@ -2354,6 +2359,18 @@ function setWindowMode(mode) {
   }
 }
 
+async function nativeLeave() {
+  const win = nativeApi();
+  if (!win || S.leaving) return;
+  S.leaving = true;
+  const settle = async () => {
+    await Promise.resolve(saveNow()).catch(() => null);
+    if (typeof proofBefore === 'function') await Promise.resolve(proofBefore('/api/close')).catch(() => null);
+  };
+  await Promise.race([settle(), sleep(5000)]);
+  win.close();
+}
+
 function bindNative() {
   const api = nativeApi();
   if (!api || S.nativeBound) return;
@@ -2366,10 +2383,7 @@ function bindNative() {
   setWindowMode('normal');
   $('#wMin').onclick = () => api.minimize();
   $('#wMax').onclick = async () => setWindowMode(await api.maximize_toggle());
-  $('#wClose').onclick = async () => {
-    await saveNow();
-    api.close();
-  };
+  $('#wClose').onclick = () => nativeLeave();
   const bar = $('#bar');
   const plain = (event) => !event.target.closest('button, input, select, a, .pill, #winctl');
   let lastDown = 0;
@@ -2512,7 +2526,7 @@ async function exportAs(kind) {
   let target = null;
   const blocking = !S.dirty && S.issues.filter((item) => item.level === 'error').length;
   if (blocking) {
-    toast(`Fix ${blocking === 1 ? 'this problem' : `these ${blocking} problems`} first, then export again.`, true, [{ label: 'Show me', run: () => checkOpen() }]);
+    toast(`Fix ${blocking === 1 ? 'this problem' : `these ${blocking} problems`} first`, true, [{ label: 'Show me', run: () => checkOpen() }]);
     return;
   }
   const native = nativeApi();
@@ -2659,7 +2673,30 @@ function buildPalette() {
   });
 }
 
+function helpViewSize(view, picture, template) {
+  const sized = () => {
+    picture.style.setProperty('--wide', picture.naturalWidth);
+    picture.style.setProperty('--tall', picture.naturalHeight);
+  };
+  if (picture.complete && picture.naturalWidth) return sized();
+  view.classList.add('waiting');
+  const shown = () => {
+    if (picture.naturalWidth) sized();
+    view.classList.remove('waiting');
+  };
+  setTimeout(shown, 1200);
+  picture
+    .decode()
+    .catch(() => {
+      picture.src = `previews/thumbs/${template.id}.webp`;
+      return picture.decode();
+    })
+    .catch(() => null)
+    .then(shown);
+}
+
 function openHelpView(template, what, how) {
+  const picture = h('img', { src: `previews/${template.id}.webp`, alt: '', draggable: 'false' });
   const close = () => {
     conceal(view, true);
     document.removeEventListener('keydown', keys, true);
@@ -2676,7 +2713,7 @@ function openHelpView(template, what, how) {
     h(
       'div',
       { class: 'help-view-card' },
-      h('div', { class: 'help-view-sample' }, h('img', { src: `previews/${template.id}.webp`, alt: '', draggable: 'false', onerror: (event) => (event.target.src.includes('/thumbs/') ? null : (event.target.src = `previews/thumbs/${template.id}.webp`)) })),
+      h('div', { class: 'help-view-sample' }, picture),
       h(
         'div',
         { class: 'help-view-side' },
@@ -2710,6 +2747,7 @@ function openHelpView(template, what, how) {
     if (event.target === view) close();
   });
   document.addEventListener('keydown', keys, true);
+  helpViewSize(view, picture, template);
   document.body.append(view);
 }
 
@@ -3131,7 +3169,7 @@ function deletedToast(text, tokens) {
 
 function homeSwap(change) {
   const start = $('#start');
-  flipKeyed('#recent [data-path]', 'data-path', change);
+  flipKeyed('#recent [data-path]:not(.stacked)', 'data-path', change);
   if (motionCalm()) return;
   start.classList.remove('home-swap');
   void start.offsetWidth;
@@ -3147,7 +3185,8 @@ function settleCard(path) {
 
 function essayCard(state, path, index) {
   const info = essayInfo(state, path);
-  const name = info.title || (path.split(/[\\/]/).pop() || '').replace(/\.(txt|pdf)$/i, '');
+  const stem = (path.split(/[\\/]/).pop() || '').replace(/\.(txt|pdf)$/i, '');
+  const name = info.title || stem;
   const turn = ((name.length * 37 + index * 53) % 9) / 3 - 1.5;
   const card = h('button', {
     type: 'button',
@@ -3160,7 +3199,7 @@ function essayCard(state, path, index) {
   card.querySelector('.sheet-title').textContent = name;
   const when = info.modified ? (typeof homeDay === 'function' ? homeDay(info.modified).short : timeAgo(info.modified)) : '';
   const where = card.querySelector('.sheet-where');
-  where.textContent = [info.subject || '', when].filter(Boolean).join(' · ');
+  where.textContent = [name !== stem ? stem : '', info.subject || '', when].filter(Boolean).join(' · ');
   where.title = path;
   requestAnimationFrame(() => tipIfClipped(card.querySelector('.sheet-title'), card));
   return card;
@@ -3176,7 +3215,7 @@ function essayCardActions(card, path, state, full = false) {
       if (next.error) throw new Error(next.error.replace(/^\w+: /, ''));
       S.library = null;
       if (route === '/api/trash') deletedToast('Document deleted', next.undo);
-      else toast('Removed from Recent. Search still finds it.');
+      else toast('Removed from Recent');
       showStart(next);
     } catch (error) {
       card.classList.remove('gone');
@@ -3207,17 +3246,32 @@ function essayCardActions(card, path, state, full = false) {
 }
 
 function renameEssayCard(card, path, stem, state) {
-  const title = card.querySelector('.sheet-where');
+  const where = card.querySelector('.sheet-where');
   const input = h('input', { type: 'text', class: 'sheet-rename', value: stem, spellcheck: 'false', 'aria-label': 'File name' });
-  title.replaceChildren(input);
+  let slot = null;
+  if (card.tagName === 'BUTTON') {
+    slot = card.parentElement;
+    if (!slot.classList.contains('sheet-slot')) {
+      slot = h('div', { class: 'sheet-slot sheet-wrap' });
+      card.replaceWith(slot);
+      slot.append(card);
+    }
+    slot.classList.add('sheet-naming');
+    slot.append(input);
+    input.style.left = `${card.offsetLeft + where.offsetLeft}px`;
+    input.style.top = `${card.offsetTop + where.offsetTop + where.offsetHeight / 2}px`;
+    input.style.width = `${Math.max(80, where.offsetWidth)}px`;
+  } else where.replaceChildren(input);
   card.classList.add('renaming');
   const stop = (event) => event.stopPropagation();
-  ['click', 'mousedown', 'pointerdown', 'keydown'].forEach((name) => input.addEventListener(name, stop));
+  ['click', 'dblclick', 'mousedown', 'pointerdown', 'contextmenu', 'keydown', 'keypress', 'keyup', 'input'].forEach((name) => input.addEventListener(name, stop));
   let done = false;
   const finish = async (save) => {
     if (done) return;
     done = true;
     card.classList.remove('renaming');
+    if (slot) slot.classList.remove('sheet-naming');
+    if (save && !document.documentElement.classList.contains('home')) save = false;
     const name = input.value.trim();
     if (!save || !name || name === stem) {
       showStart(state);
@@ -3252,8 +3306,13 @@ function renameEssayCard(card, path, stem, state) {
     settleCard(next.renamed || path);
   };
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') finish(true);
-    else if (event.key === 'Escape') finish(false);
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      finish(false);
+    }
   });
   input.addEventListener('blur', () => finish(true));
   setTimeout(() => {
@@ -3372,14 +3431,18 @@ function load(state) {
   S.refTitles = peek.refTitles || {};
   S.unnamed = peek.unnamed || [];
   S.cites = peek.cites || {};
+  S.citeHtml = peek.citeHtml || {};
+  S.citeForms = {};
   S.history = [state.source];
   S.index = 0;
   savedSource = state.source;
+  S.openedSource = state.source;
   S.ranges = [];
   S.sel = null;
-  S.front = null;
+  S.front = frontRange(state.source);
   S.title = '';
   S.settings = headerSettings(state.source || '');
+  S.pagesGuess = pagesGuess(state.source, peek);
   S.words = Number.isFinite(peek.words) ? peek.words : null;
   S.wordsOf = null;
   S.savedAt = null;
@@ -3422,12 +3485,16 @@ function bind() {
     value: 'fit',
     label: '100%',
     keep: true,
+    now: () => (S.zoom === 'fit' || S.zoom === 'page' ? S.zoom : String(Math.round((S.scale / (96 / 72)) * 100))),
     className: 'zoom',
     up: true,
     onPick: (value) => setZoom(value === 'fit' || value === 'page' ? value : (Number(value) / 100) * (96 / 72)),
   });
   $('#zoomHolder').append(zoomPick);
-  $('#homeBtn').onclick = () => goHome();
+  $('#homeBtn').onclick = () => {
+    goHome();
+    $('#homeBtn').blur();
+  };
   $('#pageBtn').innerHTML = icon('newFile', 18);
   $('#pageBtn').onclick = () => addPageAfter(pageInView());
   $('#outlineBtn').innerHTML = icon('list', 18);
@@ -3435,18 +3502,7 @@ function bind() {
   bindTips();
   $('#homeBtn').querySelector('.home-arrow').innerHTML = icon('arrowLeft', 18);
   $('#newEssay').onclick = openGallery;
-  $('#openEssay').onclick = async () => {
-    const [chosen] = (await chooseFiles({ accept: '.txt,.manicule,.eb,.docx,.pdf', title: 'Open a document', purpose: 'essay' })) || [];
-    if (!chosen) return;
-    if (chosen.path) {
-      const answer = await api('/api/open', { path: chosen.path });
-      if (answer.error) toast(answer.error.replace(/^\w+: /, ''), true);
-      else load(answer);
-      return;
-    }
-    const file = chosen.file;
-    load(await api('/api/import', { name: file.name, data: await toBase64(file) }));
-  };
+  $('#openEssay').onclick = () => openFiles({ from: $('#openEssay') });
   const title = $('#title');
   const commit = () => {
     if (title.value.trim() !== headerValue('title')) setHeader('title', title.value.trim());
@@ -3718,6 +3774,8 @@ function pasteBlock(clip) {
   commitHistory();
 }
 
+const BOOTED = document.readyState === 'loading' ? new Promise((done) => document.addEventListener('DOMContentLoaded', () => setTimeout(done), { once: true })) : Promise.resolve();
+
 async function main() {
   window.addEventListener('pagehide', saveOnLeave);
   window.addEventListener('beforeunload', saveOnLeave);
@@ -3731,7 +3789,7 @@ async function main() {
   loadPlaces();
   const starting = api('/api/starters').catch(() => null);
   const state = followRenames(await (await fetch('/api/state')).json());
-  if (document.readyState === 'loading') await new Promise((done) => document.addEventListener('DOMContentLoaded', done, { once: true }));
+  await BOOTED;
   if (!state.open) {
     const starters = await starting;
     if (starters && typeof GALLERY !== 'undefined' && !GALLERY.items) GALLERY.items = starters.items || [];

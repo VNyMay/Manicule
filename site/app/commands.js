@@ -92,6 +92,7 @@ function cmdItems() {
     add('Contents page off', 'Page', () => setHeader('contents', 'no'), 'table of contents toc remove', 'list');
     add('Cover page on', 'Page', () => setHeader('cover', 'yes'), 'title page', 'cover');
     add('Cover page off', 'Page', () => setHeader('cover', 'no'), 'title page remove', 'cover');
+    if (typeof classicDesign === 'function') add(classicDesignLabel(), 'Page', () => classicDesign(), 'look design plain simple office default calibri classic standard', 'page');
     headingList().forEach((item) => add(item.text, 'Go to', () => scrollToRange(item.range), 'jump heading section', 'heading'));
     TEMPLATES.forEach((template) => add(template.label, `Insert · ${template.group}`, () => insertTemplate(template), `${template.id} ${CMD_WORDS[template.id] || ''}`, template.icon));
   }

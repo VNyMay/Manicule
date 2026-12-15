@@ -149,13 +149,16 @@ function tourHush() {
   const node = document.getElementById('toast');
   if (!tourPhone() || !node || node.hidden || node.classList.contains('leaving') || !TOUR.lastToast) return;
   TOUR.pending = TOUR.lastToast.args;
-  conceal(node, true);
+  conceal(node);
 }
 
 function tourReplay() {
-  const args = TOUR.pending;
+  const seen = TOUR.lastToast;
+  const acted = seen && Array.isArray(seen.args[2]) && seen.args[2].length && seen.at >= (TOUR.startedAt || 0) - 10000;
+  const args = TOUR.pending || (acted ? seen.args : null);
+  const path = S.path;
   TOUR.pending = null;
-  if (args) setTimeout(() => !TOUR.root && toast(...args), 420);
+  if (args) setTimeout(() => !TOUR.root && S.path === path && !document.documentElement.classList.contains('home') && toast(...args), 420);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tourHold);
@@ -576,7 +579,7 @@ function tourNote(step, extra) {
   const last = TOUR.index === TOUR_STEPS.length - 1;
   return h(
     'div',
-    tourPhone() ? { class: `tour-note phone dock-bottom${extra ? ` ${extra}` : ''}` } : { class: `tour-note${extra ? ` ${extra}` : ''}`, style: `rotate:${TOUR.index % 2 ? 1.4 : -1.6}deg` },
+    tourPhone() ? { class: `tour-note phone dock-bottom${extra ? ` ${extra}` : ''}` } : { class: `tour-note${extra ? ` ${extra}` : ''}` },
     extra ? h('img', { class: 'tour-logo', src: 'brand-mark.png', alt: '' }) : null,
     h('div', { class: 'tour-title', text: step.title }),
     h('div', { class: 'tour-text', text: keyLabel(step.text) }),
@@ -669,6 +672,12 @@ function tourResize() {
 
 function tourKeys(event) {
   if (!TOUR.root) return;
+  if (event.key && event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && !(event.target.closest && event.target.closest('.tour-note'))) {
+    const back = TOUR.back;
+    endTour();
+    tourReturn(back);
+    return;
+  }
   event.preventDefault();
   event.stopPropagation();
   const button = event.target && event.target.closest ? event.target.closest('.tour-note:not(.tour-old) button') : null;
@@ -697,6 +706,18 @@ function tourLater() {
   TOUR.later = setTimeout(() => startTour(), 900);
 }
 
+const TOUR_CALM = 4000;
+
+function tourBusy() {
+  TOUR.busyAt = performance.now();
+}
+
+['keydown', 'beforeinput', 'pointerdown', 'wheel'].forEach((name) => document.addEventListener(name, tourBusy, { capture: true, passive: true }));
+
+function tourCalm() {
+  return performance.now() - (TOUR.busyAt || -Infinity) >= TOUR_CALM;
+}
+
 window.addEventListener('flow-placed', () => {
   if (localStorage.getItem('studio.toured') || TOUR.root) return;
   clearTimeout(TOUR.later);
@@ -706,7 +727,13 @@ window.addEventListener('flow-placed', () => {
 function startTour(again = false) {
   if (TOUR.root || TOUR.picker || (!again && localStorage.getItem('studio.toured')) || !tourReady()) return;
   if (!again && tourCovered()) return tourLater();
+  if (!again && !tourCalm()) {
+    clearTimeout(TOUR.later);
+    TOUR.later = setTimeout(() => startTour(), Math.max(200, TOUR_CALM - (performance.now() - TOUR.busyAt)));
+    return;
+  }
   clearTimeout(TOUR.later);
+  TOUR.startedAt = performance.now();
   TOUR.back = tourSpot();
   TOUR.index = 0;
   tourPhoneSteps();
@@ -732,7 +759,7 @@ function pickTheme() {
   const tiles = THEMES.map((theme) => {
     const tile = h(
       'button',
-      { type: 'button', class: `theme-tile${UI.theme === theme.id ? ' on' : ''}`, style: `--mat:${theme.mat};--paper:${theme.paper};--ink:${theme.ink}` },
+      { type: 'button', class: `theme-tile${UI.theme === theme.id ? ' on' : ''}`, 'data-pick': theme.id, style: `--mat:${theme.mat};--paper:${theme.paper};--ink:${theme.ink}` },
       h('span', { class: 'theme-mock' }, h('span', { class: 'theme-sheet' }, h('i'), h('i'), h('i'))),
       h('span', { class: 'theme-name', text: theme.name }),
     );

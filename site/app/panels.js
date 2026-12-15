@@ -50,23 +50,124 @@ function yesNoLine(label, model, key, { defaultOn = false, title = '' } = {}) {
   }, title));
 }
 
+const CAPTION_SIDE_ART = {
+  above: '<path d="M6 4.5h12"/><rect x="4" y="9" width="16" height="11" rx="2"/>',
+  below: '<rect x="4" y="4" width="16" height="11" rx="2"/><path d="M6 19.5h12"/>',
+  left: '<path d="M3 6h4.5M3 10h4.5"/><rect x="11" y="4" width="10" height="16" rx="2"/>',
+  right: '<rect x="3" y="4" width="10" height="16" rx="2"/><path d="M16.5 6h4.5M16.5 10h4.5"/>',
+};
+
+function captionSideNatural(model) {
+  const whole = String((S.settings && S.settings['caption-side']) || '').toLowerCase();
+  if (whole in CAPTION_SIDE_ART) return whole;
+  return CAPTION_ABOVE.has(model.kind) ? 'above' : 'below';
+}
+
+function captionSideOf(model) {
+  const given = rowGet(model, 'caption-side').toLowerCase();
+  return given in CAPTION_SIDE_ART ? given : captionSideNatural(model);
+}
+
+function captionSides(model) {
+  const sides = ['code', 'fence', 'run'].includes(model.kind) ? ['above', 'below'] : ['above', 'below', 'left', 'right'];
+  const seg = segmented(sides.map((side) => ({
+    value: side,
+    title: prettyKey(side),
+    label: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${CAPTION_SIDE_ART[side]}</svg>`,
+  })), captionSideOf(model), (side) => {
+    rowSet(model, 'caption-side', side === captionSideNatural(model) ? '' : side, S.panel && S.panel.range);
+    commitPanel(150);
+  });
+  seg.classList.add('cap-sides');
+  seg.querySelectorAll('button').forEach((button, index) => button.setAttribute('aria-label', prettyKey(sides[index])));
+  return seg;
+}
+
+const CAPTION_LABEL_OFF = ['none', 'off', 'no', 'hide', 'hidden'];
+
+function captionLabelled(model) {
+  const given = rowGet(model, 'caption-label').toLowerCase();
+  if (given) return !CAPTION_LABEL_OFF.includes(given);
+  return !CAPTION_LABEL_OFF.includes(String((S.settings && S.settings['caption-label']) || '').toLowerCase());
+}
+
+function captionLabelWord(kind) {
+  return ['table', 'pipetable'].includes(kind) ? 'Table' : ['code', 'fence', 'run'].includes(kind) ? 'Listing' : 'Figure';
+}
+
+function captionNumber(model) {
+  const here = S.panel && S.panel.range;
+  const word = captionLabelWord(model.kind);
+  if (!here || !Array.isArray(S.ranges)) return '';
+  let count = 0;
+  for (const range of S.ranges) {
+    if (range.start >= here.start) break;
+    if (captionLabelWord(range.kind) !== word || !captionable(range.kind)) continue;
+    const other = captionModel(linesOf(range).join('\n'), range.kind);
+    if (other && captionOn(other) && captionLabelled(other)) count += 1;
+  }
+  return String(count + 1);
+}
+
+function captionLabelChip(model, area) {
+  const word = captionLabelWord(model.kind);
+  let number = '';
+  try {
+    number = captionNumber(model);
+  } catch (error) {
+    number = '';
+  }
+  const text = h('span', { text: `${word}${number ? ` ${number}` : ''}:` });
+  const chip = h('button', { type: 'button', class: `cap-label${captionLabelled(model) ? ' on' : ''}`, title: 'Label' }, text);
+  chip.setAttribute('aria-pressed', String(captionLabelled(model)));
+  chip.addEventListener('mousedown', (event) => event.preventDefault());
+  chip.addEventListener('click', () => {
+    const next = !captionLabelled(model);
+    const whole = !CAPTION_LABEL_OFF.includes(String((S.settings && S.settings['caption-label']) || '').toLowerCase());
+    rowSet(model, 'caption-label', next === whole ? '' : next ? 'show' : 'none', S.panel && S.panel.range);
+    chip.classList.toggle('on', next);
+    chip.setAttribute('aria-pressed', String(next));
+    commitPanel(150);
+  });
+  const seat = () => {
+    if (!area.isConnected || !area.clientWidth) return;
+    const look = getComputedStyle(area);
+    chip.style.font = `600 ${look.fontSize} / ${look.lineHeight} ${look.fontFamily}`;
+    chip.style.setProperty('--cap-top', `${area.offsetTop + parseFloat(look.paddingTop) + parseFloat(look.borderTopWidth)}px`);
+    chip.style.setProperty('--cap-left', `${area.offsetLeft + parseFloat(look.paddingLeft) + parseFloat(look.borderLeftWidth)}px`);
+    const start = area.getBoundingClientRect().left + parseFloat(look.paddingLeft) + parseFloat(look.borderLeftWidth);
+    const zoom = area.offsetWidth ? area.getBoundingClientRect().width / area.offsetWidth : 1;
+    area.style.textIndent = `${Math.ceil((chip.getBoundingClientRect().right - start) / zoom) + 5}px`;
+  };
+  requestAnimationFrame(seat);
+  new ResizeObserver(seat).observe(area);
+  return chip;
+}
+
 function captionSection(model, { source = true } = {}) {
   const on = captionOn(model);
   const area = wrapText(on ? rowGet(model, 'caption') : '', (text) => {
     rowSet(model, 'caption', text);
     commitPanel(700);
   }, 'Caption');
-  const field = stackLine('', h('div', { class: 'field' }, area));
+  const field = stackLine('', h('div', { class: 'field cap-field' }, area, captionLabelChip(model, area)));
   field.classList.add('cap-text');
   field.hidden = !on;
-  const toggle = line('Caption', switchField(on, (checked) => {
+  const sides = captionSides(model);
+  const flip = switchField(on, (checked) => {
+    if (!checked) rowSet(model, 'caption-side', '');
     captionTurn(model, checked, S.panel && S.panel.range);
     commitPanel(150);
     foldTo(field, checked);
+    ctl.classList.toggle('on', checked);
+    sides.inert = !checked;
     if (!checked) return;
     area.value = '';
     area.focus({ preventScroll: true });
-  }));
+  });
+  const ctl = h('div', { class: `cap-ctl${on ? ' on' : ''}` }, sides, flip);
+  sides.inert = !on;
+  const toggle = line('Caption', ctl);
   toggle.classList.add('cap-switch');
   return h('div', { class: 'sec cap-sec' }, toggle, field, source ? textLine('Source', model, 'source') : null);
 }
@@ -153,6 +254,11 @@ function moreFlat(holder) {
   if (content) content.hidden = false;
 }
 
+function onTab(node, tab) {
+  node.dataset.tab = tab;
+  return node;
+}
+
 function imagePanel(model, body, range) {
   body.append(
     section('Image', fileChooser({
@@ -164,8 +270,8 @@ function imagePanel(model, body, range) {
         renderPanel();
       },
     })),
-    captionSection(model),
     section(null, yesNoLine('Border', model, 'border')),
+    captionSection(model),
     layoutSection(model, 'figure', range),
   );
   moreSection(body, model, 'figure', ['src', 'caption', 'source', 'border', 'width', 'align', 'wrap']);
@@ -223,6 +329,199 @@ async function tableEditData(model, range) {
   if (typeof openSheet === 'function') openSheet(S.panel.range);
 }
 
+function panelGrid(model, range) {
+  const grid = parseGrid(model.body);
+  const width = Math.max(0, ...grid.rows.map((row) => row.length));
+  if (!grid.rows.length || grid.rows.length > 12 || width > 4) return null;
+  return miniSheet(grid, () => {
+    model.body = serializeGrid(grid);
+    commitPanel(600);
+    if (typeof refreshSheet === 'function' && typeof SHEET !== 'undefined' && SHEET.range === range) refreshSheet();
+  });
+}
+
+function miniSheet(grid, emit) {
+  const box = h('div', { class: 'msheet' });
+  const hi = h('span', { class: 'ms-hi', 'aria-hidden': 'true' });
+  const calm = () => typeof motionCalm === 'function' && motionCalm();
+  const numeric = (c) => {
+    const filled = grid.rows.slice(1).map((row) => String(row[c] || '').trim()).filter(Boolean);
+    return filled.length > 0 && filled.every((text) => /^[-+]?[\d.,]+\s*%?$/.test(text));
+  };
+  const wide = () => Math.max(1, ...grid.rows.map((row) => row.length));
+  const glide = (cell) => {
+    if (!cell) {
+      hi.classList.remove('on');
+      return;
+    }
+    const outer = box.getBoundingClientRect();
+    const r = cell.getBoundingClientRect();
+    const k = box.offsetWidth ? outer.width / box.offsetWidth : 1;
+    hi.style.transform = `translate(${(r.left - outer.left) / k}px, ${(r.top - outer.top) / k}px)`;
+    hi.style.width = `${r.width / k}px`;
+    hi.style.height = `${r.height / k}px`;
+    hi.classList.add('on');
+  };
+  const focusCell = (r, c) => {
+    const cell = box.querySelector(`input[data-r="${r}"][data-c="${c}"]`);
+    if (cell) cell.focus();
+  };
+  const grow = (r) => {
+    const row = box.querySelector(`.ms-row[data-r="${r}"]`);
+    if (row && !calm()) row.animate([{ height: '0px', opacity: 0 }, { height: `${row.offsetHeight}px`, opacity: 1 }], { duration: 280, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  };
+  const addRow = (at) => {
+    grid.rows.splice(at, 0, Array(wide()).fill(''));
+    draw();
+    grow(at);
+    emit();
+    focusCell(at, 0);
+  };
+  const paste = (r, c, text) => {
+    const lines = text.replace(/\r/g, '').replace(/\n+$/, '').split('\n').map((line) => line.split('\t'));
+    lines.forEach((cells, i) => {
+      while (grid.rows.length <= r + i) grid.rows.push(Array(wide()).fill(''));
+      cells.forEach((value, j) => {
+        grid.rows.forEach((row, k) => {
+          while (row.length <= c + j) row.push(k === 0 ? `Column ${row.length + 1}` : '');
+        });
+        if (grid.sep) while (grid.sep.length < wide()) grid.sep.push('---');
+        grid.rows[r + i][c + j] = value.replace(/\|/g, '/').trim();
+      });
+    });
+    draw();
+    emit();
+    focusCell(r, c);
+  };
+  const drag = (event, from) => {
+    event.preventDefault();
+    const rows = [...box.querySelectorAll('.ms-row:not(.head)')];
+    const row = rows[from - 1];
+    if (!row) return;
+    let to = from;
+    row.classList.add('lifted');
+    const move = (next) => {
+      const y = next.clientY;
+      to = 1 + rows.filter((item) => item !== row && item.getBoundingClientRect().top + item.offsetHeight / 2 < y).length;
+      const shift = y - row.getBoundingClientRect().top - row.offsetHeight / 2;
+      row.style.translate = `0 ${shift + (parseFloat(row.style.translate.split(' ')[1]) || 0)}px`;
+      rows.forEach((item, index) => {
+        if (item === row) return;
+        const at = index + 1;
+        const push = from < to && at > from && at <= to ? -row.offsetHeight : from > to && at >= to && at < from ? row.offsetHeight : 0;
+        item.style.translate = push ? `0 ${push}px` : '';
+      });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      rows.forEach((item) => {
+        item.style.translate = '';
+      });
+      row.classList.remove('lifted');
+      if (to === from) return;
+      const [taken] = grid.rows.splice(from, 1);
+      grid.rows.splice(to, 0, taken);
+      draw();
+      emit();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const draw = () => {
+    const w = wide();
+    grid.rows = grid.rows.map((row) => [...row, ...Array(w - row.length).fill('')]);
+    const lines = grid.rows.map((row, r) => {
+      const line = h('div', { class: `ms-row${r === 0 ? ' head' : ''}`, 'data-r': String(r) });
+      const grab = r === 0 ? h('span', { class: 'ms-grab', 'aria-hidden': 'true' }) : h('button', { type: 'button', class: 'ms-grab', tabindex: '-1', title: 'Drag to move', 'aria-label': 'Move row' });
+      if (r > 0) grab.addEventListener('pointerdown', (event) => drag(event, r));
+      line.append(grab);
+      row.forEach((value, c) => {
+        const cell = h('input', { type: 'text', class: `ms-cell${numeric(c) ? ' num' : ''}`, spellcheck: 'false', 'data-r': String(r), 'data-c': String(c), 'aria-label': r === 0 ? `Column ${c + 1} name` : `Row ${r}, ${grid.rows[0][c] || `column ${c + 1}`}` });
+        cell.value = value;
+        cell.addEventListener('focus', () => glide(cell));
+        cell.addEventListener('input', () => {
+          grid.rows[r][c] = cell.value.replace(/\|/g, '/');
+          box.querySelectorAll(`input[data-c="${c}"]`).forEach((item) => item.classList.toggle('num', numeric(c)));
+          emit();
+        });
+        cell.addEventListener('keydown', (event) => {
+          if (event.key === 'Tab' && !event.shiftKey && r === grid.rows.length - 1 && c === w - 1) {
+            event.preventDefault();
+            addRow(grid.rows.length);
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            if (r === grid.rows.length - 1) addRow(grid.rows.length);
+            else focusCell(r + 1, c);
+          }
+        });
+        cell.addEventListener('paste', (event) => {
+          const text = (event.clipboardData || window.clipboardData).getData('text/plain');
+          if (!/[\t\n]/.test(text.trim())) return;
+          event.preventDefault();
+          paste(r, c, text);
+        });
+        const wrap = h('div', { class: 'ms-c' }, cell);
+        if (r === 0 && w > 1) {
+          const drop = h('button', { type: 'button', class: 'ms-hcut', tabindex: '-1', html: icon('close', 10), title: 'Remove column', 'aria-label': `Remove column ${c + 1}` });
+          drop.addEventListener('click', () => {
+            grid.rows.forEach((items) => items.splice(c, 1));
+            if (grid.sep) grid.sep.splice(c, 1);
+            draw();
+            emit();
+          });
+          wrap.append(drop);
+        }
+        line.append(wrap);
+      });
+      if (r === 0) line.append(h('span', { class: 'ms-cut', 'aria-hidden': 'true' }));
+      else {
+        const cut = h('button', { type: 'button', class: 'ms-cut', tabindex: '-1', html: icon('close', 11), title: 'Remove row', 'aria-label': 'Remove row', disabled: grid.rows.length < 3 });
+        cut.addEventListener('click', () => {
+          grid.rows.splice(r, 1);
+          draw();
+          emit();
+        });
+        line.append(cut);
+      }
+      if (r > 0) {
+        const add = h('button', { type: 'button', class: 'ms-ins', tabindex: '-1', html: icon('plus', 11), title: 'Add a row here', 'aria-label': 'Add a row here' });
+        add.addEventListener('click', () => addRow(r + 1));
+        line.append(add);
+      }
+      return line;
+    });
+    const col = h('button', { type: 'button', class: 'ms-col', tabindex: '-1', html: icon('plus', 11), title: 'Add a column', 'aria-label': 'Add a column' });
+    col.addEventListener('click', () => {
+      grid.rows.forEach((row, r) => row.push(r === 0 ? `Column ${w + 1}` : ''));
+      if (grid.sep) grid.sep.push('---');
+      draw();
+      emit();
+      focusCell(0, w);
+    });
+    box.style.setProperty('--cols', String(w));
+    box.replaceChildren(hi, ...lines, col);
+    hi.classList.remove('on');
+  };
+  box.addEventListener('focusout', (event) => {
+    if (!box.contains(event.relatedTarget)) glide(null);
+  });
+  draw();
+  return box;
+}
+
+function tableEditCells(range) {
+  if (typeof openSheet !== 'function') return;
+  if (typeof SHEET === 'undefined' || !SHEET.root || SHEET.range !== range) {
+    openSheet(range);
+    return;
+  }
+  const td = SHEET.root.querySelector('td[data-r="1"][data-c="0"]:not(.merged-in)') || SHEET.root.querySelector('td[data-r]:not(.merged-in)');
+  if (!td) return;
+  td.scrollIntoView({ block: 'nearest' });
+  moveTo(Number(td.dataset.r), Number(td.dataset.c));
+}
+
 function tablePanel(model, body, range) {
   const src = rowGet(model, 'src');
   const looks = [
@@ -231,10 +530,6 @@ function tablePanel(model, body, range) {
     { value: 'striped', label: 'Striped', art: LOOK_ART.striped },
     { value: 'minimal', label: 'Minimal', art: LOOK_ART.minimal },
   ];
-  body.append(section('Look', cards(looks, rowGet(model, 'style') || 'classic', (value) => {
-    rowSet(model, 'style', value === 'classic' ? '' : value, range);
-    commitPanel(150);
-  }, 4)));
   if (src) {
     const chooser = fileChooser({
       value: src,
@@ -252,6 +547,14 @@ function tablePanel(model, body, range) {
     if (edit && tools) tools.append(edit);
     body.append(section('Data', chooser));
   }
+  body.append(onTab(section(
+    'Look',
+    cards(looks, rowGet(model, 'style') || 'classic', (value) => {
+      rowSet(model, 'style', value === 'classic' ? '' : value, range);
+      commitPanel(150);
+    }, 4),
+    yesNoLine('Header row', model, 'header', { defaultOn: true }),
+  ), 'content'));
   const decimals = rowGet(model, 'decimals');
   const numeric = decimals === '' || /^\d+$/.test(decimals);
   const align = rowGet(model, 'align');
@@ -262,12 +565,16 @@ function tablePanel(model, body, range) {
     { value: 'right', icon: 'alignRight', title: 'Right' },
   ];
   body.append(
-    captionSection(model),
-    section(
+    onTab(section(
       'Options',
-      yesNoLine('Header row', model, 'header', { defaultOn: true }),
       yesNoLine('Total row', model, 'total'),
-      yesNoLine('Swap rows and columns', model, 'transpose'),
+      stackLine('Number alignment', /\s/.test(align.trim()) ? plainInput(align, (value) => {
+        rowSet(model, 'align', value, range);
+        commitPanel(500);
+      }) : segmented(alignChoices, align, (value) => {
+        rowSet(model, 'align', value, range);
+        commitPanel(150);
+      })),
       line('Decimal places', numeric
         ? stepper({ value: decimals, min: 0, max: 8, onChange: (value) => {
           rowSet(model, 'decimals', String(value), range);
@@ -277,13 +584,6 @@ function tablePanel(model, body, range) {
           rowSet(model, 'decimals', value, range);
           commitPanel(500);
         })),
-      stackLine('Number alignment', /\s/.test(align.trim()) ? plainInput(align, (value) => {
-        rowSet(model, 'align', value, range);
-        commitPanel(500);
-      }) : segmented(alignChoices, align, (value) => {
-        rowSet(model, 'align', value, range);
-        commitPanel(150);
-      })),
       stackLine('Size', segmented([
         { value: '', label: 'Normal' },
         { value: 'small', label: 'Small' },
@@ -292,7 +592,9 @@ function tablePanel(model, body, range) {
         rowSet(model, 'size', value, range);
         commitPanel(150);
       })),
-    ),
+      yesNoLine('Swap rows and columns', model, 'transpose'),
+    ), 'more'),
+    captionSection(model),
     layoutSection(model, 'table', range),
   );
   moreSection(body, model, 'table', ['src', 'style', 'header', 'total', 'transpose', 'decimals', 'align', 'size', 'width', 'place', 'wrap', 'caption', 'source']);
@@ -380,16 +682,17 @@ function chartPanel(model, body, range) {
   const type = rowGet(model, 'type') || 'line';
   const types = ['line', 'scatter', 'bar', 'hbar', 'hist', 'pie', 'donut', 'function'].map((value) => ({
     value,
-    label: { hbar: 'Bars (side)', hist: 'Histogram', function: 'Formula' }[value] || value.charAt(0).toUpperCase() + value.slice(1),
+    label: { hbar: 'Sideways', hist: 'Histogram', function: 'Formula' }[value] || value.charAt(0).toUpperCase() + value.slice(1),
     art: CHART_ART[value],
   }));
-  body.append(section('Type', cards(types, type, (value) => {
+  const typeSection = onTab(section('Type', cards(types, type, (value) => {
     rowSet(model, 'type', value === 'line' ? '' : value);
     if (value === 'function' && !model.rows.some((row) => row.key === 'f')) model.rows.push({ key: 'f', value: 'x^2' });
     commitPanel(150);
     renderPanel();
     if (typeof openSheet === 'function') openSheet(S.panel.range);
-  }, 4)));
+  }, 4)), 'content');
+  body.append(typeSection);
   const src = rowGet(model, 'src');
   if (type === 'function') {
     const formulas = model.rows.filter((row) => row.key === 'f');
@@ -428,7 +731,7 @@ function chartPanel(model, body, range) {
         },
       }));
     } else if (model.body.some((item) => item.trim())) {
-      dataBody.push(h('div', { class: 'data-hint', html: `${icon('table', 15)}<span>Edit the data under the chart</span>` }));
+      dataBody.push(panelGrid(model, range) || h('div', { class: 'inline-row' }, h('button', { type: 'button', class: 'pill ghost small chart-edit-data', html: `${icon('table', 15)}<span>Edit data</span>`, onclick: () => tableEditCells(range) })));
     } else {
       dataBody.push(h('div', { class: 'inline-row' },
         fileChooser({ value: '', accept: '.csv,.tsv,.xlsx,.json', label: 'Choose data file', onPick: (path) => {
@@ -444,9 +747,8 @@ function chartPanel(model, body, range) {
         } }),
       ));
     }
-    body.append(section('Data', ...dataBody));
     const holder = h('div', { class: 'stackcol' });
-    body.append(section('Columns', holder));
+    body.append(section('Data', ...dataBody, holder));
     const paint = (header) => {
       const xcol = rowGet(model, 'x');
       const xField = header.length
@@ -474,9 +776,11 @@ function chartPanel(model, body, range) {
   }
   const legend = rowGet(model, 'legend');
   const showValues = ['bar', 'hbar', 'hist'].includes(type);
-  const show = [
+  const titles = [
     textLine('X title', model, 'xlabel'),
     textLine('Y title', model, 'ylabel'),
+  ];
+  const show = [
     yesNoLine('Grid lines', model, 'grid', { defaultOn: true }),
     stackLine('Legend', segmented([
       { value: '', label: 'Auto' },
@@ -502,8 +806,9 @@ function chartPanel(model, body, range) {
   if (xy || type === 'bar' || type === 'hbar') science.push(errorBarLine('Error bars', model, 'yerr', src));
   if (xy) science.push(errorBarLine('Sideways error bars', model, 'xerr', src), yesNoLine('Best-fit line', model, 'trendline'));
   body.append(
+    onTab(section('Labels', ...titles), 'content'),
     captionSection(model),
-    section('Labels', ...show),
+    onTab(section('Show', ...show), 'more'),
     ...(science.length ? [section('Uncertainty', ...science)] : []),
     section('Shape', segmented([
       { value: '', label: 'Auto' },
@@ -909,6 +1214,9 @@ function mapPanel(model, body, range) {
         commitPanel(250);
         renderPanel();
       }),
+    ),
+    onTab(section(
+      null,
       line('Zoom to', plainInput(rowGet(model, 'center'), (value) => {
         rowSet(model, 'center', value);
         commitPanel(700);
@@ -917,7 +1225,7 @@ function mapPanel(model, body, range) {
         rowSet(model, 'span', value);
         commitPanel(700);
       }, '3 km')),
-    ),
+    ), 'more'),
   );
   const bases = [
     { value: 'world', label: 'Countries', art: BASE_ART.world },
@@ -926,31 +1234,29 @@ function mapPanel(model, body, range) {
     { value: 'topo', label: 'Terrain', art: BASE_ART.topo },
     { value: 'light', label: 'Light', art: BASE_ART.light },
   ];
-  body.append(section('Base map', cards(bases, rowGet(model, 'basemap') || 'world', (value) => {
+  const baseSection = section('Base map', cards(bases, rowGet(model, 'basemap') || 'world', (value) => {
     rowSet(model, 'basemap', value === 'world' ? '' : value);
     commitPanel(150);
-  }, 3)));
+  }, 3));
   const level = rowGet(model, 'level');
-  body.append(
-    section(
-      'Detail',
-      segmented([
-        { value: '', label: 'Countries' },
-        { value: '1', label: 'Provinces', disabled: !focus, title: focus ? 'Provinces, states or governorates' : 'Pick a country first' },
-        { value: '2', label: 'Districts', disabled: !focus, title: focus ? 'Smaller districts' : 'Pick a country first' },
-      ], ['states'].includes(level) ? '1' : ['counties'].includes(level) ? '2' : level, (value) => {
-        rowSet(model, 'level', value);
+  const detailSection = section(
+    'Detail',
+    segmented([
+      { value: '', label: 'Countries' },
+      { value: '1', label: 'Provinces', disabled: !focus, title: focus ? 'Provinces, states or governorates' : 'Pick a country first' },
+      { value: '2', label: 'Districts', disabled: !focus, title: focus ? 'Smaller districts' : 'Pick a country first' },
+    ], ['states'].includes(level) ? '1' : ['counties'].includes(level) ? '2' : level, (value) => {
+      rowSet(model, 'level', value);
+      commitPanel(150);
+    }),
+    line('Projection', dropdown({
+      choices: PROJECTION_CHOICES,
+      value: rowGet(model, 'projection'),
+      onPick: (value) => {
+        rowSet(model, 'projection', value);
         commitPanel(150);
-      }),
-      line('Projection', dropdown({
-        choices: PROJECTION_CHOICES,
-        value: rowGet(model, 'projection'),
-        onPick: (value) => {
-          rowSet(model, 'projection', value);
-          commitPanel(150);
-        },
-      })),
-    ),
+      },
+    })),
   );
   const cities = rowGet(model, 'cities');
   const names = rowGet(model, 'names');
@@ -980,7 +1286,7 @@ function mapPanel(model, body, range) {
     yesNoLine('Numbered markers', model, 'numbered'),
     yesNoLine('Key', model, 'legend', { defaultOn: true }),
   );
-  body.append(section('Show', ...showRows));
+  const showSection = section('Show', ...showRows);
   const layerRows = model.rows.filter((row) => LAYER_KEYS.includes(row.key));
   const layers = h('div', { class: 'layers' });
   layerRows.forEach((row, index) => layers.append(layerCard(model, row, index)));
@@ -993,9 +1299,10 @@ function mapPanel(model, body, range) {
     leading: icon('plus', 15),
     onPick: (key) => addLayer(model, key),
   }));
-  body.append(section('Layers', layers));
+  body.append(onTab(section('Layers', layers), 'content'), baseSection, detailSection);
   body.append(
     captionSection(model),
+    showSection,
     section('Shape', segmented([
       { value: '', label: 'Auto' },
       { value: '16:9', label: 'Wide' },
@@ -1043,8 +1350,8 @@ function diagramPanel(model, body, range) {
   const hint = DIAGRAM_HINTS[kind] || 'Mermaid notation';
   if (typeof rowSpec === 'function' && rowSpec(kind)) body.append(rowsSection(model, kind, ROW_TITLES[kind] || 'Content', { placeholder: hint }));
   else body.append(section('Content', bodyArea(model, { label: '', placeholder: hint, mono: true, rows: 9 })));
-  body.append(captionSection(model));
   if (kind === 'timeline') body.append(section(null, textLine('Title', model, 'title')));
+  body.append(captionSection(model));
   if (['flow', 'tree'].includes(kind)) {
     body.append(section('Direction', segmented([
       { value: '', label: 'Top to bottom' },
@@ -1064,11 +1371,11 @@ function gridPanel(model, body, range) {
   const hints = { grid: 'Title:\n- point', swot: 'Strengths:\n- point\nWeaknesses:\n- point', figures: 'images/one.png | First\nimages/two.png | Second' };
   body.append(
     typeof rowSpec === 'function' && rowSpec(kind) ? rowsSection(model, kind, names[kind], { placeholder: hints[kind], rows: 8 }) : section('Content', bodyArea(model, { label: names[kind], placeholder: hints[kind], mono: true, rows: 8 })),
-    captionSection(model),
     section(null, line('Columns', stepper({ value: Number(rowGet(model, 'cols', kind === 'figures' ? 2 : 2)), min: 1, max: 4, onChange: (value) => {
       rowSet(model, 'cols', String(value));
       commitPanel(250);
     } }))),
+    captionSection(model),
     layoutSection(model, 'diagram', range),
   );
   moreSection(body, model, kind, ['cols', 'caption', 'source', 'width', 'align', 'wrap']);
@@ -1161,23 +1468,10 @@ function mathEditor(model) {
   const area = code.querySelector('textarea');
   if (lines.length > 1) return code;
   const holder = h('div', { class: 'mf-holder' });
-  const toggle = h('button', { type: 'button', class: 'pill ghost small mf-toggle' });
   let field = null;
-  let visual = localStorage.getItem('studio.mathCode') !== '1';
   const paint = () => {
-    toggle.textContent = visual ? 'Code' : 'Visual';
-    code.hidden = visual && Boolean(field);
-    if (field) field.hidden = !visual;
+    code.hidden = Boolean(field);
   };
-  toggle.addEventListener('click', () => {
-    visual = !visual;
-    try {
-      localStorage.setItem('studio.mathCode', visual ? '' : '1');
-    } catch (error) {}
-    if (visual && field) field.value = mathStartTex(model.body);
-    paint();
-    (visual && field ? field : area).focus();
-  });
   area.addEventListener('input', () => {
     if (field) field.value = mathStartTex(model.body);
   });
@@ -1196,7 +1490,7 @@ function mathEditor(model) {
     paint();
   }).catch(() => paint());
   paint();
-  holder.append(code, toggle);
+  holder.append(code);
   return holder;
 }
 
@@ -1258,7 +1552,6 @@ function codePanel(model, body, range) {
   }))];
   if (range.kind === 'code') parts.push(yesNoLine('Line numbers', model, 'numbers', { defaultOn: true }));
   parts.push(textLine('Highlight lines', model, 'highlight', { placeholder: '3, 7-9' }));
-  body.append(section('Code', ...parts));
   if (src) {
     body.append(section('File', fileChooser({
       value: src,
@@ -1268,8 +1561,8 @@ function codePanel(model, body, range) {
         commitPanel(150);
         renderPanel();
       },
-    })));
-  } else body.append(section(null, bodyArea(model, { label: '', placeholder: 'print("hello")', mono: true, rows: 10 })));
+    })), section('Code', ...parts));
+  } else body.append(section('Code', bodyArea(model, { label: '', placeholder: 'print("hello")', mono: true, rows: 10 }), ...parts));
   body.append(captionSection(model, { source: false }));
   moreSection(body, model, range.kind, ['numbers', 'highlight', 'caption', 'src']);
 }

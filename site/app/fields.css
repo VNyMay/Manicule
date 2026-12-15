@@ -258,7 +258,7 @@ html.nf-drag-x * {
 }
 
 .nf-date-line span {
-  font: 600 14.5px/1 var(--f-ui);
+  font: 600 14.5px/normal var(--f-ui);
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }

@@ -1,8 +1,10 @@
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 import fitz
@@ -11,16 +13,28 @@ from PIL import Image, ImageChops
 HERE = Path(__file__).resolve().parent
 STUDIO = HERE.parent / "studio"
 OUT = STUDIO / "previews"
+SCALE = 4
+PAD = 44
+WIDEST = 2000
+CUT = 2400
+SHARP = 2.24
+FRAME = (2384, 2420)
+QUALITY = 70
 sys.path.insert(0, str(HERE))
 
+import make_thumbs  # noqa: E402
+import webp_out  # noqa: E402
 from build import build  # noqa: E402
+from lib import parse  # noqa: E402
 
 DUMP = """
 const fs = require('fs');
 const base = new Function(fs.readFileSync('blocks.js', 'utf8') + '; return TEMPLATES')();
 const out = base.map((t) => ({ id: t.id, lines: t.lines || null }));
+const later = [];
 const registerKit = (spec) => spec.kinds.forEach((k) => out.push({ id: k.kind, lines: k.template }));
-for (const f of fs.readdirSync('.').filter((f) => /^kit-(?!bundle).*\\.js$/.test(f))) new Function('registerKit', fs.readFileSync(f, 'utf8'))(registerKit);
+for (const f of fs.readdirSync('.').filter((f) => /^kit-(?!bundle).*\\.js$/.test(f))) new Function('registerKit', 'TEMPLATES', 'BLOCKS', fs.readFileSync(f, 'utf8'))(registerKit, later, { map: true });
+later.forEach((t) => out.push({ id: t.id, lines: t.lines || null }));
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -54,27 +68,26 @@ def fixtures():
     return found
 
 
-def crop(pdf, target):
-    doc = fitz.open(pdf)
-    image, box = None, None
-    for page in doc:
-        pixmap = page.get_pixmap(matrix=fitz.Matrix(4, 4))
-        image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
-        box = ImageChops.difference(image, Image.new("RGB", image.size, "white")).point(lambda v: 255 if v > 18 else 0).getbbox()
-        if box:
-            break
-    doc.close()
-    if not box:
-        return False
-    pad = 44
-    left, top, right, bottom = max(0, box[0] - pad), max(0, box[1] - pad), min(image.width, box[2] + pad), min(image.height, box[3] + pad)
-    picture = image.crop((left, top, right, bottom))
-    if picture.width > 2000:
-        picture = picture.resize((2000, round(picture.height * 2000 / picture.width)), Image.LANCZOS)
-    if picture.height > 2400:
-        picture = picture.crop((0, 0, picture.width, 2400))
-    picture.save(target, "WEBP", quality=90, method=6)
-    return True
+def drawn(page, zoom, clip):
+    pixmap = page.get_pixmap(matrix=fitz.Matrix(SCALE * zoom, SCALE * zoom), clip=clip)
+    return Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
+
+
+def crop(pdf):
+    with fitz.open(pdf) as doc:
+        for page in doc:
+            image = drawn(page, 1, None)
+            box = ImageChops.difference(image, Image.new("RGB", image.size, "white")).point(lambda v: 255 if v > 18 else 0).getbbox()
+            if box:
+                break
+        else:
+            return None
+        left, top, right, bottom = max(0, box[0] - PAD), max(0, box[1] - PAD), min(image.width, box[2] + PAD), min(image.height, box[3] + PAD)
+        zoom = min(1, (WIDEST - 1) / (right - left))
+        bottom = min(bottom, top + CUT / zoom)
+        clip = fitz.Rect(left, top, right, bottom) / SCALE
+        sharp = min(SHARP * zoom, (FRAME[0] - 1) / (right - left), (FRAME[1] - 1) / (bottom - top))
+        return drawn(page, zoom, clip), drawn(page, sharp, clip)
 
 
 def sample_pdf():
@@ -91,38 +104,77 @@ def sample_pdf():
     doc.save(str(SAMPLE_PDF))
 
 
-def main():
-    templates = json.loads(subprocess.run(["node", "-e", DUMP], cwd=STUDIO, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
-    wanted = set(sys.argv[1:])
-    sample_pdf()
-    OUT.mkdir(exist_ok=True)
-    made, failed = [], []
+def plain(text):
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text).lower())
+
+
+def unprinted(pdf, lines):
+    wanted = [found.group(1) for line in lines for part in str(line).split("\n") if (found := re.match(r"\s*caption\s*:\s*(.+)$", part, re.I))]
+    if not wanted:
+        return []
+    with fitz.open(pdf) as doc:
+        text = plain(" ".join(page.get_text() for page in doc))
+    return [caption for caption in wanted if plain(caption) not in text]
+
+
+def templates():
+    found = json.loads(subprocess.run(["node", "-e", DUMP], cwd=STUDIO, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     own = fixtures()
-    templates += [{"id": ident, "lines": None} for ident in own if all(item["id"] != ident for item in templates)]
+    found += [{"id": ident, "lines": None} for ident in own if all(item["id"] != ident for item in found)]
+    out = {}
+    for template in found:
+        ident = template["id"]
+        lines = template["lines"] or []
+        out[ident] = own[ident] if ident in own else EXTRA[ident](lines) if ident in EXTRA else lines
+    return out
+
+
+def pictures(wanted=()):
+    parse.SAMPLE_CAPTIONS.clear()
+    sample_pdf()
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         if (FIXTURES / "pics").is_dir():
             shutil.copytree(FIXTURES / "pics", work / "pics")
-        for template in templates:
-            ident = template["id"]
+        for ident, lines in templates().items():
             if ident in SKIP or (wanted and ident not in wanted):
                 continue
-            lines = template["lines"] or []
-            lines = own[ident] if ident in own else EXTRA[ident](lines) if ident in EXTRA else lines
             essay = work / f"{ident}.txt"
             essay.write_text("\n".join(HEAD + lines) + "\n", encoding="utf-8")
             pdf = work / f"{ident}.pdf"
             try:
                 build(str(essay), str(pdf))
-                if crop(pdf, OUT / f"{ident}.webp"):
-                    made.append(ident)
-                else:
-                    failed.append(ident)
+                lost = unprinted(pdf, lines)
+                made = crop(pdf)
             except BaseException as error:
-                failed.append(f"{ident}: {error}")
+                yield ident, None, f"{error}".strip() or type(error).__name__
+                continue
+            if lost:
+                yield ident, None, f"the caption {lost[0]!r} was not drawn"
+            else:
+                yield ident, made, "" if made else "the block drew nothing"
+
+
+def main():
+    wanted = set(sys.argv[1:])
+    OUT.mkdir(exist_ok=True)
+    make_thumbs.OUT.mkdir(exist_ok=True)
+    listed = set(make_thumbs.template_ids())
+    made, failed = [], []
+    for ident, pair, error in pictures(wanted):
+        if not pair:
+            failed.append(f"{ident}: {error}")
+            continue
+        master, picture = pair
+        webp_out.save(picture, OUT / f"{ident}.webp", QUALITY)
+        if ident in listed:
+            webp_out.save(make_thumbs.make(ident, master), make_thumbs.OUT / f"{ident}.webp", make_thumbs.QUALITY)
+        made.append(ident)
     print(f"made {len(made)}, failed {len(failed)}")
     for item in failed:
         print(" ", item)
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -25,11 +25,14 @@ function registerKit(spec) {
         else if (typeof rowSpec === 'function' && rowSpec(kit.kind)) body.append(rowsSection(model, kit.kind, kit.bodyTitle || 'Content', { placeholder: kit.hint || '', mono: kit.mono !== false, rows: kit.rows || 9 }));
         else body.append(section(kit.bodyTitle || 'Content', bodyArea(model, { label: '', placeholder: kit.hint || '', mono: kit.mono !== false && !(typeof PROSE_KINDS !== 'undefined' && PROSE_KINDS.has(kit.kind)) && kit.kind !== 'landscape', rows: kit.rows || 9 })));
       }
-      if (kit.caption !== false) body.append(captionSection(model));
+      const caption = kit.caption !== false ? captionSection(model) : null;
       const rows = options.map((option) => {
         const current = rowGet(model, option.key, option.value ?? '');
         if (option.type === 'header') {
-          return stackLine(option.label, segmented(option.choices.map((choice) => ({ value: choice[0], label: choice[1] })), (headerValue(option.key) || option.value || '').toLowerCase(), (value) => (option.key === 'citations' ? setCitationStyle(value) : setHeader(option.key, value))));
+          const choices = option.choices.map((choice) => ({ value: choice[0], label: choice[1] }));
+          const picked = (headerValue(option.key) || option.value || '').toLowerCase();
+          const pick = (value) => (option.key === 'citations' ? setCitationStyle(value) : setHeader(option.key, value));
+          return choices.length > 3 ? line(option.label, cards(choices, picked, pick, 2)) : stackLine(option.label, segmented(choices, picked, pick));
         }
         if (option.type === 'switch') {
           return line(option.label, switchField(['yes', 'true', 'on'].includes(String(current).toLowerCase()), (on) => {
@@ -100,7 +103,9 @@ function registerKit(spec) {
           commitPanel(250);
         } })));
       }
-      if (rows.length) body.append(section('Options', ...rows));
+      const settings = rows.length ? section('Options', ...rows) : null;
+      if (settings && kit.hasBody === false) settings.dataset.tab = 'content';
+      body.append(...[settings, caption].filter(Boolean));
       if (kit.layout !== false) body.append(layoutSection(model, 'diagram', range));
       moreSection(body, model, kit.kind, ['caption', 'source', 'width', 'align', 'wrap', ...options.map((option) => option.key)]);
     };

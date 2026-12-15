@@ -69,7 +69,7 @@ async function reportOpen() {
   const copy = h('button', { type: 'button', class: 'pill ghost', text: 'Copy report' });
   copy.addEventListener('click', async () => {
     const done = await reportCopy(reportText(words.value, details));
-    toast(done ? 'Report copied. Paste it into an email or message.' : 'Could not copy the report.', !done);
+    toast(done ? 'Report copied' : 'Could not copy the report', !done);
   });
   const send = h('button', { type: 'button', class: 'pill solid', text: 'Send on GitHub' });
   send.addEventListener('click', async () => {
@@ -82,7 +82,7 @@ async function reportOpen() {
     const title = (words.value.trim().split('\n')[0] || 'Problem report').slice(0, 80);
     api('/api/link', { url: `${REPORT_ISSUES}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}` });
     reportClose();
-    toast('Your browser opened the report. Press Submit there to send it.');
+    toast('Opened in your browser. Press Submit to send.');
   });
   const back = h('div', { id: 'reportSheet', class: 'keys-back' });
   back.append(
@@ -90,9 +90,9 @@ async function reportOpen() {
       'div',
       { class: 'keys-card storage-card' },
       h('div', { class: 'keys-head' }, h('span', { text: 'Report a problem' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: reportClose })),
-      h('p', { class: 'storage-lead', text: 'Tell us what went wrong and we will fix it. Your writing is never included.' }),
+      h('p', { class: 'storage-lead', text: 'Your writing is never included.' }),
       words,
-      h('details', { class: 'report-details' }, h('summary', { text: 'See exactly what is sent' }), preview),
+      h('details', { class: 'report-details' }, h('summary', { text: 'What is sent' }), preview),
       h('div', { class: 'storage-foot' }, copy, send),
     ),
   );

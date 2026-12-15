@@ -61,7 +61,7 @@ const FP_MIME = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
-const FP_SIDECARS = ['.board.json', '.record.jsonl', '.evidence'];
+const FP_SIDECARS = ['.board.json', '.record.jsonl', '.evidence', '.linked'];
 
 const FP_ICONS = {
   desktop: '<rect x="2.5" y="3.5" width="19" height="13" rx="2.2"/><path d="M8 20.5h8M12 16.5v4"/>',
@@ -771,7 +771,7 @@ function fpCrumbRow(ui, crumbs, make, go) {
         return;
       }
       const hidden = bare ? crumbs.slice(0, -1) : crumbs.slice(1, hide + 1);
-      const more = h('button', { type: 'button', class: 'pill quiet small fp-crumb fp-crumb-more', title: hidden.map((item) => item.name).join(' / '), 'aria-label': 'More folders', text: '…' });
+      const more = h('button', { type: 'button', class: 'pill quiet small fp-crumb fp-crumb-more', title: hidden.map((item) => item.name).join(' / '), 'aria-label': 'More folders', html: icon('more', 16) });
       more.addEventListener('click', () => showMenu(more, hidden.map((item) => ({ value: item.path, label: item.name.replace(/&/g, '&amp;').replace(/</g, '&lt;') })), null, (value) => go(value, more)));
       parts.push(more);
     });

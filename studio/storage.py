@@ -9,7 +9,20 @@ FOLDER = "Manicule"
 OLD_FOLDER = "Essay Builder"
 
 
+def home():
+    given = os.environ.get("MANICULE_HOME")
+    return Path(given) if given else Path.home()
+
+
+def drives():
+    if os.environ.get("MANICULE_HOME") or sys.platform != "win32":
+        return []
+    return [Path(f"{letter}:\\") for letter in string.ascii_uppercase]
+
+
 def documents():
+    if os.environ.get("MANICULE_HOME"):
+        return home() / "Documents"
     if sys.platform == "win32":
         try:
             import ctypes
@@ -49,42 +62,61 @@ def clouds():
             root = Path(root)
             if not root.is_dir():
                 return
-            key = str(root.resolve()).lower()
+            key = os.path.normcase(str(root.resolve()))
         except OSError:
             return
         if key in seen:
             return
+        nested = [
+            item
+            for item in found
+            if item["kind"] == kind and (os.path.normcase(item["root"]).startswith(key + os.sep) or key.startswith(os.path.normcase(item["root"]) + os.sep))
+        ]
+        if nested:
+            return
         seen.add(key)
-        found.append({"kind": kind, "name": name, "root": str(root), "path": str(root / FOLDER)})
+        found.append({"kind": kind, "name": name, "root": str(root.resolve()), "path": str(root.resolve() / FOLDER)})
+
+    def work(root):
+        label = Path(root).name
+        return label if label.lower().startswith("onedrive - ") else "OneDrive (school or work)"
 
     if os.environ.get("OneDriveCommercial"):
-        add("onedrive", "OneDrive (school or work)", os.environ["OneDriveCommercial"])
+        add("onedrive", work(os.environ["OneDriveCommercial"]), os.environ["OneDriveCommercial"])
     for key in ("OneDriveConsumer", "OneDrive"):
         if os.environ.get(key):
             add("onedrive", "OneDrive", os.environ[key])
-    home = Path.home()
-    if sys.platform == "win32":
-        for letter in string.ascii_uppercase:
-            drive = Path(f"{letter}:\\My Drive")
-            try:
-                if drive.is_dir():
-                    add("gdrive", "Google Drive", drive)
-            except OSError:
-                pass
-    for candidate in (home / "Google Drive" / "My Drive", home / "My Drive", home / "Google Drive"):
-        add("gdrive", "Google Drive", candidate)
-    for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA")):
-        info = Path(base or "") / "Dropbox" / "info.json"
+    base = home()
+    add("onedrive", "OneDrive", base / "OneDrive")
+    try:
+        named = sorted(item for item in base.iterdir() if item.name.lower().startswith("onedrive - "))
+    except OSError:
+        named = []
+    for item in named:
+        add("onedrive", item.name, item)
+    for drive in drives():
         try:
-            data = json.loads(info.read_text(encoding="utf-8")) if base and info.is_file() else {}
+            if (drive / "My Drive").is_dir():
+                add("gdrive", "Google Drive", drive / "My Drive")
+        except OSError:
+            pass
+    for candidate in (base / "Google Drive" / "My Drive", base / "My Drive", base / "Google Drive"):
+        add("gdrive", "Google Drive", candidate)
+    given = os.environ.get("MANICULE_HOME")
+    for folder in (
+        (str(base / "AppData" / "Local"), str(base / "AppData" / "Roaming")) if given else (os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA"))
+    ):
+        info = Path(folder or "") / "Dropbox" / "info.json"
+        try:
+            data = json.loads(info.read_text(encoding="utf-8")) if folder and info.is_file() else {}
         except (OSError, ValueError):
             data = {}
-        for kind in ("personal", "business"):
-            if isinstance(data.get(kind), dict) and data[kind].get("path"):
-                add("dropbox", "Dropbox", data[kind]["path"])
-    add("dropbox", "Dropbox", home / "Dropbox")
-    add("icloud", "iCloud Drive", home / "iCloudDrive")
-    cloud = home / "Library" / "CloudStorage"
+        for kind, name in (("personal", "Dropbox"), ("business", "Dropbox (work)")):
+            if isinstance(data, dict) and isinstance(data.get(kind), dict) and data[kind].get("path"):
+                add("dropbox", name, data[kind]["path"])
+    add("dropbox", "Dropbox", base / "Dropbox")
+    add("icloud", "iCloud Drive", base / "iCloudDrive")
+    cloud = base / "Library" / "CloudStorage"
     if cloud.is_dir():
         for item in sorted(cloud.iterdir()):
             name = item.name.lower()
@@ -94,8 +126,21 @@ def clouds():
                 add("gdrive", "Google Drive", item / "My Drive" if (item / "My Drive").is_dir() else item)
             elif name.startswith("dropbox"):
                 add("dropbox", "Dropbox", item)
-    add("icloud", "iCloud Drive", home / "Library" / "Mobile Documents" / "com~apple~CloudDocs")
+    add("icloud", "iCloud Drive", base / "Library" / "Mobile Documents" / "com~apple~CloudDocs")
     return found
+
+
+def landing(root):
+    root = Path(root)
+    number = 1
+    while True:
+        target = root / (FOLDER if number == 1 else f"{FOLDER} {number}")
+        try:
+            if not target.exists() or (target.is_dir() and not any(target.iterdir())):
+                return target
+        except OSError:
+            pass
+        number += 1
 
 
 def cloud_of(path):
@@ -104,7 +149,10 @@ def cloud_of(path):
     except OSError:
         return None
     for item in clouds():
-        root = Path(item["root"]).resolve()
+        try:
+            root = Path(item["root"]).resolve()
+        except OSError:
+            continue
         if target == root or root in target.parents:
             return item
     return None
@@ -133,7 +181,7 @@ class Storage:
         return found
 
     def renamed(self, picked):
-        if picked.name.lower() != OLD_FOLDER.lower() or not any(same(picked.parent, base) for base in (documents(), Path.home() / "Documents")):
+        if picked.name.lower() != OLD_FOLDER.lower() or not any(same(picked.parent, base) for base in (documents(), home() / "Documents")):
             return picked
         new = picked.parent / FOLDER
         if picked.is_dir() and new.exists():
@@ -152,7 +200,7 @@ class Storage:
             return self.renamed(picked)
         if self.fallback:
             return Path(self.fallback)
-        legacy = self.settle(Path.home() / "Documents")
+        legacy = self.settle(home() / "Documents")
         if legacy.is_dir() and any(legacy.rglob("*.txt")):
             return legacy
         return self.settle(documents())
@@ -161,16 +209,27 @@ class Storage:
         current = Path(current)
         cloud = cloud_of(current)
         local = documents() / FOLDER
-        home = cloud_of(local)
+        found = clouds()
+        home_cloud = cloud_of(local)
         options = []
-        for item in clouds():
-            if home and home["root"] == item["root"]:
+        for item in found:
+            if home_cloud and home_cloud["root"] == item["root"]:
                 item = dict(item, path=str(local))
             options.append(dict(item, exists=Path(item["path"]).is_dir()))
-        plain = local if not home else Path.home() / "Documents" / FOLDER
+        plain = local if not home_cloud else home() / "Documents" / FOLDER
         if not cloud_of(plain):
             options.append({"kind": "local", "name": "This computer", "root": str(plain.parent), "path": str(plain), "exists": plain.is_dir()})
         count = sum(1 for _ in current.rglob("*.txt")) if current.is_dir() else 0
+        services = [
+            {
+                "kind": item["kind"],
+                "name": item["name"],
+                "root": item["root"],
+                "used": bool(cloud and same(cloud["root"], item["root"])),
+                "target": str(current if cloud and same(cloud["root"], item["root"]) else landing(item["root"])),
+            }
+            for item in found
+        ]
         return {
             "current": str(current),
             "cloud": cloud["kind"] if cloud else None,
@@ -178,6 +237,7 @@ class Storage:
             "chosen": self.chosen() is not None,
             "count": count,
             "options": options,
+            "services": services,
         }
 
     def move(self, old, new, skip=()):

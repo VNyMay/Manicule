@@ -384,7 +384,7 @@ def test_design_menu_and_escape(app):
     app.js("document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))")
     time.sleep(0.4)
     items = app.js("[...FLOW.pop.querySelectorAll('.frow-main')].map((x) => x.textContent)")
-    check(items == ["Cover page", "Fonts, margins and page", "App colours"], f"Design menu items: {items}")
+    check(items == ["Cover page", "Fonts, margins and page", "Classic design", "App colours", "Settings"], f"Design menu items: {items}")
     app.js("[...FLOW.pop.querySelectorAll('.frow')][1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))")
     time.sleep(1.2)
     check(app.js("!!S.settingsOpen && !document.querySelector('#panel').hidden"), "Fonts, margins and page should open Settings")
@@ -1766,24 +1766,21 @@ def test_menus_are_grouped_and_calm(app):
 def test_chart_panel_groups_into_sections(app):
     app.fresh()
     app.caret_to_paragraph("Newcomen")
+    app.js("localStorage.removeItem('studio.sections'); SPILL.last = null; 0")
     app.js("flowInsertTemplate(TEMPLATES.find((t) => t.id === 'chart'))")
-    app.wait("!!S.panel && S.panel.range.kind === 'chart' && !!document.querySelector('#panel .spill .tk-mode')", 10, "the chart panel with its sections")
+    app.wait("!!S.panel && S.panel.range.kind === 'chart' && !!document.querySelector('#panel .rows-main .rows-more')", 10, "the chart panel with its More row")
     time.sleep(0.5)
     try:
-        tabs = app.js("[...document.querySelectorAll('#panel .spill .tk-mode')].map((b) => b.dataset.section)")
-        check(tabs[:3] == ["content", "options", "layout"], f"the chart panel should group into Content, Options and Layout: {tabs}")
-        for tab in tabs:
-            press(app, f"#panel .spill [data-section={tab}]")
-            time.sleep(0.5)
-            check(app.js("document.querySelector('#panel .spill .on').dataset.section") == tab, f"clicking {tab} should switch to it")
-            fit = app.js(f"{PILL_FIT}('#panel .spill')")
-            check(fit < 0.5, f"the thumb should fit {tab}: {fit}")
-            check(app.js("document.querySelectorAll('#panel .spill-page:not([hidden])').length") == 1, f"{tab}: one section at a time")
-            labels = app.js(LABELS_SHOWN)
-            check(not labels["bad"], f"{tab}: labels covered: {labels['bad']}")
+        check(not app.js("!!document.querySelector('#panel .spill')"), "the chart panel should be one view without tabs")
+        check(app.js("document.querySelector('#panel .rows-more > .more-body').hidden"), "More should start closed")
+        press(app, "#panel .rows-more > .more-head")
+        app.wait("(() => { const body = document.querySelector('#panel .rows-more > .more-body'); return !body.hidden && !body.getAnimations().length; })()", 5, "More to open")
+        labels = app.js(LABELS_SHOWN)
+        check(not labels["bad"], f"labels covered: {labels['bad']}")
+        check({"Width", "Error bars"} <= set(labels["seen"]), f"More should hold layout and the rarer chart options: {labels['seen']}")
         app.js("renderPanel(); 0")
         time.sleep(0.3)
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == tabs[-1], "a redrawn block panel should keep its section")
+        check(not app.js("document.querySelector('#panel .rows-more > .more-body').hidden"), "a redrawn block panel should keep More open")
         check(app.errors() == "[]", f"page errors: {app.errors()}")
     finally:
         app.js("closePanel(); 0")
@@ -1820,6 +1817,8 @@ def test_think_rail_thumb_glides(app):
     open_think(app)
     try:
         rail = "#think .spill.vert"
+        still = f"!document.querySelector('{rail} .mode-thumb').getAnimations().length"
+        app.wait(still, 3, "the rail thumb to settle")
         check(app.js(f"{PILL_FIT}('{rail}')") < 0.5, "the rail thumb should sit on Select")
         start = app.js(f"document.querySelector('{rail} .mode-thumb').getBoundingClientRect().top")
         app.browser.click(*centre_of(app, "#think .tk-tool[data-tool=quote]"))
@@ -1827,10 +1826,12 @@ def test_think_rail_thumb_glides(app):
         end = app.js(f"document.querySelector('{rail} .mode-thumb').getBoundingClientRect().top")
         ys = [round(f["y"], 1) for f in frames]
         check(end > start + 40 and any(start + 2 < y < end - 2 for y in ys), f"the thumb should glide down from {start} to {end}: {ys[:12]}")
+        app.wait(still, 3, "the rail thumb to settle on Quote")
         fit = app.js(f"{PILL_FIT}('{rail}')")
         check(fit < 0.5, f"the thumb should fit Quote within 0.5px: {fit}")
         app.js("THINK.tool = 'select'; thinkPaintRail(); 0")
         time.sleep(0.5)
+        app.wait(still, 3, "the rail thumb to settle on Select")
         check(app.js(f"{PILL_FIT}('{rail}')") < 0.5, "the thumb should return to Select")
         gaps = app.js(f"(() => [...document.querySelectorAll('{rail} hr')].map((hr) => {{ const a = hr.previousElementSibling.getBoundingClientRect(); const b = hr.nextElementSibling.getBoundingClientRect(); const r = hr.getBoundingClientRect(); return [Math.round((r.top - a.bottom) * 10) / 10, Math.round((b.top - r.bottom) * 10) / 10]; }}))()")
         check(all(abs(a - b) < 0.6 for a, b in gaps), f"dividers should sit evenly between tools: {gaps}")
@@ -1890,7 +1891,7 @@ def test_rename_right_after_leaving_keeps_the_picture(app):
             app.wait("api('/api/library').then((a) => a.items.some((i) => i.path.endsWith('Renamed essay.txt') && i.thumb))", 15, "the renamed essay to keep its picture")
         except AssertionError:
             items = app.js("api('/api/library').then((a) => JSON.stringify(a.items.map((i) => [i.path, i.thumb])))")
-            files = sorted(item.name for item in (app.data / "thumbs").glob("*.png")) if (app.data / "thumbs").is_dir() else []
+            files = sorted(item.name for item in (app.data / "thumbs").iterdir()) if (app.data / "thumbs").is_dir() else []
             raise AssertionError(f"the renamed essay lost its picture: library {items}; thumbs {files}; essay {app.essay}; renamed {renamed}")
     finally:
         if target.exists():
@@ -2278,6 +2279,13 @@ def press(app, selector):
 
 
 def reveal_section(app, find):
+    fold = f"(() => {{ const el = {find}; return el ? el.closest('.rows-more') : null; }})()"
+    if app.js(f"(() => {{ const fold = {fold}; return !!(fold && fold.querySelector(':scope > .more-body').hidden); }})()"):
+        spot = app.js(f"(() => {{ const head = {fold}.querySelector(':scope > .more-head'); head.scrollIntoView({{ block: 'nearest', behavior: 'instant' }}); const r = head.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+        app.browser.click(*spot)
+        app.wait(f"(() => {{ const body = {fold}.querySelector(':scope > .more-body'); return !body.hidden && !body.getAnimations().length; }})()", 5, "the More row")
+        time.sleep(0.3)
+        return
     page = f"(() => {{ const el = {find}; return el ? el.closest('.spill-page') : null; }})()"
     tab = app.js(f"(() => {{ const page = {page}; return page && page.hidden ? page.dataset.section : ''; }})()")
     if not tab:
@@ -2311,6 +2319,116 @@ def panel_words(app):
     )
 
 
+def test_add_source_is_always_in_the_top_bar(app):
+    app.fresh()
+    for metrics in ({"width": 1700, "height": 1000, "deviceScaleFactor": 1.5, "mobile": False}, {"width": 1100, "height": 720, "deviceScaleFactor": 1, "mobile": False}):
+        app.browser.send("Emulation.setDeviceMetricsOverride", metrics)
+        time.sleep(0.6)
+        box = app.js("(() => { const b = document.getElementById('sourcesBtn'); const bar = document.getElementById('bar').getBoundingClientRect(); if (!b || !b.getClientRects().length) return null; const r = b.getBoundingClientRect(); const others = [...document.querySelectorAll('#bar .right > *')].filter((el) => el !== b && el.getClientRects().length).map((el) => el.getBoundingClientRect()); return { inside: r.top >= bar.top - 1 && r.bottom <= bar.bottom + 1 && r.right <= bar.right + 1, clash: others.some((o) => o.left < r.right - 1 && o.right > r.left + 1 && o.top < r.bottom - 1 && o.bottom > r.top + 1), w: r.width }; })()")
+        check(box and box["inside"] and not box["clash"] and box["w"] >= 28, f"Add source must sit in the top bar without touching its neighbours at {metrics['width']}px: {box}")
+        app.js("document.getElementById('sourcesBtn').click(); 0")
+        app.wait("!!document.querySelector('.src-box input[data-name=title]')", 5, "the Add source dialog from the top bar")
+        app.browser.key("Escape")
+        app.wait("!document.querySelector('.src-box')", 5, "the dialog to close")
+    app.browser.send("Emulation.clearDeviceMetricsOverride", {})
+    check(app.errors() == "[]", app.errors())
+
+
+MULTI_ROW_CHOICES = """(() => {
+  const out = [];
+  const picked = '.on, [aria-checked=true], [aria-selected=true]';
+  const clear = /rgba\\(0, 0, 0, 0\\)|transparent/;
+  document.querySelectorAll('.segments, .cards, .chips, .fpop-chips, .ai-kinds, .welcome-choices, .storage-list, .iv-quick, [role=radiogroup], [role=tablist]').forEach((group) => {
+    if (!group.getClientRects().length || group.closest('[hidden], .leaving')) return;
+    const items = [...group.children].filter((el) => el.matches('button') && el.getClientRects().length);
+    const rows = new Set(items.map((el) => Math.round(el.getBoundingClientRect().top)));
+    if (items.length < 2 || rows.size < 2) return;
+    const bare = items.filter((el) => !el.matches(picked)).filter((el) => { const s = getComputedStyle(el); return s.boxShadow === 'none' && clear.test(s.backgroundColor); }).map((el) => el.textContent.trim());
+    const tops = [...rows].sort((a, b) => a - b);
+    const lefts = items.filter((el) => Math.round(el.getBoundingClientRect().top) === tops[0]).map((el) => Math.round(el.getBoundingClientRect().left));
+    const ragged = items.filter((el) => !el.classList.contains('wide')).some((el) => { const r = el.getBoundingClientRect(); return !lefts.some((left) => Math.abs(left - r.left) <= 1); });
+    const pick = items.find((el) => el.matches(picked));
+    let weak = false;
+    if (pick) {
+      const s = getComputedStyle(pick);
+      const glider = group.querySelector(':scope > .seg-thumb');
+      const after = getComputedStyle(group, '::after');
+      const ring = (s.boxShadow.includes('inset') && s.boxShadow !== 'none') || (glider && getComputedStyle(glider).boxShadow.includes('inset')) || (after.content !== 'none' && after.boxShadow.includes('inset'));
+      const other = items.find((el) => !el.matches(picked));
+      weak = !ring || Boolean(other && getComputedStyle(other).color === s.color);
+    }
+    out.push({ group: group.className, rows: rows.size, bare, ragged, weak });
+  });
+  return out;
+})()"""
+
+MULTI_ROW_PLACES = [
+    ("cards", "sources"),
+    ("fcite-forms", "citation"),
+    ("chips", "chart"),
+    ("ai-kinds", "aiOpen()"),
+    ("fpop-chips", "openFontPop(document.querySelector('#fbar .fbtn') || document.body, 'Cambria', () => {})"),
+    ("iv-quick", "flowAddMenu(document.querySelector('#fbar .fbtn') || document.body)"),
+    ("welcome-choices", "welcomeSheet()"),
+    ("storage-list", "api('/api/storage').then((info) => { STORE.info = info; storageSheet(); })"),
+]
+
+
+def multi_row_place(app, how):
+    if how == "sources":
+        open_sources(app)
+    elif how == "chart":
+        app.caret_to_paragraph("Newcomen")
+        open_block(app, "chart")
+    elif how == "citation":
+        chip = "(() => { let at = null; FLOW.editor.state.doc.descendants((n, p) => { if (at === null && n.type.name === 'chip' && n.attrs.kind === 'cite' && /^\\[@[^,;\\]]+\\]$/.test(n.attrs.src)) at = p; }); return at; })()"
+        pos = app.js(chip)
+        app.js(f"FLOW.editor.view.nodeDOM({pos}).scrollIntoView({{ block: 'center' }})")
+        time.sleep(0.4)
+        spot = app.js(f"(() => {{ const r = FLOW.editor.view.nodeDOM({pos}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+        app.browser.click(spot[0], spot[1])
+        app.wait("!!document.querySelector('.fcite .fcite-forms')", 10, "the citation card")
+    else:
+        app.caret_to_paragraph("Newcomen")
+        time.sleep(0.3)
+        app.js(f"(() => {{ {how}; }})(); 0")
+    time.sleep(1.4)
+
+
+def test_multi_row_choices_are_separate_tiles(app):
+    sizes = [(1700, 1000, 1.5, False), (390, 844, 3, True)]
+    seen = []
+    try:
+        for width, height, scale, touch in sizes:
+            for want, how in MULTI_ROW_PLACES:
+                app.fresh()
+                if touch:
+                    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": True})
+                    app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+                    app.browser.go(app.url)
+                    app.wait("document.readyState === 'complete' && typeof flowLoad === 'function'", 20, "the app on a phone")
+                    app.js(f"openPath({json.dumps(str(app.essay))})")
+                    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, "the essay on a phone")
+                    time.sleep(1.5)
+                else:
+                    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False})
+                    time.sleep(0.6)
+                try:
+                    multi_row_place(app, how)
+                except AssertionError:
+                    if touch:
+                        continue
+                    raise
+                found = [dict(item, where=f"{width}px {want}") for item in app.js(MULTI_ROW_CHOICES)]
+                check(touch or any(want in item["group"] for item in found), f"the {want} group should be checked at {width}px: {found}")
+                seen += found
+    finally:
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 5})
+        app.browser.send("Emulation.clearDeviceMetricsOverride", {})
+    bad = [item for item in seen if item["bare"] or item["ragged"] or item["weak"]]
+    check(not bad, f"every option in a multi-row choice group must read as its own tile in clean columns with an unmistakable pick: {bad}")
+
+
 def test_sources_add_by_form(app):
     app.fresh()
     open_sources(app)
@@ -2323,22 +2441,22 @@ def test_sources_add_by_form(app):
         f"the card should show author, year, title and publisher: {first!r}",
     )
     press(app, "#panel .srcs-add")
-    app.wait("!!document.querySelector('#panel .srcs-form input[data-name=title]')", 5, "the add form")
+    app.wait("!!document.querySelector('.src-box input[data-name=title]')", 5, "the add dialog")
     time.sleep(0.6)
-    press(app, "#panel .srcs-form [data-type=book]")
+    press(app, ".src-box [data-type=book]")
     time.sleep(0.6)
-    shown = app.js("[...document.querySelectorAll('#panel .srcs-form .srcf-f')].map((f) => f.dataset.name).join(',')")
+    shown = app.js("[...document.querySelectorAll('.src-box .srcf-f')].map((f) => f.dataset.name).join(',')")
     check(shown == "author,date,title,publisher,city,edition,doi,url", f"a book should show only book fields: {shown}")
-    type_into(app, "#panel .srcs-form input[data-name=author]", "Arthur Hale")
+    type_into(app, ".src-box input[data-name=author]", "Arthur Hale")
     app.browser.key("Enter")
     time.sleep(0.5)
-    check(app.js("document.querySelectorAll('#panel .srcs-form .srcf-person').length") == 2, "Enter should add a second author")
+    check(app.js("document.querySelectorAll('.src-box .srcf-person').length") == 2, "Enter should add a second author")
     app.browser.type("Maya Lindqvist")
-    type_into(app, "#panel .srcs-form input[data-name=date]", "2019")
-    type_into(app, "#panel .srcs-form input[data-name=title]", "Iron Roads")
-    type_into(app, "#panel .srcs-form input[data-name=publisher]", "Halden Press")
-    app.wait("!!document.querySelector('#panel .srcs-form .srcf-preview:not([hidden]) .src-ref')", 10, "the reference preview")
-    press(app, "#panel .srcs-form .pill.solid")
+    type_into(app, ".src-box input[data-name=date]", "2019")
+    type_into(app, ".src-box input[data-name=title]", "Iron Roads")
+    type_into(app, ".src-box input[data-name=publisher]", "Halden Press")
+    app.wait("!!document.querySelector('.src-box .srcf-preview:not([hidden]) .src-ref')", 10, "the reference preview")
+    press(app, ".src-box .src-foot .pill.solid")
     app.wait("S.source.includes('title: Iron Roads')", 10, "the new source")
     block = sources_block(app)
     check(
@@ -2346,7 +2464,7 @@ def test_sources_add_by_form(app):
         f"the source should be written in the text format: {block[-260:]!r}",
     )
     check(block.startswith(before.rstrip("\n")), "the other sources must not change")
-    app.wait("!!document.querySelector('#panel .srcs-card[data-key=hale2019]') && !document.querySelector('#panel .srcs-form')", 10, "the new card")
+    app.wait("!!document.querySelector('#panel .srcs-card[data-key=hale2019]') && !document.querySelector('.src-box')", 10, "the new card")
     card = app.js("document.querySelector('#panel .srcs-card[data-key=hale2019]').innerText")
     check("Arthur Hale and Maya Lindqvist" in card and "Iron Roads" in card, f"the new card: {card!r}")
     words = panel_words(app)
@@ -2360,39 +2478,43 @@ def test_sources_add_by_paste(app):
     (app.folder / "rail-review.html").write_text(RAIL_PAGE, encoding="utf-8")
     url = f"{app.url}file/rail-review.html"
     open_sources(app)
-    paste_into(app, "#panel .srcs-query", url)
-    app.wait("(document.querySelector('#panel .srcs-form input[data-name=title]') || {}).value === 'Feeding the Victorian City'", 30, "the page details")
+    press(app, "#panel .srcs-add")
+    app.wait("!!document.querySelector('.src-box .srcs-query')", 5, "the add dialog")
+    paste_into(app, ".src-box .srcs-query", url)
+    app.wait("(document.querySelector('.src-box input[data-name=title]') || {}).value === 'Feeding the Victorian City'", 30, "the page details")
     time.sleep(0.5)
-    values = app.js("Object.fromEntries([...document.querySelectorAll('#panel .srcs-form input[data-name]')].map((i) => [i.dataset.name, i.value]))")
+    values = app.js("Object.fromEntries([...document.querySelectorAll('.src-box input[data-name]')].map((i) => [i.dataset.name, i.value]))")
     check(
         values.get("author") == "Maya Lindqvist" and values.get("container") == "The Rail Review" and values.get("date") == "2021-03-12",
         f"the pasted link should fill the form: {values}",
     )
-    check(app.js("document.querySelector('#panel .srcs-form [data-type=website]').classList.contains('on')"), "a web page should be a website")
-    check(app.js("document.querySelector('#panel .srcs-form input[data-name=date]').type") == "date", "the date should be a date input")
-    press(app, "#panel .srcs-form .pill.solid")
+    check(app.js("document.querySelector('.src-box [data-type=website]').classList.contains('on')"), "a web page should be a website")
+    check(app.js("document.querySelector('.src-box input[data-name=date]').type") == "date", "the date should be a date input")
+    press(app, ".src-box .src-foot .pill.solid")
     app.wait("S.source.includes('title: Feeding the Victorian City')", 10, "the pasted source")
     block = sources_block(app)
     check(
         "author: Lindqvist, Maya" in block and "site: The Rail Review" in block and f"url: {url}" in block and "date: 2021-03-12" in block,
         f"the pasted source: {block[-300:]!r}",
     )
-    app.wait("!document.querySelector('#panel .srcs-form')", 10, "the form to close")
-    paste_into(app, "#panel .srcs-query", "Hale, A. (2019). Iron roads: Railways and the making of modern Britain. Halden Press.")
+    app.wait("!document.querySelector('.src-box')", 10, "the dialog to close")
+    press(app, "#panel .srcs-add")
+    app.wait("!!document.querySelector('.src-box .srcs-query')", 5, "the add dialog again")
+    paste_into(app, ".src-box .srcs-query", "Hale, A. (2019). Iron roads: Railways and the making of modern Britain. Halden Press.")
     app.wait(
-        "(document.querySelector('#panel .srcs-form input[data-name=title]') || {}).value === 'Iron roads: Railways and the making of modern Britain'",
+        "(document.querySelector('.src-box input[data-name=title]') || {}).value === 'Iron roads: Railways and the making of modern Britain'",
         20,
         "the pasted reference",
     )
     time.sleep(0.5)
-    values = app.js("Object.fromEntries([...document.querySelectorAll('#panel .srcs-form input[data-name]')].map((i) => [i.dataset.name, i.value]))")
+    values = app.js("Object.fromEntries([...document.querySelectorAll('.src-box input[data-name]')].map((i) => [i.dataset.name, i.value]))")
     check(
         values.get("author") == "A. Hale" and values.get("date") == "2019" and values.get("publisher") == "Halden Press",
         f"a pasted reference should fill the form: {values}",
     )
-    check(app.js("document.querySelector('#panel .srcs-form [data-type=book]').classList.contains('on')"), "a reference with a publisher should be a book")
-    press(app, "#panel .srcs-form .pill.ghost")
-    app.wait("!document.querySelector('#panel .srcs-form')", 10, "the form to close")
+    check(app.js("document.querySelector('.src-box [data-type=book]').classList.contains('on')"), "a reference with a publisher should be a book")
+    press(app, ".src-box .src-close")
+    app.wait("!document.querySelector('.src-box')", 10, "the dialog to close")
     check("Iron roads" not in app.js("S.source"), "cancel must not add the source")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
@@ -2621,16 +2743,17 @@ def test_source_type_menus_sit_on_top(app):
     app.fresh()
     open_sources(app)
     press(app, "#panel .srcs-add")
-    app.wait("!!document.querySelector('#panel .srcs-form .srcf-moretype')", 5, "the add form")
+    app.wait("!!document.querySelector('.src-box .srcf-moretype')", 5, "the add dialog")
     time.sleep(0.6)
-    check(app.js(TYPES_FIT.replace("SCOPE", "'#panel'")) == [], f"type labels must not be cut in the panel: {app.js(TYPES_FIT.replace('SCOPE', chr(39) + '#panel' + chr(39)))}")
-    check(app.js("document.querySelector('#panel .srcf-types [data-type=website] span').textContent") == "Website", "Website should read in full")
-    press(app, "#panel .srcs-form .srcf-moretype")
+    check(app.js(TYPES_FIT.replace("SCOPE", "'.src-box'")) == [], f"type labels must not be cut in the dialog: {app.js(TYPES_FIT.replace('SCOPE', chr(39) + '.src-box' + chr(39)))}")
+    check(app.js("document.querySelector('.src-box .srcf-types [data-type=website] span').textContent") == "Website", "Website should read in full")
+    press(app, ".src-box .srcf-moretype")
     app.wait("!!document.querySelector('.menu')", 5, "the More menu")
     time.sleep(0.3)
-    check(app.js(MENU_ON_TOP) == "ok", f"the More menu in the panel should be on top: {app.js(MENU_ON_TOP)}")
+    check(app.js(MENU_ON_TOP) == "ok", f"the More menu in the dialog should be on top: {app.js(MENU_ON_TOP)}")
     app.browser.key("Escape")
-    app.js("closeMenu()")
+    app.js("closeMenu(); closeSourceLookup()")
+    app.wait("!document.querySelector('.src-box')", 5, "the dialog to close")
     press(app, "#panel .srcs-card[data-key=allen2009] .srcs-face")
     open_details(app)
     check(app.js(TYPES_FIT.replace("SCOPE", "'.sview'")) == [], "type labels must not be cut in the viewer")
@@ -3774,7 +3897,7 @@ def test_every_template_is_detected():
     names = {ident for ident in checks.TASKS}
     for file in sorted((ROOT / "studio" / "starters").glob("*.txt")):
         check(file.stem in names, f"{file.stem} has no Check criteria")
-        check(file.with_suffix(".png").is_file(), f"{file.stem} has no thumbnail")
+        check(file.with_suffix(".webp").is_file(), f"{file.stem} has no thumbnail")
         with contextlib.redirect_stdout(io.StringIO()):
             result = checks.run(file, file.read_text(encoding="utf-8"))
         check(result["detected"] == file.stem, f"{file.stem} was detected as {result['detected']}")
@@ -3980,8 +4103,8 @@ def test_proof_view_shows_the_numbers(app):
     rows = app.js("document.querySelectorAll('#proof .pf-row').length")
     check(rows == sessions, f"one row per session, got {rows}")
     check(app.js("!!document.querySelector('#proof .pf-line')"), "the growth line should be drawn")
-    inside = app.js("document.querySelector('#proof .pf-inside').textContent")
-    check("Writing record since" in inside, f"the share panel should say when the record began: {inside}")
+    inside = app.js("[...document.querySelectorAll('#proof .pf-inside .pf-rec > *')].map((n) => n.textContent)")
+    check(inside[:1] == ["Record"] and inside[1].startswith("Since "), f"the share panel should say when the record began: {inside}")
     app.browser.key("Escape")
     time.sleep(0.3)
     check(app.js("!document.querySelector('#proof')"), "Escape should close the Proof view")
@@ -4017,6 +4140,33 @@ def test_proof_share_writes_a_sealed_manicule(app):
     check(shown == checked["code"], f"the check code {shown} should match the file {checked['code']}")
     check("Coal mattered too." in app.essay.read_text(encoding="utf-8"), "Share should save the essay first")
     app.js("closeProof()")
+
+
+def test_proof_share_asks_before_sealing_without_a_file(app):
+    sys.path.insert(0, str(ROOT / "studio"))
+    import ebfile
+
+    app.fresh()
+    (app.folder / "images" / "manchester.jpg").unlink()
+    app.js("openProof()")
+    app.wait("!!document.querySelector('#proof .pf-big')", 10, "the Proof view")
+    out = app.essay.with_suffix(".manicule")
+    app.js(
+        "window.__choose = window.__choose || chooseFiles; "
+        + f"chooseFiles = () => Promise.resolve([{{ path: {json.dumps(str(out))} }}]); 0"
+    )
+    try:
+        app.js("document.querySelector('#proof .pf-big').click()")
+        app.wait("!!document.querySelector('#toast .toast-act')", 30, "the missing file choice")
+        shown = app.js("[document.querySelector('#toast .toast-text').textContent, [...document.querySelectorAll('#toast .toast-act')].map((button) => button.textContent)]")
+        check(shown == ["manchester.jpg is missing", ["Seal anyway", "Cancel"]], f"a missing file should be named in one line with a choice: {shown}")
+        check(not out.exists(), "nothing should be sealed before the choice")
+        app.js("[...document.querySelectorAll('#toast .toast-act')].find((button) => button.textContent === 'Seal anyway').click()")
+        app.wait("!!document.querySelector('#proof .pf-code')", 30, "the check code")
+        check(out.is_file() and ebfile.verify(out)["ok"], f"Seal anyway should write a sealed file: {ebfile.verify(out)}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.js("chooseFiles = window.__choose; closeProof(); 0")
 
 
 def test_old_eb_share_is_kept_and_opens(app):
@@ -4533,7 +4683,7 @@ def test_shape_previews_slides_and_themes(app):
     count = app.js("SHAPE.deck.slides")
     thumbs = app.js("document.querySelectorAll('#shape .sh-thumb').length")
     check(count > 3 and thumbs == count, f"one thumbnail per slide, got {thumbs} for {count} slides")
-    check(f"{count} slides" in app.js("document.querySelector('#shape .sh-format[data-format=slides]').textContent"), "the Slides row should count the slides")
+    check(app.js("document.querySelector('#shape .pg-count').textContent") == f"1 / {count}", "the counter under the slide should count the slides")
     first = app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')")
     app.browser.key("ArrowRight")
     time.sleep(0.2)
@@ -4578,7 +4728,7 @@ def test_shape_exports_slides_and_shows_the_essay(app):
     check(out.is_file(), f"Export slides should save where the save dialog said, got {app.js('S.lastExport')}")
     with pymupdf.open(out) as deck:
         check(len(deck) == thumbs, f"the exported deck should have the {thumbs} slides shown, got {len(deck)}")
-    check(any(out.parent.glob("*.slides-notes.txt")), "the speaker notes should be saved beside the deck")
+    check((out.parent / f"{out.stem}.slides-notes.txt").is_file(), f"the speaker notes should be saved beside the deck under the chosen name: {sorted(item.name for item in out.parent.glob('*.slides-notes.txt'))}")
     acts = app.js("[...document.querySelectorAll('#toast .toast-act')].map((b) => b.textContent)")
     check("Show in folder" in acts, f"the export should offer to show the file, got {acts}")
     app.js("document.querySelector('#shape .sh-format[data-format=pdf]').click()")
@@ -6002,7 +6152,7 @@ def test_every_control_has_motion(app):
     found = {}
     found["write"] = app.js(MOTIONLESS)
     open_sources(app)
-    app.js("document.querySelector('#panel .srcs-add').click(); document.querySelector('#panel .srcs-card .srcs-face').click()")
+    app.js("document.querySelector('#panel .srcs-card .srcs-face').click()")
     time.sleep(0.9)
     found["sources"] = app.js(MOTIONLESS)
     app.browser.key("Escape")
@@ -6305,8 +6455,11 @@ def test_all_cards_share_one_structure(app):
     check(all(shape[2] != shape[1] for shape in shapes), f"a card footer should never repeat the title: {shapes}")
     app.js("S.showAll = false; showStart(S.startState); 0")
     home_open(app)
+    app.js("showStart({ ...S.startState, recent: [S.startState.recent[0], 'C:/x/Second card.txt'] }); 0")
+    time.sleep(0.8)
     recent = app.js("[...document.querySelectorAll('#recent button.sheet')].map((card) => [...card.children].map((el) => el.className.split(' ')[0]).filter((name) => name !== 'sheet-more').join(','))")
-    check(len(set(recent + [shapes[0][0].replace(",sheet-more", "")])) == 1, f"home cards and All essays cards should share one template: {set(recent)} vs {shapes[0][0]}")
+    app.js("showStart(S.startState); 0")
+    check(len(set(recent)) == 1 and recent[0] == shapes[0][0].replace(",sheet-more", "").replace("sheet-lines", "home-stack").replace("sheet-title,home-stack", "home-stack,sheet-title"), f"home cards should be the All documents card drawn as a stack: {set(recent)} vs {shapes[0][0]}")
 
 
 def right_click(app, x, y):
@@ -6456,6 +6609,30 @@ def test_callout_kind_changes_from_its_bar(app):
     check(":::info The plan\n1. First\n2. Second\n:::" in app.js("S.source"), "the kind change should round-trip through the source")
 
 
+def test_render_repaint_never_measures_each_block(app):
+    app.fresh()
+    app.settled(30)
+    blocks = app.js("FLOW.root.querySelectorAll('.fb').length")
+    check(blocks >= 3, f"the demo document should have several blocks to repaint: {blocks}")
+    app.js("""(() => {
+      const count = window.__reads = { n: 0, on: false };
+      for (const name of ['offsetWidth', 'offsetHeight']) {
+        const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name);
+        Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get() { if (count.on) count.n += 1; return real.get.call(this); } });
+      }
+      FLOW.root.querySelectorAll('.fb').forEach((dom) => {
+        const paint = dom.flowRepaint;
+        if (!paint || paint.counted) return;
+        dom.flowRepaint = function () { count.on = true; try { return paint.apply(this, arguments); } finally { count.on = false; } };
+        dom.flowRepaint.counted = true;
+      });
+      return 0;
+    })()""")
+    app.js("FLOW.root.querySelectorAll('.fb').forEach((dom) => dom.flowRepaint && dom.flowRepaint()); 0")
+    reads = app.js("window.__reads.n")
+    check(reads <= 2, f"repainting {blocks} blocks after a render must not force a layout per block: {reads} reads")
+
+
 def test_captions_edit_on_the_page(app):
     app.fresh()
     app.settled(60)
@@ -6524,7 +6701,7 @@ def test_context_menu_opens_and_acts(app):
     card = app.js("(() => { const c = document.querySelector('#recent button.sheet[data-path]'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     right_click(app, *card)
     labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => b.textContent.trim())")
-    check(labels == ["Open", "Rename", "Duplicate", "Show in folder", "Remove from list"], f"right-click on an essay card should offer the card actions: {labels}")
+    check(labels == ["Open", "Rename", "Duplicate", "Show in folder", "Remove from list", "Delete"], f"right-click on an essay card should offer the card actions: {labels}")
     app.browser.key("Escape")
     time.sleep(0.4)
     check(not app.js("!!document.querySelector('.menu.ctx-menu:not(.leaving)')"), "Escape should close the menu")
@@ -6552,14 +6729,15 @@ def test_home_hero_is_the_last_essay_with_where_you_stopped(app):
     title = app.js("S.title || headerValue('title')")
     home_open(app)
     hero = app.js(
-        "(() => { const h = document.getElementById('homeHero'); return { shown: !h.hidden, path: h.dataset.path, title: (h.querySelector('.home-title') || {}).textContent, line: (h.querySelector('.home-last q') || {}).textContent || '', mode: (h.querySelector('.home-chip') || {}).textContent, paper: h.querySelectorAll('.home-sheet.front img, .home-sheet.front p').length, hand: !!h.querySelector('.home-hand'), marks: h.querySelectorAll('.home-mark').length, edited: (h.querySelector('.home-kick .sheet-where') || {}).textContent || '' }; })()"
+        "(() => { const h = document.getElementById('homeHero'); return { shown: !h.hidden, path: h.dataset.path, title: (h.querySelector('.home-title') || {}).textContent, line: (h.querySelector('.home-last mark') || {}).textContent || '', caret: !!h.querySelector('.home-last mark + .home-caret'), paper: h.querySelectorAll('.home-stack > .home-sheet.front img, .home-stack > .home-sheet.front p').length, pages: (h.querySelector('.home-stack') || { dataset: {} }).dataset.pages, meta: (h.querySelector('.home-meta') || {}).textContent || '', opened: (h.querySelector('.home-kick .sheet-where') || {}).textContent || '' }; })()"
     )
     check(hero["shown"] and hero["path"] == str(app.essay), f"the hero should be the essay you last opened: {hero}")
     check(hero["title"] == title, f"the hero should show the essay title: {hero['title']!r} vs {title!r}")
     line = hero["line"].lstrip("\u2026").strip()
     check(len(line) > 10 and line in text, f"where you stopped should quote the real sentence: {line!r}")
-    check(hero["mode"].strip() == "Write" and hero["edited"].startswith("Edited "), f"the hero should show the mode and edit time: {hero}")
-    check(hero["paper"] >= 1 and hero["hand"] and hero["marks"] >= 1, f"the hero should show the real page with the stopped line marked and the hand pointing at it: {hero}")
+    check(len(line.split()) <= 10 and len(line) <= 70, f"where you stopped should be a short reminder, one short line at most: {line!r}")
+    check(hero["opened"].startswith("Last opened \u00b7 ") and hero["caret"], f"the hero should say when it was last opened and put the caret after the marked sentence: {hero}")
+    check(hero["paper"] >= 1 and hero["pages"] and f"{hero['pages']} page" in hero["meta"], f"the hero should show the real first page on a stack as deep as the document: {hero}")
 
 
 def test_home_continue_writing_opens_at_the_saved_place(app):
@@ -7894,9 +8072,10 @@ DIM_SPOTS = ["centre", "top left", "top", "top right", "title bar left", "title 
 CANCEL = "[...document.querySelectorAll('.fp-back button')].find((b) => b.textContent.trim() === 'Cancel').click()"
 
 DIM_SHEETS = [
-    ("File picker from Home, Escape", "home", "home picker", ESC),
-    ("File picker from Home, Cancel", "home", "home picker", CANCEL),
-    ("File picker from Home, backdrop", "home", "home picker", {"click": (6, 400)}),
+    ("Files from Home, Escape", "home", "home picker", ESC),
+    ("Files from Home, close", "home", "home picker", "document.querySelector('.fv-back .fv-close').click()"),
+    ("Files from Home, backdrop", "home", "home picker", {"click": (6, 400)}),
+    ("File picker, Cancel", "essay", "image picker", CANCEL),
     ("File picker, choose a file", "essay", "image picker", "document.querySelector('.fp-back .fp-go').click()"),
     ("File picker, Escape", "essay", "image picker", ESC),
     ("Search actions", "essay", "cmdOpen()", ESC),
@@ -8348,8 +8527,8 @@ def test_shape_selection_glides_and_thumb_fits(app):
     fit = app.js("(() => { const thumb = document.querySelector('#shape .sh-seg-thumb').getBoundingClientRect(); const on = document.querySelector('#shape .sh-seg button.on').getBoundingClientRect(); return [thumb.left - on.left, thumb.top - on.top, thumb.width - on.width, thumb.height - on.height].map((v) => Math.round(v * 10) / 10); })()")
     check(all(abs(v) <= 0.5 for v in fit), f"the segment thumb should sit exactly on the chosen button: {fit}")
     app.js("document.querySelector('#shape .sh-format[data-format=pdf]').click(); 0")
-    tops = app.js("(async () => { const seen = []; for (let i = 0; i < 16; i += 1) { await new Promise((done) => requestAnimationFrame(done)); const mark = document.querySelector('#shape .sh-format-mark'); seen.push(Math.round(mark.getBoundingClientRect().top)); } return seen; })()")
-    check(len(set(tops)) > 3, f"the format highlight should glide to the new row: {tops}")
+    lefts = app.js("(async () => { const seen = []; for (let i = 0; i < 16; i += 1) { await new Promise((done) => requestAnimationFrame(done)); const mark = document.querySelector('#shape .sh-format-mark'); seen.push(Math.round(mark.getBoundingClientRect().left)); } return seen; })()")
+    check(len(set(lefts)) > 3, f"the format highlight should glide to the new choice: {lefts}")
 
 
 def picker_fixture(app):
@@ -8527,18 +8706,23 @@ def test_picker_csv_shows_a_table_preview(app):
     check(app.js("window.__picked")[0].endswith("results.csv"), f"Enter should choose the file: {app.js('window.__picked')}")
 
 
-def test_picker_opens_an_essay(app):
+def test_open_tile_opens_the_files_explorer(app):
     app.fresh()
     folder = picker_fixture(app)
-    app.js(f"localStorage.setItem('studio.pick.essay', {json.dumps(str(folder))}); 0")
     app.js("document.getElementById('openEssay').click(); 0")
-    app.wait(picker_in(folder), 15, "the picker to open its test folder for an essay")
-    time.sleep(0.6)
-    names = picker_usable(app)
-    check("notes.txt" in names and "blue sky.png" not in names, f"only essays should be choosable: {names}")
-    app.wait("!!document.querySelector('.fp-back .fp-pane .fp-card .fp-page')", 10, "the essay card to show a page")
-    picker_card(app, "notes.txt", "dblclick")
-    app.wait("!document.querySelector('.fp-back') && (S.path || '').endsWith('notes.txt')", 20, "the essay to open")
+    app.wait("!!FV.node && !!FV.listing && FV.cards.length > 0", 15, "Open to show the full explorer")
+    check(not app.js("!!document.querySelector('.fp-back:not(.fv-back)')"), "Open must use the explorer, not the plain picker")
+    files_go(app, folder)
+    names = app.js("FV.cards.map((card) => card.querySelector('.fp-name').textContent)")
+    essay = next((name for name in names if name in ("notes", "notes.txt", "Pick test essay")), None)
+    check(essay is not None and "blue sky.png" in names, f"the explorer shows every file: {names}")
+    x, y = files_point(app, essay)
+    files_mouse(app, "mouseMoved", x, y)
+    files_mouse(app, "mousePressed", x, y, 1, 1)
+    files_mouse(app, "mouseReleased", x, y, 0, 1)
+    files_mouse(app, "mousePressed", x, y, 1, 2)
+    files_mouse(app, "mouseReleased", x, y, 0, 2)
+    app.wait("!FV.node && (S.path || '').endsWith('notes.txt')", 20, "the essay to open")
     app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Steam engines')", 20, "the essay text to show")
 
 
@@ -9167,7 +9351,7 @@ APP_TESTS = [
     test_picker_filter_hides_non_images,
     test_picker_choosing_inserts_the_image,
     test_picker_csv_shows_a_table_preview,
-    test_picker_opens_an_essay,
+    test_open_tile_opens_the_files_explorer,
     test_picker_keyboard_navigation,
     test_citation_page_numbers,
     test_menus_fit_at_extra_large_size,
@@ -9196,6 +9380,8 @@ APP_TESTS = [
     test_first_real_source_replaces_the_example,
     test_typing_while_opening_or_on_home_is_safe,
     test_sources_panel_survives_adding_a_source,
+    test_add_source_is_always_in_the_top_bar,
+    test_multi_row_choices_are_separate_tiles,
     test_sources_add_by_form,
     test_sources_add_by_paste,
     test_sources_edit_changes_only_that_source,
@@ -9271,6 +9457,7 @@ APP_TESTS = [
     test_proof_records_menu_pastes,
     test_proof_view_shows_the_numbers,
     test_proof_share_writes_a_sealed_manicule,
+    test_proof_share_asks_before_sealing_without_a_file,
     test_old_eb_share_is_kept_and_opens,
     test_wordmark_says_manicule,
     test_shape_previews_slides_and_themes,
@@ -9333,6 +9520,7 @@ APP_TESTS = [
     test_callouts_type_inline_and_keep_their_source,
     test_box_title_edits_in_place_and_prints,
     test_callout_kind_changes_from_its_bar,
+    test_render_repaint_never_measures_each_block,
     test_captions_edit_on_the_page,
     test_block_panels_have_no_raw_fields_or_content_text,
     test_motion_is_the_same_at_every_refresh_rate,
@@ -9352,8 +9540,11 @@ def files_open(app, how="key"):
 
 
 def files_close(app):
-    if app.js("!!FV.node"):
+    for _ in range(4):
+        if not app.js("!!FV.node"):
+            break
         app.browser.key("Escape")
+        time.sleep(0.15)
     app.wait("!FV.node && !document.querySelector('.fv-back')", 10, "Files to close")
 
 
@@ -9549,15 +9740,19 @@ def test_files_refuses_changes_outside_the_essays_root(app):
         check(keep.is_file() and app.essay.is_file() and not (outside / "New folder").exists(), "nothing outside should change")
         home_open(app)
         files_open(app)
+        files_go(app, app.data)
+        check(app.js("FV.listing.mine === false && FV.ui.make.classList.contains('fv-off')"), "the app's own data folder should stay read only")
         files_go(app, outside)
-        check(app.js("FV.listing.mine === false && FV.ui.make.classList.contains('fv-off')"), "outside folders should be read only")
+        check(app.js("FV.listing.mine === true && !FV.ui.make.classList.contains('fv-off')"), "a folder opened in Files can be changed")
         app.js(f"(() => {{ const card = {files_card(app, 'keep')}; fvFocus(Number(card.dataset.i), {{ select: true }}); }})(); 0")
         app.browser.key("Delete")
-        app.wait("document.querySelector('.fv-note').classList.contains('shown')", 5, "a gentle note")
-        app.browser.key("F2")
-        time.sleep(0.3)
-        check(not app.js("!!document.querySelector('.fv-rename')"), "renaming outside should not start")
-        check(keep.is_file(), "the outside file must stay")
+        app.wait(f"!{files_card(app, 'keep')}", 10, "the outside file to be deleted")
+        check(not keep.exists() and list((app.data / "deleted").glob("*/keep.txt")), "an outside delete must be held, never lost")
+        app.browser.key("z", 2)
+        app.wait(f"!!{files_card(app, 'keep')}", 10, "Ctrl+Z to bring it back")
+        check(keep.is_file(), "the outside file should be back")
+        reply = app.js(f"fetch('/api/files_trash', {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }}, body: {json.dumps(json.dumps({'paths': [str(outside)]}))} }}).then(async (r) => [r.status, await r.json()])")
+        check(reply[0] == 403 and outside.is_dir(), f"the opened folder itself is not inside anything opened: {reply}")
         files_close(app)
     finally:
         files_cleanup(app, outside)
@@ -11043,6 +11238,372 @@ def test_covers_hold_a_very_long_title_and_page_furniture_clears_the_text():
 ENGINE_TESTS += [test_contents_page_matches_the_essay_and_lines_up, test_covers_hold_a_very_long_title_and_page_furniture_clears_the_text]
 
 
+LEADER_FILL = "Rainfall was recorded every morning at the same station."
+LEADER_GREY = 0xA9A9A2
+LEADER_HEADS = ("Contents", "List of Figures", "List of Tables")
+LEADER_HEADINGS = [
+    "# Introduction",
+    "## Short part",
+    "## A much longer subsection title that needs two lines in the contents because it keeps going on",
+    "## An even longer subsection title that keeps on going across the page until it needs three full lines in the contents list to fit everything",
+    "## Growth with $\\frac{\\Delta N}{\\Delta t}$ and $x^{2}$ in the title",
+    "## Reading `rainfall_readings.csv` files",
+    "## Method from the [national archive](https://example.org/archive) as in @fig:f1",
+    "## Data at https://example.org/archive/rainfall/records/2019/coastal-station-monthly-totals-corrected.csv for every station",
+    "## Gauges and their care[^gauge]",
+    '## Sampling costs in detail {toc="Kits from \\$5 to \\$10"}',
+    "# Results",
+    "# References {.nonumber}",
+]
+LEADER_CAPTIONS = [
+    "Rainfall at the coast.",
+    "Monthly rainfall at the coastal station and at the inland station, measured over three years with the same gauge and checked against the regional record.",
+    "Monthly rainfall at the coastal station, the inland station and the mountain station, measured over three full years with the same calibrated gauge, checked against the regional record and corrected for the two missing weeks in the second winter.",
+    "Growth rate $\\frac{\\Delta N}{\\Delta t}$ with $\\sum_{i=1}^{n} x_i^{2}$ for every station and every season in the record, compared with the long-term mean.",
+    "Readings exported by `export_rainfall_readings.csv` for each station.",
+    "Change in $E_n^{(k)} = \\left|\\delta_n^{(k)} - \\delta\\right|$ for $k = 1, 2, 3, 4$.",
+    "The same readings as @fig:f1 after correction, taken from the [national archive](https://example.org/archive) and checked by hand against the paper record[^gauge].",
+    *[" ".join(["Station", *["rainfall"] * count]) + "." for count in range(4, 22, 2)],
+]
+LEADER_LOOKS = {
+    "plain": [],
+    "maths": ["font: Cambria", "font-size: 12", "numbers: latex", "heading-style: accent", "contents-words: sections", "heading-font: Georgia"],
+    "unnumbered": ["contents-numbers: no", "font-size: 10", "look: document", ":::numbering restart 28 Roman"],
+}
+LEADER_NOTE = "The gauge was replaced in February."
+LEADER_NOTES = 1 + 2 * sum("[^gauge]" in caption for caption in LEADER_CAPTIONS)
+
+
+def leader_essay(folder, name, extra=()):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "chart.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80"><rect width="200" height="80" fill="#dde"/></svg>', encoding="utf-8")
+    body = [line for line in extra if line.startswith(":::")]
+    body += [""] if body else []
+    for heading in LEADER_HEADINGS:
+        body += [heading, "", LEADER_FILL, ""]
+        if heading == "# Results":
+            for n, caption in enumerate(LEADER_CAPTIONS, 1):
+                body += [":::figure", "src: chart.svg", f"id: f{n}", "width: 30%", f"caption: {caption}", ":::", "", f"See @fig:f{n}.", ""]
+                body += [":::table", f"id: t{n}", f"caption: {caption}", "---", "| a | b |", "|---|---|", "| 1 | 2 |", ":::", "", f"See @tbl:t{n}.", ""]
+    body += [f"[^gauge]: {LEADER_NOTE}", ""]
+    head = ["title: Leader test", "cover: no", "contents: yes", "list-of-figures: yes", "list-of-tables: yes", "section-breaks: no"]
+    head += [line for line in extra if not line.startswith(":::")]
+    essay = folder / f"{name}.txt"
+    essay.write_text("\n".join([*head, "---", "", *body]) + "\n", encoding="utf-8")
+    return essay
+
+
+def leader_chars(page):
+    found = []
+    for block in page.get_text("rawdict")["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                for char in span["chars"]:
+                    if char["c"].strip() and char["c"] not in "​⁠":
+                        found.append({"c": char["c"], "box": char["bbox"], "base": char["origin"][1], "size": span["size"], "grey": span["color"] == LEADER_GREY})
+    return found
+
+
+def leader_marks(values, gap):
+    groups = []
+    for value in sorted(values):
+        if groups and value - groups[-1][-1] < gap:
+            groups[-1].append(value)
+        else:
+            groups.append([value])
+    return [sorted(group)[len(group) // 2] for group in groups]
+
+
+def leader_labels(chars):
+    edge = max(char["box"][2] for char in chars)
+    found = []
+    for last in [char for char in chars if abs(char["box"][2] - edge) < 0.6]:
+        row = sorted((char for char in chars if abs(char["base"] - last["base"]) < 0.5 and char["box"][2] < last["box"][2]), key=lambda char: char["box"][0])
+        run = [last]
+        for char in reversed(row):
+            if run[0]["box"][0] - char["box"][2] > 0.25 * char["size"]:
+                break
+            run.insert(0, char)
+        found += run
+    return found
+
+
+def leader_lines(chars):
+    rows = []
+    for char in sorted(chars, key=lambda char: char["base"]):
+        if rows and char["base"] - rows[-1][-1]["base"] < 1:
+            rows[-1].append(char)
+        else:
+            rows.append([char])
+    return rows
+
+
+def leader_problems(page):
+    chars = leader_chars(page)
+    dots = [char for char in chars if char["grey"] and char["c"] == "."]
+    if not dots:
+        return 0, ["no dotted leaders on a list page"]
+    end = max(dot["box"][2] for dot in dots)
+    numbers = leader_labels([char for char in chars if not char["grey"]])
+    rest = [char for char in chars if not char["grey"] and char not in numbers]
+    size = sorted(char["size"] for char in rest)[len(rest) // 2]
+    text = [char for char in rest if size * 0.4 <= char["size"] <= size * 1.18]
+    heads = [char for char in rest if char["size"] > size * 1.18]
+    marks = leader_marks([char["base"] for char in numbers], 2.5)
+    rows = leader_marks([char["base"] for char in text if char["size"] >= size * 0.9], 0.45 * size)
+    problems, leaders, rights, columns, stops, previous = [], {}, [], {}, [], -1e9
+    for dot in dots:
+        mark = min(marks, key=lambda mark: abs(mark - dot["base"])) if marks else None
+        if mark is None or abs(mark - dot["base"]) > 2.5:
+            mark = round(dot["base"])
+            if mark not in leaders:
+                problems.append(f"a leader at y={dot['base']:.1f} has no page number on its line")
+        leaders.setdefault(mark, []).append(dot)
+    for mark in marks:
+        group = leaders.get(mark, [])
+        figures = sorted((char for char in numbers if abs(char["base"] - mark) < 2.5), key=lambda char: char["box"][0])
+        rights.append(figures[-1]["box"][2])
+        own = [row for row in rows if previous + 0.5 < row <= mark + 0.5]
+        previous = mark
+        lines = [sorted((char for char in text if min(rows, key=lambda row: abs(row - char["base"])) == row), key=lambda char: char["box"][0]) for row in own]
+        lines = [line for line in lines if line]
+        if not lines:
+            problems.append(f"the page number at y={mark:.1f} has no entry")
+            continue
+        name = "".join(char["c"] for line in lines for char in line)[:48]
+        if abs(own[-1] - mark) > 0.5:
+            problems.append(f"the page number of '{name}' is not on the baseline of its last line ({mark:.1f} vs {own[-1]:.1f})")
+        if len(group) < 2:
+            problems.append(f"'{name}' has no dotted leader")
+        else:
+            if any(abs(dot["base"] - mark) > 0.4 for dot in group):
+                problems.append(f"the leader of '{name}' is not on the baseline of its last line")
+            if min(dot["box"][0] for dot in group) < max(char["box"][2] for char in lines[-1]) + 1.5:
+                problems.append(f"the leader of '{name}' does not start after its last word")
+            if max(dot["box"][2] for dot in group) > figures[0]["box"][0] - 1.5:
+                problems.append(f"the leader of '{name}' runs into its page number")
+            stops.append((round(group[0]["size"], 1), max(dot["box"][2] for dot in group), figures[0]["box"][0], name))
+        first = lines[0]
+        column = first[0]["box"][0]
+        for left, right in zip(first, first[1:]):
+            if right["box"][0] - first[0]["box"][0] > 7 * size:
+                break
+            if right["box"][0] - left["box"][2] > 0.75 * size:
+                column = right["box"][0]
+                columns.setdefault((round(first[0]["box"][0]), round(first[0]["size"], 1)), set()).add(round(column, 1))
+                break
+        for line in lines[1:]:
+            if not column - 0.6 <= line[0]["box"][0] <= column + 1:
+                problems.append(f"a wrapped line of '{name}' does not hang under its text ({line[0]['box'][0]:.1f} vs {column:.1f})")
+    if rights and max(rights) - min(rights) > 0.6:
+        problems.append(f"page numbers should share one right edge: {sorted({round(value, 1) for value in rights})}")
+    for (start, _), found in columns.items():
+        if max(found) - min(found) > 0.6:
+            problems.append(f"labels at x={start} should all be followed by text at one column: {sorted(found)}")
+    for kind in {stop[0] for stop in stops}:
+        common = max(stop[1] for stop in stops if stop[0] == kind)
+        for _, stop, label, name in [stop for stop in stops if stop[0] == kind]:
+            if stop < common - 0.6 and label - stop > 0.9 * kind:
+                problems.append(f"the leader of '{name}' stops short of the others ({stop:.1f} vs {common:.1f}) with no wide page number in the way")
+    for dot in dots:
+        ink = (dot["box"][0] + 0.5, dot["base"] - 0.28 * dot["size"], dot["box"][2] - 0.5, dot["base"] + 0.02 * dot["size"])
+        for char in text + heads:
+            box = (char["box"][0], char["base"] - 0.7 * char["size"], char["box"][2], char["base"] + 0.2 * char["size"])
+            if min(ink[2], box[2]) - max(ink[0], box[0]) > 0.3 and min(ink[3], box[3]) - max(ink[1], box[1]) > 0.3:
+                problems.append(f"a leader dot at ({ink[0]:.0f}, {dot['base']:.0f}) is drawn over the text '{char['c']}'")
+                break
+    over = [char["c"] for char in text if char["box"][2] > end - 1.2 * size]
+    if over:
+        problems.append(f"text runs into the page number column: {''.join(over)[:30]}")
+    return len(marks), problems
+
+
+def leader_pdf_problems(pdf):
+    import pymupdf
+
+    count, problems, pages, seen = 0, [], [], []
+    noted = re.findall(r"(\w+ \w+)\[\^gauge\]", " ".join(LEADER_HEADINGS + LEADER_CAPTIONS))
+    with pymupdf.open(pdf) as doc:
+        for index, page in enumerate(doc):
+            text = page.get_text()
+            chars = leader_chars(page)
+            if not any(head in text for head in LEADER_HEADS) and not any(char["grey"] for char in chars):
+                continue
+            pages.append(index)
+            lines = ["".join(char["c"] for char in sorted(row, key=lambda char: char["box"][0])) for row in leader_lines(chars)]
+            seen += lines
+            found, issues = leader_problems(page)
+            count += found
+            problems += [f"page {index + 1}: {issue}" for issue in issues]
+            if any(re.search(r"\$(?!\d)|\\frac", line) for line in lines) or "" in text:
+                problems.append(f"page {index + 1}: math in a list should be typeset, not printed as source")
+            if LEADER_NOTE in text:
+                problems.append(f"page {index + 1}: a footnote prints on a list page")
+            for rect in [rect for words in noted for rect in page.search_for(words)]:
+                if any(char["c"].isdigit() and rect.x1 - 0.5 <= char["box"][0] <= rect.x1 + 0.6 * char["size"] and char["box"][1] < rect.y1 and char["box"][3] > rect.y0 - 3 for char in chars):
+                    problems.append(f"page {index + 1}: a footnote marker shows in a list entry")
+    if not any("Kitsfrom$5to$10" in line for line in seen):
+        problems.append("a contents entry should keep its escaped dollar signs: Kits from $5 to $10")
+    return count, problems, pages
+
+
+def test_list_leaders_stay_clear_of_the_text():
+    from concurrent.futures import ThreadPoolExecutor
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-leaders-"))
+
+    def make(name):
+        essay = leader_essay(folder / name, name, LEADER_LOOKS[name])
+        pdf = essay.with_suffix(".pdf")
+        done = subprocess.run([sys.executable, str(ROOT / "engine" / "build.py"), str(essay), str(pdf)], capture_output=True, text=True, encoding="utf-8", timeout=300)
+        check(done.returncode == 0 and pdf.is_file(), f"{name} should build: {done.stdout[-300:]}{done.stderr[-300:]}")
+        return pdf
+
+    try:
+        with ThreadPoolExecutor(3) as pool:
+            built = dict(zip(LEADER_LOOKS, pool.map(make, LEADER_LOOKS)))
+        for name, pdf in built.items():
+            count, problems, pages = leader_pdf_problems(pdf)
+            check(not problems, f"{name}: {problems[:6]}")
+            check(count == len(LEADER_HEADINGS) + 2 * len(LEADER_CAPTIONS), f"{name}: every contents, figure and table entry needs one leader and one page number, found {count} on pages {pages}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_word_lists_hang_under_the_text_and_lead_to_the_page():
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-leaders-word-"))
+    try:
+        essay = leader_essay(folder, "words", ["contents-words: sections"])
+        target = essay.with_suffix(".docx")
+        done = subprocess.run([sys.executable, str(ROOT / "engine" / "build.py"), str(essay), str(target)], capture_output=True, text=True, encoding="utf-8", timeout=600)
+        check(done.returncode == 0 and target.is_file(), f"the list test should export to Word: {done.stdout[-300:]}{done.stderr[-300:]}")
+        made = Document(str(target))
+        size = made.element.body.find(f"{qn('w:sectPr')}/{qn('w:pgSz')}")
+        sides = made.element.body.find(f"{qn('w:sectPr')}/{qn('w:pgMar')}")
+        width = int(size.get(qn("w:w"))) - int(sides.get(qn("w:left"))) - int(sides.get(qn("w:right")))
+        styles = {style.get(qn("w:styleId")): style for style in made.styles.element.findall(qn("w:style"))}
+
+        def said(box):
+            return "".join("\t" if piece.tag == qn("w:tab") else piece.text or "" for run in box.iter(qn("w:r")) for piece in run if piece.tag in (qn("w:t"), qn("w:tab")))
+
+        def look(paragraph, name, tag):
+            own = paragraph.find(f"{qn('w:pPr')}/{qn(tag)}")
+            return own if own is not None else styles[name].find(f"{qn('w:pPr')}/{qn(tag)}")
+
+        rows = {"TOC1": [], "TOC2": [], "TableofFigures": []}
+        for paragraph in made.element.body.iter(qn("w:p")):
+            mark = paragraph.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
+            name = mark.get(qn("w:val")) if mark is not None else ""
+            if name not in rows:
+                continue
+            text = said(paragraph)
+            rows[name].append(text)
+            indent, stops = paragraph.find(f"{qn('w:pPr')}/{qn('w:ind')}"), look(paragraph, name, "w:tabs")
+            check(indent is not None and int(indent.get(qn("w:hanging"), "0")) > 0 and int(indent.get(qn("w:right"), "0")) > 0, f"'{text[:40]}' should hang under its text and keep clear of the page numbers")
+            check(int(indent.get(qn("w:left"))) >= int(indent.get(qn("w:hanging"))), f"'{text[:40]}' should not hang past the margin")
+            rebuilt = styles[name].find(f"{qn('w:pPr')}/{qn('w:ind')}")
+            check(rebuilt is None or not (rebuilt.get(qn("w:hanging")) or rebuilt.get(qn("w:firstLine"))), f"the {name} style should wrap as a plain block, since Word rebuilds its entries with no tab after the label")
+            check(paragraph.find(f".//{qn('w:footnoteReference')}") is None and paragraph.find(f".//{qn('w:hyperlink')}") is None, f"'{text[:40]}' should carry no footnote and no link of its own")
+            right = [stop for stop in stops.findall(qn("w:tab")) if stop.get(qn("w:val")) == "right"] if stops is not None else []
+            check(len(right) == 1 and right[0].get(qn("w:leader")) == "dot" and abs(int(right[0].get(qn("w:pos"))) - width) <= 2, f"'{text[:40]}' should lead with dots to a right tab at the margin")
+            check(re.fullmatch(r"[^\t]*\t[^\t]+\t\d+", text), f"'{text[:60]}' should read label, tab, text, tab, page")
+            check(not re.search(r"|\$(?!\d)|\\frac", text), f"'{text[:60]}' should not show math source")
+            if "Growth" in text or "Change in" in text:
+                check(paragraph.find(f".//{qn('m:oMath')}") is not None, f"'{text[:40]}' should keep its math typeset")
+        check(len(rows["TOC1"]) + len(rows["TOC2"]) == len(LEADER_HEADINGS) and len(rows["TableofFigures"]) == 2 * len(LEADER_CAPTIONS), f"every entry should be listed: {[len(found) for found in rows.values()]}")
+        check(rows["TOC2"][0].startswith("1.1\tShort part") and rows["TOC1"][-1].startswith("\tReferences"), f"numbers should sit in their own column: {rows['TOC2'][0]!r} {rows['TOC1'][-1]!r}")
+        check(rows["TableofFigures"][0].startswith("Figure 1\tRainfall") and "words)" in rows["TOC1"][0], f"labels and word counts should stay: {rows['TableofFigures'][0]!r} {rows['TOC1'][0]!r}")
+        check(any("\tKits from $5 to $10\t" in row for row in rows["TOC2"]), f"a contents entry should keep its escaped dollar signs: {rows['TOC2']}")
+        check(any("\tMethod from the national archive as in Figure 1\t" in row for row in rows["TOC2"]), "links and cross-references should read as plain text in the contents")
+        with zipfile.ZipFile(target) as box:
+            notes = len(re.findall(r'<w:footnote w:id="[1-9]', box.read("word/footnotes.xml").decode("utf-8")))
+            marks = box.read("word/document.xml").decode("utf-8").count("<w:footnoteReference ")
+        check(notes == marks == LEADER_NOTES, f"the lists should not add footnotes of their own: {marks} references and {notes} notes for {LEADER_NOTES} in the text")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+ENGINE_TESTS += [test_list_leaders_stay_clear_of_the_text, test_word_lists_hang_under_the_text_and_lead_to_the_page]
+
+
+def leader_write_view(app):
+    import io
+
+    import pymupdf
+    from PIL import Image, ImageChops
+
+    began = time.time()
+    app.wait("FLOW.front && !FLOW.front.hidden && FLOW.front.querySelectorAll('img').length >= 2 && [...FLOW.front.querySelectorAll('img')].every((img) => img.complete && img.naturalWidth > 0)", 60, "the list pages in Write view")
+    shown = app.js("[...FLOW.front.querySelectorAll('img')].map((img) => img.getAttribute('src'))")
+    dpi = app.js("S.dpi")
+    drawn = sorted((pdf for folder in work_folders(app) for pdf in folder.glob("r*.pdf")), key=lambda pdf: int(re.sub(r"\D", "", pdf.stem) or 0))
+    check(drawn, "the app should keep the PDF it drew the pages from")
+    with pymupdf.open(drawn[-1]) as doc:
+        for index, src in enumerate(shown):
+            seen = Image.open(io.BytesIO(urllib.request.urlopen(app.url + src.lstrip("/"), timeout=20).read())).convert("L")
+            pix = doc[index].get_pixmap(dpi=dpi)
+            made = Image.frombytes("RGB", (pix.width, pix.height), pix.samples).convert("L")
+            check(seen.size == made.size and ImageChops.difference(seen, made).getextrema()[1] <= 24, f"Write view page {index + 1} should be the page the PDF prints")
+    count, problems, pages = leader_pdf_problems(drawn[-1])
+    check(not problems, f"Write view lists: {problems[:6]}")
+    check(count == len(LEADER_HEADINGS) + 2 * len(LEADER_CAPTIONS) and set(pages) <= set(range(len(shown))), f"every entry should be listed on the front pages, found {count} on {pages} of {len(shown)}")
+    return time.time() - began
+
+
+def test_write_view_lists_keep_leaders_clear_of_the_text(app):
+    app.fresh()
+    essay = leader_essay(app.folder, "Leader test", LEADER_LOOKS["maths"])
+    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1700, "height": 1000, "deviceScaleFactor": 1.5, "mobile": False})
+    try:
+        began = time.time()
+        app.js(f"openPath({json.dumps(str(essay))})")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Rainfall was recorded')", 20, "the list test document")
+        check(time.time() - began < 3, f"the document should show within 3 s, took {time.time() - began:.1f}s")
+        app.settled(120)
+        leader_write_view(app)
+        app.browser.go(app.url)
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Rainfall was recorded')", 30, "the list test document after a reload")
+        app.settled(120)
+        leader_write_view(app)
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+
+
+APP_TESTS += [test_write_view_lists_keep_leaders_clear_of_the_text]
+
+
+def test_write_view_typesets_equations_on_every_screen(app):
+    app.fresh()
+    essay = app.folder / "Equations.txt"
+    essay.write_text("title: Equations\ncover: no\n---\n\n# Growth\n\nEach year $x_n$ moves towards the limit.\n\n$$ x_{n+1} = r x_n (1 - x_n) $$\n\n$$ \\frac{\\Delta N}{\\Delta t} = k N $$\n", encoding="utf-8")
+    screens = [(390, 844, 3, True), (1180, 820, 2, True), (1700, 1000, 1.5, False)]
+    try:
+        for width, height, scale, touch in screens:
+            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": touch})
+            app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": touch, "maxTouchPoints": 5})
+            for step in ("open", "reload"):
+                began = time.time()
+                if step == "open":
+                    app.js(f"openPath({json.dumps(str(essay))})")
+                else:
+                    app.browser.go(app.url)
+                app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && document.querySelectorAll('.fb-view.fb-math, .fb-math-miss').length >= 2", 20, f"the equations at {width}px after {step}")
+                check(time.time() - began < 3, f"the equations should show within 3 s at {width}px after {step}, took {time.time() - began:.1f}s")
+                shown = app.js("({ katex: typeof window.katex, miss: document.querySelectorAll('.fb-math-miss').length, typeset: document.querySelectorAll('.fb-view.fb-math .katex').length, inline: document.querySelectorAll('.ProseMirror .katex').length })")
+                check(shown["katex"] == "object" and shown["miss"] == 0 and shown["typeset"] == 2 and shown["inline"] >= 3, f"every equation should be typeset at {width}px after {step}: {shown}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 5})
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+
+
+APP_TESTS += [test_write_view_typesets_equations_on_every_screen]
+
+
 PLAYBACK_LINES = (
     "Twice a day the harbour at Whitby empties and fills again. ",
     "The rhythm is older than the town. ",
@@ -12016,6 +12577,786 @@ def test_resize_watchers_never_loop(app):
 
 
 APP_TESTS += [test_resize_watchers_never_loop]
+
+
+CITE_SOURCES = """:::sources
+@smith2020
+type: book
+author: Smith, John; Lee, Ann
+year: 2020
+title: The Industrial Revolution
+publisher: Oxford University Press
+city: Oxford
+
+@bbc2021
+type: website
+author: {BBC News}
+date: 2021-05-02
+title: How the Industrial Revolution changed Britain
+site: BBC
+url: https://www.bbc.co.uk/news/example
+accessed: 2026-11-01
+
+@wave1831
+type: image
+author: Hokusai, Katsushika
+year: 1831
+title: The Great Wave off Kanagawa
+site: Wikimedia Commons
+url: https://commons.wikimedia.org/wiki/File:Great_Wave.jpg
+licence: Public domain
+
+@lee2019
+type: article
+author: Lee, Ann
+year: 2019
+title: Steam and the city
+journal: Journal of Economic History
+volume: 79
+issue: 3
+pages: 645-690
+doi: 10.1017/s0022050719000421
+
+@ure1835
+type: book
+author: Ure, Andrew
+year: 1835
+title: The Philosophy of Manufactures
+publisher: Charles Knight
+:::
+"""
+CITE_FORMS = [
+    ("smith2020", "sentence"), ("bbc2021", "full"), ("smith2020", "title"), ("lee2019", "title"), ("bbc2021", "title link"), ("bbc2021", "link"),
+    ("wave1831", "by"), ("lee2019", "adapted"), ("lee2019", "data"), ("bbc2021", "courtesy"), ("wave1831", "photo"), ('wave1831', 'prefix="Image:"'),
+]
+CITE_APA = [
+    "Smith and Lee (2020)",
+    "BBC News. (2021, May 2). How the Industrial Revolution changed Britain. BBC. https://www.bbc.co.uk/news/example",
+    "The Industrial Revolution",
+    "“Steam and the City”",
+    "How the Industrial Revolution Changed Britain",
+    "https://www.bbc.co.uk/news/example",
+    "By K. Hokusai, Public domain, via Wikimedia Commons",
+    "Adapted from “Steam and the City,” by A. Lee, 2019, Journal of Economic History, 79(3), 645–690 (https://doi.org/10.1017/s0022050719000421).",
+    "Data from “Steam and the City,” by A. Lee, 2019, Journal of Economic History, 79(3), 645–690 (https://doi.org/10.1017/s0022050719000421).",
+    "Courtesy of BBC",
+    "Photo: K. Hokusai, Public domain, via Wikimedia Commons",
+    "Image: K. Hokusai, Public domain, via Wikimedia Commons",
+]
+
+
+def cite_compile(style, body, sources=CITE_SOURCES):
+    from lib.parse import compile_text
+
+    src = f"title: T\ncitations: {style}\ncover: no\n---\n\n# A\n\n{body}\n\n# References\n\n:::bibliography\n:::\n\n{sources}"
+    compiler, _, html, _, report = compile_text(Path("t.txt"), src, True)
+    return compiler, html, report
+
+
+def cite_text(html):
+    return " ".join(re.sub(r"<[^>]+>", "", re.sub(r"</p>|<br>", " ", re.sub(r"<!--.*?-->", "", html))).split())
+
+
+def cite_pieces(html):
+    body = re.sub(r"<!--.*?-->", "", html.split('<div class="bibwrap">')[0])
+    return {int(n): piece for n, piece in re.findall(r"R(\d+) (.*?) E\.", body)}
+
+
+def cite_refs(html):
+    return [re.sub(r'^<span class="refnum">\[\d+\]</span> ', "", ref) for ref in re.findall(r'<p class="ref[^"]*">(.*?)</p>', html)]
+
+
+def test_citation_forms_print_in_every_style():
+    body = " ".join(f"R{n} [@{key}]{{{form}}} E." for n, (key, form) in enumerate(CITE_FORMS))
+    for style in ("apa", "mla", "harvard", "chicago", "chicago-notes", "ieee"):
+        compiler, html, report = cite_compile(style, body)
+        check(not report.errors, f"{style}: citation forms should build cleanly: {report.errors}")
+        pieces = cite_pieces(html)
+        check(len(pieces) == len(CITE_FORMS), f"{style}: every form should print in place: {sorted(pieces)}")
+        refs = cite_refs(html)
+        full = pieces[1].replace('<a class="url" href="https://www.bbc.co.uk/news/example">https://www.bbc.co.uk/news/example</a>', "https://www.bbc.co.uk/news/example")
+        check(full in refs, f"{style}: the full form must be the reference list entry exactly: {full!r} not in {refs}")
+        check('<a class="url" href="https://www.bbc.co.uk/news/example">' in pieces[1], f"{style}: the link in a full reference must be a real link: {pieces[1]}")
+        check(pieces[5].startswith('<a class="url" href="https://www.bbc.co.uk/news/example">'), f"{style}: the link form must be a real link: {pieces[5]}")
+        check(pieces[4].startswith('<a class="url" href="https://www.bbc.co.uk/news/example">') and "how the industrial revolution changed britain" in pieces[4].lower(), f"{style}: title link must link the title: {pieces[4]}")
+        book_title = "<em>The Industrial Revolution</em>"
+        check(pieces[2] == book_title, f"{style}: a book title is italic in every style: {pieces[2]}")
+        article = {"apa": "“Steam and the City”", "harvard": "‘Steam and the city’"}.get(style, "“Steam and the city”")
+        check(pieces[3] == article, f"{style}: an article title follows the style: {pieces[3]}")
+        name = "Katsushika Hokusai" if style in {"mla", "chicago", "chicago-notes"} else "K. Hokusai"
+        check(pieces[6] == f"By {name}, Public domain, via Wikimedia Commons", f"{style}: the By credit: {pieces[6]}")
+        check(pieces[10] == f"Photo: {name}, Public domain, via Wikimedia Commons", f"{style}: the Photo credit: {pieces[10]}")
+        check(pieces[11] == f"Image: {name}, Public domain, via Wikimedia Commons", f"{style}: a custom prefix credit: {pieces[11]}")
+        check(pieces[9] == "Courtesy of BBC", f"{style}: the Courtesy credit: {pieces[9]}")
+        lee = next(ref for ref in refs if "Steam and the city" in ref)
+        if style == "ieee":
+            number = 1 + next(n for n, ref in enumerate(refs) if "Steam and the city" in ref)
+            check(pieces[7] == f"Adapted from [{number}]" and pieces[8] == f"Data from [{number}]", f"ieee: credits point to the number: {pieces[7]} / {pieces[8]}")
+        elif style == "apa":
+            check(cite_text(pieces[7]) == CITE_APA[7] and cite_text(pieces[8]) == CITE_APA[8], f"apa: credits use the APA credit line: {pieces[7]}")
+        elif style == "chicago-notes":
+            check(cite_text(pieces[7]) == "Adapted from Ann Lee, “Steam and the city,” Journal of Economic History 79, no. 3 (2019).", f"chicago-notes: credits use the note form: {pieces[7]}")
+        else:
+            short = {"harvard": "Lee (2019)", "chicago": "Lee 2019", "mla": "Lee"}[style]
+            check(cite_text(pieces[7]) == f"Adapted from {short}" and cite_text(pieces[8]) == f"Data from {short}", f"{style}: a listed source is credited in short: {pieces[7]} / {pieces[8]}")
+            alone = cite_compile(style, "R0 [@ure1835]{adapted unlisted} E.")[1]
+            ure = cite_text(cite_refs(cite_compile(style, "R0 [@ure1835] E.")[1])[0])
+            check(cite_text(cite_pieces(alone)[0]) == cite_text("Adapted from " + ure), f"{style}: an unlisted credit carries the whole entry: {cite_pieces(alone)[0]}")
+        plain_html = cite_compile(style, "R0 @smith2020 E.")[1]
+        check(cite_pieces(plain_html)[0] == pieces[0], f"{style}: {{sentence}} must print like @key: {pieces[0]} vs {cite_pieces(plain_html)[0]}")
+        if style == "chicago-notes":
+            check(html.count('class="fnr"') == 1, f"chicago-notes: only the sentence form becomes a footnote: {html.count('class=' + chr(34) + 'fnr' + chr(34))}")
+        if style == "apa":
+            got = [cite_text(pieces[n]) for n in range(len(CITE_FORMS))]
+            check(got == CITE_APA, f"apa: every form should read exactly as expected: {got}")
+        labels = {f"[@{key}]{{{form}}}" for key, form in CITE_FORMS}
+        check(labels <= set(compiler.cite_map), f"{style}: every form needs a Write view label: {labels - set(compiler.cite_map)}")
+
+
+def test_unlisted_mentions_stay_out_of_the_reference_list():
+    for style in ("apa", "mla", "harvard", "chicago", "chicago-notes", "ieee"):
+        compiler, html, report = cite_compile(style, "Read [@ure1835]{title unlisted} and [@lee2019]{unlisted}. Then [@lee2019] and [@smith2020]{full unlisted} too.")
+        refs = " ".join(cite_text(ref) for ref in cite_refs(html))
+        check("Philosophy of Manufactures" not in refs and "Ure" not in refs, f"{style}: an unlisted mention must not reach the list: {refs}")
+        check("Steam and the city" in refs, f"{style}: a source also cited normally stays listed: {refs}")
+        check("Smith" not in refs, f"{style}: an unlisted full reference stays out of the list: {refs}")
+        check(not [w for w in report.warnings if "ure1835" in w or "smith2020" in w], f"{style}: a mentioned source is not 'never cited': {report.warnings}")
+        if style == "ieee":
+            check(refs.startswith("A. Lee"), f"ieee: unlisted mentions take no number: {refs}")
+    _, html, _ = cite_compile("ieee", "Only [@ure1835]{unlisted} here.")
+    check("Only (Ure, 1835) here." in cite_text(html) and "Ure" not in cite_text(html.split("bibwrap")[1]), f"ieee: an unnumbered mention shows author and year: {cite_text(html)[:300]}")
+
+
+def test_credits_keep_pages_and_plain_text_keeps_prose_forms():
+    pages = {
+        "apa": ("Adapted from “Steam and the City,” by A. Lee, 2019, Journal of Economic History, 79(3), p. 650 (https://doi.org/10.1017/s0022050719000421).", "Data from The Philosophy of Manufactures (p. 12), by A. Ure, 1835, Charles Knight."),
+        "harvard": ("Adapted from Lee (2019, p. 650)", "Data from Ure (1835, p. 12)"),
+        "chicago": ("Adapted from Lee 2019, 650", "Data from Ure 1835, 12"),
+        "mla": ("Adapted from Lee 650", "Data from Ure 12"),
+        "chicago-notes": ("Adapted from Ann Lee, “Steam and the city,” Journal of Economic History 79, no. 3 (2019): 650.", "Data from Andrew Ure, The Philosophy of Manufactures (Charles Knight, 1835), 12."),
+        "ieee": ("Adapted from [1, p. 650]", "Data from [2, p. 12]"),
+    }
+    for style, (adapted, data) in pages.items():
+        compiler, html, report = cite_compile(style, "R0 [@lee2019, p. 650]{adapted} E. R1 [@ure1835, 12]{data} E. R2 [@smith2020; @lee2019]{by} E. R3 [@smith2020, p. 9]{full} E.")
+        pieces = cite_pieces(html)
+        check(cite_text(pieces[0]) == adapted and cite_text(pieces[1]) == data, f"{style}: credits print their page: {cite_text(pieces[0])!r} / {cite_text(pieces[1])!r}")
+        names = "J. Smith and A. Lee; A. Lee" if style not in {"mla", "chicago", "chicago-notes"} else "John Smith and Ann Lee; Ann Lee"
+        check(cite_text(pieces[2]) == f"By {names}", f"{style}: one By for several sources: {cite_text(pieces[2])}")
+        check(any("page is not printed with the full form" in w for w in report.warnings), f"{style}: a page on a full reference is reported: {report.warnings}")
+    compiler, html, _ = cite_compile("apa", 'S @smith2020 and [@smith2020]{sentence} (or [@smith2020]). M [@bbc2021]{prefix="Map & data:"} E.')
+    check("S Smith and Lee (2020) and Smith and Lee (2020) (or (Smith & Lee, 2020))." in cite_text(html), f"apa: narrative citations spell out and: {cite_text(html)[:200]}")
+    check(compiler.cite_map.get('[@bbc2021]{prefix="Map & data:"}') == "Map & data: BBC News", f"a custom prefix with & keeps its Write view label: {compiler.cite_map}")
+    body = "# Reading [@smith2020]{title} {#read}\n\nSee @sec:read.\n\n:::figure\nsrc: nothing.png\ncaption: Wave [@smith2020]{title} [@lee2019] and [@ure1835]{sentence}\n:::"
+    src = f"title: T\ncover: no\nlist-of-figures: yes\n---\n\n{body}\n\n# References\n\n:::bibliography\n:::\n\n{CITE_SOURCES}"
+    from lib.parse import compile_text
+
+    compiler, _, html, _, _ = compile_text(Path("t.txt"), src, True)
+    lof = cite_text(re.search(r'<nav class="toc lof">(.*?)</nav>', html, re.S).group(1))
+    check("Wave The Industrial Revolution (Lee, 2019) and Ure (1835)" in lof and "\x04" not in lof, f"the List of Figures keeps every citation in its caption: {lof!r}")
+    check(compiler.ref_titles.get("sec:read") == "Reading The Industrial Revolution", f"a heading keeps a title citation in its plain text: {compiler.ref_titles}")
+    from lib import citations
+
+    entry = citations.parse_blocks(CITE_SOURCES.split(":::sources")[1].split(":::")[0], None, "t")["lee2019"]
+    sample = citations.form_samples(entry, "ieee", "n")
+    check(sample["brackets"] == "[n]" and sample["adapted"] == "Adapted from [n]", f"ieee: an unnumbered source previews [n]: {sample['brackets']} / {sample['adapted']}")
+
+
+def test_source_lines_take_credit_forms():
+    shutil.copy(FIXTURE / "images" / "coalbrookdale.jpg", Path(tempfile.gettempdir()) / "eb-cite-wave.jpg")
+    picture = (Path(tempfile.gettempdir()) / "eb-cite-wave.jpg").as_posix()
+    for form, want in (("by", "By K. Hokusai, Public domain, via Wikimedia Commons"), ("full", "Source: Hokusai, K. (1831). The Great Wave off Kanagawa [Image]. Wikimedia Commons. https://commons.wikimedia.org/wiki/File:Great_Wave.jpg"), ("adapted", "Adapted from The Great Wave off Kanagawa, by K. Hokusai, 1831, Wikimedia Commons")):
+        _, html, report = cite_compile("apa", f":::figure\nsrc: {picture}\ncaption: The wave\nsource: [@wave1831]{{{form}}}\n:::")
+        line = cite_text(re.search(r'<div class="src">(.*?)</div>', html).group(1))
+        check(line.startswith(want), f"{form}: the source line should read {want!r}, got {line!r}")
+        check(line.count("Source:") <= 1, f"{form}: never a doubled Source label: {line}")
+        check("Hokusai, K. (1831)" in " ".join(cite_text(ref) for ref in cite_refs(html)), f"{form}: a credited source is listed: {cite_refs(html)}")
+    _, html, _ = cite_compile("apa", "Styled [@smith2020]{bold} and [see @smith2020]{color=red}.")
+    check('<span style="font-weight:700">' in html and "Smith" in cite_text(html), f"other braces after a citation must still style it as before: {cite_text(html)[:200]}")
+
+
+def test_quotes_tables_and_captions_take_credit_forms():
+    shutil.copy(FIXTURE / "images" / "coalbrookdale.jpg", Path(tempfile.gettempdir()) / "eb-cite-wave.jpg")
+    picture = (Path(tempfile.gettempdir()) / "eb-cite-wave.jpg").as_posix()
+    body = (
+        ":::epigraph\nby: [@ure1835]{sentence}, [@ure1835]{title}\n---\nThe principle of the factory system.\n:::\n\n"
+        ":::pullquote\nby: [@smith2020]{full}\n---\nSteam changed everything.\n:::\n\n"
+        ":::table\ncaption: Output\nsource: [@lee2019]{data}\n---\n| a | b |\n|---|---|\n| 1 | 2 |\n:::\n\n"
+        f":::figure\nsrc: {picture}\ncaption: The Great Wave, [@wave1831]{{by}}.\n:::"
+    )
+    for style in ("apa", "ieee"):
+        _, html, report = cite_compile(style, body)
+        check(not report.errors, f"{style}: credits in every place build cleanly: {report.errors}")
+        by = [cite_text(part) for part in re.findall(r'<div class="(?:vby|qt-by)">(.*?)</div>', html)]
+        source = cite_text(re.search(r'<div class="src">(.*?)</div>', html).group(1))
+        caption = next(cite_text(part) for part in re.findall(r'<figcaption[^>]*>(.*?)</figcaption>', html, re.S) if "Great Wave" in part)
+        refs = [cite_text(ref) for ref in cite_refs(html)]
+        if style == "apa":
+            check(by == ["Ure (1835), The Philosophy of Manufactures", "Smith, J., & Lee, A. (2020). The Industrial Revolution. Oxford University Press."], f"apa: quote attributions take the chosen forms: {by}")
+            check(source.startswith("Data from “Steam and the City,” by A. Lee, 2019") and "Source:" not in source, f"apa: a table source note reads as a data credit: {source}")
+        else:
+            check(by[0] == "[1], The Philosophy of Manufactures", f"ieee: a sentence citation is its number: {by}")
+            check(source == "Data from [3]", f"ieee: a data credit points to the number: {source}")
+        check(caption.endswith("The Great Wave, By K. Hokusai, Public domain, via Wikimedia Commons."), f"{style}: a caption carries a credit: {caption}")
+        check(len(refs) == 4, f"{style}: every credited source is listed once: {refs}")
+
+
+def test_cover_credit_takes_a_citation():
+    from lib import docx_export
+    from lib.parse import compile_text
+
+    shutil.copy(FIXTURE / "images" / "coalbrookdale.jpg", Path(tempfile.gettempdir()) / "eb-cite-wave.jpg")
+    picture = (Path(tempfile.gettempdir()) / "eb-cite-wave.jpg").as_posix()
+    tail = f"---\n\n# A\n\nText.\n\n# References\n\n:::bibliography\n:::\n\n{CITE_SOURCES}"
+    for style, where in (("modern", "photo"), ("image", "cv-bottom")):
+        head = f"title: T\nauthor: A. Writer\ncover-style: {style}\ncover-image: {picture}\ncover-credit: [@wave1831]{{by}}\n"
+        _, _, html, _, report = compile_text(Path("t.txt"), head + tail, True)
+        found = re.search(r'<div class="cv-credit">(.*?)</div>', html)
+        check(found and cite_text(found.group(1)) == "By K. Hokusai, Public domain, via Wikimedia Commons", f"{style}: the cover credit prints the By credit: {found and found.group(1)}")
+        if where == "photo":
+            check('<div class="cv-photo">' in html and html.index('class="cv-credit"') > html.index('class="cv-photo"') and html.index('class="cv-credit"') < html.index('class="cv-top"'), f"{style}: the credit sits under the picture strip")
+        else:
+            bottom = html[html.index('class="cv-bottom"') :]
+            check('class="cv-credit"' in bottom.split("</section>")[0], f"{style}: the credit sits at the foot of a full-page picture")
+        check("Hokusai, K. (1831)" in " ".join(cite_text(ref) for ref in cite_refs(html)), f"{style}: a credited cover picture is listed: {cite_refs(html)}")
+    _, _, html, _, _ = compile_text(Path("t.txt"), f"title: T\ncover-style: banner\ncover-image: {picture}\ncover-credit: [@wave1831]{{by}}\n" + tail, True)
+    check("cv-credit" not in html and "Hokusai" not in " ".join(cite_refs(html)), "a cover that hides its picture prints no credit and lists nothing")
+    _, _, html, _, _ = compile_text(Path("t.txt"), "title: My Own Title\ncover-style: free\ncover-box: text | x=10 y=10 w=80 | [@smith2020]{title} and {title}\n" + tail, True)
+    check("<em>The Industrial Revolution</em> and My Own Title" in html, f"a title citation on a free cover is not taken for the title field: {cite_text(html)[:300]}")
+    folder = Path(tempfile.mkdtemp(prefix="eb-cite-cover-"))
+    try:
+        essay = folder / "cover.txt"
+        essay.write_text(f"title: T\nauthor: A. Writer\ncontents: no\ncover-style: modern\ncover-image: {picture}\ncover-credit: [@wave1831]{{photo}}\n" + tail, encoding="utf-8")
+        docx_export.export(essay, folder / "cover.docx")
+        with zipfile.ZipFile(folder / "cover.docx") as box:
+            text = re.sub(r"<[^>]+>", "", box.read("word/document.xml").decode("utf-8"))
+        check("Photo: K. Hokusai, Public domain, via Wikimedia Commons" in text, f"Word keeps the cover credit: {text[:400]}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_word_keeps_citation_forms():
+    from lib import docx_export
+
+    folder = Path(tempfile.mkdtemp(prefix="eb-cite-word-"))
+    try:
+        essay = folder / "cite.txt"
+        essay.write_text(f"title: T\ncover: no\ncontents: no\n---\n\n# A\n\nSee [@bbc2021]{{link}} and [@smith2020]{{title}}. Full: [@lee2019]{{full}}\n\n# References\n\n:::bibliography\n:::\n\n{CITE_SOURCES}", encoding="utf-8")
+        out = folder / "cite.docx"
+        docx_export.export(essay, out)
+        with zipfile.ZipFile(out) as box:
+            xml = box.read("word/document.xml").decode("utf-8")
+            rels = box.read("word/_rels/document.xml.rels").decode("utf-8")
+        targets = re.findall(r'Target="(https?://[^"]+)"', rels)
+        check("https://www.bbc.co.uk/news/example" in targets and "https://doi.org/10.1017/s0022050719000421" in targets, f"the link and full forms must be real links in Word: {targets}")
+        text = re.sub(r"<[^>]+>", "", xml)
+        check("Lee, A. (2019). Steam and the city. Journal of Economic History, 79(3), 645–690. https://doi.org/10.1017/s0022050719000421" in text, f"the full form must print the whole entry in Word: {text[:600]}")
+        title_run = re.search(r"<w:r>(?:(?!</w:r>).)*<w:i/>(?:(?!</w:r>).)*The Industrial Revolution</w:t>", xml)
+        check(title_run is not None, "the title form must stay italic in Word")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+CITE_CHIPS = "(() => { const out = []; FLOW.editor.state.doc.descendants((n, p) => { if (n.type.name === 'chip' && n.attrs.kind === 'cite') out.push([p, n.attrs.src]); }); return out; })()"
+
+
+def cite_chip_at(app, key):
+    return next((pos, src) for pos, src in app.js(CITE_CHIPS) if f"@{key}" in src and "{" in src or src == f"[@{key}]")
+
+
+def cite_forms_shown(app):
+    return app.js("[...document.querySelectorAll('.fcite-form')].map((b) => b.dataset.form + (b.classList.contains('on') ? '*' : ''))")
+
+
+def test_citation_chooser_in_the_body(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms')")
+    try:
+        app.caret_to_paragraph("The consequence was a change of location.")
+        time.sleep(0.3)
+        app.browser.type(" As @hobs")
+        app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list")
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.fresh')", 10, "the citation chooser")
+        time.sleep(0.4)
+        check(app.js("document.querySelectorAll('.fslash, .fpick-list').length") == 0, "the source list must be gone before the chooser shows")
+        shown = cite_forms_shown(app)
+        check(shown == ["brackets*", "sentence", "full", "title", "year"], f"the body chooser should offer the body forms with brackets first: {shown}")
+        check(app.js("document.querySelector('.fcite-form[data-form=brackets]').textContent") == "(Hobsbawm, 1968)", "segments show a live preview in the document's style")
+        app.browser.key("ArrowRight")
+        app.browser.key("ArrowRight")
+        time.sleep(0.4)
+        check("Industry and Empire" in app.js("document.querySelector('.fcite-look').innerHTML") and "<em>" in app.js("document.querySelector('.fcite-look').innerHTML"), "the preview line shows the full reference with its italics")
+        app.browser.key("Enter")
+        time.sleep(0.4)
+        pos, src = cite_chip_at(app, "hobsbawm1968")
+        check(src == "[@hobsbawm1968]{full}", f"Enter should store the full form: {src}")
+        app.settled()
+        shown_text = " ".join(app.js(f"FLOW.editor.view.nodeDOM({pos}).textContent").split())
+        check(shown_text == "Hobsbawm, E. J. (1968). Industry and Empire. Weidenfeld and Nicolson.", f"the Write view should show the full reference: {shown_text!r}")
+        check(app.js(f"!!FLOW.editor.view.nodeDOM({pos}).querySelector('em')"), "the Write view keeps the italic title")
+        app.js("FLOW.editor.commands.undo()")
+        time.sleep(0.3)
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]", "undo should restore the previous form")
+        app.js("FLOW.editor.commands.redo()")
+        time.sleep(0.5)
+        app.js(f"FLOW.editor.view.nodeDOM({pos}).scrollIntoView({{ block: 'center' }})")
+        time.sleep(0.4)
+        spot = app.js(f"(() => {{ const r = FLOW.editor.view.nodeDOM({pos}).getClientRects()[0]; return [r.left + 12, r.top + r.height / 2]; }})()")
+        app.browser.click(spot[0], spot[1])
+        app.wait("!!document.querySelector('.fcite:not(.fresh) .fcite-form.on')", 10, "the chooser to reopen")
+        time.sleep(0.6)
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "full", "the reopened chooser starts on the current form")
+        title = app.js("(() => { const r = document.querySelector('.fcite-form[data-form=title]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        app.browser.click(title[0], title[1])
+        time.sleep(0.4)
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]{title}", "a click on a segment should change the form")
+        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), "a click confirms and closes")
+        app.js(f"FLOW.editor.chain().setNodeSelection({pos}).focus().run()")
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite:not(.leaving)')", 10, "Enter on a citation to reopen it")
+        time.sleep(0.5)
+        app.js("document.querySelector('.fcite .fcite-list').click()")
+        time.sleep(0.3)
+        app.browser.key("Escape")
+        time.sleep(0.3)
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]{title unlisted}", "the List in Sources switch should mark the mention")
+        app.settled()
+        app.browser.type(" ")
+        app.caret_to_paragraph("The consequence was a change of location.")
+        app.browser.type(" Then @all")
+        app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list again")
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.fresh')", 10, "the second chooser")
+        time.sleep(0.4)
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "brackets", "a full reference in the body is a one-off, so the next citation starts in brackets")
+        app.browser.key("ArrowRight")
+        app.browser.key("Enter")
+        time.sleep(0.4)
+        check(app.js(f"(() => {{ const s = FLOW.editor.state.selection.$from; const n = s.nodeBefore; return !!n && n.type.name === 'chip' && n.attrs.src === '@allen2009'; }})()"), "the in-sentence form is stored as @key")
+        app.settled()
+        allen = sum(1 for _, src in app.js(CITE_CHIPS) if src == "@allen2009")
+        app.caret_to_paragraph("The consequence was a change of location.")
+        app.browser.type(" Also @all")
+        app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list a third time")
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.fresh')", 10, "the third chooser")
+        time.sleep(0.4)
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "sentence", "an in-text form chosen for a new citation is remembered")
+        app.browser.key("Escape")
+        time.sleep(0.3)
+        check(sum(1 for _, src in app.js(CITE_CHIPS) if src == "@allen2009") == allen + 1, "Escape keeps the default form")
+        app.settled()
+        time.sleep(1.5)
+        app.settled()
+        write_text = " ".join(app.js(f"FLOW.editor.view.nodeDOM({pos}).textContent").split())
+        check(write_text == "Industry and Empire", f"the title form reads as the title in the Write view: {write_text!r}")
+        import build
+        import pymupdf
+        from lib import docx_export
+
+        out = app.temp / "cite-check"
+        out.mkdir(exist_ok=True)
+        build.build(str(app.essay), str(out / "essay.pdf"))
+        with pymupdf.open(out / "essay.pdf") as doc:
+            pdf = " ".join(" ".join(page.get_text() for page in doc).split())
+        check("As Industry and Empire" in pdf, "the PDF should print the title form like the Write view")
+        check("Hobsbawm, E. J. (1968)" in pdf, "Hobsbawm is still cited normally elsewhere, so it stays listed")
+        docx_export.export(app.essay, out / "essay.docx")
+        with zipfile.ZipFile(out / "essay.docx") as box:
+            word = " ".join(re.sub(r"<[^>]+>", "", box.read("word/document.xml").decode("utf-8")).split())
+        check("As Industry and Empire" in word, "Word should print the title form like the Write view")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms'); localStorage.removeItem('studio.citePrefix')")
+
+
+CITE_KEYS = {" ": ("Space", 32, 0), ".": ("Period", 190, 0), ",": ("Comma", 188, 0), "(": ("Digit9", 57, 8), ")": ("Digit0", 48, 8)}
+
+
+def cite_keys(app, text):
+    for char in text:
+        code, number, mods = CITE_KEYS.get(char) or (("Key" + char.upper(), ord(char.upper()), 8 if char.isupper() else 0) if char.isalpha() else ("", 0, 0))
+        base = {"key": char, "code": code, "modifiers": mods, "windowsVirtualKeyCode": number, "nativeVirtualKeyCode": number}
+        app.browser.send("Input.dispatchKeyEvent", dict(base, type="keyDown", text=char, unmodifiedText=char))
+        app.browser.send("Input.dispatchKeyEvent", dict(base, type="keyUp"))
+        time.sleep(0.03)
+
+
+def cite_paragraph(app, start):
+    return " ".join((app.js(f"(() => {{ let t = null; FLOW.editor.state.doc.descendants((n, p) => {{ if (t === null && n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(start)})) t = FLOW.editor.view.nodeDOM(p).textContent; }}); return t; }})()") or "").split())
+
+
+def cite_pick_in_body(app, start, typed):
+    app.caret_to_paragraph(start)
+    time.sleep(0.3)
+    app.browser.type(typed)
+    app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list")
+    app.browser.key("Enter")
+    app.wait("!!document.querySelector('.fcite.fresh') && document.activeElement && !!document.activeElement.closest('.fcite')", 10, "the chooser to take the keys")
+    time.sleep(0.3)
+
+
+def test_typing_after_a_citation_keeps_the_words(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms')")
+    try:
+        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
+        app.settled()
+        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
+        start = "The consequence was a change of location."
+        cite_pick_in_body(app, start, " As @hobs")
+        cite_keys(app, " argued")
+        time.sleep(0.5)
+        check(cite_paragraph(app, start).endswith("As (Hobsbawm, 1968) argued"), f"words typed right after picking a source must land in the text: {cite_paragraph(app, start)[-80:]!r}")
+        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), "typing closes the chooser")
+        check(any(src == "[@hobsbawm1968]" for _, src in app.js(CITE_CHIPS)), "typing keeps the default form")
+        before = len(app.js(CITE_CHIPS))
+        cite_pick_in_body(app, start, " Then @all")
+        app.browser.key("Backspace")
+        time.sleep(0.4)
+        check(len(app.js(CITE_CHIPS)) == before, "Backspace right after picking takes the citation out again")
+        check(cite_paragraph(app, start).endswith("argued Then"), f"Backspace only removes the citation: {cite_paragraph(app, start)[-40:]!r}")
+        cite_pick_in_body(app, start, " See @hobs")
+        app.browser.key("ArrowRight")
+        app.browser.key("ArrowRight")
+        app.browser.key("Enter")
+        time.sleep(0.4)
+        cite_keys(app, ".")
+        app.settled()
+        time.sleep(1.2)
+        write = cite_paragraph(app, start)
+        check(write.endswith("See Hobsbawm, E. J. (1968). Industry and Empire. Weidenfeld and Nicolson."), f"a full reference before the sentence's own period shows one period: {write[-90:]!r}")
+        cite_pick_in_body(app, start, " Picture @louth")
+        forms = cite_forms_shown(app)
+        check("titlelink" in forms and "link" in forms, f"a source with a link offers the linked title: {forms}")
+        spot = app.js("(() => { const r = document.querySelector('.fcite-form[data-form=titlelink]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        app.browser.click(spot[0], spot[1])
+        time.sleep(0.4)
+        pos, src = next((pos, src) for pos, src in app.js(CITE_CHIPS) if "delouth1801" in src)
+        check(src == "[@delouth1801]{title link}", f"the linked title is stored as title link: {src}")
+        app.settled()
+        time.sleep(1)
+        check(app.js(f"!!FLOW.editor.view.nodeDOM({pos}).querySelector('.curl')"), "the Write view shows the linked title as a link")
+        app.js(f"FLOW.editor.chain().setNodeSelection({pos}).focus().run()")
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite:not(.leaving)')", 10, "the chooser on Enter")
+        time.sleep(0.5)
+        stops = []
+        for _ in range(12):
+            app.browser.key("Tab")
+            time.sleep(0.15)
+            if not app.js("!!document.querySelector('.fcite:not(.leaving)')"):
+                break
+            stops.append(app.js("(() => { const a = document.activeElement; return a.dataset.form ? 'form:' + a.dataset.form : a.className.split(' ')[0]; })()"))
+        check("form:titlelink" in stops, f"Tab reaches the chosen form: {stops}")
+        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), f"Tab past the last control closes the chooser: {stops}")
+        check(app.js("!!document.activeElement.closest('.flow-doc')") and app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@delouth1801]{title link}", "leaving with Tab keeps the form and returns to the text")
+        import build
+        import pymupdf
+
+        out = app.temp / "cite-typing"
+        out.mkdir(exist_ok=True)
+        build.build(str(app.essay), str(out / "essay.pdf"))
+        with pymupdf.open(out / "essay.pdf") as doc:
+            pdf = " ".join(" ".join(page.get_text() for page in doc).split())
+            links = [link.get("uri") for page in doc for link in page.get_links() if link.get("uri")]
+        check("As (Hobsbawm, 1968) argued" in pdf and "See Hobsbawm, E. J. (1968). Industry and Empire. Weidenfeld and Nicolson." in pdf and "Nicolson.." not in pdf, "the PDF matches the Write view")
+        check("https://commons.wikimedia.org/wiki/File:Coalbrookdale_by_Night.jpg" in links, f"the linked title is a real link in the PDF: {links}")
+        app.js("setHeader('citations', 'chicago-notes')")
+        app.settled()
+        time.sleep(1)
+        cite_pick_in_body(app, start, " Note @mok")
+        check("year" not in [form.rstrip("*") for form in cite_forms_shown(app)], f"a note style offers no year-only form: {cite_forms_shown(app)}")
+        app.browser.key("Escape")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms'); localStorage.removeItem('studio.citePrefix')")
+
+
+CITE_PICTURE = ["", "@delouth1801", "type: image", "author: de Loutherbourg, Philip James", "year: 1801", "title: Coalbrookdale by Night", "site: Wikimedia Commons", "url: https://commons.wikimedia.org/wiki/File:Coalbrookdale_by_Night.jpg", "licence: Public domain"]
+SOURCE_FIELD = "[...document.querySelectorAll('#panel .line')].find((l) => (l.querySelector(':scope > label') || {}).textContent === 'Source').querySelector('textarea')"
+
+
+def test_citation_chooser_in_a_source_field(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms')")
+    try:
+        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
+        app.settled()
+        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
+        app.js("document.querySelector('.fb[data-kind=figure]').scrollIntoView({ block: 'center' })")
+        time.sleep(0.6)
+        spot = app.js("(() => { const r = document.querySelector('.fb[data-kind=figure]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 3]; })()")
+        app.browser.click(spot[0], spot[1])
+        app.wait("!!S.panel && !!document.querySelector('#panel') && !document.querySelector('#panel').hidden", 10, "the figure panel")
+        time.sleep(0.8)
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.scrollIntoView({{ block: 'center' }}); a.focus(); a.select(); }})()")
+        app.browser.key("Backspace")
+        app.browser.type("@")
+        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list in the field")
+        app.browser.type("louth")
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser in the field")
+        time.sleep(0.5)
+        shown = cite_forms_shown(app)
+        check(shown == ["full", "by*", "photo", "adapted", "courtesy", "prefix"], f"a picture from Wikimedia Commons defaults to By in a Source line: {shown}")
+        check(app.js("document.querySelector('.fcite-look').textContent") == "By P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the preview shows the credit")
+        app.browser.key("ArrowLeft")
+        time.sleep(0.2)
+        app.browser.key("Enter")
+        time.sleep(0.5)
+        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{full}", f"the field should hold the full form: {app.js(f'{SOURCE_FIELD}.value')}")
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.focus(); a.select(); }})()")
+        app.browser.key("Backspace")
+        app.browser.type("@louth")
+        time.sleep(0.5)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser again")
+        time.sleep(0.4)
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "full", "the Source line remembers the last form for pictures")
+        app.browser.key("ArrowRight")
+        app.browser.key("Enter")
+        time.sleep(0.5)
+        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by}", "arrows then Enter pick By")
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.focus(); a.select(); }})()")
+        app.browser.key("Backspace")
+        app.browser.type("@louth")
+        time.sleep(0.5)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite') && document.activeElement && !!document.activeElement.closest('.fcite')", 10, "the chooser to take the keys")
+        cite_keys(app, " (cropped)")
+        time.sleep(0.5)
+        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by} (cropped)", f"words typed right after picking stay in the field: {app.js(f'{SOURCE_FIELD}.value')!r}")
+        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), "typing closes the chooser in a field")
+        app.wait("S.source.includes('source: [@delouth1801]{by} (cropped)')", 15, "the credit to reach the document")
+        app.js("closePanel(); 0")
+        app.settled()
+        import build
+        import pymupdf
+
+        out = app.temp / "cite-source"
+        out.mkdir(exist_ok=True)
+        build.build(str(app.essay), str(out / "essay.pdf"))
+        with pymupdf.open(out / "essay.pdf") as doc:
+            pdf = " ".join(" ".join(page.get_text() for page in doc).split())
+        check("By P. J. de Loutherbourg, Public domain, via Wikimedia Commons" in pdf and "Source: By" not in pdf, "the PDF prints the credit without a Source label")
+        check("de Loutherbourg, P. J. (1801)" in pdf, "a credited picture is listed in References")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms')")
+
+
+def test_citation_chooser_catches_up_with_a_new_source(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms')")
+    try:
+        app.js("document.querySelector('.fb[data-kind=figure]').scrollIntoView({ block: 'center' })")
+        time.sleep(0.6)
+        spot = app.js("(() => { const r = document.querySelector('.fb[data-kind=figure]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 3]; })()")
+        app.browser.click(spot[0], spot[1])
+        app.wait("!!S.panel && !!document.querySelector('#panel') && !document.querySelector('#panel').hidden", 10, "the figure panel")
+        time.sleep(0.8)
+        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
+        check(not app.js("!!(S.citeForms && S.citeForms.delouth1801)"), "the new source has not been built yet")
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.focus(); a.value = '[@delouth1801]{{full}}'; a.dispatchEvent(new Event('input')); citeFieldChooser(a, 0, 'source'); }})()")
+        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser for a source still being added")
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "full", "before the build the chooser starts on the first form")
+        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
+        time.sleep(0.6)
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "by", "once the source is built, a picture from Wikimedia Commons moves to By")
+        check(app.js("document.querySelector('.fcite-look').textContent") == "By P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the preview shows the real credit once built")
+        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by}", f"the field follows the better default: {app.js(f'{SOURCE_FIELD}.value')}")
+        app.browser.key("Escape")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms')")
+
+
+def test_citation_chooser_keeps_the_field_in_view_on_a_phone(app):
+    app.fresh()
+    try:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 390, "height": 844, "deviceScaleFactor": 3, "mobile": True})
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        app.browser.go(app.url)
+        app.wait("document.readyState === 'complete' && typeof flowLoad === 'function'", 20, "the app on a phone")
+        app.js(f"openPath({json.dumps(str(app.essay))})")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, "the essay on a phone")
+        app.settled(60)
+        check(app.js("document.documentElement.classList.contains('phone')"), "the phone layout is on")
+        app.js("document.querySelector('.fb[data-kind=figure]').scrollIntoView({ block: 'center' })")
+        time.sleep(0.6)
+        spot = app.js("(() => { const r = document.querySelector('.fb[data-kind=figure]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 3]; })()")
+        for kind in ("touchStart", "touchEnd"):
+            app.browser.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": spot[0], "y": spot[1]}] if kind == "touchStart" else []})
+        app.wait("!!S.panel && !!document.querySelector('#panel') && !document.querySelector('#panel').hidden", 10, "the figure sheet")
+        time.sleep(1.2)
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.scrollIntoView({{ block: 'center' }}); a.focus(); a.select(); }})()")
+        app.browser.key("Backspace")
+        app.browser.type("@")
+        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list on a phone")
+        app.browser.type("hobs")
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser on a phone")
+        time.sleep(1.4)
+        seen = app.js(f"(() => {{ const a = {SOURCE_FIELD}; const r = a.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 24, r.top + Math.min(r.height / 2, 12)); return [!!hit && (hit === a || a.contains(hit)), r.bottom, document.querySelector('.fcite.field-cite').getBoundingClientRect().top]; }})()")
+        check(seen[0] and seen[1] <= seen[2], f"the field stays in view above the chooser on a phone: {seen}")
+        app.browser.key("Escape")
+        time.sleep(0.8)
+        check(app.js("!document.querySelector('#panel').style.translate") and app.js(f"{SOURCE_FIELD}.value") == "[@hobsbawm1968]{full}", "the sheet settles back when the chooser closes")
+    finally:
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 1})
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+
+
+COVER_CREDIT = "[...document.querySelectorAll('#panel .line')].find((l) => (l.querySelector(':scope > label') || {}).textContent === 'Credit').querySelector('textarea')"
+
+
+def test_citation_chooser_for_the_cover_credit(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms'); localStorage.removeItem('studio.citePrefix')")
+    try:
+        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
+        app.settled()
+        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
+        app.js("setHeader('cover-style', 'modern'); setHeader('cover-image', 'images/coalbrookdale.jpg'); openCover()")
+        app.wait(f"!!({COVER_CREDIT})", 10, "the Credit field under the cover picture")
+        time.sleep(0.6)
+        app.js(f"(() => {{ const a = {COVER_CREDIT}; a.scrollIntoView({{ block: 'center' }}); a.focus(); }})()")
+        app.browser.type("@")
+        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list in the Credit field")
+        app.browser.type("louth")
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser for the cover credit")
+        time.sleep(0.5)
+        shown = cite_forms_shown(app)
+        check(shown == ["by*", "photo", "courtesy", "full", "prefix"], f"the cover credit offers credit forms with By first: {shown}")
+        app.browser.key("ArrowRight")
+        time.sleep(0.2)
+        check(app.js("document.querySelector('.fcite-look').textContent") == "Photo: P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the preview follows the arrow keys")
+        spot = app.js("(() => { const r = document.querySelector('.fcite-form[data-form=prefix]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        app.browser.click(spot[0], spot[1])
+        app.wait("!document.querySelector('.fcite-prefix').hidden", 5, "the custom prefix box")
+        time.sleep(0.3)
+        box = app.js("(() => { const r = document.querySelector('.fcite-prefix').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        app.browser.click(box[0], box[1])
+        app.js("document.querySelector('.fcite-prefix').select()")
+        app.browser.type("Cover:")
+        time.sleep(0.3)
+        check(app.js("document.querySelector('.fcite-look').textContent") == "Cover: P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the custom prefix shows live")
+        app.browser.key("Enter")
+        time.sleep(0.5)
+        check(app.js(f"{COVER_CREDIT}.value") == '[@delouth1801]{prefix="Cover:"}', f"the Credit field holds the custom credit: {app.js(f'{COVER_CREDIT}.value')}")
+        check(app.js("localStorage.getItem('studio.citePrefix')") == "Cover:", "the custom prefix is remembered")
+        app.wait("S.source.includes('cover-credit: [@delouth1801]{prefix=\"Cover:\"}')", 15, "the credit to reach the document")
+        app.js("closeSettings(); 0")
+        app.settled()
+        import build
+        import pymupdf
+
+        out = app.temp / "cite-cover"
+        out.mkdir(exist_ok=True)
+        build.build(str(app.essay), str(out / "essay.pdf"))
+        with pymupdf.open(out / "essay.pdf") as doc:
+            first = " ".join(doc[0].get_text().split())
+            pdf = " ".join(" ".join(page.get_text() for page in doc).split())
+        check("Cover: P. J. de Loutherbourg, Public domain, via Wikimedia Commons" in first, f"the cover prints the credit: {first[:300]}")
+        check("de Loutherbourg, P. J. (1801)" in pdf, "the cover picture is listed in References")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms'); localStorage.removeItem('studio.citePrefix')")
+
+
+def test_citation_in_a_free_cover_box(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms')")
+    try:
+        app.js("openCoverFree()")
+        app.wait("!!CV.page", 10, "the cover designer")
+        time.sleep(0.6)
+        app.js("CV.boxes.push(cvTextBox('Credit', { x: '9', y: '94', w: '82', size: '9', align: 'left' })); cvSave(); (CV.mode === 'page' ? cvDrawPage() : cvDraw());")
+        time.sleep(0.5)
+        index = app.js("CV.boxes.length - 1")
+        app.js(f"CV.page.querySelector('.cvb[data-i=\"{index}\"]').scrollIntoView({{ block: 'center' }}); cvRichText({index})")
+        time.sleep(0.4)
+        app.js("(() => { const el = document.querySelector('.cvb.typing'); const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()")
+        app.browser.key("Backspace")
+        at = {"key": "@", "code": "Digit2", "modifiers": 8, "windowsVirtualKeyCode": 50, "nativeVirtualKeyCode": 50}
+        app.browser.send("Input.dispatchKeyEvent", dict(at, type="keyDown", text="@"))
+        app.browser.send("Input.dispatchKeyEvent", dict(at, type="keyUp"))
+        app.wait("!!S.inline", 5, "the @ list on the cover")
+        for char in "hobs":
+            app.browser.press_text(char)
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser on the cover")
+        time.sleep(0.4)
+        check(cite_forms_shown(app) == ["by*", "photo", "courtesy", "full", "prefix"], f"a cover box offers credit forms: {cite_forms_shown(app)}")
+        app.browser.key("ArrowRight")
+        app.browser.key("Enter")
+        time.sleep(0.5)
+        check(app.js("[...document.querySelectorAll('.cvb .chip.cite')].map((c) => c.dataset.src)") == ["[@hobsbawm1968]{photo}"], "the cover chip takes the chosen form")
+        app.browser.send("Input.dispatchKeyEvent", dict(at, type="keyDown", text="@"))
+        app.browser.send("Input.dispatchKeyEvent", dict(at, type="keyUp"))
+        app.wait("!!S.inline", 5, "the @ list on the cover again")
+        for char in "hobs":
+            app.browser.press_text(char)
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite') && !!document.activeElement.closest('.fcite')", 10, "the cover chooser to take the keys")
+        cite_keys(app, " wrote")
+        time.sleep(0.4)
+        check(app.js("document.querySelector('.cvb.typing').textContent.trim().endsWith('wrote')"), f"words typed right after picking stay in the cover box: {app.js('document.querySelector(' + chr(39) + '.cvb.typing' + chr(39) + ').textContent')!r}")
+        app.browser.key("Escape")
+        app.wait("S.source.includes('[@hobsbawm1968]{photo}')", 15, "the credit to reach the cover")
+        check(any(row.startswith("cover-box: text") and "| [@hobsbawm1968]{photo}" in row and row.endswith("{photo} wrote") for row in app.js("S.source").splitlines()), f"the cover box stores the credit in plain text: {[row for row in app.js('S.source').splitlines() if row.startswith('cover-box: text')][-1:]}")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms'); typeof coverDesignerClose === 'function' && CV.page && coverDesignerClose(); 0")
+
+
+def test_citation_inside_a_footnote(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms')")
+    try:
+        app.caret_to_paragraph("The consequence was a change of location.")
+        app.js("FLOW.editor.commands.focus(); flowNewChip('note')")
+        app.wait("!!document.querySelector('.finput .fpop-input')", 5, "the footnote box")
+        time.sleep(0.3)
+        app.browser.type("See @")
+        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list from a footnote")
+        app.browser.type("hobs")
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser in a footnote")
+        time.sleep(0.4)
+        check(cite_forms_shown(app)[0] == "full*", f"a footnote defaults to the full reference: {cite_forms_shown(app)}")
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.finput .fpop-input')", 10, "the footnote to reopen")
+        time.sleep(0.3)
+        app.browser.type(" Also useful.")
+        app.browser.key("Enter")
+        time.sleep(0.5)
+        notes = [src for _, src in app.js("(() => { const out = []; FLOW.editor.state.doc.descendants((n, p) => { if (n.type.name === 'chip' && n.attrs.kind === 'note') out.push([p, n.attrs.src]); }); return out; })()") if "@" in src]
+        check(notes == ["^[See [@hobsbawm1968]{full} Also useful.]"], f"the footnote should keep its citation unescaped: {notes}")
+        app.caret_to_paragraph("The consequence was a change of location.")
+        app.js("FLOW.editor.commands.focus(); flowNewChip('note')")
+        app.wait("!!document.querySelector('.finput .fpop-input')", 5, "a second footnote box")
+        time.sleep(0.3)
+        app.browser.type("Read @")
+        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list again")
+        app.browser.type("hobs")
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.fcite.field-cite') && !!document.activeElement.closest('.fcite')", 10, "the chooser to take the keys")
+        cite_keys(app, " twice")
+        time.sleep(0.3)
+        app.browser.key("Enter")
+        time.sleep(0.5)
+        notes = [src for _, src in app.js("(() => { const out = []; FLOW.editor.state.doc.descendants((n, p) => { if (n.type.name === 'chip' && n.attrs.kind === 'note') out.push([p, n.attrs.src]); }); return out; })()") if "Read" in src]
+        check(notes == ["^[Read [@hobsbawm1968]{full} twice]"], f"words typed right after picking stay in the footnote: {notes}")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms')")
+
+
+ENGINE_TESTS += [test_citation_forms_print_in_every_style, test_credits_keep_pages_and_plain_text_keeps_prose_forms, test_unlisted_mentions_stay_out_of_the_reference_list, test_source_lines_take_credit_forms, test_quotes_tables_and_captions_take_credit_forms, test_cover_credit_takes_a_citation, test_word_keeps_citation_forms]
+APP_TESTS += [test_citation_chooser_in_the_body, test_typing_after_a_citation_keeps_the_words, test_citation_chooser_in_a_source_field, test_citation_chooser_keeps_the_field_in_view_on_a_phone, test_citation_chooser_catches_up_with_a_new_source, test_citation_chooser_for_the_cover_credit, test_citation_in_a_free_cover_box, test_citation_inside_a_footnote]
 
 
 def main():

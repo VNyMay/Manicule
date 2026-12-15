@@ -1,0 +1,4673 @@
+{
+ "abbreviations": {
+  "controls": 9,
+  "labels": [
+   "Find in text"
+  ]
+ },
+ "abstract": {
+  "controls": 2,
+  "labels": [
+   "Keywords",
+   "Title"
+  ]
+ },
+ "actions": {
+  "controls": 24,
+  "labels": [
+   "Caption",
+   "Order",
+   "Overdue as of",
+   "Source"
+  ]
+ },
+ "adas": {
+  "controls": 24,
+  "labels": [
+   "AD shifts",
+   "Align",
+   "Caption",
+   "LRAS shifts",
+   "SRAS shifts",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "agenda": {
+  "controls": 30,
+  "labels": [
+   "Date",
+   "Place",
+   "Starts at",
+   "Title"
+  ]
+ },
+ "annotated": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Language",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "ansoff": {
+  "controls": 39,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "answerbox": {
+  "controls": 5,
+  "labels": [
+   "Height",
+   "Inside",
+   "Label",
+   "Marks",
+   "Spacing"
+  ]
+ },
+ "appendix": {
+  "controls": 1,
+  "labels": [
+   "Title"
+  ]
+ },
+ "area": {
+  "controls": 69,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Legend",
+   "Marked point",
+   "Shaded range",
+   "Show as 100%",
+   "Source",
+   "Stack the areas",
+   "Width",
+   "Wrap text on",
+   "X title",
+   "Y title"
+  ]
+ },
+ "argand": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Arrows from 0",
+   "Caption",
+   "Print",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "argument": {
+  "controls": 36,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "arithmetic": {
+  "controls": 11,
+  "labels": [
+   "Across",
+   "Layout",
+   "Missing numbers",
+   "Negative answers",
+   "Numbers",
+   "Operations",
+   "Questions",
+   "Seed",
+   "Show answers",
+   "Title"
+  ]
+ },
+ "array": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Highlight",
+   "Name",
+   "Pointers",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "artlabel": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Artist",
+   "Collection",
+   "Date",
+   "Life",
+   "Medium",
+   "Size",
+   "Title",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "automaton": {
+  "controls": 44,
+  "labels": [
+   "Accept states",
+   "Align",
+   "Caption",
+   "Source",
+   "Start state",
+   "Transition table",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "balancesheet": {
+  "controls": 51,
+  "labels": [
+   "Caption",
+   "Currency",
+   "Number style",
+   "Source",
+   "Years"
+  ]
+ },
+ "banner": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Keep",
+   "Shape",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "barcode": {
+  "controls": 10,
+  "labels": [
+   "Numbers under it",
+   "Size",
+   "Type"
+  ]
+ },
+ "bcg": {
+  "controls": 38,
+  "labels": [
+   "Align",
+   "Bubble means",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bearings": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Work out",
+   "Wrap text on"
+  ]
+ },
+ "beforeafter": {
+  "controls": 23,
+  "labels": [
+   "Align",
+   "Caption",
+   "Labels",
+   "Shape",
+   "Source",
+   "Style",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bibliography": {
+  "controls": 8,
+  "labels": [
+   "Citation style",
+   "List every source"
+  ]
+ },
+ "bigo": {
+  "controls": 30,
+  "labels": [
+   "Align",
+   "Caption",
+   "Emphasise",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "binarith": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Base",
+   "Caption",
+   "Fixed bits",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "binary": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Bits",
+   "Caption",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bingo": {
+  "controls": 9,
+  "labels": [
+   "Cards",
+   "Free middle",
+   "Grid",
+   "Seed",
+   "Title"
+  ]
+ },
+ "binomial": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Print",
+   "Probability p",
+   "Shade",
+   "Source",
+   "Trials n",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bintree": {
+  "controls": 34,
+  "labels": [
+   "Align",
+   "Caption",
+   "Highlight path",
+   "Insert in order (search tree)",
+   "Source",
+   "Traversal",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bio": {
+  "controls": 4,
+  "labels": [
+   "Name",
+   "Photo",
+   "Title"
+  ]
+ },
+ "bitfield": {
+  "controls": 34,
+  "labels": [
+   "Align",
+   "Bit numbers",
+   "Bits per row",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "blockdiagram": {
+  "controls": 51,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction",
+   "Look",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bmc": {
+  "controls": 80,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "boltzmann": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Catalysed Ea",
+   "Source",
+   "Temperatures",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bom": {
+  "controls": 43,
+  "labels": [
+   "Align",
+   "Caption",
+   "Currency",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bookcard": {
+  "controls": 10,
+  "labels": [
+   "Author",
+   "ISBN",
+   "ISBN barcode",
+   "Publisher",
+   "Title",
+   "Year"
+  ]
+ },
+ "box": {
+  "controls": 6,
+  "labels": [
+   "Title"
+  ]
+ },
+ "boxfields": {
+  "controls": 12,
+  "labels": [
+   "Shade",
+   "Title"
+  ]
+ },
+ "boxplot": {
+  "controls": 27,
+  "labels": [
+   "Align",
+   "Axis label",
+   "Caption",
+   "Direction",
+   "Show the five numbers",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "breakeven": {
+  "controls": 22,
+  "labels": [
+   "Align",
+   "Axis up to",
+   "Caption",
+   "Currency sign",
+   "Fixed costs",
+   "Output",
+   "Price",
+   "Source",
+   "Variable cost",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "bubble": {
+  "controls": 73,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Bubble means",
+   "Caption",
+   "Decimal places",
+   "Log scale across",
+   "Names",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "X title",
+   "Y title"
+  ]
+ },
+ "budget": {
+  "controls": 37,
+  "labels": [
+   "Caption",
+   "Column names",
+   "Currency",
+   "Number style",
+   "Source"
+  ]
+ },
+ "bullet": {
+  "controls": 30,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Same scale",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "calendar": {
+  "controls": 17,
+  "labels": [
+   "Month",
+   "Week starts"
+  ]
+ },
+ "calvin": {
+  "controls": 16,
+  "labels": [
+   "Align",
+   "Caption",
+   "Carbon numbers",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "candlestick": {
+  "controls": 94,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Colours",
+   "Decimal places",
+   "Price title",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "cards": {
+  "controls": 11,
+  "labels": [
+   "Across",
+   "Copies",
+   "Height",
+   "Lines",
+   "Size",
+   "Text"
+  ]
+ },
+ "cashflow": {
+  "controls": 22,
+  "labels": [
+   "Caption",
+   "Months",
+   "Opening balance",
+   "Source"
+  ]
+ },
+ "causechain": {
+  "controls": 45,
+  "labels": [
+   "Align",
+   "Caption",
+   "Event",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "cellcycle": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Phases",
+   "Source",
+   "Unit",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "chain": {
+  "controls": 29,
+  "labels": [
+   "Align",
+   "Caption",
+   "Every arrow says",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "changelog": {
+  "controls": 19,
+  "labels": []
+ },
+ "chapter": {
+  "controls": 9,
+  "labels": [
+   "Number",
+   "Numbers",
+   "Style",
+   "Title",
+   "Word"
+  ]
+ },
+ "charboxes": {
+  "controls": 11,
+  "labels": []
+ },
+ "chart": {
+  "controls": 46,
+  "labels": [
+   "Align",
+   "Best-fit line",
+   "Caption",
+   "Error bars",
+   "Grid lines",
+   "Legend",
+   "Log scale on X",
+   "Log scale on Y",
+   "Sideways error bars",
+   "Source",
+   "Values",
+   "Width",
+   "Wrap text on",
+   "X axis",
+   "X from",
+   "X title",
+   "X to",
+   "Y from",
+   "Y title",
+   "Y to"
+  ]
+ },
+ "checklist": {
+  "controls": 8,
+  "labels": []
+ },
+ "chisquare": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Degrees of freedom",
+   "Shade",
+   "Significance level",
+   "Source",
+   "Test statistic",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "chitest": {
+  "controls": 15,
+  "labels": [
+   "Caption",
+   "Column names",
+   "Expected (one row)",
+   "Significance level",
+   "Source",
+   "Yates correction"
+  ]
+ },
+ "chords": {
+  "controls": 23,
+  "labels": [
+   "Align",
+   "Caption",
+   "Instrument",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "chordsheet": {
+  "controls": 4,
+  "labels": [
+   "Capo",
+   "Key",
+   "Title"
+  ]
+ },
+ "chromatogram": {
+  "controls": 28,
+  "labels": [
+   "Align",
+   "Caption",
+   "Show Rf values",
+   "Solvent front",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "circuit": {
+  "controls": 28,
+  "labels": [
+   "Align",
+   "Battery",
+   "Caption",
+   "Source",
+   "Voltmeter",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "cladogram": {
+  "controls": 46,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "climate": {
+  "controls": 68,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Totals",
+   "Units",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "closereading": {
+  "controls": 3,
+  "labels": [
+   "Author",
+   "Number every"
+  ]
+ },
+ "closing": {
+  "controls": 8,
+  "labels": [
+   "Closing",
+   "Copies to",
+   "Enclosures",
+   "Name",
+   "Role",
+   "Side",
+   "Signature image"
+  ]
+ },
+ "cloze": {
+  "controls": 13,
+  "labels": [
+   "Extra words",
+   "Gaps",
+   "Number the gaps",
+   "Seed",
+   "Show answers",
+   "Title",
+   "Word bank"
+  ]
+ },
+ "code": {
+  "controls": 9,
+  "labels": [
+   "Caption",
+   "File name",
+   "First line number",
+   "Highlight lines",
+   "Language",
+   "Line numbers"
+  ]
+ },
+ "codecompare": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Language",
+   "Left title",
+   "Right title",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "codons": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Amino acids",
+   "Bases",
+   "Caption",
+   "Highlight",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "columnmethod": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "Carries and borrows",
+   "Show the answer",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "columns": {
+  "controls": 3,
+  "labels": [
+   "Columns",
+   "Gap",
+   "Line between"
+  ]
+ },
+ "combo": {
+  "controls": 52,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Left title",
+   "Legend",
+   "Line columns",
+   "Line on its own axis",
+   "Right title",
+   "Right unit",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "commands": {
+  "controls": 30,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "compare": {
+  "controls": 42,
+  "labels": [
+   "Caption",
+   "Key",
+   "Pick out",
+   "Source"
+  ]
+ },
+ "comparison": {
+  "controls": 39,
+  "labels": [
+   "Caption",
+   "Columns",
+   "Highlight",
+   "Source"
+  ]
+ },
+ "complexity": {
+  "controls": 26,
+  "labels": [
+   "Align",
+   "Caption",
+   "Highlight",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "concentric": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "conceptmap": {
+  "controls": 41,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction",
+   "Look",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "confidence": {
+  "controls": 27,
+  "labels": [
+   "Align",
+   "Axis label",
+   "Caption",
+   "Known \u03c3 (use z)",
+   "Level (%)",
+   "Reference value",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "confusion": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Class names",
+   "Precision and recall",
+   "Row percentages",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "conjugation": {
+  "controls": 36,
+  "labels": [
+   "Caption",
+   "Mark endings",
+   "Source",
+   "Verb"
+  ]
+ },
+ "constants": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Constants",
+   "Significant figures",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "contact": {
+  "controls": 7,
+  "labels": [
+   "Address",
+   "Email",
+   "Name",
+   "Organisation",
+   "Phone",
+   "Role",
+   "Website"
+  ]
+ },
+ "contents": {
+  "controls": 2,
+  "labels": [
+   "Levels"
+  ]
+ },
+ "continuum": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Left end",
+   "Middle",
+   "Right end",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "controlloop": {
+  "controls": 22,
+  "labels": [
+   "Actuator",
+   "Align",
+   "Caption",
+   "Controller",
+   "Disturbance",
+   "Input",
+   "Output",
+   "Plant",
+   "Sensor",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "coordplane": {
+  "controls": 31,
+  "labels": [
+   "Align",
+   "Caption",
+   "Grid",
+   "Show coordinates",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "x range",
+   "y range"
+  ]
+ },
+ "copyright": {
+  "controls": 5,
+  "labels": [
+   "Page number",
+   "Place"
+  ]
+ },
+ "cornell": {
+  "controls": 3,
+  "labels": [
+   "Fields on top",
+   "Line spacing",
+   "Summary height"
+  ]
+ },
+ "crop": {
+  "controls": 23,
+  "labels": [
+   "Align",
+   "Caption",
+   "Keep",
+   "Outline",
+   "Shape",
+   "Source",
+   "Thin frame",
+   "Width",
+   "Wrap text on",
+   "Zoom"
+  ]
+ },
+ "crossword": {
+  "controls": 22,
+  "labels": [
+   "Letter counts",
+   "Seed",
+   "Show answers",
+   "Square size (mm)",
+   "Title"
+  ]
+ },
+ "cryptogram": {
+  "controls": 6,
+  "labels": [
+   "Key table",
+   "Letters given",
+   "Seed",
+   "Show answers",
+   "Title"
+  ]
+ },
+ "cumfreq": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Axis label",
+   "Caption",
+   "Curve",
+   "Read off",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "cycle": {
+  "controls": 30,
+  "labels": [
+   "Align",
+   "Caption",
+   "Centre",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "datatable": {
+  "controls": 50,
+  "labels": [
+   "After numbers",
+   "Averages",
+   "Before numbers",
+   "Bold the",
+   "Caption",
+   "Decimal places",
+   "Shade by value",
+   "Source",
+   "Totals"
+  ]
+ },
+ "dbtable": {
+  "controls": 43,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Title",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "decaychain": {
+  "controls": 28,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Start nuclide",
+   "Style",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "decisionmatrix": {
+  "controls": 34,
+  "labels": [
+   "Caption",
+   "Options",
+   "Scores out of",
+   "Source"
+  ]
+ },
+ "decisions": {
+  "controls": 15,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "decisiontree": {
+  "controls": 37,
+  "labels": [
+   "Align",
+   "Caption",
+   "Currency sign",
+   "Question",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "declension": {
+  "controls": 18,
+  "labels": [
+   "Caption",
+   "Columns",
+   "Source"
+  ]
+ },
+ "dedication": {
+  "controls": 2,
+  "labels": [
+   "Page number"
+  ]
+ },
+ "definition": {
+  "controls": 2,
+  "labels": [
+   "Kind",
+   "Title"
+  ]
+ },
+ "dichotomouskey": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Style",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "diff": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "File name",
+   "Language",
+   "Line numbers",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "dilution": {
+  "controls": 31,
+  "labels": [
+   "Align",
+   "Caption",
+   "Serial factor",
+   "Serial steps",
+   "Source",
+   "Stock",
+   "Volume",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "divider": {
+  "controls": 3,
+  "labels": [
+   "Look"
+  ]
+ },
+ "dotgrid": {
+  "controls": 3,
+  "labels": [
+   "Fields on top",
+   "Height",
+   "Spacing"
+  ]
+ },
+ "dotplot": {
+  "controls": 54,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Axis title",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Legend",
+   "Order",
+   "Show values",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "dptable": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Caption",
+   "Coin amount",
+   "Knapsack capacity",
+   "Problem",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "dropcap": {
+  "controls": 7,
+  "labels": [
+   "Colour",
+   "Lines tall",
+   "Small caps"
+  ]
+ },
+ "dtm": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Shade stage",
+   "Source",
+   "Stages",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "earthlayers": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "education": {
+  "controls": 11,
+  "labels": []
+ },
+ "eisenhower": {
+  "controls": 41,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "electrons": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "Charge",
+   "Electrons",
+   "Element",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "element": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Elements",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "emspectrum": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Frequency scale",
+   "Source",
+   "Visible light",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "endpoint": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Authentication",
+   "Caption",
+   "Method",
+   "Path",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "energyflow": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Caption",
+   "Input",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "energylevels": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Transitions",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "energyprofile": {
+  "controls": 20,
+  "labels": [
+   "Activation energy",
+   "Align",
+   "Caption",
+   "Catalysed",
+   "Delta H",
+   "Products",
+   "Reactants",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "enzyme": {
+  "controls": 20,
+  "labels": [
+   "Against",
+   "Align",
+   "Caption",
+   "Inhibitor",
+   "Optimum",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "epigraph": {
+  "controls": 2,
+  "labels": [
+   "By"
+  ]
+ },
+ "erd": {
+  "controls": 26,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "eventqr": {
+  "controls": 11,
+  "labels": [
+   "Details",
+   "Ends",
+   "Event",
+   "Place",
+   "Place on page",
+   "Size",
+   "Starts"
+  ]
+ },
+ "expenses": {
+  "controls": 25,
+  "labels": [
+   "Advance paid",
+   "Claimant",
+   "Currency",
+   "Distance in",
+   "Mileage rate",
+   "Number style",
+   "Period"
+  ]
+ },
+ "experience": {
+  "controls": 15,
+  "labels": []
+ },
+ "externality": {
+  "controls": 16,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Type",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "extract": {
+  "controls": 4,
+  "labels": [
+   "Date",
+   "From",
+   "Label"
+  ]
+ },
+ "factortree": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Split",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "facts": {
+  "controls": 12,
+  "labels": [
+   "Title"
+  ]
+ },
+ "familytree": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "fbd": {
+  "controls": 36,
+  "labels": [
+   "Align",
+   "Caption",
+   "Object",
+   "Show resultant",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "fieldlines": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Caption",
+   "Current",
+   "Field",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "fifths": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Caption",
+   "Mark key",
+   "Mark neighbours",
+   "Minor keys",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "figures": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Caption",
+   "Columns",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "filetree": {
+  "controls": 34,
+  "labels": [
+   "Align",
+   "Caption",
+   "Highlight",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "filltable": {
+  "controls": 12,
+  "labels": [
+   "Columns",
+   "Empty rows",
+   "Fields on top",
+   "Number the rows",
+   "Row height",
+   "Title"
+  ]
+ },
+ "fishbone": {
+  "controls": 40,
+  "labels": [
+   "Align",
+   "Caption",
+   "Problem",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "flags": {
+  "controls": 18,
+  "labels": [
+   "Layout",
+   "Names",
+   "Size"
+  ]
+ },
+ "flashcards": {
+  "controls": 11,
+  "labels": [
+   "Across",
+   "Backs page",
+   "Down"
+  ]
+ },
+ "flow": {
+  "controls": 27,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "flowchart": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction",
+   "Look",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "foodweb": {
+  "controls": 38,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "forcefield": {
+  "controls": 38,
+  "labels": [
+   "Align",
+   "Caption",
+   "Change",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "form": {
+  "controls": 17,
+  "labels": []
+ },
+ "formulas": {
+  "controls": 13,
+  "labels": [
+   "Columns"
+  ]
+ },
+ "fractionwall": {
+  "controls": 28,
+  "labels": [
+   "Align",
+   "Caption",
+   "Labels",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "freqtable": {
+  "controls": 10,
+  "labels": [
+   "Caption",
+   "Class width",
+   "Columns",
+   "Mean below",
+   "Source"
+  ]
+ },
+ "fsm": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "fullpage": {
+  "controls": 6,
+  "labels": [
+   "Caption",
+   "Keep",
+   "Source"
+  ]
+ },
+ "funnel": {
+  "controls": 36,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Percentages",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "gantt": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Time unit",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "gauge": {
+  "controls": 30,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Highest",
+   "Lowest",
+   "Marks at",
+   "Source",
+   "Target",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "gel": {
+  "controls": 29,
+  "labels": [
+   "Align",
+   "Caption",
+   "Ladder",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "geometry": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Point names",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "glossary": {
+  "controls": 0,
+  "labels": []
+ },
+ "grammar": {
+  "controls": 16,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "graph": {
+  "controls": 40,
+  "labels": [
+   "Adjacency matrix",
+   "Align",
+   "Caption",
+   "Directed",
+   "Highlight path",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "graphpaper": {
+  "controls": 4,
+  "labels": [
+   "Fields on top",
+   "Heavy lines every",
+   "Height",
+   "Small square"
+  ]
+ },
+ "halflife": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Caption",
+   "Half-life",
+   "Half-lives",
+   "Source",
+   "Start",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "handwriting": {
+  "controls": 4,
+  "labels": [
+   "Fields on top",
+   "Height",
+   "Letter height",
+   "Tail line"
+  ]
+ },
+ "hashtable": {
+  "controls": 31,
+  "labels": [
+   "Align",
+   "Caption",
+   "Collisions",
+   "Slots",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "hazards": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "GHS codes",
+   "Source",
+   "Symbols",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "headline": {
+  "controls": 5,
+  "labels": [
+   "Byline",
+   "Dateline",
+   "Section",
+   "Title"
+  ]
+ },
+ "heatingcurve": {
+  "controls": 21,
+  "labels": [
+   "Align",
+   "Caption",
+   "Cooling",
+   "End temperature",
+   "Heater power",
+   "Mass",
+   "Source",
+   "Start temperature",
+   "Substance",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "heatmap": {
+  "controls": 77,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Colour key",
+   "Colours",
+   "Decimal places",
+   "Numbers in cells",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "hexpaper": {
+  "controls": 3,
+  "labels": [
+   "Fields on top",
+   "Height",
+   "Side"
+  ]
+ },
+ "histogram": {
+  "controls": 38,
+  "labels": [
+   "Align",
+   "Axis label",
+   "Caption",
+   "Class width",
+   "Frequency density",
+   "Frequency polygon",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "historiography": {
+  "controls": 24,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "hub": {
+  "controls": 37,
+  "labels": [
+   "Align",
+   "Arrows",
+   "Caption",
+   "Centre",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "huffman": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "hydrograph": {
+  "controls": 67,
+  "labels": [
+   "Align",
+   "Caption",
+   "Peaks and lag time",
+   "Source",
+   "Time axis",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "hypothesis": {
+  "controls": 13,
+  "labels": [
+   "Caption",
+   "Conclusion",
+   "Degrees of freedom",
+   "H\u2080",
+   "H\u2081",
+   "Significance level",
+   "Source",
+   "Test",
+   "Test statistic",
+   "p-value"
+  ]
+ },
+ "icons": {
+  "controls": 22,
+  "labels": [
+   "Colour",
+   "Layout",
+   "Size"
+  ]
+ },
+ "ieee754": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Format",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "important": {
+  "controls": 6,
+  "labels": [
+   "Title"
+  ]
+ },
+ "incline": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Angle",
+   "Caption",
+   "Forces",
+   "Mass",
+   "Show components",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "index": {
+  "controls": 18,
+  "labels": [
+   "Columns",
+   "Letter headings"
+  ]
+ },
+ "info": {
+  "controls": 6,
+  "labels": [
+   "Title"
+  ]
+ },
+ "interlinear": {
+  "controls": 1,
+  "labels": []
+ },
+ "interview": {
+  "controls": 27,
+  "labels": [
+   "Candidate",
+   "Date",
+   "Interviewer",
+   "Role",
+   "Scores out of"
+  ]
+ },
+ "invoice": {
+  "controls": 32,
+  "labels": [
+   "Already paid",
+   "Currency",
+   "Date",
+   "Due",
+   "From",
+   "Invoice no.",
+   "Note",
+   "Number style",
+   "Payment details",
+   "Tax name",
+   "Tax rate",
+   "Their address",
+   "To",
+   "Your address",
+   "Your details"
+  ]
+ },
+ "ipa": {
+  "controls": 27,
+  "labels": [
+   "Brackets",
+   "Caption",
+   "Source",
+   "Typed as"
+  ]
+ },
+ "isometric": {
+  "controls": 5,
+  "labels": [
+   "Fields on top",
+   "Height",
+   "Spacing",
+   "Style"
+  ]
+ },
+ "issues": {
+  "controls": 23,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "jobdesc": {
+  "controls": 25,
+  "labels": [
+   "Closing date",
+   "Contract",
+   "Hours",
+   "Job title",
+   "Location",
+   "Reports to",
+   "Salary"
+  ]
+ },
+ "journeymap": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Stages",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "kanban": {
+  "controls": 36,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "keyfigures": {
+  "controls": 18,
+  "labels": [
+   "Across",
+   "Caption",
+   "Source"
+  ]
+ },
+ "keypeople": {
+  "controls": 16,
+  "labels": [
+   "Title"
+  ]
+ },
+ "keypoints": {
+  "controls": 7,
+  "labels": [
+   "Title"
+  ]
+ },
+ "kite": {
+  "controls": 31,
+  "labels": [
+   "Across",
+   "Align",
+   "Caption",
+   "Sample points",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "kmap": {
+  "controls": 21,
+  "labels": [
+   "Align",
+   "Caption",
+   "Result",
+   "Source",
+   "Variables",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "kpi": {
+  "controls": 24,
+  "labels": [
+   "Compared with",
+   "Title"
+  ]
+ },
+ "krebs": {
+  "controls": 16,
+  "labels": [
+   "Align",
+   "Caption",
+   "Carbon numbers",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "labelled": {
+  "controls": 34,
+  "labels": [
+   "Align",
+   "Caption",
+   "Scale bar",
+   "Source",
+   "Style",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "ladder": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "landscape": {
+  "controls": 1,
+  "labels": []
+ },
+ "landscape-end": {
+  "controls": 0,
+  "labels": []
+ },
+ "landscape-start": {
+  "controls": 0,
+  "labels": []
+ },
+ "leancanvas": {
+  "controls": 68,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "letter": {
+  "controls": 24,
+  "labels": [
+   "Date",
+   "Layout"
+  ]
+ },
+ "letterhead": {
+  "controls": 12,
+  "labels": [
+   "Layout",
+   "Line below",
+   "Logo",
+   "Title"
+  ]
+ },
+ "levels": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Shape",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "likert": {
+  "controls": 64,
+  "labels": [
+   "Align",
+   "Caption",
+   "Legend",
+   "Order",
+   "Percentages on bars",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "lined": {
+  "controls": 4,
+  "labels": [
+   "Fields on top",
+   "Height",
+   "Margin line",
+   "Spacing"
+  ]
+ },
+ "lines": {
+  "controls": 10,
+  "labels": [
+   "Fields on top",
+   "Fill a page",
+   "Label",
+   "Lines",
+   "Margin line",
+   "Number them",
+   "Spacing",
+   "Style"
+  ]
+ },
+ "linkcard": {
+  "controls": 8,
+  "labels": [
+   "Address",
+   "Description",
+   "QR code",
+   "Site",
+   "Title"
+  ]
+ },
+ "linkedlist": {
+  "controls": 28,
+  "labels": [
+   "Align",
+   "Caption",
+   "Circular",
+   "Doubly linked",
+   "Highlight",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "list-of-figures": {
+  "controls": 0,
+  "labels": []
+ },
+ "list-of-tables": {
+  "controls": 0,
+  "labels": []
+ },
+ "loan": {
+  "controls": 11,
+  "labels": [
+   "Amount",
+   "Caption",
+   "Currency",
+   "First payment",
+   "Interest a year %",
+   "Number style",
+   "Payments",
+   "Show",
+   "Source",
+   "Term"
+  ]
+ },
+ "logic": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "Input values",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "lollipop": {
+  "controls": 41,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Axis title",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Order",
+   "Show values",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "longdivision": {
+  "controls": 22,
+  "labels": [
+   "Align",
+   "Caption",
+   "Decimal places",
+   "Method",
+   "Show the answer",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "longprofile": {
+  "controls": 47,
+  "labels": [
+   "Across",
+   "Align",
+   "Caption",
+   "Source",
+   "Up",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "lorenz": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Caption",
+   "Show areas A and B",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "map": {
+  "controls": 47,
+  "labels": [
+   "Align",
+   "Alt text",
+   "Area width",
+   "Capitals",
+   "Caption",
+   "City names",
+   "Country names",
+   "Grid lines",
+   "Key",
+   "Locator map",
+   "North arrow",
+   "Numbered markers",
+   "Projection",
+   "Scale bar",
+   "Scale units",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "Zoom to"
+  ]
+ },
+ "markgrid": {
+  "controls": 19,
+  "labels": [
+   "Layout",
+   "Questions",
+   "Title"
+  ]
+ },
+ "masthead": {
+  "controls": 5,
+  "labels": [
+   "Date",
+   "Issue",
+   "Right side",
+   "Tagline",
+   "Title"
+  ]
+ },
+ "matching": {
+  "controls": 19,
+  "labels": [
+   "Answer by",
+   "Extra choices",
+   "Seed",
+   "Show answers",
+   "Title"
+  ]
+ },
+ "math": {
+  "controls": 3,
+  "labels": [
+   "Number as",
+   "Numbered"
+  ]
+ },
+ "matrix": {
+  "controls": 14,
+  "labels": [
+   "Brackets"
+  ]
+ },
+ "maze": {
+  "controls": 5,
+  "labels": [
+   "Height",
+   "Seed",
+   "Show answers",
+   "Start and finish",
+   "Width"
+  ]
+ },
+ "memo": {
+  "controls": 8,
+  "labels": [
+   "Cc",
+   "Date",
+   "From",
+   "Subject",
+   "Title",
+   "To"
+  ]
+ },
+ "memory": {
+  "controls": 45,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "mermaid": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Caption",
+   "Look",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "metrics": {
+  "controls": 43,
+  "labels": [
+   "Align",
+   "Caption",
+   "Lower is better",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "milestones": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Today",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "mindmap": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "minutes": {
+  "controls": 27,
+  "labels": [
+   "Apologies",
+   "Chair",
+   "Date",
+   "Meeting",
+   "Next meeting",
+   "Place",
+   "Present",
+   "Time"
+  ]
+ },
+ "molecule": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Caption",
+   "Colours",
+   "R / S labels",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "moscow": {
+  "controls": 43,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "motifs": {
+  "controls": 19,
+  "labels": [
+   "Caption",
+   "Parts",
+   "Source"
+  ]
+ },
+ "motiongraphs": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Graphs",
+   "Source",
+   "Starting velocity",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "multiples": {
+  "controls": 109,
+  "labels": [
+   "Across",
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Draw as",
+   "Same scale",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "music": {
+  "controls": 16,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "musicscale": {
+  "controls": 27,
+  "labels": [
+   "Align",
+   "Caption",
+   "Clef",
+   "Degree numbers",
+   "Direction",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "net": {
+  "controls": 23,
+  "labels": [
+   "Align",
+   "Base",
+   "Caption",
+   "Depth",
+   "Height",
+   "Length",
+   "Radius",
+   "Side",
+   "Solid",
+   "Source",
+   "Units",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "network": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Topology",
+   "Width",
+   "Wireless links",
+   "Wrap text on"
+  ]
+ },
+ "nocount": {
+  "controls": 1,
+  "labels": []
+ },
+ "normal": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Axis label",
+   "Caption",
+   "Mean",
+   "Shade",
+   "Show z-values",
+   "Source",
+   "Standard deviation",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "notice": {
+  "controls": 2,
+  "labels": [
+   "Title"
+  ]
+ },
+ "numbergrid": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Grid",
+   "Leave blank",
+   "Shade",
+   "Source",
+   "Times up to",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "numbering": {
+  "controls": 2,
+  "labels": [
+   "From here",
+   "Style"
+  ]
+ },
+ "numberline": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Range",
+   "Row labels",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "officeuse": {
+  "controls": 8,
+  "labels": [
+   "Shade",
+   "Title"
+  ]
+ },
+ "okr": {
+  "controls": 29,
+  "labels": [
+   "Title"
+  ]
+ },
+ "ordering": {
+  "controls": 13,
+  "labels": [
+   "Seed",
+   "Show answers",
+   "Title"
+  ]
+ },
+ "orgchart": {
+  "controls": 45,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "ornament": {
+  "controls": 1,
+  "labels": [
+   "Mark"
+  ]
+ },
+ "osi": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "Highlight",
+   "Model",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "paging": {
+  "controls": 47,
+  "labels": [
+   "Algorithm",
+   "Align",
+   "Caption",
+   "Frames",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "paragraphs": {
+  "controls": 4,
+  "labels": [
+   "Numbers",
+   "Start at"
+  ]
+ },
+ "parallel": {
+  "controls": 3,
+  "labels": [
+   "Left heading",
+   "Right heading"
+  ]
+ },
+ "parametric": {
+  "controls": 22,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction arrows",
+   "Mark t at",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "t from"
+  ]
+ },
+ "pareto": {
+  "controls": 38,
+  "labels": [
+   "Align",
+   "Caption",
+   "Count title",
+   "Line at %",
+   "Source",
+   "Values on bars",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "parliament": {
+  "controls": 34,
+  "labels": [
+   "Align",
+   "Caption",
+   "Colours",
+   "Majority line",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "passage": {
+  "controls": 4,
+  "labels": [
+   "First line",
+   "Number every",
+   "Title"
+  ]
+ },
+ "payback": {
+  "controls": 19,
+  "labels": [
+   "Caption",
+   "Discount rate %",
+   "Investment",
+   "Source"
+  ]
+ },
+ "pdf": {
+  "controls": 3,
+  "labels": [
+   "PDF",
+   "Pages",
+   "Thin frame"
+  ]
+ },
+ "pedigree": {
+  "controls": 30,
+  "labels": [
+   "Align",
+   "Caption",
+   "Key",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "periodictable": {
+  "controls": 21,
+  "labels": [
+   "Align",
+   "Caption",
+   "Highlight",
+   "Key",
+   "Shade",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "persona": {
+  "controls": 32,
+  "labels": [
+   "Age",
+   "Lives in",
+   "Name",
+   "Photo",
+   "Quote",
+   "Role"
+  ]
+ },
+ "perspectives": {
+  "controls": 18,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "pestle": {
+  "controls": 49,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "photogrid": {
+  "controls": 30,
+  "labels": [
+   "Align",
+   "Caption",
+   "Columns",
+   "Layout",
+   "Shape",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "phscale": {
+  "controls": 30,
+  "labels": [
+   "Align",
+   "Caption",
+   "Indicator colours",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "piano": {
+  "controls": 26,
+  "labels": [
+   "Align",
+   "Caption",
+   "From",
+   "Note names",
+   "Source",
+   "To",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "piecewise": {
+  "controls": 26,
+  "labels": [
+   "Align",
+   "Caption",
+   "Grid",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "x from",
+   "y from"
+  ]
+ },
+ "pinout": {
+  "controls": 44,
+  "labels": [
+   "Align",
+   "Caption",
+   "Package",
+   "Source",
+   "Title",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "planets": {
+  "controls": 16,
+  "labels": [
+   "Align",
+   "Caption",
+   "Columns",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "play": {
+  "controls": 3,
+  "labels": [
+   "Names"
+  ]
+ },
+ "plot": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Decimal places",
+   "Grid",
+   "Mark",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "x from",
+   "x step",
+   "y from"
+  ]
+ },
+ "pnl": {
+  "controls": 47,
+  "labels": [
+   "Caption",
+   "Currency",
+   "Number style",
+   "Source",
+   "Years"
+  ]
+ },
+ "poisson": {
+  "controls": 17,
+  "labels": [
+   "Align",
+   "Caption",
+   "Mean",
+   "Shade",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "polar": {
+  "controls": 4,
+  "labels": [
+   "Angles",
+   "Degrees between lines",
+   "Rings",
+   "Size"
+  ]
+ },
+ "polarplot": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Angles",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "\u03b8 from"
+  ]
+ },
+ "popgrowth": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Caption",
+   "Carrying capacity",
+   "Curve",
+   "Growth rate",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "poppyramid": {
+  "controls": 66,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Axis title",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Show as % of total",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "porter": {
+  "controls": 50,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "portrait": {
+  "controls": 13,
+  "labels": [
+   "Name",
+   "Photo",
+   "Photo side",
+   "Quotation marks",
+   "Role",
+   "Size"
+  ]
+ },
+ "ppc": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Growth",
+   "Horizontal axis",
+   "Source",
+   "Vertical axis",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "premises": {
+  "controls": 14,
+  "labels": [
+   "Conclusion mark"
+  ]
+ },
+ "pricelist": {
+  "controls": 28,
+  "labels": [
+   "Columns",
+   "Currency",
+   "Number style",
+   "Title"
+  ]
+ },
+ "pricing": {
+  "controls": 47,
+  "labels": [
+   "Currency",
+   "Highlight",
+   "Number style",
+   "Plans",
+   "Price per"
+  ]
+ },
+ "probdist": {
+  "controls": 13,
+  "labels": [
+   "Caption",
+   "Source",
+   "Variable",
+   "Work out"
+  ]
+ },
+ "probtree": {
+  "controls": 39,
+  "labels": [
+   "Align",
+   "Caption",
+   "Show as",
+   "Show working",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "process": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "progress": {
+  "controls": 33,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Show values",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "projectile": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Angle",
+   "Caption",
+   "Launch height",
+   "Show",
+   "Source",
+   "Speed",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "proscons": {
+  "controls": 19,
+  "labels": [
+   "Question"
+  ]
+ },
+ "protein": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "DNA",
+   "Source",
+   "Start at",
+   "Strand",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "pseudocode": {
+  "controls": 5,
+  "labels": [
+   "Caption",
+   "Line numbers",
+   "Source"
+  ]
+ },
+ "pullquote": {
+  "controls": 4,
+  "labels": [
+   "Align",
+   "By"
+  ]
+ },
+ "punnett": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Caption",
+   "Cross",
+   "Show ratios",
+   "Source",
+   "Traits",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "pyramid": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Shape",
+   "Show % passed on",
+   "Source",
+   "Unit",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "qr": {
+  "controls": 9,
+  "labels": [
+   "Align",
+   "Label",
+   "Link",
+   "Print the link",
+   "Size"
+  ]
+ },
+ "quadrants": {
+  "controls": 49,
+  "labels": [
+   "Across",
+   "Across ends",
+   "Align",
+   "Caption",
+   "Source",
+   "Up",
+   "Up ends",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "queue": {
+  "controls": 27,
+  "labels": [
+   "Align",
+   "Caption",
+   "Dequeue",
+   "Enqueue",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "quiz": {
+  "controls": 52,
+  "labels": [
+   "Answer colour",
+   "Blanks",
+   "Colour",
+   "Columns",
+   "First number",
+   "Marks",
+   "Option labels",
+   "Show answers",
+   "Subtitle",
+   "Time",
+   "Title"
+  ]
+ },
+ "quotation": {
+  "controls": 31,
+  "labels": [
+   "Currency",
+   "Date",
+   "From",
+   "Note",
+   "Number style",
+   "Payment details",
+   "Quote no.",
+   "Tax name",
+   "Tax rate",
+   "Their address",
+   "To",
+   "Valid for",
+   "Your address",
+   "Your details"
+  ]
+ },
+ "quotebank": {
+  "controls": 21,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "raci": {
+  "controls": 38,
+  "labels": [
+   "Caption",
+   "Roles",
+   "Source"
+  ]
+ },
+ "radar": {
+  "controls": 52,
+  "labels": [
+   "Align",
+   "Caption",
+   "Fill shapes",
+   "Legend",
+   "Outer value",
+   "Rings",
+   "Show values",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "rangebar": {
+  "controls": 60,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Bars",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Show values",
+   "Source",
+   "Value title",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "rating": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Out of",
+   "Shape",
+   "Show scores",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "raydiagram": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Focal length",
+   "Object distance",
+   "Show values",
+   "Source",
+   "Type",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "reactionscheme": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "readinglist": {
+  "controls": 13,
+  "labels": [
+   "Numbered",
+   "QR codes"
+  ]
+ },
+ "receipt": {
+  "controls": 25,
+  "labels": [
+   "Currency",
+   "Date",
+   "From",
+   "Note",
+   "Number style",
+   "Paid by",
+   "Receipt no.",
+   "Received from",
+   "Tax name",
+   "Tax rate",
+   "Their address",
+   "Your address",
+   "Your details"
+  ]
+ },
+ "refraction": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Angle of incidence",
+   "Caption",
+   "First n",
+   "Media",
+   "Second n",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "regex": {
+  "controls": 16,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "region": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Goal",
+   "Objective",
+   "Shade",
+   "Source",
+   "Whole-number points",
+   "Width",
+   "Wrap text on",
+   "x from",
+   "y from"
+  ]
+ },
+ "regression": {
+  "controls": 45,
+  "labels": [
+   "Align",
+   "Caption",
+   "Correlation",
+   "Model",
+   "Predict at x",
+   "Print",
+   "Residuals",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "x label",
+   "y label"
+  ]
+ },
+ "replyslip": {
+  "controls": 12,
+  "labels": [
+   "Cut line",
+   "Title"
+  ]
+ },
+ "requirements": {
+  "controls": 49,
+  "labels": [
+   "Align",
+   "Caption",
+   "Sort by priority",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "resistor": {
+  "controls": 22,
+  "labels": [
+   "Align",
+   "Bands",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "results": {
+  "controls": 31,
+  "labels": [
+   "Align",
+   "Caption",
+   "Changed",
+   "Half range",
+   "Mean",
+   "Measured",
+   "Source",
+   "Uncertainty",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "riemann": {
+  "controls": 23,
+  "labels": [
+   "Align",
+   "Caption",
+   "From",
+   "Method",
+   "Print",
+   "Source",
+   "Strips",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "riskassessment": {
+  "controls": 26,
+  "labels": [
+   "Align",
+   "Caption",
+   "Columns",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "riskmatrix": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Scale",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "risks": {
+  "controls": 32,
+  "labels": [
+   "Caption",
+   "Highest first",
+   "Scale",
+   "Source"
+  ]
+ },
+ "roadmap": {
+  "controls": 43,
+  "labels": [
+   "Align",
+   "Caption",
+   "Periods",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "rubric": {
+  "controls": 11,
+  "labels": [
+   "Heading",
+   "Levels",
+   "Score column"
+  ]
+ },
+ "samplespace": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "Each cell",
+   "First",
+   "Names",
+   "Second",
+   "Shade",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "sankey": {
+  "controls": 49,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Show values",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "scansion": {
+  "controls": 4,
+  "labels": [
+   "Foot bars",
+   "Metre",
+   "Rhyme scheme"
+  ]
+ },
+ "scheduling": {
+  "controls": 43,
+  "labels": [
+   "Algorithm",
+   "Align",
+   "Caption",
+   "Quantum",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "scorecard": {
+  "controls": 34,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "scramble": {
+  "controls": 14,
+  "labels": [
+   "Seed",
+   "Show answers",
+   "Title"
+  ]
+ },
+ "screenplay": {
+  "controls": 3,
+  "labels": [
+   "Font"
+  ]
+ },
+ "screenshot": {
+  "controls": 20,
+  "labels": [
+   "Address",
+   "Align",
+   "Caption",
+   "Frame",
+   "Source",
+   "Width",
+   "Window title",
+   "Wrap text on"
+  ]
+ },
+ "seating": {
+  "controls": 11,
+  "labels": [
+   "Desks across",
+   "Desks together",
+   "Front label",
+   "Number desks",
+   "Rows"
+  ]
+ },
+ "selfcheck": {
+  "controls": 11,
+  "labels": [
+   "Columns",
+   "Heading",
+   "Marks",
+   "Number them"
+  ]
+ },
+ "seq": {
+  "controls": 37,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "seqplot": {
+  "controls": 22,
+  "labels": [
+   "Align",
+   "Caption",
+   "Print values",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "n from"
+  ]
+ },
+ "setlist": {
+  "controls": 25,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "shortcuts": {
+  "controls": 36,
+  "labels": [
+   "Align",
+   "Caption",
+   "Columns",
+   "Mac symbols",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "sidebar": {
+  "controls": 5,
+  "labels": [
+   "Side",
+   "Title",
+   "Width"
+  ]
+ },
+ "sidecap": {
+  "controls": 9,
+  "labels": [
+   "Caption",
+   "Picture width",
+   "Source",
+   "Thin frame"
+  ]
+ },
+ "signature": {
+  "controls": 9,
+  "labels": [
+   "Date line"
+  ]
+ },
+ "signin": {
+  "controls": 8,
+  "labels": [
+   "Columns",
+   "Empty rows",
+   "Fields on top",
+   "Number the rows",
+   "Row height",
+   "Title"
+  ]
+ },
+ "simultaneous": {
+  "controls": 8,
+  "labels": [
+   "Brace",
+   "Solve"
+  ]
+ },
+ "siunits": {
+  "controls": 18,
+  "labels": [
+   "Align",
+   "Caption",
+   "Prefixes",
+   "Show",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "skills": {
+  "controls": 8,
+  "labels": []
+ },
+ "slope": {
+  "controls": 49,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Highlight",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "slopefield": {
+  "controls": 26,
+  "labels": [
+   "Align",
+   "Caption",
+   "Marks across",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "x from",
+   "y from"
+  ]
+ },
+ "socialpost": {
+  "controls": 9,
+  "labels": [
+   "Address",
+   "Date",
+   "Handle",
+   "Name",
+   "QR code",
+   "Where"
+  ]
+ },
+ "solid": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Base",
+   "Caption",
+   "Depth",
+   "Height",
+   "Length",
+   "Radius",
+   "Side",
+   "Solid",
+   "Source",
+   "Units",
+   "Width",
+   "Work out",
+   "Wrap text on"
+  ]
+ },
+ "sorting": {
+  "controls": 34,
+  "labels": [
+   "Algorithm",
+   "Align",
+   "Caption",
+   "Rows",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "sourceanalysis": {
+  "controls": 20,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "sources": {
+  "controls": 9,
+  "labels": [
+   "Citation style"
+  ]
+ },
+ "spacer": {
+  "controls": 1,
+  "labels": [
+   "Height"
+  ]
+ },
+ "sparklines": {
+  "controls": 25,
+  "labels": [
+   "After numbers",
+   "Before numbers",
+   "Caption",
+   "Change",
+   "Columns",
+   "Decimal places",
+   "Source",
+   "Trend title"
+  ]
+ },
+ "spearman": {
+  "controls": 31,
+  "labels": [
+   "Caption",
+   "First value",
+   "Second value",
+   "Source"
+  ]
+ },
+ "spectrum": {
+  "controls": 29,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Type",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "sql": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Data file",
+   "Show",
+   "Show the tables too",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "squared": {
+  "controls": 3,
+  "labels": [
+   "Fields on top",
+   "Height",
+   "Square"
+  ]
+ },
+ "stack": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Pop",
+   "Push",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "stackedbar": {
+  "controls": 71,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Bars",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Legend",
+   "Show as 100%",
+   "Source",
+   "Totals",
+   "Value title",
+   "Values on bars",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "stakeholder": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "standingwave": {
+  "controls": 21,
+  "labels": [
+   "Align",
+   "Caption",
+   "Harmonic",
+   "Length",
+   "Source",
+   "Type",
+   "Wave speed",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "status": {
+  "controls": 25,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "staves": {
+  "controls": 4,
+  "labels": [
+   "Fields on top",
+   "Height",
+   "Staff height",
+   "Staves"
+  ]
+ },
+ "steep": {
+  "controls": 42,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "stemleaf": {
+  "controls": 22,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Split stems",
+   "Unit",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "steps": {
+  "controls": 9,
+  "labels": [
+   "Title"
+  ]
+ },
+ "storyarc": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "storyboard": {
+  "controls": 9,
+  "labels": [
+   "Across",
+   "Down",
+   "Frame shape",
+   "Lines under",
+   "Number frames"
+  ]
+ },
+ "subnet": {
+  "controls": 20,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Split into",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "sudoku": {
+  "controls": 9,
+  "labels": [
+   "Grid",
+   "Level",
+   "Puzzles",
+   "Seed",
+   "Show answers"
+  ]
+ },
+ "summarystats": {
+  "controls": 14,
+  "labels": [
+   "Caption",
+   "Decimal places",
+   "Quartiles",
+   "Rows",
+   "Source"
+  ]
+ },
+ "supplydemand": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Demand shifts",
+   "Price ceiling",
+   "Price floor",
+   "Show surplus",
+   "Source",
+   "Supply shifts",
+   "Tax per unit",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "surveyscale": {
+  "controls": 13,
+  "labels": [
+   "Heading",
+   "Marks",
+   "Number them",
+   "Scale"
+  ]
+ },
+ "swimlane": {
+  "controls": 34,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "swot": {
+  "controls": 38,
+  "labels": [
+   "Align",
+   "Caption",
+   "Columns",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "table": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Decimal places",
+   "Header row",
+   "Note below",
+   "Number alignment",
+   "Size",
+   "Source",
+   "Split across pages",
+   "Swap rows and columns",
+   "Thousands separators",
+   "Total row",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "tape": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "tchart": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Arrow between",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "tdist": {
+  "controls": 23,
+  "labels": [
+   "Align",
+   "Caption",
+   "Compare with normal",
+   "Degrees of freedom",
+   "Shade",
+   "Significance level",
+   "Source",
+   "Tails",
+   "Test statistic",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "team": {
+  "controls": 25,
+  "labels": [
+   "Columns"
+  ]
+ },
+ "ternary": {
+  "controls": 35,
+  "labels": [
+   "Align",
+   "Caption",
+   "Left corner",
+   "Right corner",
+   "Source",
+   "Top corner",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "testcases": {
+  "controls": 52,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "tickboxes": {
+  "controls": 13,
+  "labels": [
+   "Choices",
+   "List columns",
+   "Shape"
+  ]
+ },
+ "timeline": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Title",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "timescale": {
+  "controls": 41,
+  "labels": [
+   "Align",
+   "Caption",
+   "From year",
+   "Source",
+   "To year",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "timetable": {
+  "controls": 44,
+  "labels": [
+   "Clock",
+   "Columns",
+   "Minutes a row",
+   "Title"
+  ]
+ },
+ "timing": {
+  "controls": 31,
+  "labels": [
+   "Align",
+   "Caption",
+   "Cycle numbers",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "tip": {
+  "controls": 6,
+  "labels": [
+   "Title"
+  ]
+ },
+ "titleblock": {
+  "controls": 15,
+  "labels": [
+   "Align",
+   "Date line",
+   "Subtitle",
+   "Title"
+  ]
+ },
+ "titration": {
+  "controls": 19,
+  "labels": [
+   "Align",
+   "Caption",
+   "Concentration",
+   "Flask volume",
+   "Indicator",
+   "Source",
+   "Type",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "trace": {
+  "controls": 44,
+  "labels": [
+   "Align",
+   "Caption",
+   "Highlight changes",
+   "Source",
+   "Step numbers",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "traceability": {
+  "controls": 29,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "transcript": {
+  "controls": 12,
+  "labels": [
+   "Style"
+  ]
+ },
+ "transect": {
+  "controls": 56,
+  "labels": [
+   "Across",
+   "Align",
+   "Caption",
+   "Smooth line",
+   "Source",
+   "Up",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "transformation": {
+  "controls": 24,
+  "labels": [
+   "Align",
+   "Caption",
+   "Each from the last",
+   "Name",
+   "Shape",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "translation": {
+  "controls": 18,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "tree": {
+  "controls": 33,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "treemap": {
+  "controls": 54,
+  "labels": [
+   "After numbers",
+   "Align",
+   "As percentages",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Show values",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "triangle": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Draw to scale",
+   "Right angle at",
+   "Source",
+   "Vertices",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "trie": {
+  "controls": 31,
+  "labels": [
+   "Align",
+   "Caption",
+   "Compact (radix)",
+   "Highlight word",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "triggraph": {
+  "controls": 23,
+  "labels": [
+   "Align",
+   "Angles",
+   "Caption",
+   "Mark",
+   "Source",
+   "Width",
+   "Wrap text on",
+   "x from"
+  ]
+ },
+ "truefalse": {
+  "controls": 16,
+  "labels": [
+   "Answers",
+   "Marks",
+   "Number them",
+   "Show answers"
+  ]
+ },
+ "truth": {
+  "controls": 22,
+  "labels": [
+   "Align",
+   "Caption",
+   "Show working columns",
+   "Source",
+   "Values",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "twoway": {
+  "controls": 14,
+  "labels": [
+   "Caption",
+   "Column names",
+   "Show as",
+   "Source",
+   "Totals"
+  ]
+ },
+ "uml": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Caption",
+   "Direction",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "uncertainty": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Combine",
+   "Result",
+   "Result unit",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "unitcircle": {
+  "controls": 21,
+  "labels": [
+   "Align",
+   "Angles",
+   "Caption",
+   "Coordinates",
+   "Highlight angle",
+   "Labels",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "usecase": {
+  "controls": 27,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Title",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "userstory": {
+  "controls": 5,
+  "labels": [
+   "ID",
+   "Points",
+   "Priority",
+   "Title"
+  ]
+ },
+ "valuetable": {
+  "controls": 26,
+  "labels": [
+   "Align",
+   "Caption",
+   "Fractions",
+   "Layout",
+   "Source",
+   "Step",
+   "Width",
+   "Wrap text on",
+   "x from"
+  ]
+ },
+ "variables": {
+  "controls": 29,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "vcard": {
+  "controls": 14,
+  "labels": [
+   "Address",
+   "Email",
+   "Job",
+   "Name",
+   "Organisation",
+   "Phone",
+   "Place",
+   "Print the details",
+   "Size",
+   "Website"
+  ]
+ },
+ "vectors": {
+  "controls": 25,
+  "labels": [
+   "Align",
+   "Caption",
+   "Grid",
+   "Show coordinates",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "venn": {
+  "controls": 32,
+  "labels": [
+   "Align",
+   "Box label",
+   "Caption",
+   "Set names",
+   "Shade",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "verse": {
+  "controls": 6,
+  "labels": [
+   "By",
+   "Line numbers",
+   "Title"
+  ]
+ },
+ "versions": {
+  "controls": 13,
+  "labels": [
+   "Title"
+  ]
+ },
+ "videocard": {
+  "controls": 8,
+  "labels": [
+   "Address",
+   "Channel",
+   "Length",
+   "QR code",
+   "Title"
+  ]
+ },
+ "visualanalysis": {
+  "controls": 25,
+  "labels": [
+   "Caption",
+   "Source"
+  ]
+ },
+ "waffle": {
+  "controls": 28,
+  "labels": [
+   "Align",
+   "Caption",
+   "One grid each",
+   "Source",
+   "Whole",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "warning": {
+  "controls": 6,
+  "labels": [
+   "Title"
+  ]
+ },
+ "waterfall": {
+  "controls": 44,
+  "labels": [
+   "After numbers",
+   "Align",
+   "Before numbers",
+   "Caption",
+   "Decimal places",
+   "Joining lines",
+   "Source",
+   "Value title",
+   "Values on bars",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "watermark": {
+  "controls": 1,
+  "labels": [
+   "Text"
+  ]
+ },
+ "wave": {
+  "controls": 21,
+  "labels": [
+   "Align",
+   "Amplitude",
+   "Caption",
+   "Graph",
+   "Period",
+   "Source",
+   "Wavelength",
+   "Waves",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "wifi": {
+  "controls": 14,
+  "labels": [
+   "Heading",
+   "Hidden network",
+   "Network",
+   "Password",
+   "Place",
+   "Print the password",
+   "Security",
+   "Size"
+  ]
+ },
+ "windrose": {
+  "controls": 43,
+  "labels": [
+   "Align",
+   "Calm",
+   "Caption",
+   "Source",
+   "Speed bands",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "wireframe": {
+  "controls": 40,
+  "labels": [
+   "Align",
+   "Caption",
+   "Source",
+   "Width",
+   "Wrap text on"
+  ]
+ },
+ "wordsearch": {
+  "controls": 20,
+  "labels": [
+   "Across",
+   "Backwards",
+   "Backwards diagonal down",
+   "Backwards diagonal up",
+   "Diagonal down",
+   "Diagonal up",
+   "Down",
+   "Grid size",
+   "Hidden message",
+   "Seed",
+   "Shape",
+   "Show answers",
+   "Title",
+   "Upwards",
+   "Word list",
+   "Words from a file"
+  ]
+ },
+ "working": {
+  "controls": 12,
+  "labels": [
+   "Number the steps"
+  ]
+ }
+}

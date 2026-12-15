@@ -71,6 +71,8 @@ function chip(kind, source, label) {
   return node;
 }
 
+const RICH_FORM_CITE = new RegExp(`^${INLINE_FORM_CITE.source.replace(/^\\s\*/, '')}`);
+
 function wrappedAt(text, start) {
   if (text[start] !== '[') return null;
   let depth = 0;
@@ -129,6 +131,11 @@ function inlineNodes(text) {
       const code = document.createElement('code');
       code.textContent = m[1];
       frag.append(code);
+      i += m[0].length;
+    } else if ((m = rest.match(RICH_FORM_CITE))) {
+      flush();
+      const label = (S.cites && S.cites[m[0]]) || (typeof flowCiteGuess === 'function' ? flowCiteGuess(m[0]) : m[0]);
+      frag.append(chip('cite', m[0], label.endsWith('.') && rest[m[0].length] === '.' ? label.slice(0, -1) : label));
       i += m[0].length;
     } else if ((m = rest.match(/^\[(-?@[^\]]+)\](?![({])/))) {
       flush();
@@ -520,6 +527,10 @@ function closeChipPop() {
 
 function openChipPop(node) {
   closeChipPop();
+  if (node.classList.contains('cite') && typeof citeNodeChooser === 'function' && flowCiteParse(node.dataset.src)) {
+    citeNodeChooser(node, S.edit && S.edit.cover ? 'cover' : 'body');
+    return;
+  }
   const { ta: el } = S.edit;
   const box = h('div', { class: 'chip-pop' });
   if (node.classList.contains('math')) {
@@ -771,8 +782,8 @@ function mountRichBar() {
     tool(icon('alignRight', 16), 'Align right (Ctrl+R)', () => setAlign('right'), 'para-only'),
     tool(icon('alignJustify', 16), 'Justify (Ctrl+J)', () => setAlign('justify'), 'para-only'),
     h('span', { class: 'fmt-sep para-only' }),
-    tool(icon('list', 16), 'Bullet list (type - and a space)', () => toggleList(false), 'is-bullets para-only'),
-    tool('<span class="num-glyph">1.</span>', 'Numbered list (type 1. and a space)', () => toggleList(true), 'is-numbers para-only'),
+    tool(icon('list', 16), 'Bulleted list (- then space)', () => toggleList(false), 'is-bullets para-only'),
+    tool('<span class="num-glyph">1.</span>', 'Numbered list (1. then space)', () => toggleList(true), 'is-numbers para-only'),
     h('span', { class: 'fmt-sep' }),
     tool(icon('up', 16), 'Move up', () => move(-1)),
     tool(icon('down', 16), 'Move down', () => move(1)),
@@ -805,13 +816,13 @@ function headingTools(tool) {
     const tokens = headTokens();
     write(tokens.includes(name) ? tokens.filter((item) => item !== name) : [...tokens, name]);
   };
-  const levels = ['Section heading', 'Sub-heading', 'Minor heading'].map((title, index) => tool(`H${index + 1}`, title, () => {
+  const levels = ['Heading', 'Sub-heading', 'Sub-sub-heading'].map((title, index) => tool(`H${index + 1}`, title, () => {
     S.edit.prefix = `${'#'.repeat(index + 1)} `;
     commitRich();
     paint();
   }, 'lvl'));
   const number = tool('#', 'Numbered', () => toggle('nonumber'), 'flag');
-  const page = tool(icon('newFile', 15), 'Starts on a new page', () => toggle('samepage'), 'flag');
+  const page = tool(icon('newFile', 15), 'Starts a new page', () => toggle('samepage'), 'flag');
   const toc = tool(icon('list', 15), 'Shown in Contents', () => toggle('notoc'), 'flag');
   const paint = () => {
     const tokens = headTokens();
@@ -1174,13 +1185,21 @@ function setAlign(value) {
 function inlineItems() {
   const items = [{ label: 'Equation', hint: 'maths', run: () => newMath() }];
   Object.entries(S.labels || {}).forEach(([key, label]) => items.push({ label, hint: 'reference', run: () => insertInlineChip('ref', `@${key}`, label) }));
-  Object.entries(S.sources || {}).forEach(([key, label]) => items.push({ label, hint: 'source', run: () => insertInlineChip('cite', `[@${key}]`, (S.cites && S.cites[`[@${key}]`]) || label) }));
+  Object.entries(S.sources || {}).forEach(([key, label]) => items.push({ label, hint: 'source', run: () => richCite(key, label) }));
   if (typeof openSourceLookup === 'function') items.push({ label: 'Add source', hint: 'DOI, ISBN or link', run: () => openSourceLookup() });
   items.push({ label: 'Link', hint: 'web address', run: () => newLink() });
   items.push({ label: 'Footnote', hint: 'note at the page foot', run: () => newNote() });
   items.push({ label: 'Symbols', hint: 'Greek, operators', run: () => richMathPalette(S.edit.bar.querySelector('.math')) });
   TEMPLATES.forEach((template) => items.push({ label: template.label, hint: template.group, template, run: () => inlineBlock(template) }));
   return items;
+}
+
+function richCite(key, label) {
+  const place = S.edit && S.edit.cover ? 'cover' : 'body';
+  const parts = typeof citeStart === 'function' ? citeStart(place, key) : null;
+  const src = parts ? flowCiteSource(parts) : `[@${key}]`;
+  const node = insertInlineChip('cite', src, (S.cites && S.cites[src]) || (parts ? flowCiteLabel(src, parts) : label));
+  if (parts) setTimeout(() => citeNodeChooser(node, place, true), 0);
 }
 
 function caretRect() {

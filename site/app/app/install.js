@@ -340,3 +340,107 @@ export function installReady() {
   refresh();
   window.MANICULE_INSTALL = { canAdd, showCard, install, state, spot, browser: BROWSER };
 }
+
+function fingerWatch() {
+  if (window.MANICULE_TABLET) return;
+  const MARK = 'html.finger';
+  const GATE = `:where(:not(${MARK} *))`;
+  const ECHO_MS = 1000;
+  const ECHO_PX = 24;
+  const touch = { finger: false, x: NaN, y: NaN, at: -Infinity, count: -1, sheets: new WeakSet() };
+
+  const paint = () => document.documentElement && document.documentElement.classList.toggle('finger', touch.finger);
+
+  const set = (on) => {
+    if (touch.finger === on) return;
+    touch.finger = on;
+    paint();
+  };
+
+  const near = (x, y) => performance.now() - touch.at < ECHO_MS && Math.abs(x - touch.x) < ECHO_PX && Math.abs(y - touch.y) < ECHO_PX;
+
+  const echo = (event) => Boolean(event.sourceCapabilities && event.sourceCapabilities.firesTouchEvents) || near(event.clientX, event.clientY);
+
+  const mark = (x, y) => {
+    touch.x = x;
+    touch.y = y;
+    touch.at = performance.now();
+  };
+
+  const rules = (list) => {
+    for (const rule of list) {
+      const text = rule.selectorText;
+      if (text && text.includes(':hover') && !text.includes(MARK)) {
+        try {
+          rule.selectorText = text.replace(/:hover(?![\w-])/g, `:hover${GATE}`);
+        } catch (error) {}
+      }
+      if (rule.cssRules && rule.cssRules.length) rules(rule.cssRules);
+    }
+  };
+
+  const sheets = () => {
+    if (touch.count === document.styleSheets.length) return;
+    let pending = false;
+    for (const sheet of document.styleSheets) {
+      if (touch.sheets.has(sheet)) continue;
+      try {
+        rules(sheet.cssRules);
+        touch.sheets.add(sheet);
+      } catch (error) {
+        pending = true;
+      }
+    }
+    touch.count = pending ? -1 : document.styleSheets.length;
+  };
+
+  const down = (event) => {
+    if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+      mark(event.clientX, event.clientY);
+      sheets();
+      set(true);
+    } else if (event.pointerType === 'mouse' && !echo(event)) set(false);
+  };
+
+  const lift = (event) => {
+    if (event.pointerType === 'touch' || event.pointerType === 'pen') mark(event.clientX, event.clientY);
+  };
+
+  const contact = (event) => {
+    const point = event.changedTouches && event.changedTouches[0];
+    if (!point) return;
+    mark(point.clientX, point.clientY);
+    if (event.type === 'touchstart') {
+      sheets();
+      set(true);
+    }
+  };
+
+  const pointerHover = (event) => {
+    if (event.pointerType !== 'mouse' || !touch.finger) return;
+    if (echo(event)) event.stopImmediatePropagation();
+    else if (event.type === 'pointermove') set(false);
+  };
+
+  const mouseHover = (event) => {
+    if (touch.finger) event.stopImmediatePropagation();
+  };
+
+  addEventListener('pointerdown', down, { capture: true, passive: true });
+  addEventListener('pointerup', lift, { capture: true, passive: true });
+  addEventListener('touchstart', contact, { capture: true, passive: true });
+  addEventListener('touchend', contact, { capture: true, passive: true });
+  ['pointerover', 'pointerenter', 'pointermove', 'pointerout', 'pointerleave'].forEach((type) => addEventListener(type, pointerHover, true));
+  ['mouseover', 'mouseenter', 'mousemove', 'mouseout', 'mouseleave'].forEach((type) => addEventListener(type, mouseHover, true));
+  document.addEventListener('load', (event) => event.target instanceof HTMLLinkElement && sheets(), true);
+  document.addEventListener('DOMContentLoaded', () => {
+    paint();
+    sheets();
+  });
+  addEventListener('load', sheets);
+  set(matchMedia('(hover: none)').matches);
+  if (document.readyState !== 'loading') sheets();
+  window.MANICULE_TABLET = { state: touch, sheets, finger: set };
+}
+
+fingerWatch();

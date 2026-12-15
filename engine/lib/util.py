@@ -1,4 +1,5 @@
 import difflib
+import json
 import math
 import re
 from pathlib import Path
@@ -101,7 +102,7 @@ class Options:
 
     def finish(self, allowed):
         for key, _ in self.pairs:
-            if key in self.seen or key in allowed:
+            if key in self.seen or key in allowed or key in ("caption-side", "caption-label") and "caption" in allowed:
                 continue
             hint = difflib.get_close_matches(key, allowed, n=1)
             tip = f" (did you mean '{hint[0]}'?)" if hint else f" (allowed: {', '.join(sorted(allowed))})"
@@ -161,6 +162,41 @@ def length_px(css, full_px):
 
 
 USED = set()
+LINK_FOLDERS = {"images", "data", "assets"}
+
+
+class Bases(list):
+    def __init__(self, folders, links=None, seen=None):
+        super().__init__(folders)
+        self.links = {} if links is None else links
+        self.seen = [] if seen is None else seen
+
+    def first(self, folder):
+        return Bases([folder, *self], self.links, self.seen)
+
+
+def link_key(text):
+    text = text.strip().strip("\"'")
+    return text[8:] if text.lower().startswith("file:///") else text
+
+
+def linked(essay):
+    essay = Path(essay)
+    folder = essay.with_name(f"{essay.stem}.linked")
+    try:
+        found = json.loads((folder / "map.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    mapped = {}
+    for key, value in found.items() if isinstance(found, dict) else ():
+        parts = value.split("/") if isinstance(key, str) and isinstance(value, str) else []
+        if len(parts) < 2 or any(part in {"", ".", ".."} or "\\" in part or ":" in part for part in parts):
+            continue
+        if parts[0] == "linked":
+            mapped[key] = folder.joinpath(*parts[1:])
+        elif parts[0] in LINK_FOLDERS:
+            mapped[key] = essay.parent.joinpath(*parts)
+    return mapped
 
 
 def read_text(path):
@@ -174,15 +210,20 @@ def read_text(path):
 
 
 def resolve(text, bases):
-    text = text.strip().strip("\"'")
-    if text.lower().startswith("file:///"):
-        text = text[8:]
+    text = link_key(text)
     path = Path(text)
-    candidates = [path] if path.is_absolute() else [base / path for base in bases]
+    mapped = getattr(bases, "links", {}).get(text)
+    candidates = [mapped] if mapped else []
+    candidates += [path] if path.is_absolute() else [base / path for base in bases]
+    seen = getattr(bases, "seen", None)
     for candidate in candidates:
         if candidate.is_file():
+            if seen is not None:
+                seen.append((text, candidate))
             USED.add(candidate.resolve())
             return candidate.resolve()
+    if seen is not None:
+        seen.append((text, None))
     return None
 
 

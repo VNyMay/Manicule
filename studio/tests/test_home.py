@@ -1,12 +1,16 @@
+import hashlib
 import json
 import re
 import sys
 import time
 from pathlib import Path
 
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e import App, check, home_open
+from e2e import App, check, home_open, press
+from hands import CTRL, SIZES, click, key, menu_item, normal_window, window, write
 
 STUDIO = Path(__file__).resolve().parent.parent
 
@@ -297,7 +301,7 @@ def test_home_area_rules(app):
     app.browser.key("Escape")
     time.sleep(0.4)
     bad = []
-    for name in ("home.css", "gallery.css"):
+    for name in ("home.css", "home-all.css", "gallery.css"):
         for number, line in enumerate((STUDIO / name).read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r"font:\s*[^;]*\s\S+\s+inherit;", line) or re.search(r"font:\s*\d[^;]*\binherit;", line):
                 bad.append(f"{name}:{number}")
@@ -430,6 +434,360 @@ def test_cursor_light_stays_on_the_tile_paper(app):
     check(all(abs(a - b) <= 3 for a, b in zip(light[1:], box)), f"the light should stop at the paper, not spill over the name below: {light[1:]} against {box}")
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 6, "y": 500})
     time.sleep(0.5)
+
+
+STACKS = """(() => {
+  const box = (el) => { if (!el || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const hero = document.querySelector('#homeHero .home-stack');
+  return {
+    hero: hero && { edges: Number(hero.dataset.edges), sheets: hero.querySelectorAll('.home-stack-sheet').length, width: hero.getBoundingClientRect().width, ribbon: box(hero.querySelector('.home-ribbon')), meta: (document.querySelector('#homeHero .home-meta') || {}).textContent || '' },
+    head: box(document.querySelector('#recentBox .recent-head')),
+    cards: [...document.querySelectorAll('#recent button.sheet.stacked')].filter((card) => card.getClientRects().length).map((card) => {
+      const stack = card.querySelector('.home-stack');
+      return { path: card.dataset.path, edges: Number(stack.dataset.edges), sheets: stack.querySelectorAll('.home-stack-sheet').length, width: stack.getBoundingClientRect().width, where: card.querySelector('.sheet-where').textContent, ribbon: box(stack.querySelector('.home-ribbon')), title: box(card.querySelector('.sheet-title')), meta: box(card.querySelector('.sheet-where')) };
+    }),
+  };
+})()"""
+
+
+def ribbons_clear(seen, label):
+    for card in seen["cards"]:
+        ribbon, title = card["ribbon"], card["title"]
+        check(ribbon and title, f"every stack should show its ribbon and title {label}: {card}")
+        check(ribbon[3] <= title[1] - 1, f"the ribbon must never cover the title {label}: {card}")
+    if seen["hero"] and seen["hero"]["ribbon"] and seen["head"]:
+        check(seen["hero"]["ribbon"][3] <= seen["head"][1], f"the hero ribbon must stay clear of the Recent row {label}: {seen['hero']['ribbon']} vs {seen['head']}")
+
+
+def test_stacks_follow_the_page_count_and_ribbons_clear_the_titles(app):
+    app.fresh()
+    stamp = app.js("({ pages: peekRead(S.path).pages, seen: peekRead(S.path).seen, real: S.pages.length })")
+    check(stamp["pages"] == stamp["real"] and stamp["pages"] >= 1, f"the page count should be stored when the pages are drawn: {stamp}")
+    check(isinstance(stamp["seen"], (int, float)) and abs(stamp["seen"] - time.time()) < 600, f"the open time should be stored with it: {stamp}")
+    home(app)
+    counts = {"One page": 1, "Three pages": 3, "Six pages": 6, "Forty pages": 40, "Never drawn": 0}
+    paths = {name: f"C:/x/{name}.txt" for name in counts}
+    store = {path: {"pages": counts[name], "words": 100} for name, path in paths.items() if counts[name]}
+    real = app.js("S.startState.recent[0]")
+    try:
+        app.js(f"(() => {{ const all = JSON.parse(localStorage.getItem('studio.peek') || '{{}}'); Object.assign(all, {json.dumps(store)}); localStorage.setItem('studio.peek', JSON.stringify(all)); showStart({{ ...S.startState, recent: [{json.dumps(real)}, ...{json.dumps(list(paths.values()))}] }}); }})(); 0")
+        time.sleep(1.6)
+        seen = app.js(STACKS)
+        hero_pages = app.js("peekRead(S.startState.recent[0]).pages")
+        check(seen["hero"]["edges"] == min(hero_pages - 1, 10) and seen["hero"]["sheets"] == seen["hero"]["edges"], f"the hero stack should be as deep as its pages: {hero_pages} pages, {seen['hero']}")
+        check(f"{hero_pages} pages" in seen["hero"]["meta"] or (hero_pages == 1 and "1 page" in seen["hero"]["meta"]), f"the hero should say its real page count: {seen['hero']}")
+        by_path = {card["path"]: card for card in seen["cards"]}
+        for name, pages in counts.items():
+            card = by_path[paths[name]]
+            want = min(pages - 1, 10) if pages else 2
+            check(card["edges"] == want and card["sheets"] == want, f"{name} should draw {want} sheet edges: {card}")
+            if pages:
+                check(card["where"].startswith(f"{pages} {'page' if pages == 1 else 'pages'}"), f"{name} should say its real page count: {card['where']!r}")
+            else:
+                check("page" not in card["where"], f"an unknown page count must never be shown: {card['where']!r}")
+        ribbons_clear(seen, "at 1280x760")
+        for width, height in ((1700, 1000), (1920, 1080), (900, 760), (640, 760), (420, 820)):
+            window_size(app, width, height)
+            ribbons_clear(app.js(STACKS), f"at {width}x{height}")
+        window_size(app, 390, 844)
+        app.js("document.documentElement.classList.add('phone'); 0")
+        time.sleep(0.5)
+        phone = app.js(STACKS)
+        ribbons_clear(phone, "on a phone")
+        check(len(phone["cards"]) == 3 and max(card["width"] for card in phone["cards"]) <= phone["hero"]["width"], f"a phone should show one compact row of stacks, none larger than the hero: {phone}")
+        app.js("document.documentElement.classList.remove('phone'); 0")
+        window_size(app, 1280, 760)
+        deep = by_path[paths["Forty pages"]]
+        stack = app.js(f"(() => {{ const card = [...document.querySelectorAll('#recent button.sheet.stacked')].find((item) => item.dataset.path === {json.dumps(paths['Forty pages'])}); card.scrollIntoView({{ block: 'center' }}); const r = card.querySelector('.home-stack').getBoundingClientRect(); return [r.left + r.width * 0.2, r.top + r.height * 0.8]; }})()")
+        for step in range(5):
+            app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": stack[0] + step * 4, "y": stack[1]})
+            time.sleep(0.05)
+        time.sleep(1.0)
+        ribbons_clear(app.js(STACKS), "while a stack is hovered and fanned")
+        check(deep["edges"] == 10, f"forty pages should be capped at ten edges: {deep}")
+    finally:
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 4, "y": 300})
+        window_size(app, 1280, 760)
+        app.js("showStart(S.startState); 0")
+
+
+FOLD = """(() => {
+  const cards = [...document.querySelectorAll('#recent button.sheet.stacked')].filter((card) => card.getClientRects().length);
+  const lines = cards.map((card) => { const range = document.createRange(); range.selectNodeContents(card.querySelector('.sheet-title')); return new Set([...range.getClientRects()].filter((rect) => rect.width).map((rect) => Math.round(rect.top))).size; });
+  return { shown: cards.length, bottom: Math.max(...cards.map((card) => card.querySelector('.sheet-where').getBoundingClientRect().bottom)), lines, height: innerHeight, scroll: document.getElementById('start').scrollTop };
+})()"""
+
+
+def test_recent_row_ends_above_the_fold_at_the_owner_size(app):
+    app.fresh()
+    home(app)
+    names = ["Quarterly notes on the riverside project", "Field guide to the birds of the city", "Notes on a long and slow summer", "Enzyme activity and temperature", "Caffeine, a short history of a drug"]
+    paths = [f"C:/x/{name}.txt" for name in names]
+    store = {path: {"pages": 14, "words": 4000} for path in paths}
+    try:
+        app.js(f"(() => {{ const all = JSON.parse(localStorage.getItem('studio.peek') || '{{}}'); Object.assign(all, {json.dumps(store)}); localStorage.setItem('studio.peek', JSON.stringify(all)); }})(); 0")
+        for width, height, scale in ((1700, 1000, 1.5), (1920, 1080, 1)):
+            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False})
+            time.sleep(0.6)
+            app.js(f"showStart({{ ...S.startState, recent: [S.startState.recent[0], ...{json.dumps(paths)}] }}); document.getElementById('start').scrollTop = 0; 0")
+            time.sleep(1.8)
+            seen = app.js(FOLD)
+            check(seen["shown"] == 5 and max(seen["lines"]) == 2, f"the check needs five recent stacks with two-line titles at {width}x{height}: {seen}")
+            check(seen["bottom"] <= seen["height"] - 16, f"the whole Recent row should sit above the fold at {width}x{height}: {seen}")
+    finally:
+        window_size(app, 1280, 760)
+        app.js("showStart(S.startState); 0")
+
+
+HOVER = """(() => {
+  const card = document.querySelectorAll('#recent button.sheet.stacked')[0];
+  const top = getComputedStyle(card.querySelector('.home-stack > .home-sheet'));
+  const deep = card.querySelector('.home-stack-sheet');
+  return { lift: top.translate, turn: top.rotate, fan: deep ? getComputedStyle(deep).rotate : 'none', scale: getComputedStyle(card.querySelector('.home-stack')).scale };
+})()"""
+
+
+def test_stacks_answer_hover_and_press_by_motion_level(app):
+    app.fresh()
+    home(app)
+    more = ["C:/x/Stack one.txt", "C:/x/Stack two.txt"]
+    try:
+        app.js(f"(() => {{ const all = JSON.parse(localStorage.getItem('studio.peek') || '{{}}'); all[{json.dumps(more[0])}] = {{ pages: 7 }}; localStorage.setItem('studio.peek', JSON.stringify(all)); showStart({{ ...S.startState, recent: [S.startState.recent[0], ...{json.dumps(more)}] }}); }})(); 0")
+        time.sleep(1.6)
+        spot = app.js("(() => { const stack = document.querySelector('#recent button.sheet.stacked .home-stack'); stack.scrollIntoView({ block: 'center' }); const r = stack.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, matchMedia('(hover: hover)').matches]; })()")
+        check(spot[2], "the desktop test window should report a hovering pointer")
+        time.sleep(0.4)
+        rest = app.js(HOVER)
+        check(rest["fan"] in ("none", "0deg") and rest["lift"] in ("none", "0px", "0px 0px"), f"a stack at rest lies flat: {rest}")
+        for step in range(6):
+            app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0] - 10 + step * 4, "y": spot[1]})
+            time.sleep(0.05)
+        time.sleep(0.9)
+        rich = app.js(HOVER)
+        check(rich["lift"] not in ("none", "0px", "0px 0px") and rich["fan"] not in ("none", "0deg"), f"hovering should lift the top sheet and fan the stack on Heavy: {rich}")
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mousePressed", "x": spot[0], "y": spot[1], "button": "left", "buttons": 1, "clickCount": 1})
+        time.sleep(0.25)
+        pressed = app.js(HOVER)
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 4, "y": 300, "buttons": 1})
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 4, "y": 300, "button": "left", "clickCount": 1})
+        check(pressed["scale"] not in ("none", "1"), f"pressing a stack should push it down: {pressed}")
+        time.sleep(0.9)
+        app.js("motionLevelSet('light'); 0")
+        time.sleep(0.4)
+        for step in range(6):
+            app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0] - 10 + step * 4, "y": spot[1]})
+            time.sleep(0.05)
+        time.sleep(0.9)
+        calm = app.js(HOVER)
+        check(calm["fan"] in ("none", "0deg"), f"Light should lift without fanning the sheets: {calm}")
+    finally:
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 4, "y": 300})
+        app.js("motionLevelSet('heavy'); showStart(S.startState); 0")
+
+
+META_DOTS = """((width) => {
+  const meta = homeMeta(S.startState.recent[0], { subject: 'Lab report' }, 2470, 0);
+  meta.style.width = width;
+  document.querySelector('#homeHero .home-info').append(meta);
+  const box = meta.getBoundingClientRect();
+  const clips = getComputedStyle(meta).overflowX === 'hidden';
+  const spans = [...meta.children];
+  const out = spans.slice(1).map((span, k) => {
+    const at = span.getBoundingClientRect();
+    const dot = getComputedStyle(span, '::before');
+    const left = at.left - parseFloat(dot.width);
+    return { line: Math.abs(at.top - spans[k].getBoundingClientRect().top) < 2, shown: left >= box.left - 0.5 || !clips };
+  });
+  meta.remove();
+  return out;
+})"""
+
+
+def test_meta_dots_sit_only_between_items_on_one_line(app):
+    app.fresh()
+    home(app)
+    for width in ("auto", "9em", "6em"):
+        dots = app.js(f"{META_DOTS}({json.dumps(width)})")
+        check(dots and all(dot["line"] == dot["shown"] for dot in dots), f"a separator dot should show only between two items on the same line ({width}): {dots}")
+
+
+def test_the_hero_quote_ends_at_the_caret_once(app):
+    app.fresh()
+    seen = app.js(
+        """(() => {
+      const one = homeQuote({ paras: ['The mill stood by the river. Water turned the wheel all year'] });
+      const word = homeQuote({ paras: ['Mill'] });
+      const long = homeQuote({ paras: ['Earlier text that ends here.', 'A short line.'] });
+      return {
+        one: [one.textContent, one.querySelector('mark').textContent, !!one.querySelector('mark + .home-caret')],
+        word: [word.textContent, word.querySelector('mark').textContent],
+        long: [long.textContent, long.querySelector('mark').textContent, long.querySelectorAll('mark').length],
+      };
+    })()"""
+    )
+    check(seen["one"][0] == "\u2026Water turned the wheel all year", f"the quote should be the short phrase before the caret, once: {seen}")
+    check(seen["one"][1] == "Water turned the wheel all year" and seen["one"][2], f"the phrase should be marked with the caret after it: {seen}")
+    check(seen["word"] == ["Mill", "Mill"], f"a one-word line should show once: {seen}")
+    check(seen["long"] == ["A short line.", "A short line.", 1], f"only the last paragraph is quoted, never the one before it: {seen}")
+
+
+THEMED = """(() => {
+  const stack = document.querySelector('#homeHero .home-stack');
+  const top = getComputedStyle(stack.querySelector(':scope > .home-sheet'));
+  const leaf = stack.querySelector('.home-stack-sheet');
+  return {
+    shown: stack.getClientRects().length > 0 && document.querySelectorAll('#recent .home-stack').length > 0,
+    leaf: leaf ? getComputedStyle(leaf).backgroundColor : '',
+    outline: [top.outlineStyle, top.outlineColor],
+    classic: document.getElementById('classicHome').getClientRects().length > 0,
+  };
+})()"""
+
+
+STRAY = """(async (paras, width) => {
+  const info = document.querySelector('#homeHero .home-info');
+  let host = info.querySelector('.home-last');
+  if (!host) {
+    host = h('div', { class: 'home-last' });
+    info.append(host);
+  }
+  const quote = homeQuote({ paras });
+  host.style.maxWidth = `${width}px`;
+  host.replaceChildren(quote);
+  for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
+  const mark = quote.querySelector('mark');
+  const rows = mark ? mark.getClientRects().length : 0;
+  return { text: quote.textContent, mark: mark ? mark.textContent : '', rows };
+})"""
+
+
+def test_the_hero_quote_is_one_short_phrase(app):
+    app.fresh()
+    home(app)
+    owns = ["The difference was not money but time. Volunteers who came every week knew which beds needed water first and which could wait a day.", "The difference was not money but time. Volunteers who came every week knew which beds needed water first."]
+    befores = [
+        "We planted the beds along the north wall and the long border by the gate this year.",
+        "Spring came late, so the first sowing moved to May and the seed potatoes stayed in the shed until the frost had passed and the soil was warm enough this year.",
+        "A long first season taught the group a great deal about the soil, the light and the water, and about how much one person can carry from the tap to the far beds before lunch. It was hard work for everyone involved this year.",
+    ]
+    try:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1700, "height": 1000, "deviceScaleFactor": 1.5, "mobile": False})
+        time.sleep(0.8)
+        for width in (580, 420):
+            for own in owns:
+                for before in befores:
+                    seen = app.js(f"{STRAY}({json.dumps([before, own])}, {width})")
+                    phrase = seen["mark"]
+                    check(phrase and own.rstrip().endswith(phrase) and len(phrase.split()) <= 10, f"the quote should be a short phrase that ends the last paragraph ({width}px): {seen}")
+                    check(seen["rows"] <= 2, f"the quote should fit one short line, two at most when narrow ({width}px): {seen}")
+    finally:
+        window_size(app, 1280, 760)
+        app.js("showStart(S.startState); 0")
+
+
+def test_hero_meta_skips_a_subject_that_repeats_the_title(app):
+    app.fresh()
+    home(app)
+    seen = app.js(
+        """(() => {
+      const path = S.startState.recent[0];
+      const text = (meta) => (meta ? [...meta.children].map((span) => span.textContent) : []);
+      return {
+        same: text(homeMeta(path, { subject: 'Mathematics  Extended Essay' }, 1200, 0, ' mathematics extended essay ')),
+        other: text(homeMeta(path, { subject: 'Lab report' }, 1200, 0, 'Enzyme activity')),
+      };
+    })()"""
+    )
+    check(not any("Extended" in part for part in seen["same"]), f"a subject that repeats the title should be left out: {seen}")
+    check(seen["other"] and seen["other"][0] == "Lab report", f"a different subject should still show: {seen}")
+
+
+def test_stacks_take_each_theme_and_stay_readable(app):
+    from test_classic import CONTRAST
+
+    app.fresh()
+    home(app)
+    more = ["C:/x/Theme one.txt", "C:/x/Theme two.txt"]
+    seen = {}
+    try:
+        app.js(f"(() => {{ const all = JSON.parse(localStorage.getItem('studio.peek') || '{{}}'); all[{json.dumps(more[0])}] = {{ pages: 5 }}; all[{json.dumps(more[1])}] = {{ pages: 2 }}; localStorage.setItem('studio.peek', JSON.stringify(all)); showStart({{ ...S.startState, recent: [S.startState.recent[0], ...{json.dumps(more)}] }}); }})(); 0")
+        time.sleep(1.6)
+        for theme in [item for item in app.js("THEMES.map((item) => item.id)") if item != "classic"]:
+            app.js(f"UI.theme = {json.dumps(theme)}; applyAppearance(); 0")
+            time.sleep(0.6)
+            look = app.js(THEMED)
+            weak = app.js(CONTRAST)
+            check(look["shown"] and not look["classic"], f"{theme} should draw Home as stacks: {look}")
+            check(not weak, f"Home text should meet WCAG AA in {theme}: {weak}")
+            seen[theme] = look
+        check(seen["periwinkle"]["leaf"] == "rgb(251, 250, 246)", f"the default desk keeps its own paper edges: {seen['periwinkle']}")
+        check(len({look["leaf"] for look in seen.values()}) >= len(seen) - 2, f"each theme should colour its own paper edges: {seen}")
+        for theme in ("dark", "ink"):
+            parts = [float(part) for part in re.findall(r"[\d.]+", seen[theme]["leaf"])[:3]]
+            shade = [part * 255 if "srgb" in seen[theme]["leaf"] else part for part in parts]
+            check(max(shade) < 236, f"{theme} should shade its paper edges against the dark desk: {seen[theme]}")
+        check(seen["contrast"]["outline"] == ["solid", "rgb(0, 0, 0)"], f"High contrast should outline every page in black: {seen['contrast']}")
+    finally:
+        app.js("UI.theme = 'periwinkle'; applyAppearance(); showStart(S.startState); 0")
+
+
+FRAMES = """(() => {
+  window.__frames = [];
+  const tick = () => {
+    const start = document.getElementById('start');
+    const page = document.querySelector('.feel-page');
+    const sheet = document.querySelector(%s);
+    const face = sheet && (sheet.matches('img') ? sheet : sheet.querySelector('img'));
+    window.__frames.push({ page: page ? page.style.backgroundImage : null, turn: page ? getComputedStyle(page).transform.startsWith('matrix3d') : false, width: page ? Math.round(page.getBoundingClientRect().width) : 0, landing: start.classList.contains('home-landing'), sheet: sheet ? Number(getComputedStyle(sheet).opacity) : null, src: face ? face.src : '', home: Number(getComputedStyle(document.getElementById('classicHome') || start).opacity) });
+    if (window.__frames.length < 240) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return 0;
+})()"""
+
+
+def landed_once(frames, label):
+    flying = [frame for frame in frames if frame["landing"]]
+    check(flying, f"the page should fly back {label}: {frames[:4]}")
+    check(all(frame["sheet"] == 0 for frame in flying), f"the page it lands on must stay hidden while the page flies {label}: {[frame['sheet'] for frame in flying]}")
+    pictures = {frame["page"] for frame in frames if frame["page"]}
+    check(len(pictures) == 1, f"the flying page must keep its own picture from take-off to landing {label}: {pictures}")
+    end = max(index for index, frame in enumerate(frames) if frame["landing"])
+    last = [frame for frame in frames[end + 1 :] if frame["page"] is not None]
+    same = bool(last) and bool(last[0]["src"]) and last[0]["src"] in last[0]["page"]
+    check(last and (same or all(frame["turn"] for frame in last)), f"after landing, the page you were on should turn away to show the first page underneath {label}: {last[:3]}")
+
+
+def test_going_home_never_shows_two_pages_at_once(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(1.2)
+    home_open(app)
+    app.js("openPath(S.startState.recent[0]); 0")
+    app.wait("!document.documentElement.classList.contains('home') && S.pages.length && S.pages.every((page) => page.url) && !S.dirty && FLOW.marks && FLOW.marks.children.length && !FLOW.placing", 30, "the document to open")
+    time.sleep(1.2)
+    app.js(FRAMES % json.dumps("#homeHero .home-stack > .home-sheet"))
+    app.js("goHome(); 0")
+    time.sleep(2.2)
+    landed_once(app.js("window.__frames"), "onto the stack")
+    app.js(
+        """(() => {
+      window.__source = document.querySelector('#homeHero .home-stack > .home-sheet');
+      window.__opening = [];
+      const tick = () => {
+        const scroll = document.getElementById('scroll');
+        if (scroll.classList.contains('feel-flying')) window.__opening.push([...window.__source.children].every((child) => getComputedStyle(child).visibility === 'hidden') || Number(getComputedStyle(window.__source).opacity) === 0);
+        if (window.__opening.length < 120 && !window.__stop) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      setTimeout(() => (window.__stop = true), 5000);
+      return 0;
+    })()"""
+    )
+    press(app, "#homeHero .home-go")
+    app.wait("!document.documentElement.classList.contains('home') && !document.getElementById('start').classList.contains('feel-keep')", 15, "the document to open again")
+    opening = app.js("window.__opening")
+    check(opening and all(opening), f"the stack's page should hand over to the growing page without showing both texts: {opening}")
 
 
 def test_the_sample_is_not_kept_unless_asked(app):
@@ -570,7 +928,7 @@ def test_toasts_keep_names_and_server_sentences(app):
         app.js("window.__home = false; fetch('/api/state').then((reply) => reply.json()).then((state) => { showStart(state); window.__home = true; }); 0")
         app.wait("window.__home === true && !!document.querySelector('#recent [data-path]')", 5, "Home with the new documents")
         time.sleep(0.6)
-        found = app.js(f"(() => {{ const want = homePathKey({json.dumps(str(draft))}); const card = [...document.querySelectorAll('#recent [data-path]')].find((el) => homePathKey(el.dataset.path) === want); if (!card) return false; document.getElementById('toast').textContent = ''; renameEssayCard(card, card.dataset.path, 'Null draft', S.startState); const input = card.querySelector('.sheet-rename'); input.value = 'Testing of null hypothesis'; input.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true }})); return true; }})()")
+        found = app.js(f"(() => {{ const want = homePathKey({json.dumps(str(draft))}); const card = [...document.querySelectorAll('#recent [data-path]')].find((el) => homePathKey(el.dataset.path) === want); if (!card) return false; document.getElementById('toast').textContent = ''; renameEssayCard(card, card.dataset.path, 'Null draft', S.startState); const input = card.parentElement.querySelector('.sheet-rename'); input.value = 'Testing of null hypothesis'; input.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true }})); return true; }})()")
         check(found, "the new document should have a card on Home")
         app.wait("document.getElementById('toast').textContent.trim()", 5, "the rename toast")
         said = app.js("document.getElementById('toast').textContent")
@@ -715,6 +1073,77 @@ def test_recent_titles_keep_their_words_whole(app):
         app.js("showStart(S.startState); 0")
 
 
+CARD_PICTURE = """((path) => {
+  const card = [...document.querySelectorAll('#start [data-path]')].find((node) => node.dataset.path === path);
+  const img = card && card.querySelector('img');
+  return img ? { src: img.getAttribute('src'), done: img.complete, width: img.naturalWidth } : null;
+})"""
+
+
+def test_old_png_thumbnails_still_show(app):
+    app.fresh()
+    other = app.folder / "Older Notes.txt"
+    other.write_text("title: Older Notes\ncover: no\ncontents: no\n---\n\n# Harbour\n\nThe harbour keeper wrote in the logbook every night.\n", encoding="utf-8")
+    thumbs = app.data / "thumbs"
+    thumbs.mkdir(exist_ok=True)
+    old = thumbs / f"{hashlib.sha1(str(other.resolve()).lower().encode('utf-8')).hexdigest()[:16]}.png"
+    Image.new("RGB", (369, 522), (52, 96, 70)).save(old)
+    try:
+        home_open(app)
+        found = f"{CARD_PICTURE}({json.dumps(str(other))})"
+        app.js(f"(() => {{ const card = [...document.querySelectorAll('#start [data-path]')].find((node) => node.dataset.path === {json.dumps(str(other))}); if (card) card.scrollIntoView({{ block: 'center' }}); }})()")
+        app.wait(f"(() => {{ const seen = {found}; return !!seen && seen.done && seen.width > 0; }})()", 10, "the old PNG thumbnail on Home")
+        seen = app.js(found)
+        check(".png" in seen["src"] and seen["width"] == 369, f"a thumbnail saved before the update should still show on Home: {seen}")
+        app.js(f"openPath({json.dumps(str(other))})")
+        app.wait(f"S.path === {json.dumps(str(other))} && S.pages.length > 0", 30, "the older document to open")
+        end = time.time() + 15
+        while time.time() < end and not old.with_suffix(".webp").is_file():
+            time.sleep(0.2)
+        check(old.with_suffix(".webp").is_file() and not old.is_file(), "opening the document should redraw its thumbnail as WebP")
+        with Image.open(old.with_suffix(".webp")) as picture:
+            check(picture.width >= 800, f"the redrawn thumbnail should be sharp on a 2x screen: {picture.size}")
+        home_open(app)
+        app.js(f"(() => {{ const card = [...document.querySelectorAll('#start [data-path]')].find((node) => node.dataset.path === {json.dumps(str(other))}); if (card) card.scrollIntoView({{ block: 'center' }}); }})()")
+        app.wait(f"(() => {{ const seen = {found}; return !!seen && seen.src.includes('.webp') && seen.done && seen.width > 0; }})()", 10, "the redrawn WebP thumbnail on Home")
+        kept = app.js(f"fetch('/thumb/{old.name}').then((reply) => [reply.status, reply.headers.get('Content-Type')])")
+        check(kept == [200, "image/webp"], f"an address saved before the update should still show a picture: {kept}")
+    finally:
+        other.unlink(missing_ok=True)
+
+
+LATE_PAGE = """(async () => {
+  const path = document.getElementById('homeHero').dataset.path;
+  const info = essayInfo(S.startState || {}, path);
+  delete info.thumb;
+  showStart(S.startState);
+  for (let k = 0; k < 4; k += 1) await new Promise((done) => requestAnimationFrame(done));
+  const all = flowWhereAll();
+  const paper = all[path].paper;
+  all[path] = { ...all[path], paper: { ...paper, url: `${paper.url.split('?')[0]}?t=${Date.now()}` } };
+  localStorage.setItem('studio.where', JSON.stringify(all));
+  homeRefresh(path);
+  const frames = [];
+  for (let k = 0; k < 40; k += 1) {
+    await new Promise((done) => requestAnimationFrame(done));
+    const img = document.querySelector('#homeHero .home-sheet.front img');
+    frames.push(img && img.complete && img.naturalWidth > 0 ? Number(getComputedStyle(img).opacity) : 0);
+  }
+  return { frames, now: document.querySelector('#homeHero .home-sheet.front img').getAttribute('src'), wanted: all[path].paper.url };
+})()"""
+
+
+def test_a_late_page_picture_swaps_in_without_a_blank(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(1.0)
+    home_open(app)
+    app.wait("(() => { const h = document.getElementById('homeHero'); const w = flowWhereAll()[h.dataset.path]; const i = h.querySelector('.home-sheet.front img'); return !!w && !!w.paper && !!i && i.complete && i.naturalWidth > 0; })()", 10, "the page where you stopped")
+    seen = app.js(LATE_PAGE)
+    check(seen["now"] == seen["wanted"], f"the late page should replace the earlier one: {seen['now']} vs {seen['wanted']}")
+    check(min(seen["frames"]) > 0.99, f"a page that arrives late should replace the shown one without a blank or a fade from nothing: {seen['frames']}")
+
+
 def test_first_launch_fits_a_short_window(app):
     app.fresh()
     home(app)
@@ -731,13 +1160,460 @@ def test_first_launch_fits_a_short_window(app):
         app.js("showStart(S.startState); 0")
 
 
+UNTITLED = "title: Untitled document\n---\n\n# Introduction\n\nFirst line under the heading.\n"
+
+
+def plain_docs(app, names):
+    made = []
+    for name in names:
+        path = app.essays / f"{name}.txt"
+        path.write_text(UNTITLED, encoding="utf-8")
+        made.append(path)
+    chain = "Promise.resolve()" + "".join(f".then(() => api('/api/open', {{ path: {json.dumps(str(path))} }}))" for path in made) + ".then(() => goHome())"
+    app.js(chain)
+    app.wait("document.documentElement.classList.contains('home') && !document.getElementById('start').hidden", 10, "home")
+    time.sleep(1.4)
+    return made
+
+
+def drop(path):
+    for _ in range(20):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except OSError:
+            time.sleep(0.25)
+
+
+def card(path):
+    return f"[...document.querySelectorAll('#recent button.sheet[data-path]')].find((item) => item.dataset.path === {json.dumps(str(path))})"
+
+
+def test_renaming_on_home_takes_spaces_and_opens_nothing(app):
+    app.fresh()
+    canal, mill = plain_docs(app, ["Canal notes", "Mill notes"])
+    texts = {path: path.read_text(encoding="utf-8") for path in (canal, mill, app.essay)}
+    target = canal
+    try:
+        for (width, height, scale), name in zip(SIZES, ("Coal and canals", "Steam and rail")):
+            window(app, width, height, scale)
+            app.js("S.showAll = false; S.recentQuery = ''; showStart(S.startState); 0")
+            time.sleep(1.2)
+            click(app, card(target), "right")
+            app.wait(f"!!{menu_item('Rename')}", 5, "the card menu")
+            click(app, menu_item("Rename"))
+            app.wait("document.activeElement && document.activeElement.classList.contains('sheet-rename')", 5, "the rename box")
+            inside = app.js("!!document.activeElement.closest('button')")
+            check(not inside, "the rename box must not sit inside the card button")
+            key(app, "a", CTRL)
+            write(app, name, 0.12)
+            key(app, "Enter")
+            renamed = app.essays / f"{name}.txt"
+            app.wait(f"!document.querySelector('.sheet-rename')", 8, "the rename to finish")
+            time.sleep(1.0)
+            seen = app.js("({ home: document.documentElement.classList.contains('home'), open: S.name || '' })")
+            check(seen["home"], f"renaming must not open the document: {seen} at {width}x{height}")
+            check(renamed.is_file() and not target.exists(), f"the file should take the whole name '{name}': {sorted(item.name for item in app.essays.glob('*.txt'))}")
+            check(renamed.read_text(encoding="utf-8") == texts[canal], "the renamed document must not change")
+            for path in (mill, app.essay):
+                check(path.read_text(encoding="utf-8") == texts[path], f"{path.name} must not change while renaming")
+            target = renamed
+    finally:
+        normal_window(app)
+        for path in app.essays.glob("*.txt"):
+            if path.stem in ("Canal notes", "Mill notes", "Coal and canals", "Steam and rail", "Coal", "Steam"):
+                drop(path)
+
+
+def test_home_card_menu_and_delete_key_delete_with_undo(app):
+    app.fresh()
+    canal, mill = plain_docs(app, ["Canal notes", "Mill notes"])
+    try:
+        click(app, card(canal), "right")
+        app.wait(f"!!{menu_item('Delete')}", 5, "Delete in the card menu")
+        click(app, menu_item("Delete"))
+        app.wait(f"!{card(canal)}", 8, "the card to go")
+        check(not canal.exists(), "Delete in the Home card menu should delete the document")
+        app.wait("[...document.querySelectorAll('#toast button')].some((b) => b.textContent.trim() === 'Undo')", 5, "Undo in the toast")
+        click(app, "[...document.querySelectorAll('#toast button')].find((b) => b.textContent.trim() === 'Undo')")
+        end = time.time() + 8
+        while time.time() < end and not canal.is_file():
+            time.sleep(0.2)
+        check(canal.is_file(), "Undo should bring the document back")
+        time.sleep(1.0)
+        target = next((path for path in (canal, mill, app.essay) if app.js(f"!!{card(path)}")), None)
+        check(target is not None and target != app.essay, f"a test card should be on Home: {app.js('[...document.querySelectorAll(\'#recent [data-path]\')].map((n) => n.dataset.path)')}")
+        app.js(f"{card(target)}.focus(); 0")
+        key(app, "Delete")
+        app.wait(f"!{card(target)}", 8, "the Delete key to delete the focused card")
+        check(not target.exists(), "the Delete key on a Home card should delete it")
+    finally:
+        for path in (canal, mill):
+            drop(path)
+
+
+def test_a_one_word_quote_shows_once(app):
+    app.fresh()
+    seen = app.js("[homeQuote({ line: 'Mill', cut: true }).textContent, homeQuote({ line: 'Mill', cut: false }).textContent, homeQuote({ line: 'Mill owners built beside rivers', cut: false }).textContent]")
+    check(seen[0] == "\u2026Mill" and seen[1] == "Mill", f"a one-word quote should show once: {seen}")
+    check(seen[2] == "Mill owners built beside rivers", f"a longer quote should stay whole: {seen}")
+
+
+def test_home_names_documents_by_their_file_when_the_title_is_a_placeholder(app):
+    app.fresh()
+    canal, mill = plain_docs(app, ["Canal notes", "Mill notes"])
+    try:
+        title = app.js(f"(({card(canal)}) || {{ querySelector: () => ({{ textContent: 'no card' }}) }}).querySelector('.sheet-title').textContent")
+        hero = app.js("document.querySelector('#homeHero .home-title').textContent")
+        check(hero == "Mill notes", f"the hero should be called by its file name, not 'Untitled document': {hero}")
+        check(title == "Canal notes", f"cards should be told apart by file name: {title}")
+    finally:
+        for path in (canal, mill):
+            drop(path)
+
+
+def test_the_hero_knows_a_document_not_opened_here_yet(app):
+    app.fresh()
+    app.js("goHome()")
+    app.wait("document.documentElement.classList.contains('home')", 10, "home")
+    app.js("localStorage.removeItem('studio.peek'); localStorage.removeItem('studio.where'); S.startState.details = Object.fromEntries(Object.entries(S.startState.details || {}).map(([k, v]) => [k, { ...v, thumb: '' }])); HOME.peeks = {}; showStart(S.startState); 0")
+    time.sleep(0.3)
+    early = app.js("(document.querySelector('#homeHero .home-prog p') || {}).textContent || ''")
+    check(not early.startswith("0 of"), f"the hero must not claim 0 words before it knows: {early}")
+    app.wait("/^[1-9][\\d,]* of /.test((document.querySelector('#homeHero .home-prog p') || {}).textContent || '')", 20, "the real word count")
+    app.wait("!document.querySelector('#homeHero .home-sheet.front.blank') && !!document.querySelector('#homeHero .home-sheet.front p')", 10, "a page with the document's words")
+    app.js("showStart(S.startState); 0")
+    time.sleep(0.4)
+    seen = app.js("({ blank: !!document.querySelector('#homeHero .home-sheet.front.blank'), words: (document.querySelector('#homeHero .home-prog p') || {}).textContent || '' })")
+    check(not seen["blank"] and not seen["words"].startswith("0 of"), f"Home drawn again should keep what it learned: {seen}")
+
+
+def test_enter_after_the_logo_continues_writing(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.4)
+    click(app, "document.getElementById('homeBtn')")
+    app.wait("document.documentElement.classList.contains('home') && !document.getElementById('start').hidden", 10, "home")
+    time.sleep(1.4)
+    key(app, "Enter")
+    app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor.state.doc.textContent.includes('Newcomen')", 10, "Enter on Home to continue writing")
+
+
+def library_items(folder, rows):
+    return [{"path": f"{folder}/{stem}.txt", "name": title, "file": stem, "folder": "x", "modified": time.time() - 60 * index, "thumb": "", "title": title} for index, (stem, title) in enumerate(rows)]
+
+
+def show_all_of(app, items):
+    stub(app, {"/api/library": {"items": items}})
+    app.js("S.library = null; S.recentQuery = ''; S.recentPick = null; document.getElementById('recentSearch').value = ''; homeLibrary().then(() => { S.showAll = true; showStart(S.startState); }); 0")
+    app.wait("document.getElementById('start').classList.contains('home-all') && document.querySelectorAll('#recent button.sheet').length", 10, "All documents")
+    time.sleep(0.9)
+
+
+def leave_all(app):
+    app.js(UNSTUB)
+    app.js("localStorage.setItem('studio.recentSort', 'opened'); localStorage.setItem('studio.recentView', 'grid'); S.library = null; S.showAll = false; S.recentQuery = ''; S.recentPick = null; document.getElementById('recentSearch').value = ''; showStart(S.startState); 0")
+    time.sleep(0.4)
+
+
+ALL_CARDS = """(() => [...document.querySelectorAll('#recent button.sheet')].filter((card) => card.getClientRects().length).map((card) => {
+  const stack = card.querySelector('.home-stack');
+  const title = card.querySelector('.sheet-title');
+  const top = stack && stack.querySelector(':scope > .home-sheet');
+  return {
+    path: card.dataset.path,
+    stacked: card.classList.contains('stacked') && !!stack,
+    edges: stack ? Number(stack.dataset.edges) : -1,
+    sheets: stack ? stack.querySelectorAll('.home-stack-sheet').length : -1,
+    ribbon: !!(stack && stack.querySelector('.home-ribbon')),
+    ruled: !!card.querySelector('.sheet-lines') || getComputedStyle(card, '::after').display !== 'none',
+    fill: getComputedStyle(card).backgroundColor,
+    where: card.querySelector('.sheet-where').textContent,
+    file: (card.querySelector('.sheet-file') || {}).textContent || '',
+    face: getComputedStyle(title).fontFamily,
+    width: stack ? stack.getBoundingClientRect().width : 0,
+    blank: !!(top && top.classList.contains('blank')),
+    text: !!(top && top.querySelector('p')),
+  };
+}))()"""
+
+
+def test_all_documents_draws_the_home_stacks(app):
+    from test_classic import CONTRAST
+
+    app.fresh()
+    home(app)
+    window_size(app, 1700, 1000)
+    counts = {"One page": 1, "Three pages": 3, "Six pages": 6, "Forty pages": 40, "Never drawn": 0, "Kept apart": 9}
+    items = library_items("C:/all", [(name, name) for name in counts])
+    paths = {item["name"]: item["path"] for item in items}
+    peek = {paths[name]: {"pages": pages} for name, pages in counts.items() if pages and name != "Kept apart"}
+    try:
+        app.js(f"(() => {{ const all = JSON.parse(localStorage.getItem('studio.peek') || '{{}}'); Object.assign(all, {json.dumps(peek)}); localStorage.setItem('studio.peek', JSON.stringify(all)); const kept = JSON.parse(localStorage.getItem('studio.stacks') || '{{}}'); kept[{json.dumps(paths['Kept apart'])}] = 9; localStorage.setItem('studio.stacks', JSON.stringify(kept)); }})(); 0")
+        recent = app.js("showStart({ ...S.startState, recent: [S.startState.recent[0], 'C:/x/Recent one.txt', 'C:/x/Recent two.txt'] }); [...document.querySelectorAll('#recent button.sheet.stacked .home-stack')].map((stack) => stack.getBoundingClientRect().width)")
+        show_all_of(app, items)
+        cards = {card["path"]: card for card in app.js(ALL_CARDS)}
+        display = app.js("getComputedStyle(document.getElementById('homeHello')).fontFamily")
+        for name, pages in counts.items():
+            card = cards[paths[name]]
+            want = min(pages - 1, 10) if pages else 2
+            check(card["stacked"] and card["ribbon"] and not card["ruled"], f"{name} should be a stack with a ribbon, not a ruled card: {card}")
+            check(card["fill"] in ("rgba(0, 0, 0, 0)", "transparent"), f"{name} should lie on the desk, not on an index card: {card}")
+            check(card["edges"] == want and card["sheets"] == want, f"{name} should draw {want} sheet edges from its page count: {card}")
+            check(card["where"].startswith(f"{pages} {'page' if pages == 1 else 'pages'} · ") if pages else "page" not in card["where"], f"{name} should say its page count once: {card['where']!r}")
+            check(card["face"] == display, f"titles should use the display face: {card['face']} vs {display}")
+        smallest = min(recent)
+        check(all(card["width"] < smallest for card in cards.values()), f"All documents should draw smaller stacks than the Recent row: {[card['width'] for card in cards.values()]} vs {recent}")
+        for theme in [item for item in app.js("THEMES.map((item) => item.id)") if item != "classic"]:
+            app.js(f"UI.theme = {json.dumps(theme)}; applyAppearance(); 0")
+            time.sleep(0.5)
+            weak = app.js(CONTRAST)
+            check(not weak, f"All documents text should meet WCAG AA in {theme}: {weak}")
+        app.js("UI.theme = 'periwinkle'; applyAppearance(); 0")
+        kept = app.js("(() => { const before = localStorage.getItem('studio.peek'); peekSave('C:/all/Saved later.txt', { pages: 12 }); for (let k = 0; k < 13; k += 1) peekSave(`C:/all/Other ${k}.txt`, {}); const pages = [peekRead('C:/all/Saved later.txt').pages || 0, homePages('C:/all/Saved later.txt')]; localStorage.setItem('studio.peek', before); return pages; })()")
+        check(kept == [0, 12], f"a page count saved on leaving a document should outlive the twelve-document peek store: {kept}")
+    finally:
+        app.js("UI.theme = 'periwinkle'; applyAppearance(); 0")
+        leave_all(app)
+        window_size(app, 1280, 760)
+
+
+TITLE_LINES = """(() => [...document.querySelectorAll('#recent button.sheet .sheet-title')].filter((title) => title.getClientRects().length).map((title) => {
+  const range = document.createRange();
+  range.selectNodeContents(title);
+  const box = title.getBoundingClientRect();
+  const rows = new Set([...range.getClientRects()].filter((rect) => rect.width && rect.top < box.bottom - 2).map((rect) => Math.round(rect.top))).size;
+  return { text: title.textContent, rows, clipped: title.scrollHeight > title.clientHeight + 1 || title.scrollWidth > title.clientWidth + 1, tip: title.closest('button').title };
+}))()"""
+
+
+def test_all_documents_titles_wrap_at_words(app):
+    app.fresh()
+    home(app)
+    names = ["Photosynthesis in shade plants", "Understanding macroeconomics", "Notes", "Enzyme activity and temperature", "Macroeconomics", "The effects of caffeine on the short-term memory of teenagers who sleep less than seven hours"]
+    items = library_items("C:/wrap", [(f"Doc {index}", name) for index, name in enumerate(names)])
+    try:
+        show_all_of(app, items)
+        for width, height in ((1700, 1000), (1280, 760), (900, 760), (600, 760), (390, 844)):
+            window_size(app, width, height)
+            app.js("document.documentElement.classList.toggle('phone', innerWidth < 500); showStart(S.startState); 0")
+            time.sleep(0.6)
+            seen = app.js(SPLITS)
+            check(not seen["splits"], f"All documents titles should break between words at {width}px: {seen}")
+            for title in app.js(TITLE_LINES):
+                check(title["rows"] <= 2, f"a title should take two lines at most at {width}px: {title}")
+                if title["text"] == names[-1]:
+                    check(title["clipped"] and title["tip"] == title["text"], f"a title longer than two lines should end in an ellipsis with the whole title as a tip at {width}px: {title}")
+                elif width >= 900:
+                    check(not title["clipped"], f"a title that fits two lines must not be cut at {width}px: {title}")
+    finally:
+        app.js("document.documentElement.classList.remove('phone'); 0")
+        leave_all(app)
+        window_size(app, 1280, 760)
+
+
+def test_all_documents_names_files_only_when_it_helps(app):
+    app.fresh()
+    home(app)
+    rows = [
+        ("Untitled essay 3", "Caffeine and memory"),
+        ("Document 2", "Bake sale plan"),
+        ("Untitled 4", "Untitled 4"),
+        ("Untitled document 5", "Enzyme activity"),
+        ("EE draft 2026-12-01", "EE draft"),
+        ("EE draft (final)", "EE draft"),
+        ("Lab report v1", "Enzyme activity"),
+        ("Lab report v2", "Enzyme activity"),
+        ("History_notes", "History notes"),
+        ("History notes 15 Dec 2026", "History notes"),
+        ("A lonely file name", "A unique title"),
+    ]
+    items = library_items("C:/names", rows)
+    try:
+        show_all_of(app, items)
+        files = {card["path"].split("/")[-1][:-4]: card for card in app.js(ALL_CARDS)}
+        shown = {stem: card["file"] for stem, card in files.items() if card["file"]}
+        check(shown == {"EE draft (final)": "EE draft (final)", "Lab report v1": "Lab report v1", "Lab report v2": "Lab report v2"}, f"only file names that tell two documents apart should show: {shown}")
+        for stem, card in files.items():
+            check(card["where"].count(stem) <= 1 and "·" not in card["file"], f"the file name should sit on its own quiet line: {card}")
+        app.js("localStorage.setItem('studio.recentView', 'list'); showStart(S.startState); 0")
+        time.sleep(0.6)
+        row = app.js("(() => { const card = [...document.querySelectorAll('#recent button.sheet')].find((item) => item.dataset.path.endsWith('Lab report v1.txt')); const r = card.querySelector('.sheet-where').getBoundingClientRect(); return [card.querySelector('.sheet-where').textContent, Math.round(r.height)]; })()")
+        check(row[0].startswith("Lab report v1") and row[1] < 24, f"in the list the file name should share the one meta line: {row}")
+    finally:
+        leave_all(app)
+
+
+GATE = """(() => {
+  if (!window.__api) window.__api = api;
+  window.__gate = false;
+  window.__flight = 0;
+  window.__most = 0;
+  window.__asked = [];
+  api = (path, body) => {
+    if (path !== '/api/first_page') return window.__api(path, body);
+    window.__asked.push(body.path);
+    return new Promise((done) => {
+      const wait = () => {
+        if (!window.__gate) return setTimeout(wait, 40);
+        window.__flight += 1;
+        window.__most = Math.max(window.__most, window.__flight);
+        window.__api(path, body).then((got) => { window.__flight -= 1; done(got); }, (error) => { window.__flight -= 1; done({}); });
+      };
+      wait();
+    });
+  };
+  return 0;
+})()"""
+
+SWAP_FRAMES = """((path) => {
+  window.__frames = [];
+  const tick = () => {
+    const card = [...document.querySelectorAll('#recent button.sheet.stacked')].find((item) => item.dataset.path === path);
+    const sheet = card && card.querySelector('.home-stack > .home-sheet');
+    const img = sheet && sheet.querySelector('img');
+    const picture = !!(img && img.complete && img.naturalWidth > 0 && Number(getComputedStyle(img).opacity) > 0.99);
+    const words = !!(sheet && [...sheet.querySelectorAll('p')].some((p) => p.getClientRects().length && Number(getComputedStyle(p).opacity) > 0.01));
+    window.__frames.push(picture && words ? 'both' : picture ? 'picture' : words ? 'text' : 'blank');
+    if (window.__frames.length < 4000 && !window.__stopFrames) requestAnimationFrame(tick);
+  };
+  window.__stopFrames = false;
+  requestAnimationFrame(tick);
+  return 0;
+})"""
+
+PLAIN = "title: {title}\ncover: no\ncontents: no\n---\n\n# Harbour\n\n{body}\n"
+
+
+def test_a_document_without_a_picture_shows_its_text_then_its_page(app):
+    app.fresh()
+    home(app)
+    body = "The harbour keeper wrote in the logbook every night, and the harbour master read it each morning. " * 12
+    made = []
+    for index in range(6):
+        path = app.essays / f"Unpictured {index}.txt"
+        path.write_text(PLAIN.format(title=f"Unpictured {index}", body=body), encoding="utf-8")
+        made.append(path)
+    before = {path: (path.read_bytes(), path.stat().st_mtime_ns) for path in made}
+    thumbs = app.data / "thumbs"
+    target = str(made[0])
+    try:
+        app.js(GATE)
+        app.js("S.library = null; homeLibrary().then(() => { S.showAll = true; showStart(S.startState); }); 0")
+        app.wait("document.getElementById('start').classList.contains('home-all')", 10, "All documents")
+        app.js(f"(() => {{ const card = [...document.querySelectorAll('#recent button.sheet')].find((item) => item.dataset.path === {json.dumps(target)}); card.scrollIntoView({{ block: 'center' }}); }})(); 0")
+        app.wait(f"(() => {{ const card = [...document.querySelectorAll('#recent button.sheet.stacked')].find((item) => item.dataset.path === {json.dumps(target)}); const sheet = card && card.querySelector('.home-stack > .home-sheet'); return !!sheet && !!sheet.querySelector('p') && !sheet.classList.contains('blank'); }})()", 10, "the start of the document on its top sheet")
+        seen = {card["path"]: card for card in app.js(ALL_CARDS)}
+        check(not seen[target]["blank"] and seen[target]["text"], f"a document without a picture should show the start of its text, not a blank card: {seen[target]}")
+        head = app.js(f"[...document.querySelectorAll('#recent button.sheet')].find((item) => item.dataset.path === {json.dumps(target)}).querySelector('.home-sheet h4').textContent")
+        check(head == "Harbour", f"the text sheet should start where the document starts: {head!r}")
+        check(app.js("window.__asked.length") >= 1, "a missing picture should be asked for in the background")
+        time.sleep(1.5)
+        app.js(f"{SWAP_FRAMES}({json.dumps(target)}); window.__gate = true; 0")
+        app.wait(f"(() => {{ const card = [...document.querySelectorAll('#recent button.sheet.stacked')].find((item) => item.dataset.path === {json.dumps(target)}); const img = card && card.querySelector('.home-stack > .home-sheet img'); return !!img && img.complete && img.naturalWidth > 0; }})()", 60, "the real first page to arrive")
+        time.sleep(0.3)
+        app.js("window.__stopFrames = true; 0")
+        frames = app.js("window.__frames")
+        first = frames.index("picture") if "picture" in frames else -1
+        check(first > 0 and all(frame == "text" for frame in frames[:first]) and all(frame == "picture" for frame in frames[first:]), f"the page should replace the text in place, with no blank frame and no frame showing both: {frames[:4]} ... {frames[max(0, first - 3):first + 3]}")
+        card = {card["path"]: card for card in app.js(ALL_CARDS)}[target]
+        check(card["where"].startswith(("1 page", "2 pages", "3 pages")) and card["edges"] == homeish_edges(card["where"]), f"the drawn page count should set the stack depth and the meta line: {card}")
+        check(any(thumbs.glob("*.webp")), "the picture should be kept as a thumbnail")
+        app.wait("window.__asked.length >= 6 && window.__flight === 0 && !HOME_DRAW.busy.picture", 90, "the other pictures")
+        check(app.js("window.__most") == 1, f"pictures should be drawn one at a time, never dozens at once: {app.js('window.__most')}")
+        app.js("showStart(S.startState); 0")
+        again = app.js(f"(() => {{ const card = [...document.querySelectorAll('#recent button.sheet.stacked')].find((item) => item.dataset.path === {json.dumps(target)}); const img = card.querySelector('.home-stack > .home-sheet img'); return !!img; }})()")
+        check(again, "drawing All documents again should keep the picture it learned")
+        for path, (text, stamp) in before.items():
+            check(path.read_bytes() == text and path.stat().st_mtime_ns == stamp, f"drawing a picture must never touch the document: {path.name}")
+    finally:
+        app.js("window.__stopFrames = true; window.__gate = true; 0")
+        leave_all(app)
+        for path in made:
+            drop(path)
+
+
+def homeish_edges(where):
+    pages = int(where.split(" ")[0])
+    return min(pages - 1, 10)
+
+
+def test_all_documents_keeps_sort_search_select_and_list(app):
+    app.fresh()
+    home(app)
+    rows = [("Mill notes", "Mill notes"), ("Canal notes", "Canal notes"), ("Bridge notes", "Bridge notes"), ("Lab report", "Lab report")]
+    items = library_items("C:/keep", rows)
+    shown = "[...document.querySelectorAll('#recent button.sheet')].filter((card) => card.getClientRects().length).map((card) => [card.querySelector('.sheet-title').textContent, card.classList.contains('stacked')])"
+    try:
+        show_all_of(app, items)
+        click(app, "document.getElementById('recentSort')")
+        app.wait(f"!!{menu_item('Name')}", 5, "the sort menu")
+        click(app, menu_item("Name"))
+        time.sleep(0.8)
+        order = app.js(shown)
+        check([row[0] for row in order] == sorted(row[0] for row in order) and all(row[1] for row in order), f"sorting by name should keep the stacks: {order}")
+        app.js("document.getElementById('recentSearch').focus(); 0")
+        write(app, "notes", 0.08)
+        time.sleep(0.8)
+        found = app.js(shown)
+        check(sorted(row[0] for row in found) == ["Bridge notes", "Canal notes", "Mill notes"] and all(row[1] for row in found), f"search should narrow the stacks: {found}")
+        app.js("(() => { const box = document.getElementById('recentSearch'); box.value = ''; box.dispatchEvent(new Event('input')); })(); 0")
+        time.sleep(0.6)
+        click(app, "document.getElementById('recentSelect')")
+        time.sleep(0.5)
+        first = "[...document.querySelectorAll('#recent button.sheet')].find((card) => card.getClientRects().length)"
+        click(app, first)
+        time.sleep(0.5)
+        pick = app.js(f"(() => {{ const card = {first}; const mark = card.querySelector('.sheet-check'); const top = card.querySelector('.home-stack > .home-sheet'); const m = mark.getBoundingClientRect(); const t = top.getBoundingClientRect(); return {{ picked: card.classList.contains('picked'), shown: Number(getComputedStyle(mark).opacity), onPage: m.left >= t.left - 4 && m.top >= t.top - 4 && m.right <= t.right && m.bottom <= t.bottom, outline: getComputedStyle(top).outlineStyle, count: document.querySelector('#recentBar .recent-count').textContent, home: document.documentElement.classList.contains('home') }}; }})()")
+        check(pick["picked"] and pick["shown"] == 1 and pick["onPage"] and pick["outline"] == "solid" and pick["count"] == "1 selected" and pick["home"], f"select mode should tick the stack and open nothing: {pick}")
+        click(app, "document.getElementById('recentSelect')")
+        time.sleep(0.5)
+        click(app, "document.getElementById('recentView')")
+        time.sleep(0.9)
+        rows_seen = app.js("[...document.querySelectorAll('#recent.as-list button.sheet')].filter((card) => card.getClientRects().length).map((card) => { const r = card.getBoundingClientRect(); const s = card.querySelector('.home-stack').getBoundingClientRect(); const t = card.querySelector('.sheet-title'); return [Math.round(r.height), Math.round(s.width), t.scrollWidth <= t.clientWidth + 1 || card.title === t.textContent, card.classList.contains('stacked')]; })")
+        check(rows_seen and all(row[0] < 72 and row[1] < 40 and row[2] and row[3] for row in rows_seen), f"the list view should be one row per document with a small stack: {rows_seen}")
+        click(app, "document.getElementById('recentView')")
+        time.sleep(0.9)
+        check(not app.js("document.getElementById('recent').classList.contains('as-list')"), "the view switch should come back to the grid")
+        app.js(f"{first}.focus(); 0")
+        app.browser.key("ArrowRight")
+        time.sleep(0.3)
+        moved = app.js(f"document.activeElement !== {first} && document.activeElement.matches('#recent button.sheet.stacked')")
+        check(moved, "arrow keys should move between stacks")
+        spot = app.js(f"(() => {{ const card = {first}; card.scrollIntoView({{ block: 'center' }}); const r = card.querySelector('.home-stack').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+        for step in range(5):
+            app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0] - 10 + step * 4, "y": spot[1]})
+            time.sleep(0.05)
+        time.sleep(0.9)
+        lift = app.js(f"(() => {{ const card = {first}; const more = card.parentElement.querySelector('.sheet-more').getBoundingClientRect(); const top = card.querySelector('.home-stack > .home-sheet'); const title = card.querySelector('.sheet-title').getBoundingClientRect(); const t = top.getBoundingClientRect(); const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top; return {{ lift: getComputedStyle(top).translate, card: getComputedStyle(card).translate, glow: getComputedStyle(card, '::before').display, clear: apart(more, title) && apart(more, t), more: Number(getComputedStyle(card.parentElement.querySelector('.sheet-more')).opacity) }}; }})()")
+        check(lift["lift"] not in ("none", "0px", "0px 0px") and lift["card"] in ("none", "0px", "0px 0px") and lift["glow"] == "none", f"hovering should lift the top sheet once, not the whole card as well: {lift}")
+        check(lift["clear"] and lift["more"] > 0.9, f"the card menu should show beside the stack, clear of the page and the title: {lift}")
+    finally:
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 4, "y": 300})
+        leave_all(app)
+
+
 TESTS = [
+    test_all_documents_draws_the_home_stacks,
+    test_all_documents_titles_wrap_at_words,
+    test_all_documents_names_files_only_when_it_helps,
+    test_a_document_without_a_picture_shows_its_text_then_its_page,
+    test_all_documents_keeps_sort_search_select_and_list,
     test_help_highlight_follows_an_open_answer,
     test_template_group_folds_with_motion,
     test_show_all_has_a_close_button,
     test_home_can_change_colours,
     test_cursor_light_hugs_the_tilted_page,
     test_cursor_light_stays_on_the_tile_paper,
+    test_stacks_follow_the_page_count_and_ribbons_clear_the_titles,
+    test_recent_row_ends_above_the_fold_at_the_owner_size,
+    test_stacks_answer_hover_and_press_by_motion_level,
+    test_the_hero_quote_ends_at_the_caret_once,
+    test_the_hero_quote_is_one_short_phrase,
+    test_hero_meta_skips_a_subject_that_repeats_the_title,
+    test_meta_dots_sit_only_between_items_on_one_line,
+    test_stacks_take_each_theme_and_stay_readable,
+    test_going_home_never_shows_two_pages_at_once,
     test_the_sample_is_not_kept_unless_asked,
     test_first_run_has_a_blank_page_and_one_primary_action,
     test_closing_the_gallery_does_not_replay_home,
@@ -762,6 +1638,14 @@ TESTS = [
     test_home_keeps_its_shape_in_mid_windows,
     test_recent_titles_keep_their_words_whole,
     test_first_launch_fits_a_short_window,
+    test_renaming_on_home_takes_spaces_and_opens_nothing,
+    test_home_card_menu_and_delete_key_delete_with_undo,
+    test_a_one_word_quote_shows_once,
+    test_home_names_documents_by_their_file_when_the_title_is_a_placeholder,
+    test_the_hero_knows_a_document_not_opened_here_yet,
+    test_enter_after_the_logo_continues_writing,
+    test_old_png_thumbnails_still_show,
+    test_a_late_page_picture_swaps_in_without_a_blank,
 ]
 
 

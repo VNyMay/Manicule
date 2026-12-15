@@ -3,6 +3,10 @@ html.booting #bar > * {
   visibility: hidden;
 }
 
+[data-theme='paper'] #start {
+  --on-mat-2: #4f4129;
+}
+
 #start .hero {
   width: min(1100px, calc(100vw / var(--ui) - 96px));
   margin: 0 auto;
@@ -57,7 +61,7 @@ html.gallery-open #start .hero {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 52px;
+  gap: 60px;
   min-height: 360px;
   margin-top: 22px;
 }
@@ -70,38 +74,132 @@ html.gallery-open #start .hero {
 }
 
 .home-desk {
+  --hw: 220px;
+  --dx: 2px;
+  --dy: 3px;
+  --tail: 20px;
+  --band: 14px;
   position: relative;
   flex: none;
-  width: 340px;
-  height: 362px;
+  width: calc(var(--hw) + 34px);
+  padding: 2px 0 50px;
   cursor: pointer;
 }
 
-.home-sheet {
+.home-stack {
+  --leaf: #fbfaf6;
+  --leaf-alt: #f3f1ea;
+  --leaf-edge: rgb(var(--shadow) / 0.2);
+  --leaf-drop: rgb(var(--shadow) / 0.55);
+  --ribbon: var(--cta);
+  --ribbon-edge: var(--cta-edge);
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 210 / 297;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition:
+    transform calc(820ms * var(--pace)) var(--ease-lift),
+    scale calc(420ms * var(--pace)) var(--ease-lift);
+}
+
+.home-desk .home-stack {
+  width: var(--hw);
+}
+
+.home-stack-sheet {
   position: absolute;
-  left: 72px;
-  top: 6px;
-  width: 246px;
-  height: 348px;
+  inset: 0;
+  border-radius: 2px;
+  background: var(--leaf);
+  box-shadow: 0 0 0 1px var(--leaf-edge);
+  translate: calc(var(--k) * var(--dx)) calc(var(--k) * var(--dy));
+  transform-origin: 0 100%;
+  transition:
+    translate calc(560ms * var(--pace)) var(--ease-lift),
+    rotate calc(640ms * var(--pace)) var(--ease-lift);
+}
+
+.home-stack-sheet:nth-of-type(even) {
+  background: var(--leaf-alt);
+}
+
+.home-stack-sheet:first-of-type {
+  box-shadow:
+    0 0 0 1px var(--leaf-edge),
+    0 calc(var(--dy) * 3 + 8px) 24px -8px var(--leaf-drop);
+}
+
+.home-ribbon {
+  position: absolute;
+  top: calc(100% - 10px);
+  left: var(--at, 76%);
+  z-index: -1;
+  width: var(--band);
+  height: calc(var(--edges, 0) * var(--dy) + 10px + var(--tail));
+  background:
+    linear-gradient(90deg, var(--ribbon-edge) 0 1px, transparent 1px calc(100% - 1px), var(--ribbon-edge) calc(100% - 1px)),
+    linear-gradient(90deg, rgb(0 0 0 / 0.06), transparent 40%, rgb(255 255 255 / 0.25) 60%, rgb(0 0 0 / 0.08)),
+    var(--ribbon);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - var(--band) * 0.5), 0 100%);
+  transform-origin: 50% 0;
+  transition: rotate calc(900ms * var(--pace)) var(--ease-swing);
+}
+
+.home-stack > .home-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   overflow: hidden;
   border-radius: 2px;
   background: #ffffff;
-  rotate: -1.6deg;
-  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
-  box-shadow: var(--page-shadow);
+  box-shadow:
+    0 0 0 1px rgb(var(--shadow) / 0.12),
+    0 1px 2px rgb(var(--shadow) / 0.22);
   transition:
     translate calc(620ms * var(--pace)) var(--ease-lift),
     rotate calc(700ms * var(--pace)) var(--ease-lift),
-    transform calc(700ms * var(--pace)) cubic-bezier(0.2, 0.9, 0.25, 1),
+    scale calc(620ms * var(--pace)) var(--ease-lift),
     box-shadow calc(420ms * var(--pace)) ease;
 }
 
-.home-sheet.back {
-  left: 86px;
-  top: 15px;
-  rotate: 2.6deg;
-  transform: none;
-  background: #f3f3f7;
+.home-stack[data-edges='0'] > .home-sheet {
+  box-shadow: var(--page-shadow);
+}
+
+:is([data-theme='light'], [data-theme='docs'], [data-theme='aqua'], [data-theme='notebook'], [data-theme='paper']) .home-stack {
+  --leaf: color-mix(in srgb, var(--sheet) 97%, rgb(var(--shadow)));
+  --leaf-alt: color-mix(in srgb, var(--sheet) 92%, rgb(var(--shadow)));
+  --ribbon: var(--marker);
+  --ribbon-edge: color-mix(in srgb, var(--marker) 70%, rgb(var(--shadow)));
+}
+
+:is([data-theme='dark'], [data-theme='ink']) .home-stack {
+  --leaf: color-mix(in srgb, var(--sheet) 90%, var(--mat));
+  --leaf-alt: color-mix(in srgb, var(--sheet) 80%, var(--mat));
+  --leaf-edge: rgb(0 0 0 / 0.5);
+  --leaf-drop: rgb(0 0 0 / 0.8);
+}
+
+[data-theme='dark'] .home-stack {
+  --ribbon: #ffd60a;
+  --ribbon-edge: #9c7f00;
+}
+
+[data-theme='ink'] .home-stack {
+  --ribbon: #ff7e7e;
+  --ribbon-edge: #b04c55;
+}
+
+[data-theme='contrast'] .home-stack {
+  --leaf: #ffffff;
+  --leaf-alt: #ffffff;
+  --leaf-edge: #767676;
+  --leaf-drop: transparent;
+  --ribbon-edge: #000000;
+}
+
+[data-theme='contrast'] :is(.home-stack > .home-sheet, .home-stack-sheet:first-of-type) {
+  outline: 1px solid #000000;
 }
 
 .home-sheet img {
@@ -110,6 +208,7 @@ html.gallery-open #start .hero {
   height: 100%;
   object-fit: cover;
   object-position: top;
+  user-select: none;
 }
 
 .home-sheet.text {
@@ -127,6 +226,18 @@ html.gallery-open #start .hero {
   font: 9.5px/1.7 Georgia, 'Times New Roman', serif;
   text-align: justify;
   hyphens: auto;
+}
+
+#recent .home-sheet.text {
+  padding: 14px 14px 0;
+}
+
+#recent .home-sheet.text h4 {
+  font-size: 9px;
+}
+
+#recent .home-sheet.text p {
+  font-size: 6.5px;
 }
 
 .home-sheet.blank .home-caret {
@@ -156,56 +267,64 @@ html.gallery-open #start .hero {
   pointer-events: none;
 }
 
-.home-mark {
-  position: absolute;
-  border-radius: 1px;
-  background: rgb(255 228 92 / 0.7);
-  mix-blend-mode: multiply;
-  transform-origin: left center;
+@media (hover: hover) {
+  :is(.home-desk:hover, .home-hero:not(.home-going):has(.home-go:hover), #start:not(.home-all) #recent button.stacked:hover) .home-stack {
+    transition:
+      transform 140ms linear,
+      scale calc(420ms * var(--pace)) var(--ease-lift);
+  }
+
+  :is(.home-desk:hover, .home-hero:not(.home-going):has(.home-go:hover), #start:not(.home-all) #recent button.stacked:hover) .home-stack > .home-sheet {
+    translate: calc(-2px * var(--reach)) calc(var(--lift-card) * -1.5);
+    rotate: calc(-1.3deg * var(--reach));
+    box-shadow:
+      0 0 0 1px rgb(var(--shadow) / 0.1),
+      0 2px 3px rgb(var(--shadow) / 0.16),
+      calc(var(--lx, 0) * -16px) calc(18px + var(--ly, 0) * -10px) 30px -12px rgb(var(--shadow) / 0.5);
+  }
+
+  html:not(.lite) :is(.home-desk:hover, .home-hero:not(.home-going):has(.home-go:hover)) .home-stack-sheet {
+    translate: calc(var(--k) * (var(--dx) + 0.8px * var(--reach))) calc(var(--k) * (var(--dy) + 0.6px * var(--reach)));
+    rotate: calc(var(--k) * 0.3deg * var(--reach));
+  }
+
+  html:not(.lite) #start:not(.home-all) #recent button.stacked:hover .home-stack-sheet {
+    translate: calc(var(--k) * (var(--dx) + 0.5px * var(--reach))) calc(var(--k) * (var(--dy) + 0.3px * var(--reach)));
+    rotate: calc(var(--k) * 0.22deg * var(--reach));
+  }
+
+  html:not(.lite) :is(.home-desk:hover, .home-hero:not(.home-going):has(.home-go:hover), #start:not(.home-all) #recent button.stacked:hover) .home-ribbon {
+    rotate: calc((var(--lx, 0) * -16deg + 3deg) * var(--reach));
+  }
 }
 
-.home-hand {
-  position: absolute;
-  left: 4px;
-  z-index: 2;
-  width: 66px;
-  margin-top: -20px;
-  rotate: -2deg;
-  filter: drop-shadow(1px 2px 1.5px rgb(var(--shadow) / 0.45));
-  pointer-events: none;
-  transition:
-    translate calc(420ms * var(--pace)) var(--ease-lift),
-    rotate calc(420ms * var(--pace)) var(--ease-lift);
-}
-
-.home-desk:hover .home-sheet.front,
-.home-hero:not(.home-going):has(.home-go:hover) .home-sheet.front {
-  translate: 0 calc(var(--lift-card) * -1);
-  rotate: calc(-2.2deg * max(var(--reach), 0.9));
+:is(.home-hero:not(.home-going):has(.home-go:focus-visible), #start:not(.home-all) #recent button.stacked:focus-visible) .home-stack > .home-sheet {
+  translate: 0 calc(var(--lift-card) * -1.5);
+  rotate: calc(-1.3deg * var(--reach));
   box-shadow:
-    var(--page-shadow),
-    0 28px 36px -22px rgb(var(--shadow) / 0.6);
+    0 0 0 1px rgb(var(--shadow) / 0.1),
+    0 2px 3px rgb(var(--shadow) / 0.16),
+    0 18px 30px -12px rgb(var(--shadow) / 0.5);
+}
+
+:is(.home-desk:active, #start:not(.home-all) #recent button.stacked:active) .home-stack {
+  scale: 0.975;
   transition:
-    translate calc(620ms * var(--pace)) var(--ease-lift),
-    rotate calc(700ms * var(--pace)) var(--ease-lift),
     transform 140ms linear,
-    box-shadow calc(420ms * var(--pace)) ease;
+    scale 90ms ease-out;
 }
 
-.home-desk:hover .home-sheet.back,
-.home-hero:not(.home-going):has(.home-go:hover) .home-sheet.back {
-  translate: calc(6px * var(--reach)) calc(-2px * var(--reach));
-  rotate: calc(3.6deg * max(var(--reach), 0.9));
+:is(.home-desk:active, #start:not(.home-all) #recent button.stacked:active) .home-stack > .home-sheet {
+  translate: 0 calc(var(--lift-card) * -0.4);
+  rotate: 0deg;
+  transition:
+    translate 90ms ease-out,
+    rotate 120ms ease-out,
+    scale 90ms ease-out,
+    box-shadow 120ms ease-out;
 }
 
-.home-desk:hover .home-hand,
-.home-hero:not(.home-going):has(.home-go:hover) .home-hand {
-  translate: calc(6px * var(--reach)) calc(-8px * var(--reach));
-  rotate: calc(-5deg * max(var(--reach), 0.8));
-}
-
-.home-desk:active .home-sheet.front {
-  translate: 0 -3px;
+:is(.home-desk:active, #start:not(.home-all) #recent button.stacked:active) .home-stack-sheet {
   transition-duration: 120ms;
 }
 
@@ -217,30 +336,42 @@ html.gallery-open #start .hero {
   color: var(--on-mat);
 }
 
+.home-hero:not(.first) .home-info {
+  margin-bottom: 32px;
+}
+
 .home-kick {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 13px;
+  font: 600 12.5px/1.3 var(--f-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--on-mat-2);
 }
 
-.home-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--on-mat);
-  font-weight: 600;
+.home-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 21px;
+  margin: 10px 0 0;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-mat-2);
 }
 
-.home-kick .sheet-where::before {
-  content: '';
-  display: inline-block;
-  width: 3px;
-  height: 3px;
-  margin: 0 12px 3px 0;
-  border-radius: 50%;
-  background: currentColor;
+.home-meta span {
+  position: relative;
+}
+
+.home-meta span + span::before {
+  content: '·';
+  position: absolute;
+  right: 100%;
+  width: 21px;
+  text-align: center;
 }
 
 .home-title {
@@ -260,24 +391,38 @@ html.gallery-open #start .hero {
 }
 
 .home-last {
-  max-width: 600px;
-  margin: 16px 0 0;
+  max-width: 580px;
+  margin: 22px 0 0;
+  padding: 14px 20px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--on-mat) 8%, transparent);
 }
 
-.home-last q {
-  display: -webkit-box;
+[data-theme='contrast'] .home-last {
+  background: none;
+  box-shadow: inset 0 0 0 2px #000000;
+}
+
+.home-quote {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(1.55em * 4);
+  margin: 0;
   overflow: hidden;
-  font: italic 500 17px/1.55 var(--f-display);
-  font-variation-settings: 'SOFT' 100, 'opsz' 18;
+  font: 400 17px/1.55 var(--f-display);
+  font-variation-settings: 'SOFT' 50, 'opsz' 18;
   color: var(--on-mat);
-  quotes: '\201C' '\201D';
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
-.home-last q b {
-  font-weight: 500;
-  background: linear-gradient(transparent 64%, color-mix(in srgb, var(--cta) 62%, transparent) 64%, color-mix(in srgb, var(--cta) 62%, transparent) 94%, transparent 94%);
+.home-quote > span {
+  display: block;
+  flex: none;
+}
+
+.home-quote mark {
+  color: inherit;
+  background: linear-gradient(transparent 60%, color-mix(in srgb, var(--marker) 62%, transparent) 60%, color-mix(in srgb, var(--marker) 62%, transparent) 92%, transparent 92%);
 }
 
 .home-caret {
@@ -366,11 +511,11 @@ html.gallery-open #start .hero {
 }
 
 .home-hero.first .home-desk {
-  height: 362px;
+  padding-bottom: 16px;
 }
 
 #start #recentBox {
-  margin-top: 42px;
+  margin-top: 26px;
 }
 
 #start #recentBox .recent-head {
@@ -414,7 +559,7 @@ html.gallery-open #start .hero {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 34px;
-  margin-top: 16px;
+  margin-top: 12px;
   padding: 6px 4px 10px;
 }
 
@@ -440,36 +585,98 @@ html.gallery-open #start .hero {
     0 24px 32px -20px rgb(var(--shadow) / 0.6);
 }
 
-#recent button.sheet.home-card {
-  aspect-ratio: 1 / 1.18;
-  --lx: 0;
-  --ly: 0;
-  animation: home-deal 620ms var(--ease-deal) backwards;
-  animation-delay: calc(var(--i, 0) * 70ms);
-}
-
-#start:not(.home-in) #recent button.sheet.home-card {
+#start:not(.home-all) #recent button.sheet.stacked {
+  --dx: 1px;
+  --dy: 2px;
+  --tail: 9px;
+  --band: 11px;
+  align-items: stretch;
+  gap: 0;
+  aspect-ratio: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--on-mat);
+  text-align: left;
+  transform: none;
+  rotate: none;
+  translate: none;
+  scale: none;
   animation: none;
+  transition: opacity 220ms ease;
 }
 
-#recent button.sheet.home-card:hover {
-  translate: 0 calc(-12px * var(--reach));
+#start:not(.home-all) #recent button.sheet.stacked::before,
+#start:not(.home-all) #recent button.sheet.stacked::after {
+  display: none;
+}
+
+#start:not(.home-all) #recent button.sheet.stacked .home-stack {
+  width: 62%;
+}
+
+#start:not(.home-all) #recent button.sheet.stacked .sheet-title {
+  margin-top: calc(10 * var(--dy) + var(--tail) + 8px);
+  font-family: var(--f-display);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  color: var(--on-mat);
+  text-decoration: underline 2px transparent;
+  text-underline-offset: 4px;
+  transition: text-decoration-color var(--fast) ease;
+}
+
+#start:not(.home-all) #recent button.sheet.stacked .sheet-where {
+  margin-top: 4px;
+  font: 500 13px/1.3 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--on-mat-2);
+}
+
+#start:not(.home-all) #recent button.sheet.stacked:is(:hover, :focus-visible, .opening) .sheet-title {
+  text-decoration-color: var(--marker);
+}
+
+[data-theme='contrast'] #start:not(.home-all) #recent button.sheet.stacked:is(:hover, :focus-visible, .opening) .sheet-title {
+  text-decoration-color: #000000;
+}
+
+#start.home-swap:not(.home-all) #recent button.sheet.stacked {
+  animation: home-rise calc(400ms * var(--pace)) var(--ease-out) calc(var(--i, 0) * 45ms) backwards;
+}
+
+#start:not(.home-all) #recent button.sheet.stacked.gone {
+  animation: sheet-gone 320ms cubic-bezier(0.5, 0, 0.75, 0) forwards;
+}
+
+#start:not(.home-all) #recent button.sheet.stacked.opening {
+  cursor: progress;
+}
+
+:is(.home-hero.home-going, #start:not(.home-all) #recent button.stacked.opening) .home-stack {
+  transform: none;
+  scale: none;
+}
+
+:is(.home-hero.home-going, #start:not(.home-all) #recent button.stacked.opening) .home-stack > .home-sheet {
+  translate: 0 calc(var(--lift-card) * -2.4);
+  rotate: 0deg;
+  scale: 1.03;
   box-shadow:
-    var(--page-shadow),
-    calc(var(--lx) * -16px) calc(18px + var(--ly) * -10px) 26px -12px rgb(var(--shadow) / 0.3),
-    calc(var(--lx) * -24px) calc(34px + var(--ly) * -14px) 44px -26px rgb(var(--shadow) / 0.6);
+    0 0 0 1px rgb(var(--shadow) / 0.1),
+    0 4px 6px rgb(var(--shadow) / 0.14),
+    0 34px 46px -22px rgb(var(--shadow) / 0.62);
 }
 
-#recent button.sheet.home-card:active {
-  scale: 0.965;
-  translate: 0 -4px;
-  box-shadow: var(--page-shadow);
-  transition:
-    rotate 520ms var(--ease-lift),
-    translate 90ms ease-out,
-    scale 90ms ease-out,
-    transform 110ms linear,
-    box-shadow 90ms ease-out;
+:is(.home-hero.home-going, #start:not(.home-all) #recent button.stacked.opening) .home-stack-sheet {
+  translate: calc(var(--k) * var(--dx)) calc(var(--k) * var(--dy));
+  rotate: 0deg;
 }
 
 #recent button.sheet.opening {
@@ -493,6 +700,23 @@ html.gallery-open #start .hero {
 
 #recent > .sheet-slot > button.sheet {
   width: 100%;
+}
+
+#start #recent .sheet-naming > button.sheet.renaming {
+  rotate: 0deg;
+  translate: none;
+  scale: none;
+  animation: none;
+}
+
+#recent button.sheet.renaming .sheet-where {
+  visibility: hidden;
+}
+
+#recent .sheet-naming > .sheet-rename {
+  position: absolute;
+  z-index: 3;
+  translate: 0 -50%;
 }
 
 #recent .sheet-more {
@@ -538,25 +762,6 @@ html.gallery-open #start .hero {
 #recent .sheet-more-all {
   align-self: center;
   justify-self: center;
-}
-
-@keyframes home-deal {
-  0% {
-    opacity: 0;
-    translate: calc(-40px * var(--reach)) calc(-70px * var(--reach));
-    rotate: calc(var(--r, 0deg) - 9deg * var(--reach));
-    scale: calc(1 + 0.06 * var(--reach));
-  }
-  55% {
-    opacity: 1;
-    translate: 0 calc(4px * var(--reach));
-    rotate: calc(var(--r, 0deg) + 1.2deg * var(--reach));
-    scale: calc(1 - 0.005 * var(--reach));
-  }
-  78% {
-    translate: 0 calc(-1px * var(--reach));
-    rotate: calc(var(--r, 0deg) - 0.4deg * var(--reach));
-  }
 }
 
 .home-start {
@@ -743,20 +948,40 @@ html.gallery-open #start .hero {
   animation: home-rise 520ms var(--ease-out) 80ms backwards;
 }
 
-#start.home-in .home-sheet.back {
-  animation: home-sheet-back 720ms var(--ease-deal) 140ms backwards;
+#start.home-in .home-hero .home-stack {
+  animation: home-stack-in calc(760ms * var(--pace)) var(--ease-deal) 120ms backwards;
 }
 
-#start.home-in .home-sheet.front {
-  animation: home-sheet-in 760ms var(--ease-deal) 200ms backwards;
+#start.home-in #recent .home-stack {
+  animation: home-stack-in calc(720ms * var(--pace)) var(--ease-deal) calc(240ms + var(--i, 0) * 70ms) backwards;
 }
 
-#start.home-in .home-hand {
-  animation: home-nudge 900ms var(--ease-out) 620ms backwards;
+html:not(.lite) #start.home-in .home-hero .home-stack-sheet {
+  animation: home-stack-spread calc(620ms * var(--pace)) var(--ease-out) 300ms backwards;
 }
 
-#start.home-in .home-mark {
-  animation: home-mark 520ms var(--ease-out) 760ms backwards;
+html:not(.lite) #start.home-in #recent .home-stack-sheet {
+  animation: home-stack-spread calc(560ms * var(--pace)) var(--ease-out) calc(400ms + var(--i, 0) * 70ms) backwards;
+}
+
+html:not(.lite) #start.home-in .home-hero .home-ribbon {
+  animation: home-ribbon-in calc(560ms * var(--pace)) var(--ease-swing) 640ms backwards;
+}
+
+html:not(.lite) #start.home-in #recent .home-ribbon {
+  animation: home-ribbon-in calc(520ms * var(--pace)) var(--ease-swing) calc(700ms + var(--i, 0) * 70ms) backwards;
+}
+
+#start.home-in #recent button.stacked :is(.sheet-title, .sheet-where) {
+  animation: home-rise 440ms var(--ease-out) calc(380ms + var(--i, 0) * 70ms) backwards;
+}
+
+html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
+  animation-name: home-rise;
+}
+
+#start.home-landing .home-hero :is(.home-stack, .home-stack-sheet, .home-ribbon) {
+  animation: none !important;
 }
 
 #start.home-in .home-prog-track i {
@@ -789,51 +1014,26 @@ html.gallery-open #start .hero {
   }
 }
 
-@keyframes home-sheet-in {
+@keyframes home-stack-in {
   from {
     opacity: 0;
-    translate: 0 60px;
-    rotate: -6deg;
+    translate: calc(-22px * var(--reach)) calc(56px * var(--reach));
+    rotate: calc(-5deg * var(--reach));
   }
-}
-
-@keyframes home-sheet-back {
-  from {
-    opacity: 0;
-    translate: 10px 70px;
-    rotate: 8deg;
-  }
-}
-
-@keyframes home-nudge {
-  0% {
-    opacity: 0;
-    translate: -44px 0;
-    rotate: -10deg;
-  }
-  40% {
+  60% {
     opacity: 1;
-    translate: 7px 0;
-    rotate: -1deg;
-  }
-  58% {
-    translate: -3px 0;
-  }
-  74% {
-    translate: 4px 0;
-  }
-  100% {
-    translate: 0 0;
-    rotate: -2deg;
   }
 }
 
-@keyframes home-mark {
+@keyframes home-stack-spread {
   from {
-    clip-path: inset(0 100% 0 0);
+    translate: 0 0;
   }
-  to {
-    clip-path: inset(0 0 0 0);
+}
+
+@keyframes home-ribbon-in {
+  from {
+    scale: 1 0;
   }
 }
 
@@ -868,8 +1068,7 @@ html.gallery-open #start .hero {
   }
 
   html:not(.phone) #start .home-hero .home-desk {
-    scale: 0.74;
-    margin: -47px -44px;
+    --hw: 186px;
   }
 }
 
@@ -894,6 +1093,10 @@ html.gallery-open #start .hero {
 
   .home-info {
     align-self: stretch;
+  }
+
+  .home-hero:not(.first) .home-info {
+    margin-bottom: 0;
   }
 
   .home-hero .home-foot {
@@ -922,14 +1125,13 @@ html.gallery-open #start .hero {
 @media (prefers-reduced-motion: reduce) {
   #start.home-in *,
   #start.home-in *::before,
-  #recent button.sheet.home-card,
   .home-caret,
   .home-point {
     animation: none !important;
   }
 }
 
-.home-desk.quiet :is(.home-sheet, .home-hand, .home-mark) {
+.home-desk.quiet :is(.home-stack, .home-stack-sheet, .home-ribbon, .home-sheet) {
   animation: none !important;
 }
 
@@ -937,22 +1139,12 @@ html.gallery-open #start .hero {
   animation: fade-in 320ms ease;
 }
 
-.home-hero.home-going .home-sheet.front {
-  translate: 0 -16px;
-  scale: 1.035;
-  rotate: -0.6deg;
-  box-shadow:
-    var(--page-shadow),
-    0 36px 48px -24px rgb(var(--shadow) / 0.65);
+.home-desk.quiet.swap .home-sheet.front img {
+  animation: none;
 }
 
 .home-hero.home-going :is(.home-desk, .home-go) {
   cursor: progress;
-}
-
-.home-hero.home-going .home-hand {
-  translate: 12px -16px;
-  rotate: -4deg;
 }
 
 #coloursBtn {
@@ -993,6 +1185,29 @@ html.home #appearance {
   html.gallery-open #start .hero {
     translate: none;
   }
+
+  .home-stack {
+    transform: none;
+  }
+}
+
+@media (max-height: 860px) and (pointer: fine) {
+  html:not(.phone) .home-meta {
+    margin-top: 6px;
+  }
+
+  html:not(.phone) .home-last {
+    margin-top: 14px;
+    padding: 10px 16px;
+  }
+
+  html:not(.phone) .home-quote {
+    max-height: calc(1.55em * 2);
+  }
+
+  html:not(.phone) .home-hero:not(.first) .home-foot {
+    margin-top: 20px;
+  }
 }
 
 @media (max-height: 860px) {
@@ -1001,9 +1216,16 @@ html.home #appearance {
     margin-top: 6px;
   }
 
-  #start:not(.home-all):has(#recent:empty) .home-desk {
-    scale: 0.74;
-    margin: -47px -44px;
+  html:not(.phone) #start:not(.home-all):has(#recent:empty) .home-desk {
+    --hw: 160px;
+  }
+
+  html:not(.phone) #start:not(.home-all, .home-first):has(#recent:empty) .home-desk {
+    --hw: 150px;
+  }
+
+  html:not(.phone) #start:not(.home-all):has(#recent:empty) .home-hero:not(.first) .home-info {
+    margin-bottom: 24px;
   }
 
   #start:not(.home-all):has(#recent:empty) .home-start,
@@ -1030,8 +1252,7 @@ html.home #appearance {
   }
 
   html:not(.phone) #start.home-first:not(.home-all):has(#recent:empty) .home-desk {
-    scale: 0.62;
-    margin: -59px -64px -69px;
+    --hw: 150px;
   }
 
   #start.home-first:not(.home-all):has(#recent:empty) .home-start {
@@ -1064,5 +1285,19 @@ html.home #appearance {
 
   html:not(.phone) #start .home-tile:not(.more) {
     width: 118px;
+  }
+}
+
+.home-sheet.front.home-inked > * {
+  animation: home-inked calc(var(--slow) * 1.6) var(--ease) backwards;
+}
+
+.home-foot > .home-prog.late {
+  animation: home-rise calc(var(--slow) * 1.5) var(--ease) backwards;
+}
+
+@keyframes home-inked {
+  from {
+    opacity: 0;
   }
 }

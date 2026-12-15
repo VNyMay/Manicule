@@ -471,6 +471,8 @@ const GUIDE = {
       ['Text', 'Shows your sources as plain text.'],
       ['Citation style', 'APA, MLA, Harvard, Chicago or IEEE, for the whole document.'],
       ['Citing', 'Type @ in your text and pick the source.'],
+      ['Forms', 'In brackets, in the sentence, full, title, link, or a credit like By or Adapted from.'],
+      ['List in Sources', 'Off: mentioned, but left out of the reference list.'],
     ],
     tips: [
       'You never format citations by hand.',

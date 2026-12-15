@@ -470,15 +470,15 @@ def test_panel_controls_answer_hover_and_press(app):
     check(tick and tick[1] not in ("none", "1"), f"a tick box should press in: {tick}")
 
 
-def test_more_tab_shows_its_options_at_once(app):
+def test_more_row_shows_its_options_at_once(app):
     app.fresh()
     open_block(app, "figure")
-    shown = app.js("(() => { const tab = [...document.querySelectorAll('#panel .spill .tk-mode')].find((b) => b.textContent.trim() === 'More'); if (!tab) return null; tab.click(); return true; })()")
-    check(shown, "the picture panel should have a More section")
+    shown = app.js("(() => { const head = document.querySelector('#panel .rows-more > .more-head'); if (!head) return null; if (head.getAttribute('aria-expanded') !== 'true') head.click(); return true; })()")
+    check(shown, "the picture panel should have a More row")
     time.sleep(0.8)
-    look = app.js("(() => { const head = document.querySelector('#panel .more-head'); const body = document.querySelector('#panel .more-body'); return { head: !!head && head.getClientRects().length > 0, rows: body ? [...body.children].filter((row) => row.getClientRects().length).length : 0 }; })()")
+    look = app.js("(() => { const holder = document.querySelector('#panel .rows-more'); const body = holder.querySelector(':scope > .more-body'); return { heads: holder.querySelectorAll('.more-head').length, rows: [...body.children].filter((row) => row.getClientRects().length).length }; })()")
     app.js("closePanel(); 0")
-    check(not look["head"] and look["rows"] > 0, f"the More section should list its options, not hide them behind another More options fold: {look}")
+    check(look["heads"] == 1 and look["rows"] > 0, f"the More row should list its options, not hide them behind another More options fold: {look}")
 
 
 FRAMES = """((selector) => {
@@ -575,13 +575,13 @@ def test_tick_box_quick_click_pops_from_where_it_is(app):
     app.js("checkClose(); 0")
     check(max(steps) < 0.02, f"a quick click should pop the tick box from where the press left it, not jump down first: {steps}")
 
-def test_more_tab_drops_its_fold(app):
+def test_more_row_drops_its_fold(app):
     app.fresh()
     open_block(app, "figure")
-    look = app.js("(() => { const holder = document.querySelector('#panel .spill-wrap .more'); if (!holder) return null; const body = holder.querySelector('.more-body'); return { head: !!holder.querySelector('.more-head'), hidden: !body || body.hidden }; })()")
+    look = app.js("(() => { const holder = document.querySelector('#panel .rows-more'); if (!holder) return null; return { folds: holder.querySelectorAll('.more').length, panels: document.querySelectorAll('#panel .rows-main > .more:not(.rows-more), #panel .spill').length }; })()")
     app.js("closePanel(); 0")
     sheet = (STUDIO / "panels.css").read_text(encoding="utf-8")
-    check(look and not look["head"] and not look["hidden"], f"a sectioned More tab should not carry a hidden fold: {look}")
+    check(look and not look["folds"] and not look["panels"], f"the More row should not carry a second fold or tabs: {look}")
     check("!important" not in re.sub(r"/\*.*?\*/", "", sheet, flags=re.S).split(".spill-wrap .more > .more-body", 1)[-1].split("}", 1)[0], "the More tab should not need an !important override")
 
 
@@ -635,17 +635,15 @@ def test_settings_and_cards_have_no_copy_and_answer_touch(app):
     check("totals." not in titled["code"] and "Method. We counted." in titled["code"], f"a # line inside code should not read as a heading: {titled}")
     check("\u201d." not in titled["quoted"] and "Results (final). Done." in titled["bracket"], f"a heading that ends in a quote should not gain a stop after it: {titled}")
     check(titled["last"] == "Intro." and titled["more"].startswith("Intro.") and titled["open"] == "Intro", f"a finished heading should read the same whether or not text follows it: {titled}")
-    open_block(app, "figure")
     probe = app.js(
-        "(() => { const pill = document.querySelector('#panel .spill'); const tabs = [...pill.querySelectorAll('.tk-mode')]; const other = tabs.find((b) => !b.classList.contains('on'));"
+        "(() => { const wrap = sectionPanel([{ id: 'one', label: 'One', icon: 'more', kids: [h('div', { text: 'a' })] }, { id: 'two', label: 'Two', icon: 'more', kids: [h('div', { text: 'b' })] }], { key: '' }); document.body.append(wrap); const pill = wrap.querySelector('.spill'); const tabs = [...pill.querySelectorAll('.tk-mode')]; const other = tabs.find((b) => !b.classList.contains('on'));"
         " const fake = []; const spy = (event) => { if (!event.isTrusted) fake.push(event.type); }; document.addEventListener('mouseout', spy, true);"
         " other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'touch', isPrimary: true }));"
         " const touched = other.classList.contains('on');"
         " other.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse', isPrimary: true }));"
         " const moused = other.classList.contains('on'); document.removeEventListener('mouseout', spy, true);"
-        " return { touched, moused, fake }; })()"
+        " wrap.remove(); return { touched, moused, fake }; })()"
     )
-    app.js("closePanel(); 0")
     check(not probe["touched"], f"a touch that starts on a section tab should wait for the tap before switching: {probe}")
     check(probe["moused"] and not probe["fake"], f"a mouse press should switch at once without faking a mouseout: {probe}")
 
@@ -838,10 +836,10 @@ TESTS = [
     test_row_editor_moves_rows,
     test_panels_use_shared_buttons_and_simple_settings_rows,
     test_panel_controls_answer_hover_and_press,
-    test_more_tab_shows_its_options_at_once,
+    test_more_row_shows_its_options_at_once,
     test_tick_box_presses_with_one_eased_scale,
     test_tick_box_quick_click_pops_from_where_it_is,
-    test_more_tab_drops_its_fold,
+    test_more_row_drops_its_fold,
     test_auto_width_slider_shows_where_its_thumb_sits,
     test_settings_and_cards_have_no_copy_and_answer_touch,
     test_shape_ring_follows_its_slide_and_small_windows_fit,

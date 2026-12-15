@@ -105,8 +105,8 @@ function openCover() {
       setHeader('cover-style', value === 'classic' ? '' : value);
       openCover();
     }, 4), style === 'free'
-      ? h('button', { type: 'button', class: 'pill solid', html: `${icon('shapes', 16)}<span>Edit on the page</span>`, onclick: () => openCoverFree() })
-      : h('button', { type: 'button', class: 'pill solid', html: `${icon('shapes', 16)}<span>Customise this cover</span>`, onclick: () => openCoverFree(style) })),
+      ? h('button', { type: 'button', class: 'pill cover-make', html: `${icon('shapes', 16)}<span>Edit on the page</span>`, onclick: () => openCoverFree() })
+      : h('button', { type: 'button', class: 'pill cover-make', html: `${icon('shapes', 16)}<span>Customise</span>`, onclick: () => openCoverFree(style) })),
     section(
       'Details',
       coverText('Title', 'title'),
@@ -128,7 +128,7 @@ function openCover() {
       'Colours',
       line('Colour', colourPicker(colour, (value) => setHeader('cover-color', value))),
       line('Text', colourPicker(textColour, (value) => setHeader('cover-text', value))),
-      h('button', {
+      stackLine(null, h('button', {
         type: 'button',
         class: 'pill ghost small reset',
         text: 'Reset colours',
@@ -137,19 +137,25 @@ function openCover() {
           setHeader('cover-text', '');
           openCover();
         },
-      }),
+      })),
     ),
     section('Align', segmented([
       { value: 'left', icon: 'alignLeft', label: 'Left', title: 'Align left' },
       { value: 'center', icon: 'alignCenter', label: 'Centre', title: 'Centre' },
       { value: 'right', icon: 'alignRight', label: 'Right', title: 'Align right' },
     ], align, (value) => setHeader('cover-align', value === 'center' ? '' : value))),
-    section('Pictures', coverPicture(style === 'image' ? 'Photo' : 'Picture strip', 'cover-image'), coverPicture('Logo', 'cover-logo')),
+    section(
+      'Pictures',
+      coverPicture(style === 'image' ? 'Photo' : 'Picture strip', 'cover-image'),
+      ...only(!!headerValue('cover-image') && !['classic', 'banner', 'split'].includes(style), coverText('Credit', 'cover-credit')),
+      coverPicture('Logo', 'cover-logo'),
+    ),
     section('Word count', segmented([
       { value: 'auto', label: 'Auto' },
       { value: 'off', label: 'Off' },
     ], wordCount, (value) => setHeader('word-count', value === 'off' ? 'off' : ''))),
   );
+  coverRows(body, style);
   root.append(
     h(
       'div',
@@ -160,4 +166,21 @@ function openCover() {
     body,
   );
   placeOverlays();
+}
+
+function coverRows(body, style) {
+  const rare = ['Colours', 'Align', 'Word count', ...(style === 'image' || headerValue('cover-image') || headerValue('cover-logo') ? [] : ['Pictures'])];
+  [...body.children].forEach((node) => {
+    const title = node.querySelector(':scope > .group-title');
+    if (title && rare.includes(title.textContent.trim())) node.dataset.tab = 'more';
+  });
+  const { main, rare: more } = blockSplit([...body.children]);
+  body.querySelectorAll('.chooser .pill').forEach((button) => {
+    const text = button.textContent.trim();
+    button.title = button.title || text;
+    button.setAttribute('aria-label', text);
+    button.classList.add('only-icon');
+  });
+  body.classList.add('rowsview', 'cover-view');
+  body.replaceChildren(h('div', { class: 'rows-face rows-main' }, ...main, ...(more.length ? [blockMore('cover', more)] : [])));
 }

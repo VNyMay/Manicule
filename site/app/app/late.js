@@ -60,3 +60,57 @@ document.addEventListener('DOMContentLoaded', () => {
   style.textContent = '.flow-sheet.paged .fb[data-kind="notedef"]{height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;opacity:0}';
   document.head.append(style);
 })();
+
+(() => {
+  const KEY = 'manicule.outbox';
+  const read = () => {
+    try {
+      const items = JSON.parse(localStorage.getItem(KEY) || '[]');
+      return Array.isArray(items) ? items : [];
+    } catch (error) {
+      return [];
+    }
+  };
+  const stash = (route, body) => {
+    try {
+      const items = read().filter((item) => !(route === '/api/save' && item.route === route && item.body && item.body.path === body.path));
+      items.push({ route, body, at: Date.now() });
+      localStorage.setItem(KEY, JSON.stringify(items.slice(-120)));
+    } catch (error) {}
+  };
+  const remember = () => {
+    try {
+      if (typeof S !== 'undefined' && S.name && S.path) sessionStorage.setItem('manicule.open', S.path);
+      else sessionStorage.removeItem('manicule.open');
+    } catch (error) {}
+  };
+  if (typeof saveOnLeave === 'function') {
+    const baseLeave = saveOnLeave;
+    saveOnLeave = function () {
+      remember();
+      try {
+        if (typeof S !== 'undefined' && S.name && S.path && typeof S.source === 'string' && S.source !== savedSource) stash('/api/save', { source: S.source, leaving: true, stamp: saveStamp(), path: S.path });
+      } catch (error) {}
+      return baseLeave.apply(this, arguments);
+    };
+  }
+  if (typeof proofPost === 'function') {
+    const basePost = proofPost;
+    proofPost = function (kind, delta, detail, path) {
+      try {
+        stash('/api/record_event', { kind, words: proofWords(), delta, detail, path });
+      } catch (error) {}
+      return basePost.apply(this, arguments);
+    };
+  }
+  addEventListener('pagehide', remember);
+  if (typeof settle === 'function') {
+    const baseSettle = settle;
+    settle = async function () {
+      const engine = window.MANICULE_IPAD && window.MANICULE_IPAD.engine;
+      if (!engine || typeof engine.isReady !== 'function' || engine.isReady()) return baseSettle.apply(this, arguments);
+      await Promise.race([baseSettle.apply(this, arguments), new Promise((resolve) => setTimeout(resolve, 600))]);
+      if (typeof saveNow === 'function') await saveNow();
+    };
+  }
+})();

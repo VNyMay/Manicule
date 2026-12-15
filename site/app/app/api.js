@@ -13,6 +13,7 @@ const CHECKS = `${DATA}/checks.json`;
 const PICKS = `${DATA}/picks.json`;
 const OWN_TEMPLATES = `${DATA}/templates`;
 const DELETED = `${DATA}/deleted`;
+const KEEP_DAYS = 30;
 const TEMP = `${DATA}/temp`;
 const STARTER = 'title: Untitled document\nsubject:\ncover: no\ncontents: no\n---\n\n# Introduction\n\n';
 const STARTERS = [
@@ -98,15 +99,17 @@ const WINDOW = 60;
 const HOUR = 3600;
 const DAY = 86400;
 const FOLDERS = ['images', 'data', 'assets'];
+const LINKED_DIR = 'linked';
 const REQUIRED = ['manifest.json', 'essay.txt', 'board.json', 'record.jsonl', 'seal.json'];
 const SPECIAL = new Set(['essay.txt', 'record.jsonl']);
 const EXTENSION = '.manicule';
 const EXTENSIONS = ['.manicule', '.eb'];
 const NOT_OURS = 'This is not a Manicule file';
+const TOO_LARGE = 'This file would be too large to open';
 const LIMIT = 2000000000;
-const SIDECARS = ['.board.json', '.record.jsonl', '.evidence'];
+const SIDECARS = ['.board.json', '.record.jsonl', '.evidence', '.linked'];
 const RESERVED_NAMES = new Set(['con', 'prn', 'aux', 'nul', ...Array.from({ length: 9 }, (_, i) => `com${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`)]);
-const OUTSIDE = 'Only your Manicule folder can be changed here';
+const OUTSIDE = "This can't be changed here";
 const PLACES_AT = '/Folders';
 const COPY_CAP = 5000;
 const TAKE_CAP = 200 * 1024 * 1024;
@@ -158,6 +161,16 @@ class PyErr extends Error {
   constructor(type, message) {
     super(message);
     this.type = type;
+  }
+}
+
+class Missing extends Error {
+  constructor(problems) {
+    const names = problems.map(([key]) => key.replaceAll('\\', '/').split('/').pop() || key);
+    const gone = problems.every(([, reason]) => reason === 'missing');
+    const more = names.length > 1 ? ` and ${names.length - 1} more` : '';
+    super(`${names[0]}${more} ${gone ? `${names.length === 1 ? 'is' : 'are'} missing` : "can't be included"}`);
+    this.problems = problems;
   }
 }
 
@@ -1802,6 +1815,7 @@ function safeName(name) {
   return name.replace(/\/+$/, '').split('/').filter((part) => part && part !== '.').every((part) => part !== '..');
 }
 
+const leaf = (name) => name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/[ .]+$/, '') || 'file';
 const cleanStem = (stem) => stripChars(pyStrip(stem.replace(/[<>:"/\\|?*\x00-\x1f]+/g, '')), ' .') || 'Document';
 
 function destination(name, stem) {
@@ -1810,8 +1824,19 @@ function destination(name, stem) {
   if (name === 'record.jsonl') return `${stem}.record.jsonl`;
   const [top, , rest] = partition(name, '/');
   if (top === 'evidence' && rest) return `${stem}.evidence/${rest}`;
+  if (top === LINKED_DIR && /^\d+\/[^/]+$/.test(rest)) return `${stem}.linked/${rest}`;
   if (FOLDERS.includes(top) && rest) return name;
   return null;
+}
+
+function carried(links, names, stem) {
+  if (!isDict(links)) return new Map();
+  return new Map(Object.entries(links).filter(([, value]) => typeof value === 'string' && names.has(value) && [LINKED_DIR, ...FOLDERS].includes(partition(value, '/')[0]) && destination(value, stem) !== null));
+}
+
+function linkKey(text) {
+  const clean = stripChars(pyStrip(String(text)), '"\'');
+  return clean.toLowerCase().startsWith('file:///') ? clean.slice(8) : clean;
 }
 
 function readZip(bytes) {
@@ -2243,7 +2268,9 @@ export async function createApi(options = {}) {
       for (const row of (await links.all()) || []) if (row && row.handle && typeof row.at === 'string') store.link(row.at, row.handle, row.name || basename(row.at));
     } catch (error) {}
   }
-  const clock = options.clock || (() => Date.now());
+  const baseClock = options.clock || (() => Date.now());
+  let pinnedAt = null;
+  const clock = () => (pinnedAt === null ? baseClock() : pinnedAt);
   const random = options.random || ((bytes) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join(''));
   const device = options.device || 'this iPad';
   const assets = options.assets || (async () => null);
@@ -2257,9 +2284,23 @@ export async function createApi(options = {}) {
   let queue = Promise.resolve();
   let version = options.version || '';
 
-  const exclusive = (task) => {
+  const shared = (task) => {
     const locks = globalThis.navigator?.locks;
-    const run = queue.then(() => (locks?.request ? locks.request('manicule-api', task) : task()));
+    if (!locks?.request || typeof AbortController === 'undefined') return locks?.request ? locks.request('manicule-api', task) : task();
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), options.lockWait || 4000);
+    return locks.request('manicule-api', { signal: stop.signal }, (lock) => {
+      clearTimeout(timer);
+      return task(lock);
+    }).catch((error) => {
+      clearTimeout(timer);
+      if (error && error.name === 'AbortError' && stop.signal.aborted) return task(null);
+      throw error;
+    });
+  };
+
+  const exclusive = (task) => {
+    const run = queue.then(() => shared(task));
     queue = run.catch(() => null);
     return run;
   };
@@ -2338,6 +2379,7 @@ export async function createApi(options = {}) {
   const sidecars = (essay) => ({
     'board.json': withName(essay, `${stemOf(essay)}.board.json`),
     evidence: withName(essay, `${stemOf(essay)}.evidence`),
+    linked: withName(essay, `${stemOf(essay)}.linked`),
     'record.jsonl': withName(essay, `${stemOf(essay)}.record.jsonl`),
     'received.json': withName(essay, `${stemOf(essay)}.received.json`),
   });
@@ -2735,7 +2777,6 @@ export async function createApi(options = {}) {
     const target = name ? await freeStem(source, name) : null;
     if (!target) return null;
     const versions = versionsFolder(source);
-    const thumb = join(THUMBS, thumbName(source));
     const made = sidecars(target);
     const moves = [[source, target]];
     for (const [key, item] of Object.entries(sidecars(source))) if (await exists(item)) moves.push([item, made[key]]);
@@ -2761,12 +2802,7 @@ export async function createApi(options = {}) {
         await store.move(versions, versionsFolder(target));
       } catch (error) {}
     }
-    if (await isFile(thumb)) {
-      try {
-        await store.remove(join(THUMBS, thumbName(target)));
-        await store.move(thumb, join(THUMBS, thumbName(target)));
-      } catch (error) {}
-    }
+    await moveThumb(source, target);
     await shiftPaths({ [source]: target });
     S.retitled.push([source, target]);
     return target;
@@ -2807,6 +2843,8 @@ export async function createApi(options = {}) {
         if (!under(temp, target)) fail('ValueError', 'This file is not safe to open');
         await store.write(target, zip.files[info.name]);
       }
+      const links = carried(manifest.links, names, stem);
+      if (links.size) await store.write(join(temp, `${stem}.linked`, 'map.json'), dumps(Object.fromEntries(links)));
       await store.mkdir(temp);
       let folder = join(parent, stem);
       let number = 2;
@@ -2871,7 +2909,53 @@ export async function createApi(options = {}) {
     return entry;
   }
 
-  async function pack(essay, out) {
+  async function gather(essay, text, packed) {
+    const seen = await callEngine('/api/links', { path: essay, source: text }, null);
+    const links = new Map();
+    const linked = new Map();
+    const problems = new Map();
+    const numbers = new Map();
+    const folder = dirname(essay);
+    for (const [key, found] of Array.isArray(seen) ? seen : []) {
+      if (!key || links.has(key) || problems.has(key)) continue;
+      if (found === null) {
+        problems.set(key, 'missing');
+        continue;
+      }
+      const place = norm(found);
+      const relative = under(folder, place) ? place.slice(folder.length + 1) : null;
+      if (relative !== null && packed.has(relative)) {
+        if (key !== relative) links.set(key, relative);
+        continue;
+      }
+      if (!numbers.has(place)) {
+        const bytes = under(ROOT, place) ? await readBytes(place) : null;
+        if (bytes === null) {
+          problems.set(key, 'blocked');
+          continue;
+        }
+        numbers.set(place, `${LINKED_DIR}/${numbers.size + 1}/${leaf(basename(place))}`);
+        linked.set(numbers.get(place), bytes);
+      }
+      links.set(key, numbers.get(place));
+    }
+    return { links, linked, problems: [...problems] };
+  }
+
+  async function linkedMap(essay) {
+    const folder = sidecars(essay).linked;
+    const found = loadJson(await readText(join(folder, 'map.json')));
+    const mapped = new Map();
+    for (const [key, value] of isDict(found) ? Object.entries(found) : []) {
+      const steps = typeof value === 'string' ? value.split('/') : [];
+      if (steps.length < 2 || steps.some((step) => !step || step === '.' || step === '..' || step.includes('\\') || step.includes(':'))) continue;
+      if (steps[0] === LINKED_DIR) mapped.set(key, join(folder, ...steps.slice(1)));
+      else if (FOLDERS.includes(steps[0])) mapped.set(key, join(dirname(essay), value));
+    }
+    return mapped;
+  }
+
+  async function pack(essay, out, anyway = false) {
     const raw = await readBytes(essay);
     if (raw === null) fail('FileNotFoundError', `No such file or directory: '${essay}'`);
     let text = fromUtf8(raw);
@@ -2879,18 +2963,25 @@ export async function createApi(options = {}) {
     const essaySha = sha256(raw);
     const paths = sidecars(essay);
     if (await isFile(paths['received.json'])) fail('ValueError', 'A received file cannot be sealed again');
+    const extra = new Map();
+    for (const [relative, file] of await bundleAssets(essay, text)) extra.set(relative, await readBytes(file));
+    const { links, linked, problems } = await gather(essay, text, new Set(extra.keys()));
+    if (problems.length && !anyway) throw new Missing(problems);
+    for (const [name, bytes] of linked) extra.set(name, bytes);
+    if (await isDir(paths.evidence)) {
+      for (const file of sortPaths((await walk(paths.evidence)).filter((item) => !item.dir).map((item) => item.path))) extra.set(`evidence/${file.slice(paths.evidence.length + 1)}`, await readBytes(file));
+    }
+    if ([...extra.values()].reduce((sum, bytes) => sum + bytes.length, raw.length) > LIMIT) fail('ValueError', TOO_LARGE);
     const known = recordEvents((await readText(paths['record.jsonl'])) || '');
     await append(essay, { kind: 'milestone', words: known.length ? known[known.length - 1].words ?? 0 : 0, delta: 0, detail: { sealed: essaySha, text } });
     const log = await readBytes(paths['record.jsonl']);
     const state = checkRecord(fromUtf8(log));
     const stamps = [];
     const board = (await isFile(paths['board.json'])) ? await readBytes(paths['board.json']) : dumps({ version: 1, nodes: [], inbox: [] });
-    const files = new Map([['essay.txt', raw], ['board.json', board], ['record.jsonl', log]]);
-    for (const [relative, file] of await bundleAssets(essay, text)) files.set(relative, await readBytes(file));
-    if (await isDir(paths.evidence)) {
-      for (const file of sortPaths((await walk(paths.evidence)).filter((item) => !item.dir).map((item) => item.path))) files.set(`evidence/${file.slice(paths.evidence.length + 1)}`, await readBytes(file));
-    }
-    files.set('manifest.json', dumps({ format: 'eb', version: 1, title: displayTitleOr(text, stemOf(essay)), created: stampUtc(), app: version }));
+    const files = new Map([['essay.txt', raw], ['board.json', board], ['record.jsonl', log], ...extra]);
+    const manifest = { format: 'eb', version: 1, title: displayTitleOr(text, stemOf(essay)), created: stampUtc(), app: version };
+    if (links.size) manifest.links = Object.fromEntries(sortedStrings(links.keys()).map((key) => [key, links.get(key)]));
+    files.set('manifest.json', dumps(manifest));
     const hashes = {};
     const entries = {};
     for (const [name, content] of files) {
@@ -3062,7 +3153,7 @@ export async function createApi(options = {}) {
       if (text === null) continue;
       const head = partition(text, '\n---')[0];
       const limit = /^word-limit:[ \t]*(\d+)[ \t]*$/m.exec(head);
-      out.push({ id: ident, name, group, note: [note, limit ? `${thousands(Number(limit[1]))} words` : ''].filter(Boolean).join(' \u00b7 '), thumb: `${base}starters/${ident}.png?t=${version}` });
+      out.push({ id: ident, name, group, note: [note, limit ? `${thousands(Number(limit[1]))} words` : ''].filter(Boolean).join(' \u00b7 '), thumb: `${base}starters/${ident}.webp?t=${version}` });
     }
     return out;
   }
@@ -3110,20 +3201,32 @@ export async function createApi(options = {}) {
     return token;
   }
 
-  async function untrash(token) {
+  async function restoredPath(target, folderLike) {
+    const taken = async (path) => {
+      if (await exists(path)) return true;
+      if (folderLike || !isEssayPath(path)) return false;
+      for (const item of Object.values(sidecars(path))) if (await exists(item)) return true;
+      return false;
+    };
+    if (!(await taken(target))) return target;
+    const stem = folderLike ? basename(target) : stemOf(target);
+    const suffix = folderLike ? '' : suffixOf(target);
+    for (let number = 1; ; number += 1) {
+      const candidate = withName(target, `${stem} (restored${number === 1 ? '' : ` ${number}`})${suffix}`);
+      if (!(await taken(candidate))) return candidate;
+    }
+  }
+
+  async function untrash(token, into = null) {
     const hold = join(DELETED, String(token).replace(py(String.raw`[^\w-]`, 'g'), ''));
     const origin = await readJson(join(hold, 'origin.json'));
     if (!isDict(origin) || !('path' in origin)) fail('KeyError', "'path'");
     let target = norm(origin.path);
     const source = join(hold, basename(target));
-    if (await exists(target)) {
-      let number = 2;
-      const base = target;
-      while (await exists(target)) {
-        target = withName(base, `${stemOf(base)} (${number})${suffixOf(base)}`);
-        number += 1;
-      }
-    }
+    const found = await stat(source);
+    if (!found) fail('FileNotFoundError', `No such file or directory: '${source}'`);
+    if (into) target = join(into, basename(target));
+    target = await restoredPath(target, found.dir);
     await store.move(source, target);
     if ((await isDir(join(hold, 'versions'))) && !(await exists(versionsFolder(target)))) await store.move(join(hold, 'versions'), versionsFolder(target));
     await carry(join(hold, 'sidecars', basename(norm(origin.path))), target, true);
@@ -3132,12 +3235,90 @@ export async function createApi(options = {}) {
     return target;
   }
 
-  async function purgeHeld(age = 2 * 24 * 3600) {
+  async function purgeHeld(now = seconds(), days = KEEP_DAYS) {
+    let gone = 0;
     for (const name of await heldTokens()) {
       const when = Number(name.split('-')[0]) / 1000 || 0;
-      if (seconds() - when < age) continue;
+      if (now - when < days * 86400) continue;
       await store.remove(join(DELETED, name));
+      gone += 1;
     }
+    return gone;
+  }
+
+  async function bytesIn(path) {
+    const found = await stat(path);
+    if (!found) return 0;
+    if (!found.dir) return found.size || 0;
+    return (await walk(path)).reduce((sum, item) => sum + (item.dir ? 0 : item.size || 0), 0);
+  }
+
+  async function heldOrigin(hold) {
+    const origin = await readJsonOr(join(hold, 'origin.json'), null);
+    return isDict(origin) && typeof origin.path === 'string' ? norm(origin.path) : null;
+  }
+
+  function heldHold(token) {
+    const clean = String(token ?? '').replace(py(String.raw`[^\w-]`, 'g'), '');
+    if (!clean) fail('Refused', 'That is not there any more');
+    return join(DELETED, clean);
+  }
+
+  async function filesDeleted() {
+    const items = [];
+    for (const name of await heldTokens()) {
+      const hold = join(DELETED, name);
+      const origin = await heldOrigin(hold);
+      if (!origin) continue;
+      const path = join(hold, basename(origin));
+      const found = await stat(path);
+      if (!found) continue;
+      const entry = { name: basename(origin), path, dir: found.dir, modified: Math.trunc((Number(name.split('-')[0]) || 0) / 1000), size: await bytesIn(path), token: name, origin, from: dirname(origin), deleted: true, mine: false };
+      if (!found.dir) {
+        entry.kind = kindOf(path);
+        entry.ext = suffixOf(path).toLowerCase().replace(/^\./, '');
+        if (isEssayPath(path)) entry.title = await essayTitle(path);
+      }
+      items.push(entry);
+    }
+    items.sort((a, b) => b.modified - a.modified);
+    return { path: '', name: 'Recently deleted', parent: '', crumbs: [], items, more: false, mine: false, root: ROOT, virtual: 'deleted', used: await bytesIn(DELETED), days: KEEP_DAYS };
+  }
+
+  async function filesRestore(tokens, dest) {
+    const into = truthy(dest) ? await guarded(dest, 'dir', true) : null;
+    const done = [];
+    const missing = [];
+    let failed = 0;
+    for (const token of tokens || []) {
+      const hold = heldHold(token);
+      const origin = await heldOrigin(hold);
+      if (!origin) {
+        failed += 1;
+        continue;
+      }
+      if (!into && !(await isDir(dirname(origin)))) {
+        missing.push(basename(hold));
+        continue;
+      }
+      try {
+        done.push(await untrash(basename(hold), into));
+      } catch (error) {
+        failed += 1;
+      }
+    }
+    return { restored: done, missing, failed };
+  }
+
+  async function filesForget(tokens) {
+    let gone = 0;
+    for (const token of tokens || []) {
+      const hold = heldHold(token);
+      if (!(await isDir(hold))) continue;
+      await store.remove(hold);
+      gone += 1;
+    }
+    return { gone };
   }
 
   async function renameFile(path, name) {
@@ -3152,13 +3333,7 @@ export async function createApi(options = {}) {
     const versions = versionsFolder(source);
     if ((await isDir(versions)) && !(await exists(versionsFolder(target)))) await store.move(versions, versionsFolder(target));
     await carry(source, target, true);
-    const oldThumb = join(THUMBS, thumbName(source));
-    if (await isFile(oldThumb)) {
-      try {
-        await store.remove(join(THUMBS, thumbName(target)));
-        await store.move(oldThumb, join(THUMBS, thumbName(target)));
-      } catch (error) {}
-    }
+    await moveThumb(source, target);
     await writeJson(RECENT, (await stored()).map((item) => (item === source ? target : item)));
     const hidden = await hiddenSet();
     if (hidden.has(source)) {
@@ -3863,6 +4038,7 @@ export async function createApi(options = {}) {
       }
       if (route === '/api/files_list') {
         if (body.virtual === 'recent') return [await filesRecent(), 200];
+        if (body.virtual === 'deleted') return [await filesDeleted(), 200];
         return [await filesListing(space ? await spaceStart(body.path) : truthy(body.path) ? body.path : ROOT), 200];
       }
       if (route === '/api/files_take') return [await filesTake(body.parent, body.name, body.data), 200];
@@ -3878,6 +4054,9 @@ export async function createApi(options = {}) {
       if (route === '/api/files_move') return [await filesMove(body.paths, body.to), 200];
       if (route === '/api/files_copy') return [await filesCopy(body.paths, body.to), 200];
       if (route === '/api/files_trash') return [await filesTrash(body.paths), 200];
+      if (route === '/api/files_restore') return [await filesRestore(body.tokens, body.to), 200];
+      if (route === '/api/files_forget') return [await filesForget(body.tokens), 200];
+      if (route === '/api/files_empty') return [await filesForget(await heldTokens()), 200];
     } catch (error) {
       if (error instanceof PyErr && error.type === 'Refused') return [{ error: error.message, refused: true }, 403];
       if (isOSError(error)) return [{ error: plainError(error) }, 200];
@@ -3993,7 +4172,12 @@ export async function createApi(options = {}) {
   }
 
   async function engineWords(path, text) {
-    const answer = await callEngine('/api/words', { path, source: text }, null);
+    let answer = null;
+    try {
+      answer = await callEngine('/api/words', { path, source: text }, null);
+    } catch (error) {
+      answer = null;
+    }
     return Number.isInteger(answer) ? answer : findAll(PROSE_WORD, prose(text)).length;
   }
 
@@ -4158,7 +4342,13 @@ export async function createApi(options = {}) {
       let target = chosen ? norm(chosen) : withSuffix(essay, EXTENSION);
       if (chosen && (!chosen.startsWith('/') || !(await isDir(dirname(target))))) fail('ValueError', 'Choose a folder that exists');
       if (suffixOf(target).toLowerCase() !== EXTENSION) target = `${target}${EXTENSION}`;
-      const seal = await pack(essay, target);
+      let seal;
+      try {
+        seal = await pack(essay, target, body.anyway === true);
+      } catch (error) {
+        if (error instanceof Missing) return { missing: error.message, files: error.problems.map(([key]) => key) };
+        throw error;
+      }
       await retire(withSuffix(essay, '.eb'), target);
       if (chosen) {
         const saved = await loadLinks();
@@ -4419,7 +4609,7 @@ export async function createApi(options = {}) {
     }
     if (route.startsWith('/file/') && S.path) {
       const base = dirname(S.path);
-      const file = join(base, route.slice(6));
+      const file = (await linkedMap(S.path)).get(linkKey(route.slice(6))) || join(base, route.slice(6));
       if (under(base, file) && (await isFile(file))) return { status: 200, type: mimeOf(file), body: await readBytes(file) };
     }
     if (route.startsWith('/thumb/')) {
@@ -4473,7 +4663,8 @@ export async function createApi(options = {}) {
           return snapshot();
         }));
       }
-      const outside = ENGINE_ROUTES.has(route) || ENGINE_EVIDENCE.has(route) || route.startsWith('/api/kit/');
+      if (route === '/api/starters') await Promise.all(STARTERS.map(([ident]) => starterText(ident).catch(() => null)));
+      const outside = ENGINE_ROUTES.has(route) || ENGINE_EVIDENCE.has(route) || route.startsWith('/api/kit/') || route === '/api/words' || route === '/api/ai_check';
       const answer = await (outside ? post(route, body) : exclusive(() => post(route, body)));
       if (answer === undefined) return { status: 404, type: 'text/plain', body: utf8('not found') };
       if (Array.isArray(answer)) return json(answer[0], answer[1]);
@@ -4534,7 +4725,7 @@ export async function createApi(options = {}) {
 
   async function exportBundle(path = S.path) {
     const reply = await call('/api/eb_export', { path, share: false });
-    if (reply.error) return reply;
+    if (reply.error || reply.missing) return reply;
     return { ...reply, bytes: await readBytes(reply.path) };
   }
 
@@ -4584,7 +4775,52 @@ export async function createApi(options = {}) {
     setVersion: (value) => {
       version = value;
     },
+    replay: (items) => exclusive(() => replay(items)),
   };
+
+  async function replayed(path, item) {
+    const text = (await readText(recordPath(path))) || '';
+    const recent = recordEvents(text).slice(-40);
+    const kind = item.body.kind;
+    const ops = isDict(item.body.detail) && Array.isArray(item.body.detail.ops) ? JSON.stringify(item.body.detail.ops) : null;
+    if (ops) return recent.some((event) => event.kind === kind && isDict(event.detail) && JSON.stringify(event.detail.ops) === ops);
+    const last = recent[recent.length - 1];
+    if (kind === 'close' || kind === 'open') return Boolean(last && last.kind === kind);
+    return false;
+  }
+
+  async function replay(items) {
+    const keep = S.path;
+    const done = [];
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!isDict(item) || !isDict(item.body)) continue;
+      const at = Number(item.at) || 0;
+      try {
+        const path = norm(pyStr(item.body.path || ''));
+        if (!path || !(await isFile(path)) || (await isFile(sidecars(path)['received.json']))) continue;
+        S.path = path;
+        if (item.route === '/api/save' && typeof item.body.source === 'string') {
+          const found = await stat(path);
+          const text = await readText(path, true);
+          if (text !== null && sameText(text) !== sameText(item.body.source) && !(found && at && found.mtime > at)) {
+            await writeEssay(path, item.body.source);
+            done.push({ route: item.route, path });
+          }
+        } else if (item.route === '/api/record_event' && CLIENT_EVENTS.has(item.body.kind) && !(await replayed(path, item))) {
+          const last = recordEvents((await readText(recordPath(path))) || '').slice(-1)[0];
+          pinnedAt = at && !(last && Number(last.t) > at) ? at : null;
+          try {
+            await append(path, { kind: item.body.kind, words: item.body.words ?? null, delta: item.body.delta ?? null, detail: item.body.detail ?? null });
+          } finally {
+            pinnedAt = null;
+          }
+          done.push({ route: item.route, path, kind: item.body.kind });
+        }
+      } catch (error) {}
+    }
+    S.path = keep;
+    return done;
+  }
 
   if (!version) {
     const raw = await assets('version.txt');

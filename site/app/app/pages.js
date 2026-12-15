@@ -436,22 +436,3 @@ export async function layoutPages(html, { paginator, images = true, reuse = imag
   sweep();
   return out;
 }
-
-export async function thumbPng(page, width = 320) {
-  const image = new Image();
-  image.decoding = 'sync';
-  await new Promise((resolve, reject) => {
-    image.onload = resolve;
-    image.onerror = () => reject(new Error('thumb image failed'));
-    image.src = page.url;
-  });
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = Math.round((width * page.h) / page.w);
-  const context = canvas.getContext('2d');
-  context.fillStyle = '#fff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-  return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
-}

@@ -48,6 +48,7 @@ TEXT_TAGS = {
 }
 DRAWN = {"fm-st", "fm-sb", "fm-cb", "fm-ar", "fm-cg", "fm-cn", "fm-cards", "fm-fc", "hm-scansion", "hm-chordsheet", "pub-ig", "pl-tt", "pl-cal", "km-post", "km-portrait"}
 INK, MUTE, RULE, HAIR, SOFT = "141414", "5D5D58", "141414", "CFCFC8", "F4F4F0"
+TOC_PAGE, TOC_ROOM, TOC_LABEL = 26, 2, 5.2
 SKIP_MATH = {"pre", "code", "svg", "style", "script", "template"}
 CODE_COLORS = {
     **dict.fromkeys(("k", "kn", "kd", "kr", "ow", "sa"), ("8839EF", False)),
@@ -159,6 +160,15 @@ def classes(el):
 
 def is_tag(el):
     return isinstance(el.tag, str)
+
+
+def entry_copy(el):
+    clean = copy.deepcopy(el)
+    for ref in [item for item in clean.iter("sup") if "fnr" in classes(item)]:
+        ref.drop_tree()
+    for link in list(clean.iter("a")):
+        link.drop_tag()
+    return clean
 
 
 def local(el):
@@ -630,15 +640,16 @@ class Writer:
                         self.after_words[el.get("id")] = int(exact[k][2])
                     if wanted and (len(exact[k]) < 4 or exact[k][3] or "words" in flags):
                         count = int(exact[k][2])
-                        suffix = f" ({count:,} {'word' if count == 1 else 'words'})"
-                        title = f"{title}{suffix}"
+                        suffix = f"({count:,} {'word' if count == 1 else 'words'})"
                     break
             short = el.get("data-toc")
             if short:
-                own = " ".join(html_unescape(re.sub(r"<[^>]+>", "", short)).split())
-                title = (f"{text} {own}".strip() if text else own) + suffix
+                shown = " ".join(html_unescape(re.sub(r"<[^>]+>", "", short).replace("&#36;", DOLLAR)).split())
+            else:
+                shown = re.sub(r"\s+", " ", "".join(self.plain_text(entry_copy(el), True))).strip()
+                shown = re.sub(r"^\d+(?:\.\d+)*\s+", "", shown) if text else shown
             if "notoc" not in flags:
-                expected.append((level, title, self.mark_in(el)))
+                expected.append((level, text, shown, suffix, self.mark_in(el)))
         self.use_numbering = ok and self.cfg.get("heading-numbers", "yes").strip().lower() not in OFF
         self.toc_entries = expected
 
@@ -648,16 +659,16 @@ class Writer:
         code = page_lang(self.cfg)
         return code if "-" in code else {"en": "en-GB", "fr": "fr-FR", "es": "es-ES", "de": "de-DE", "it": "it-IT", "pt": "pt-PT", "nl": "nl-NL", "ar": "ar-SA", "zh": "zh-CN", "ja": "ja-JP", "ko": "ko-KR", "ru": "ru-RU", "hi": "hi-IN", "tr": "tr-TR"}.get(code, "en-GB")
 
-    def plain_text(self, el):
+    def plain_text(self, el, keep=False):
         pieces = [el.text or ""]
         for child in el:
             if is_tag(child) and not ({"mk", "ph"} & classes(child)):
                 if local(child) == "span" and "num" in classes(child):
                     pieces.append((child.text or "") + "\u2002")
                 else:
-                    pieces.extend(self.plain_text(child))
+                    pieces.extend(self.plain_text(child, keep))
             pieces.append(child.tail or "")
-        return [piece.replace(DOLLAR, "$") for piece in pieces]
+        return pieces if keep else [piece.replace(DOLLAR, "$") for piece in pieces]
 
     def mark_in(self, el):
         previous = el.getprevious()
@@ -700,6 +711,10 @@ class Writer:
             look[3].update(before=10 * z, after=2 * z)
             for level in look.values():
                 level["color"] = self.accent
+        elif style == "bold":
+            look[1].update(size=16, before=18 * z, after=6 * z, border=None)
+            look[2].update(size=13, before=14 * z, after=4 * z)
+            look[3].update(size=11.5, before=12 * z, after=2 * z, italic=False)
         if self.cfg.get("heading-size", "").strip():
             size = self.number("heading-size", 15)
             look[1]["size"], look[2]["size"] = size, size * 0.85
@@ -810,6 +825,14 @@ class Writer:
                 )
         dots = "none" if self.cfg.get("contents-dots", "yes").strip().lower() in OFF else "dot"
         width = self.text_w
+        n1, n2, sub = (2.1 * fs, 2.6 * fs, 0) if self.toc_numbered() else (0, 0, 1.6 * fs)
+        small = 11 * z
+        right, narrow = TOC_PAGE * z + TOC_ROOM * fs, TOC_PAGE * z + TOC_ROOM * small
+        self.entry_indents = {
+            "TOC1": {"left": n1, "hanging": n1, "right": right},
+            "TOC2": {"left": n1 + sub + n2, "hanging": n2, "right": right},
+            "TableofFigures": {"left": TOC_LABEL * small, "hanging": TOC_LABEL * small, "right": narrow},
+        }
         defs += [
             style_xml(
                 "paragraph",
@@ -817,7 +840,14 @@ class Writer:
                 "toc 1",
                 "Normal",
                 ppr_xml(
-                    {"tabs": [("right", width, dots)], "before": 18 * z, "after": 0, "line": 1.35 * fs, "jc": "left"}
+                    {
+                        "tabs": [("right", width, dots)],
+                        "before": 18 * z,
+                        "after": 0,
+                        "line": 1.35 * fs,
+                        "right": right,
+                        "jc": "left",
+                    }
                 ),
                 rpr_xml({"bold": look[1].get("bold", False), "font": self.hfont, "color": look[1].get("color", INK)}),
                 '<w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:unhideWhenUsed/>',
@@ -833,7 +863,8 @@ class Writer:
                         "before": 9 * z,
                         "after": 0,
                         "line": 1.35 * fs,
-                        "left": 2.1 * fs,
+                        "left": n1 + sub,
+                        "right": right,
                         "jc": "left",
                     }
                 ),
@@ -846,7 +877,14 @@ class Writer:
                 "toc 3",
                 "Normal",
                 ppr_xml(
-                    {"tabs": [("right", width, dots)], "after": 0, "line": 1.35 * fs, "left": 4 * fs, "jc": "left"}
+                    {
+                        "tabs": [("right", width, dots)],
+                        "after": 0,
+                        "line": 1.35 * fs,
+                        "left": 4 * fs,
+                        "right": right,
+                        "jc": "left",
+                    }
                 ),
                 "",
                 '<w:next w:val="Normal"/><w:uiPriority w:val="39"/><w:unhideWhenUsed/>',
@@ -857,9 +895,16 @@ class Writer:
                 "table of figures",
                 "Normal",
                 ppr_xml(
-                    {"tabs": [("right", width, dots)], "before": 6 * z, "after": 0, "line": 1.35 * fs, "jc": "left"}
+                    {
+                        "tabs": [("right", width, dots)],
+                        "before": 6 * z,
+                        "after": 0,
+                        "line": 1.35 * fs,
+                        "right": narrow,
+                        "jc": "left",
+                    }
                 ),
-                rpr_xml({"size": 11 * z}),
+                rpr_xml({"size": small}),
                 '<w:next w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/>',
             ),
             style_xml(
@@ -1206,8 +1251,8 @@ class Writer:
                 self.page_break()
         elif not flow:
             self.page_break()
-        elif self.emitted and not self.at_top:
-            self.pending_space = (20 if self.cfg.get("heading-style", "").strip().lower() == "accent" else 24) * self.z
+        elif self.emitted and not self.at_top and self.last_kind != "header":
+            self.pending_space = {"accent": 20, "bold": 18}.get(self.cfg.get("heading-style", "").strip().lower(), 24) * self.z
         self.land_switch("land" in classes(el))
         for child in el:
             self.block(child, depth=0)
@@ -1288,6 +1333,8 @@ class Writer:
             mark = self.take_mark(el)
         if name in ("h1", "h2", "h3"):
             self.heading(el, int(name[1]))
+        elif name == "header" and "doc-title" in cls:
+            self.doc_title(el)
         elif name == "p":
             self.paragraph(el, depth)
         elif name in ("ul", "ol"):
@@ -1380,6 +1427,12 @@ class Writer:
             paragraph.append(make_run(f" - {count:,} {'word' if count == 1 else 'words'}", fmt))
         self.finish(paragraph)
         self.bookmark(paragraph, el.get("id"))
+
+    def doc_title(self, el):
+        size = 22 * self.z
+        paragraph = self.para(after=12 * self.z, line=size * 1.25, jc="left", keep_next=True)
+        self.inline(el, paragraph, self.fmt(size=size, bold=True, font=self.hfont, color=INK))
+        self.finish(paragraph)
 
     def paragraph(self, el, depth=1):
         cls = classes(el)
@@ -2403,6 +2456,8 @@ class Writer:
 
     def figure(self, el, mark):
         cls = classes(el)
+        if "cap-side" in cls and self.side_figure(el, mark):
+            return
         if "tbl" in cls:
             self.table_figure(el)
             return
@@ -2418,32 +2473,92 @@ class Writer:
             if "al-left" in cls or "wrap-left" in cls
             else "right" if "al-right" in cls or "wrap-right" in cls else "center"
         )
-        follows = caption is not None or bool(sources)
+        above = "cap-above" in cls and caption is not None
+        if above:
+            self.caption(caption, keep_next=True, before=6 * z, after=6 * z, ident=el.get("id"))
+        follows = (caption is not None and not above) or bool(sources)
         placed = False
         if len(images) == 1 and not el.xpath(".//svg"):
             placed = self.image_file(images[0], el, align, keep_next=follows, after=0 if follows else 18 * z)
         if not placed and mark is not None and self.regions.get(mark):
-            cut = None
+            cut, head = None, None
             if caption is not None:
                 label = caption.find("b")
                 lead = " ".join("".join(label.itertext()).split()) if label is not None else ""
                 words = " ".join("".join(caption.itertext()).split())
                 rest = words[len(lead) :] if lead and words.startswith(lead) else words
                 cut = [part for part in (lead, " ".join(rest.strip(" :.").split()[:3]), lead.split()[0] if lead else "") if part]
-            placed = self.picture(mark, cut=cut, align=align, keep_next=follows, after=0 if follows else 18 * z)
+                if above:
+                    cut, head = None, cut
+            image = self.crop(mark, cut, head=head) if head else None
+            placed = self.picture(mark, cut=cut, align=align, keep_next=follows, after=0 if follows else 18 * z, image=image)
         if not placed:
             for image in el.iter("img"):
                 placed = self.image_file(image, el, align, keep_next=True, after=4 * z, share=True) or placed
         if not placed and not follows:
             return
-        if caption is not None:
+        if caption is not None and not above:
             self.caption(caption, keep_next=bool(sources), after=0 if sources else 18 * z, ident=el.get("id"))
         for index, source in enumerate(sources):
             self.inline_para(source, style="FigureSource", after=18 * z if index == len(sources) - 1 else 0)
+        if above and not sources:
+            self.pending_space = 18 * z
         self.last_kind = "figure"
 
-    def caption(self, el, keep_next=False, before=None, after=None, ident=None):
-        paragraph = self.para(style="Caption", keep_next=keep_next, before=before, after=after)
+    def side_figure(self, el, mark):
+        pair = next((c for c in el if is_tag(c) and "cap-pair" in classes(c)), None)
+        column = next((c for c in pair if is_tag(c) and "cap-col" in classes(c)), None) if pair is not None else None
+        block = next((c for c in pair if is_tag(c) and "cap-blk" in classes(c)), None) if pair is not None else None
+        if column is None or block is None:
+            return False
+        z = self.z
+        left = "cap-left" in classes(el)
+        whole = self.text_w
+        cap_w, gap = whole * 0.28, whole * 0.04
+        share = re.search(r"width:\s*([\d.]+)%", block.get("style") or "")
+        blk_w = min(whole - cap_w - gap, whole * float(share.group(1)) / 100) if share else whole - cap_w - gap
+        table = self.plain_table([cap_w, gap, blk_w] if left else [blk_w, gap, cap_w])
+        for align in table.iter(qn("w:vAlign")):
+            align.set(qn("w:val"), "top")
+        table.find(qn("w:tblPr")).find(qn("w:jc")).set(qn("w:val"), "left" if left else "right")
+        self.para(after=0, line=1, rule="exact")
+        cells = table.find(qn("w:tr")).findall(qn("w:tc"))
+        cap_cell, blk_cell = (cells[0], cells[2]) if left else (cells[2], cells[0])
+        caption = next((c for c in column if is_tag(c) and local(c) == "figcaption"), None)
+        sources = [c for c in column if is_tag(c) and "src" in classes(c)]
+        with self.into(cap_cell):
+            if caption is not None:
+                self.caption(caption, after=0, ident=el.get("id"), jc="left")
+            for source in sources:
+                self.inline_para(source, style="FigureSource", jc="left", after=0)
+        with self.into(cells[1]):
+            self.para(after=0)
+        self.text_w = blk_w
+        try:
+            with self.into(blk_cell):
+                placed = False
+                inner = block.find(".//table")
+                images = [c for c in block if is_tag(c) and local(c) == "img"]
+                if "tbl" in classes(el) and inner is not None:
+                    self.table(inner)
+                    placed = True
+                elif len(images) == 1 and not block.xpath(".//svg"):
+                    placed = self.image_file(images[0], el, "left", after=0)
+                if not placed and mark is not None and self.regions.get(mark):
+                    reach = (0.31, 1.0) if left else (0.0, 0.69)
+                    placed = self.picture(mark, align="left", after=0, image=self.crop(mark, reach=reach))
+                if not placed:
+                    self.children(block)
+                self.para(after=0, single=True, line=None)
+        finally:
+            self.text_w = whole
+        self.put_block(table)
+        self.pending_space = 18 * z
+        self.last_kind = "table" if "tbl" in classes(el) else "figure"
+        return True
+
+    def caption(self, el, keep_next=False, before=None, after=None, ident=None, jc=None):
+        paragraph = self.para(style="Caption", keep_next=keep_next, before=before, after=after, jc=jc)
         italic = self.cfg.get("caption-style", "bold").lower() == "italic"
         label = el.find("b")
         fmt = self.fmt()
@@ -2536,7 +2651,17 @@ class Writer:
                 return min(rect.y1, max(hit.y0 for hit in hits) - 1.5)
         return rect.y1
 
-    def crop(self, mark, cut=None, page_fit=False):
+    def cut_top(self, page, rect, head):
+        words = page.get_text("words", clip=rect)
+        for part in [head] if isinstance(head, str) else head or []:
+            hits = [hit for hit in page.search_for(part, clip=rect) if hit.y0 < rect.y0 + 40]
+            if hits:
+                first = min(hits, key=lambda hit: hit.y0)
+                blocks = {w[5] for w in words if w[1] < first.y1 and w[3] > first.y0}
+                return max([first.y1, *(w[3] for w in words if w[5] in blocks)]) + 1.5
+        return rect.y0
+
+    def crop(self, mark, cut=None, page_fit=False, reach=None, head=None):
         import pymupdf
         from PIL import Image, ImageChops
 
@@ -2549,7 +2674,13 @@ class Writer:
             width = page.rect.width
             left = max(0, self.margin - 14)
             right = min(width, width - self.margin + 14)
+            if reach:
+                inner = width - 2 * self.margin
+                left = max(0, self.margin + inner * reach[0] - (14 if reach[0] <= 0 else 0))
+                right = min(width, self.margin + inner * reach[1] + (14 if reach[1] >= 1 else 0))
             top, bottom = span["y0"], self.cut_bottom(page, pymupdf.Rect(left, span["y0"], right, span["y1"]), cut)
+            if head and span is spans[0]:
+                top = self.cut_top(page, pymupdf.Rect(left, span["y0"], right, bottom), head)
             if bottom - top < 2:
                 continue
             pix = page.get_pixmap(dpi=DPI, clip=pymupdf.Rect(left, top, right, bottom), alpha=False)
@@ -2684,12 +2815,15 @@ class Writer:
     def table_figure(self, el):
         z = self.z
         caption = next((c for c in el if is_tag(c) and local(c) == "figcaption"), None)
-        if caption is not None:
+        below = "cap-below" in classes(el)
+        if caption is not None and not below:
             self.caption(caption, keep_next=True, before=6 * z, after=8 * z, ident=el.get("id"))
         table = el.find("table")
         if table is not None:
             self.table(table)
         sources = [c for c in el if is_tag(c) and "src" in classes(c)]
+        if caption is not None and below:
+            self.caption(caption, keep_next=bool(sources), before=6 * z, after=0 if sources else 18 * z, ident=el.get("id"))
         for index, source in enumerate(sources):
             self.inline_para(
                 source, style="FigureSource", before=4 * z, after=18 * z if index == len(sources) - 1 else 0
@@ -2751,6 +2885,10 @@ class Writer:
             total = self.text_w
         total = min(total, self.text_w)
         weights = [min(length, 40) ** 0.75 + 2 for length in lengths]
+        group = next((c for c in el if is_tag(c) and local(c) == "colgroup"), None)
+        shares = [float(m) for col in (group if group is not None else []) for m in re.findall(r"width:\s*([\d.]+)%", col.get("style") or "")]
+        if len(shares) == columns and all(shares):
+            weights = shares
         widths = [total * w / sum(weights) for w in weights]
         grid = "".join(f'<w:gridCol w:w="{twips(w)}"/>' for w in widths)
         outer = ""
@@ -3200,6 +3338,9 @@ class Writer:
                         {"line": 10.5 * 1.6, "before": 16, **(first if not items else {})},
                     )
                 )
+            credit = el.find(".//div[@class='cv-credit']")
+            if self.has_text(credit):
+                rows[2].append((credit, {"size": 8, "color": light.get(2, MUTE)}, {"line": 8 * 1.4, "before": 8}))
         height = self.body_h - 30
         needs = [sum(self.estimate(spec) for spec in row) for row in rows]
         heights = [needs[0], max(needs[1], height - needs[0] - needs[2]), needs[2]]
@@ -3348,7 +3489,8 @@ class Writer:
 
     def contents(self, el):
         z = self.z
-        self.page_break()
+        if "flow" not in classes(el):
+            self.page_break()
         self.land_switch("land" in classes(el))
         heading = el.find("h1")
         paragraph = self.para(style="TOCHeading")
@@ -3358,19 +3500,20 @@ class Writer:
         entries = []
         first = self.first_body_page()
         last = first or 0
-        for level, title, mark in self.toc_entries:
+        numbered = self.toc_numbered()
+        for level, number, shown, suffix, mark in self.toc_entries:
             if level == 2 and depth == "1-1":
                 continue
             page = ""
             spans = self.regions.get(mark) if mark is not None else None
             found = spans[0]["page"] if spans else None
             if found is None and first is not None:
-                words = re.sub(r"^[\d.]+\s+", "", title).strip()[:40]
+                words = shown.replace(DOLLAR, "$").strip()[:40]
                 found = next((index for index in range(last, len(self.pdf)) if words and self.pdf[index].search_for(words)), None)
             if found is not None and first is not None:
                 page = str(found - first + 1)
                 last = found
-            entries.append((f"TOC{level}", title, page))
+            entries.append((f"TOC{level}", number if numbered else None, shown, suffix, page))
         self.field_block(f'TOC \\o "{depth}" \\h \\z \\u', entries)
         title = None
         for child in el:
@@ -3392,14 +3535,14 @@ class Writer:
             number = link.find("span[@class='n']")
             text = link.find("span[@class='t']")
             label = "".join(number.itertext()).strip() if number is not None else ""
-            words = re.sub(r"\s+", " ", "".join(text.itertext())).strip() if text is not None else ""
             target = (link.get("href") or "#")[1:]
-            page = self.anchor_page(target, first)
-            rows.append(("TableofFigures", f"{label}: {words}" if words else label, page))
+            body = entry_copy(text) if text is not None else ""
+            rows.append(("TableofFigures", label, body, "", self.anchor_page(target, first)))
         return rows
 
     def list_page(self, el):
-        self.page_break()
+        if "flow" not in classes(el):
+            self.page_break()
         self.land_switch("land" in classes(el))
         heading = el.find("h1")
         paragraph = self.para(style="TOCHeading")
@@ -3416,11 +3559,15 @@ class Writer:
             return 0
         pages = [
             spans[0]["page"]
-            for level, _, mark in self.toc_entries
+            for *_, mark in self.toc_entries
             for spans in [self.regions.get(mark) if mark is not None else None]
             if spans
         ]
         return min(pages) if pages else None
+
+    def toc_numbered(self):
+        shown = self.cfg.get("contents-numbers", "yes").strip().lower() not in OFF
+        return shown and any(number for _, number, *_ in self.toc_entries)
 
     def anchor_page(self, anchor, first):
         mark = self.anchor_marks.get(anchor)
@@ -3430,19 +3577,31 @@ class Writer:
         return str(spans[0]["page"] - first + 1)
 
     def field_block(self, instruction, entries):
-        entries = entries or [("TOC1", "", "")]
-        for index, (style, text, page) in enumerate(entries):
-            paragraph = self.para(style=style)
+        entries = entries or [("TOC1", None, "", "", "")]
+        for index, (style, label, body, suffix, page) in enumerate(entries):
+            paragraph = self.para(style=style, **self.entry_indents.get(style, {}))
             if index == 0:
                 paragraph.append(node('<w:r><w:fldChar w:fldCharType="begin"/></w:r>'))
                 paragraph.append(
                     node(f'<w:r><w:instrText xml:space="preserve"> {attr(instruction)} </w:instrText></w:r>')
                 )
                 paragraph.append(node('<w:r><w:fldChar w:fldCharType="separate"/></w:r>'))
-            if text:
-                paragraph.append(make_run(f"{text}\t{page}", {}))
+            if label or not isinstance(body, str) or body:
+                self.entry_runs(paragraph, label, body, suffix, page)
             if index == len(entries) - 1:
                 paragraph.append(node('<w:r><w:fldChar w:fldCharType="end"/></w:r>'))
+
+    def entry_runs(self, paragraph, label, body, suffix, page):
+        if label is not None:
+            paragraph.append(make_run(f"{label}\t", {}))
+        self.last_space = True
+        if isinstance(body, str):
+            self.text(body, paragraph, self.fmt())
+        else:
+            self.inline(body, paragraph, self.fmt(size=11 * self.z))
+        if suffix:
+            paragraph.append(make_run(f" {suffix}", {"bold": False, "color": "6B6B66", "size": 0.92 * self.fs}))
+        paragraph.append(make_run(f"\t{page}", {"color": INK}))
 
     def trim_end(self):
         last = self.sect.getprevious()

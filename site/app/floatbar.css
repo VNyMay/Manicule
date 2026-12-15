@@ -135,14 +135,14 @@ html.flow-mode:not(.focus-mode) #scroll {
 }
 
 #fbar[data-floating] .fpaint svg {
-  translate: 0 -2.5px;
+  translate: 0 -3.7px;
 }
 
 #fbar[data-floating] .fpaint-bar {
   position: absolute;
-  left: 8px;
-  right: 7px;
-  bottom: 5px;
+  left: 7.5px;
+  right: 7.5px;
+  bottom: calc(50% - 9.8px);
   height: 4px;
   border-radius: 2px;
   background: var(--swatch, currentColor);

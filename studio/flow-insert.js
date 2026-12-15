@@ -305,7 +305,7 @@ function flowSlashRun(i) {
         flowPull();
         const spot = FLOW.keep || { from: slash.from, to: slash.from };
         FLOW.keep = null;
-        flowPutCite(spot.from, spot.to, key, (info && info.label) || `(${key})`);
+        flowCiteFresh(flowPutCite(spot.from, spot.to, key, (info && info.label) || `(${key})`));
       },
     });
     return;
@@ -324,10 +324,12 @@ function flowSlashRun(i) {
   }
   if (slash.mode === 'at') {
     flowSlashClose();
-    const node = FLOW.editor.schema.nodes.chip.create({ kind: template.chip, src: template.src, label: template.label });
+    const parts = template.chip === 'cite' ? citeStart('body', template.keys) : null;
+    const src = parts ? flowCiteSource(parts) : template.src;
+    const node = FLOW.editor.schema.nodes.chip.create({ kind: template.chip, src, label: parts ? flowCiteLabel(src, parts) : template.label });
     const tr = FLOW.editor.state.tr.replaceWith(slash.from, slash.to, node);
     FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, slash.from + 1)));
-    if (template.chip === 'cite') flowCiteMergeAt(slash.from);
+    if (template.chip === 'cite') flowCiteFresh(flowCiteMergeAt(slash.from));
     return;
   }
   let cut = slash.from;

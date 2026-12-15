@@ -72,7 +72,7 @@ html.flow-mode #scroll {
 
 .fpick span {
   max-width: 128px;
-  line-height: 1.3;
+  line-height: normal;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

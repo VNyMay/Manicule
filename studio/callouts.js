@@ -315,11 +315,11 @@ function captionModel(src, kind) {
   return model.kind === 'raw' ? null : model;
 }
 
-function captionHeight(text, source, width) {
+function captionHeight(text, source, width, inset = true) {
   const zoom = Math.max(0.5, Math.min(2, (Number(S.settings && S.settings['font-size']) || 11) / 12));
   const given = Number(S.settings && S.settings['caption-size']);
   const cap = given || 10.5 * zoom;
-  const room = Math.max(60, width - 2 * 11.34 * zoom);
+  const room = Math.max(inset ? 60 : 30, width - (inset ? 2 * 11.34 * zoom : 0));
   const count = (words, size) => {
     CAPTION_MEASURE.font = `${size}pt ${docFont()}`;
     return Math.max(1, Math.ceil((CAPTION_MEASURE.measureText(words).width * 72) / 96 / room));
@@ -339,19 +339,36 @@ function captionZone(dom, node, getPos) {
   if (!model || !captionOn(model)) return;
   const text = rowGet(model, 'caption');
   const source = rowGet(model, 'source');
-  const above = CAPTION_ABOVE.has(kind);
   const bare = ['figure', 'image', 'code', 'fence', 'run'].includes(kind) && !text;
-  const zone = h('div', { class: `fb-cap${bare ? ' empty' : ''}${above ? ' above' : ''}`, contenteditable: 'false', title: 'Caption', 'data-ph': 'Caption' });
+  const side = captionZoneSide(model, bare);
+  const above = side === 'above';
+  const beside = side === 'left' || side === 'right';
+  const zone = h('div', { class: `fb-cap${bare ? ' empty' : ''}${above ? ' above' : ''}${beside ? ` side side-${side}` : ''}`, contenteditable: 'false', title: 'Caption', 'data-ph': 'Caption', 'data-side': side });
   const k = typeof flowPageK === 'function' ? flowPageK(0) : 1;
-  const width = crop.offsetWidth / (FLOW_L * k) || 400;
-  const tall = bare ? 16 : captionHeight(`Figure 1: ${inlinePlain(text) || 'Caption'}`, source, width);
+  const drawn = document.documentElement.classList.contains('phone') ? 0 : parseFloat(crop.style.width);
+  const width = (drawn || crop.offsetWidth) / (FLOW_L * k) || 400;
+  const named = typeof captionLabelled !== 'function' || captionLabelled(model);
+  const label = `${named ? `${CAPTION_ABOVE.has(kind) && kind !== 'code' && kind !== 'fence' && kind !== 'run' ? 'Table' : 'Figure'} 1: ` : ''}${inlinePlain(text) || 'Caption'}`;
+  const tall = bare ? 16 : beside ? captionHeight(label, source, width * CAPTION_COLUMN, false) + 2 : captionHeight(label, source, width);
   zone.style.setProperty('--cap-h', `${Math.max(tall, 14) * FLOW_L * k}px`);
+  if (beside && crop.style.width) zone.style.setProperty('--crop-w', crop.style.width);
   zone.addEventListener('mousedown', (event) => {
     event.preventDefault();
     event.stopPropagation();
     captionEdit(getPos(), zone);
   });
   dom.append(zone);
+}
+
+const CAPTION_COLUMN = 0.28;
+
+function captionZoneSide(model, bare) {
+  const side = typeof captionSideOf === 'function' ? captionSideOf(model) : CAPTION_ABOVE.has(model.kind) ? 'above' : 'below';
+  if (side !== 'left' && side !== 'right') return side;
+  const wrap = rowGet(model, 'wrap').toLowerCase();
+  const full = typeof parseWidth === 'function' && parseWidth(rowGet(model, 'width')) >= 100;
+  if (bare || ['code', 'fence', 'run'].includes(model.kind) || full || wrap === 'left' || wrap === 'right' || rowGet(model, 'float')) return 'below';
+  return side;
 }
 
 function captionEdit(pos, anchor) {

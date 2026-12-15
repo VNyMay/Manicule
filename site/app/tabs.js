@@ -415,7 +415,7 @@ function tabsSetPrint(index, on) {
   tabsChange(index, (chunk) => {
     chunk.print = on;
   });
-  toast(on ? 'This tab is now in the PDF' : 'This tab is no longer printed');
+  toast(on ? 'Tab is printed' : 'Tab is not printed');
   if (on && index === TABS.index) tabsRevealCaret();
 }
 

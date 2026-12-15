@@ -415,3 +415,19 @@ html.phone .fv-back .fv-sheet .fp-grid.grid .fp-card {
     transition-property: opacity;
   }
 }
+
+.fv-link-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.fv-link-sub {
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

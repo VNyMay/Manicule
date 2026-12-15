@@ -310,16 +310,18 @@ function flowStats() {
   } catch (error) {
     goal = {};
   }
+  const was = document.activeElement;
+  const fromPage = FLOW.on && FLOW.editor && (!was || was === document.body || FLOW.editor.view.dom.contains(was) || Boolean(was.closest && was.closest('#statusPill')));
   const back = h('div', { id: 'statsSheet', class: 'keys-back' });
-  const card = h('div', { class: 'keys-card stats-card' });
-  const head = h('div', { class: 'keys-head' }, h('span', { text: 'Document statistics' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) }));
+  const card = h('div', { class: 'keys-card stats-card', tabindex: '-1', style: 'outline: none' });
+  const head = h('div', { class: 'keys-head' }, h('span', { text: 'Statistics' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) }));
   const tile = (value, label) => h('div', { class: 'stat-tile' }, h('b', { text: value }), h('span', { text: label }));
   const grade = data.ease >= 60 ? 'Easy' : data.ease >= 45 ? 'Standard' : data.ease >= 30 ? 'Academic' : 'Very dense';
   const tiles = h(
     'div',
     { class: 'stat-tiles' },
     tile(data.counted.toLocaleString(), limit ? `of ${limit.toLocaleString()} counted` : 'words counted'),
-    tile(data.words.toLocaleString(), 'words in all text'),
+    tile(data.words.toLocaleString(), 'all words'),
     tile(data.characters.toLocaleString(), 'characters'),
     tile(String(data.paragraphs), 'paragraphs'),
     tile(String(data.sentences), 'sentences'),
@@ -327,7 +329,7 @@ function flowStats() {
     tile(data.average.toFixed(1), 'words per sentence'),
     tile(grade, `readability ${Math.round(data.ease)}`),
   );
-  const words = h('div', { class: 'stat-words' }, h('div', { class: 'keys-title', text: 'Most used words' }), h('div', { class: 'stat-chips' }, ...data.top.map(([word, count]) => h('span', { class: 'stat-chip' }, h('span', { text: word }), h('i', { text: String(count) })))));
+  const words = h('div', { class: 'stat-words' }, h('span', { class: 'stat-label', text: 'Top words' }), h('div', { class: 'stat-chips' }, ...data.top.map(([word, count]) => h('span', { class: 'stat-chip' }, h('span', { text: word }), h('i', { text: String(count) })))));
   const target = h('input', { type: 'number', min: '0', step: '50', class: 'fpop-input', value: String(goal.target || limit || '') });
   const due = h('input', { type: 'date', class: 'fpop-input', value: goal.due || '' });
   const plan = h('div', { class: 'stat-plan' });
@@ -380,8 +382,7 @@ function flowStats() {
   const goalBox = h(
     'div',
     { class: 'stat-goal' },
-    h('div', { class: 'keys-title', text: 'Goal' }),
-    h('div', { class: 'stat-goal-row' }, h('label', {}, h('span', { text: 'Target words' }), target), h('label', {}, h('span', { text: 'Deadline' }), due)),
+    h('div', { class: 'stat-goal-row' }, h('label', {}, h('span', { text: 'Goal' }), target), h('label', {}, h('span', { text: 'Deadline' }), due)),
     plan,
   );
   card.append(head, tiles, h('div', { class: 'stat-cols' }, goalBox, words));
@@ -394,6 +395,8 @@ function flowStats() {
     if (event.key === 'Escape') conceal(back, true);
   });
   document.body.append(back);
+  back.focusBack = fromPage ? FLOW.editor.view.dom : was && was !== document.body ? was : null;
+  card.focus({ preventScroll: true });
   paintPlan();
 }
 
@@ -447,7 +450,7 @@ const FLOW_TOUR = [
   },
   {
     title: 'Change a chart, table or picture',
-    text: 'Click it to edit. Tables are edited right on the page.',
+    text: 'Click it to edit.',
     needs: () => Boolean(flowTourVisual()),
     show: () => {
       const dom = flowTourVisual();

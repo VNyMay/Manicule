@@ -72,7 +72,7 @@ def test_new_document_raises_nothing(app):
         " warn: document.querySelectorAll('#proof .pf-stamp.fail, #proof .pf-stamp-fact, #proof .pf-broken').length, text: document.querySelector('#proof').innerText })"
     )
     check(seen["rows"] == 0 and not seen["plot"], f"a document that was only opened has no sessions and no chart: {seen}")
-    check("Record started" in seen["ledger"] and "words so far" in seen["ledger"], f"a new record should say when it began and how long the text is: {seen['ledger']}")
+    check("record started" in seen["ledger"].lower() and "words so far" in seen["ledger"], f"a new record should say when it began and how long the text is: {seen['ledger']}")
     check(seen["warn"] == 0, f"nothing alarming on a new document: {seen}")
     check(not honest_words(seen["text"]), f"Proof must never claim to verify or prove: {honest_words(seen['text'])}")
     fresh = {"status": "verified", "stamps": 1, "bad": 0, "words": None, "time": None, "flags": [], "jumps": [], "grown": 0, "early": 0, "offset": 0, "first": 1, "last": 1, "by": ["DigiCert"], "pending": False, "offline": False, "off": False}
@@ -333,6 +333,67 @@ def test_record_events_need_the_page(app):
     check(answer.get("ok") is False and len(record_lines(app)) == count, f"the page must not be able to write milestones: {answer}")
 
 
+NATIVE_CLOSE = """
+import ctypes, json, sys, time
+sys.path.insert(0, sys.argv[1])
+import native
+import webview
+
+url, essay, words = sys.argv[2], sys.argv[3], sys.argv[4]
+api = native.Api()
+window = webview.create_window("Manicule", url, width=1200, height=800, hidden=True, js_api=api)
+api._window = window
+if hasattr(api, "_closing"):
+    window.events.closing += api._closing
+    window.events.closed += lambda: setattr(api, "_gone", True)
+
+
+def run():
+    try:
+        for _ in range(450):
+            try:
+                if window.evaluate_js("typeof openPath === 'function' && document.readyState === 'complete'"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.2)
+        window.evaluate_js("localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.welcomed', '1'); 0")
+        window.evaluate_js(f"openPath({json.dumps(essay)}); 0")
+        for _ in range(450):
+            if window.evaluate_js("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen') && PR.started && S.pages.length > 0"):
+                break
+            time.sleep(0.2)
+        print(json.dumps({"ready": window.evaluate_js("typeof FLOW !== 'undefined' && !!FLOW.editor && PR.started && S.pages.length > 0")}), flush=True)
+        window.evaluate_js("(() => { const ed = FLOW.editor; let at = null; ed.state.doc.descendants((n, p) => { if (at === null && n.type.name === 'paragraph' && n.textContent.startsWith('Newcomen')) at = p + n.nodeSize - 1; }); ed.chain().setTextSelection(at).insertContent(" + json.dumps(words) + ").run(); return 0; })()")
+        time.sleep(0.3)
+        ctypes.windll.user32.PostMessageW(int(window.native.Handle.ToInt64()), 0x0010, 0, 0)
+    except Exception as error:
+        print(json.dumps({"error": repr(error)}), flush=True)
+        window.destroy()
+
+
+webview.start(run, private_mode=True)
+"""
+
+
+def test_closing_the_app_window_keeps_the_last_words_in_the_record(app):
+    import subprocess
+
+    app.fresh()
+    app.browser.go("about:blank")
+    time.sleep(0.5)
+    words = " Rail came later by the window close"
+    script = app.temp / "native_close.py"
+    script.write_text(NATIVE_CLOSE, encoding="utf-8")
+    ran = subprocess.run([sys.executable, str(script), str(HERE.parent), app.url, str(app.essay), words], timeout=240, check=False, capture_output=True, text=True)
+    time.sleep(1)
+    lines = record_lines(app)
+    kinds = [line.get("kind") for line in lines[-4:]]
+    check(words.strip() in app.essay.read_text(encoding="utf-8"), f"the words should be saved before the window closes: {ran.stdout.strip()} {ran.stderr.strip()[-300:]}")
+    check(any(line.get("kind") == "type" and words.strip() in json.dumps(line) for line in lines), f"closing the app window must not lose the last words from the record: {kinds}")
+    check(kinds and kinds[-1] == "close", f"closing the app window should write close last: {kinds}")
+
+
 TESTS = [
     test_new_document_raises_nothing,
     test_slow_first_render_records_the_shown_count,
@@ -345,6 +406,7 @@ TESTS = [
     test_received_file_shows_the_seal_and_records_nothing,
     test_timestamp_setting,
     test_record_events_need_the_page,
+    test_closing_the_app_window_keeps_the_last_words_in_the_record,
 ]
 
 

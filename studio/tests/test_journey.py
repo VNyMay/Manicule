@@ -1,10 +1,12 @@
+import json
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e import App, check, home_open
+from e2e import App, check, home_open, record_lines
+from hands import click, key, write
 
 NOTE = "[...document.querySelectorAll('.tour .tour-note')].filter((note) => !note.classList.contains('tour-old'))"
 
@@ -419,6 +421,89 @@ def test_a_gliding_highlight_answers_a_press(app):
     check(rest.startswith("rgb") and held.startswith("rgb") and rest != held, f"the highlight should deepen while a row is pressed: {rest} then {held}")
 
 
+def test_typing_right_after_start_is_never_eaten_by_the_tour(app):
+    app.fresh()
+    home_open(app)
+    app.js("localStorage.removeItem('studio.toured'); 0")
+    click(app, "document.querySelector('#startTiles .home-tile[data-template=\"\"]')")
+    app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.on && !!FLOW.editor && FLOW.editor.view.hasFocus() && /^Untitled document/.test(S.name || '')", 15, "the new document with the caret")
+    words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet"
+    try:
+        app.js("FLOW.editor.commands.focus('end'); 0")
+        covered = False
+        for char in words:
+            key(app, char)
+            time.sleep(0.09)
+            covered = covered or bool(app.js("!!TOUR.root"))
+        time.sleep(0.4)
+        text = app.js("FLOW.editor.state.doc.textContent")
+        check(not covered, "the tour must not open while you type")
+        check(words in text, f"every key should reach the page: {text!r}")
+        app.wait("!!TOUR.root", 10, "the tour once you stop typing")
+        key(app, "k")
+        time.sleep(0.4)
+        seen = app.js("({ tour: !!TOUR.root, text: FLOW.editor.state.doc.textContent, focus: FLOW.editor.view.hasFocus() })")
+        check(not seen["tour"] and seen["text"].endswith(words + "k") and seen["focus"], f"a letter typed over the tour should put the tour away and land on the page: {seen}")
+    finally:
+        tour_done(app)
+        for path in app.essays.glob("Untitled document*.txt"):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
+NATIVE = """(() => {
+  window.__closedAt = 0;
+  window.pywebview = { api: {
+    minimize() {}, maximize_toggle: async () => 'normal', fullscreen_toggle: async () => 'normal', state: async () => 'normal', start_drag() {}, start_resize() {},
+    close() {
+      window.__closedAt = Date.now();
+      api = () => new Promise(() => {});
+      navigator.sendBeacon = () => true;
+      window.fetch = () => new Promise(() => {});
+    },
+  } };
+  S.nativeBound = false;
+  bindNative();
+  return 0;
+})()"""
+
+
+def test_closing_the_window_keeps_the_last_words_in_the_record(app):
+    app.fresh()
+    app.wait("PR.started && !PR.queue.length", 15, "the record to start")
+    app.js(NATIVE)
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.4)
+    write(app, " Rail came later", 0.05)
+    time.sleep(0.2)
+    click(app, "document.getElementById('wClose')")
+    app.wait("window.__closedAt > 0", 10, "the window to close")
+    time.sleep(1.5)
+    lines = record_lines(app)
+    typed = [line for line in lines if line.get("kind") == "type" and "Rail came later" in json.dumps(line)]
+    check(typed, f"the last words typed before closing must reach the record: {[line.get('kind') for line in lines[-4:]]}")
+    check(lines and lines[-1].get("kind") == "close", f"closing the window should write close last: {[line.get('kind') for line in lines[-4:]]}")
+    check("Rail came later" in app.essay.read_text(encoding="utf-8"), "the words should be saved too")
+
+
+def test_skipping_the_tour_on_the_sample_brings_back_keep_a_copy(app):
+    app.fresh()
+    home_open(app)
+    app.js("localStorage.removeItem('studio.toured'); openSample(); 0")
+    try:
+        app.wait("S.sample && !!TOUR.root && document.getElementById('toast').textContent.includes('Keep a copy')", 20, "the sample with the tour and its toast")
+        time.sleep(7)
+        click(app, "document.querySelector('.tour-note:not(.tour-old) .tour-skip')")
+        app.wait("!TOUR.root", 5, "the tour to end")
+        time.sleep(1.5)
+        seen = app.js("(() => { const t = document.getElementById('toast'); return { shown: !t.hidden && !t.classList.contains('leaving') && t.getBoundingClientRect().width > 50, text: t.textContent }; })()")
+        check(seen["shown"] and "Keep a copy" in seen["text"], f"after the tour the sample should still offer Keep a copy: {seen}")
+    finally:
+        tour_done(app)
+
+
 TESTS = [
     test_tour_motion_uses_the_tokens,
     test_a_new_document_from_home_gets_the_tour,
@@ -443,6 +528,9 @@ TESTS = [
     test_the_welcome_card_fits_a_narrow_window_at_a_large_size,
     test_home_open_waits_for_the_real_end,
     test_a_gliding_highlight_answers_a_press,
+    test_typing_right_after_start_is_never_eaten_by_the_tour,
+    test_closing_the_window_keeps_the_last_words_in_the_record,
+    test_skipping_the_tour_on_the_sample_brings_back_keep_a_copy,
 ]
 
 

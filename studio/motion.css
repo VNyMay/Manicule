@@ -163,7 +163,7 @@ button,
 }
 
 .segments.ready .seg-thumb {
-  transition: left var(--slow) var(--ease), width var(--slow) var(--ease);
+  transition: left 320ms var(--ease-swing), width 320ms var(--ease-out);
 }
 
 .segments.has-thumb button.on {

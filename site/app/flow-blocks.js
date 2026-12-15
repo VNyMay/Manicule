@@ -90,7 +90,7 @@ function flowBlockMenu(pos, anchor) {
       { label: 'Heading', icon: 'heading', cls: 'st-h1', on: node.type.name === 'heading' && node.attrs.level === 1, run: into('h1') },
       { label: 'Sub-heading', icon: 'heading', cls: 'st-h2', on: node.type.name === 'heading' && node.attrs.level === 2, run: into('h2') },
       { label: 'Sub-sub-heading', icon: 'heading', cls: 'st-h3', on: node.type.name === 'heading' && node.attrs.level === 3, run: into('h3') },
-      { label: 'Bullet list', icon: 'list', on: node.type.name === 'bulletList', run: into('bullet') },
+      { label: 'Bulleted list', icon: 'list', on: node.type.name === 'bulletList', run: into('bullet') },
       { label: 'Numbered list', icon: 'listOrdered', on: node.type.name === 'orderedList', run: into('ordered') },
       { label: 'Quote', icon: 'quote', cls: 'st-quote', on: node.type.name === 'blockquote', run: into('quote') },
     );
@@ -319,7 +319,7 @@ function flowHeadingItems(pos, node) {
     { key: 'newpage', label: 'Starts a new page', check: ownPage, keep: true, refresh, cls: 'sep-top', run: breaks ? toggle(['samepage', 'nobreak'], ownPage) : toggle(['newpage', 'pagebreak'], !ownPage) },
     { key: 'number', label: 'Numbered', check: numbered, keep: true, refresh, run: toggle('nonumber', numbered) },
     { key: 'toc', label: 'In contents', check: listed, keep: true, refresh, run: toggle('notoc', listed) },
-    ...(node.attrs.level === 1 ? [{ key: 'count', label: 'Counts toward the word limit', check: !has('nocount'), keep: true, refresh, run: toggle('nocount', !has('nocount')) }] : []),
+    ...(node.attrs.level === 1 ? [{ key: 'count', label: 'In word count', check: !has('nocount'), keep: true, refresh, run: toggle('nocount', !has('nocount')) }] : []),
     ...(node.attrs.level <= 2 && listed ? [{
       key: 'words',
       label: 'Word count in contents',
@@ -482,7 +482,7 @@ async function flowInsertTemplate(template) {
       const spread = header.slice(1).find((name) => /uncertaint|±|\bsd\b|standard deviation|error/i.test(name));
       const named = header.length === 2 && header[1] ? [`ylabel: ${header[1]}`] : mean ? [`y: ${mean}`, `ylabel: ${mean}`, ...(spread ? [`yerr: ${spread}`] : [])] : [];
       lines = [':::chart', `type: ${numeric ? 'line' : 'bar'}`, `x: ${header[0] || 'x'}`, `xlabel: ${header[0] || 'x'}`, ...named, '---', ...clean, ':::'];
-      toast('Made the chart from your table above. Click it to change it.');
+      toast('Chart made from your table');
     }
   }
   if (template.kind === 'heading' || template.kind === 'para' || template.kind === 'list' || template.kind === 'quote') {

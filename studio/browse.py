@@ -483,7 +483,7 @@ def thumb(raw, box, cache, own_thumb=None):
     elif kind in {"essay", "doc"}:
         how, made = essay_preview(path, own_thumb)
         if how == "file":
-            return made.read_bytes(), "image/png"
+            return made.read_bytes(), "image/webp" if made.suffix == ".webp" else "image/png"
         body, mime = json.dumps({"page": made}).encode("utf-8"), "application/json"
     else:
         raise ValueError("No preview")

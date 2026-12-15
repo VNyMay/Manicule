@@ -153,7 +153,7 @@
   --mat-major: rgb(90 60 20 / 0.2);
   --mat-mark: rgb(60 40 10 / 0.45);
   --on-mat: #2c2416;
-  --on-mat-2: #5b4c33;
+  --on-mat-2: #52442c;
   --press: #224f33;
   --sheet: #fffbf1;
   --grain-a: 0.09;
@@ -258,4 +258,8 @@
 
 [data-theme='ink'] .word::before {
   background: rgb(255 126 158 / 0.6);
+}
+
+:is([data-theme='aqua'], [data-theme='paper']) .view-switch {
+  background: rgb(var(--shadow) / 0.045);
 }

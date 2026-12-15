@@ -30,7 +30,7 @@ const FLOATBAR_FOLDS = [
   { fold: 2, label: 'Font', icon: 'textIcon', run: (anchor) => flowFontMenu(anchor) },
   { fold: 3, label: 'Size', icon: 'hash', run: (anchor) => floatbarSizeMenu(anchor) },
   { fold: 1, label: 'Text colour', icon: 'textColor', run: (anchor) => floatbarPalette(anchor, 'color') },
-  { fold: 5, label: 'Bullets', icon: 'list', hint: 'Ctrl+Shift+8', on: () => FLOW.editor.isActive('bulletList'), now: () => FLOW.editor.chain().focus().toggleBulletList().run() },
+  { fold: 5, label: 'Bulleted list', icon: 'list', hint: 'Ctrl+Shift+8', on: () => FLOW.editor.isActive('bulletList'), now: () => FLOW.editor.chain().focus().toggleBulletList().run() },
   { fold: 5, label: 'Numbered list', icon: 'listOrdered', hint: 'Ctrl+Shift+7', on: () => FLOW.editor.isActive('orderedList'), now: () => FLOW.editor.chain().focus().toggleOrderedList().run() },
   { fold: 6, label: 'Link', icon: 'link', hint: 'Ctrl+K', run: (anchor) => flowLinkPop(anchor) },
   { fold: 4, label: 'Comment', icon: 'note', hint: 'Ctrl+Alt+M', now: () => flowNoteAdd() },
@@ -133,7 +133,7 @@ function floatbarBuild(bar) {
   const add = bar.querySelector('.fpick.addmenu');
   add.innerHTML = `${icon('plus', 16)}<span>Insert</span>`;
   add.title = 'Insert (/)';
-  const titles = { link: 'Link (Ctrl+K)', note: 'Comment (Ctrl+Alt+M)', list: 'Bullets (Ctrl+Shift+8)', listOrdered: 'Numbered list (Ctrl+Shift+7)' };
+  const titles = { link: 'Link (Ctrl+K)', note: 'Comment (Ctrl+Alt+M)', list: 'Bulleted list (Ctrl+Shift+8)', listOrdered: 'Numbered list (Ctrl+Shift+7)' };
   Object.entries(titles).forEach(([name, title]) => cmd(name) && (cmd(name).title = title));
   const lists = h('span', { class: 'fseg' }, h('span', { class: 'fglide' }), cmd('list'), cmd('listOrdered'));
   const sep = (fold) => {

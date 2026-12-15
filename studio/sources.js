@@ -9,32 +9,33 @@ const SRC_TYPES = [
   ['video', 'Video'],
 ];
 
-const SRC_MORE = { chapter: 'Chapter', newspaper: 'Newspaper', report: 'Report', archive: 'Archive document', thesis: 'Thesis', dataset: 'Dataset' };
+const SRC_MORE = { chapter: 'Chapter', newspaper: 'Newspaper', report: 'Report', archive: 'Archive document', thesis: 'Thesis', dataset: 'Dataset', image: 'Image' };
 
 const SRC_FORMS = {
   book: [['author', 'Authors'], ['date', 'Year'], ['title', 'Title'], ['publisher', 'Publisher'], ['city', 'City'], ['edition', 'Edition'], ['doi', 'DOI'], ['url', 'Link']],
   article: [['author', 'Authors'], ['date', 'Year'], ['title', 'Title'], ['container', 'Journal'], ['volume', 'Volume'], ['issue', 'Issue'], ['pages', 'Pages'], ['doi', 'DOI'], ['url', 'Link']],
-  website: [['author', 'Authors'], ['date', 'Published'], ['title', 'Title'], ['container', 'Site'], ['url', 'Link'], ['accessed', 'Accessed']],
+  website: [['author', 'Authors'], ['date', 'Published'], ['title', 'Title'], ['container', 'Site'], ['url', 'Link'], ['licence', 'Licence'], ['accessed', 'Accessed']],
   video: [['author', 'Channel'], ['date', 'Published'], ['title', 'Title'], ['container', 'Platform'], ['url', 'Link'], ['accessed', 'Accessed']],
   chapter: [['author', 'Authors'], ['date', 'Year'], ['title', 'Chapter'], ['container', 'Book'], ['editor', 'Editors'], ['publisher', 'Publisher'], ['city', 'City'], ['pages', 'Pages'], ['doi', 'DOI']],
   newspaper: [['author', 'Authors'], ['date', 'Published'], ['title', 'Title'], ['container', 'Newspaper'], ['pages', 'Pages'], ['url', 'Link'], ['accessed', 'Accessed']],
   report: [['author', 'Authors'], ['date', 'Year'], ['title', 'Title'], ['publisher', 'Publisher'], ['doi', 'DOI'], ['url', 'Link'], ['accessed', 'Accessed']],
-  archive: [['author', 'Author or office'], ['date', 'Published'], ['title', 'Title or description'], ['publisher', 'Archive'], ['url', 'Link'], ['accessed', 'Accessed']],
+  archive: [['author', 'Author or office'], ['date', 'Published'], ['title', 'Title or description'], ['publisher', 'Archive'], ['url', 'Link'], ['licence', 'Licence'], ['accessed', 'Accessed']],
   thesis: [['author', 'Authors'], ['date', 'Year'], ['title', 'Title'], ['school', 'School'], ['degree', 'Degree'], ['url', 'Link']],
-  dataset: [['author', 'Authors'], ['date', 'Year'], ['title', 'Title'], ['publisher', 'Publisher'], ['doi', 'DOI'], ['url', 'Link'], ['accessed', 'Accessed']],
+  dataset: [['author', 'Authors'], ['date', 'Year'], ['title', 'Title'], ['publisher', 'Publisher'], ['doi', 'DOI'], ['url', 'Link'], ['licence', 'Licence'], ['accessed', 'Accessed']],
+  image: [['author', 'Creator'], ['date', 'Year'], ['title', 'Title'], ['container', 'Site'], ['url', 'Link'], ['licence', 'Licence'], ['accessed', 'Accessed']],
 };
 
-const SRC_ALIAS = { journal: 'article', web: 'website', webpage: 'website', film: 'video', document: 'archive' };
+const SRC_ALIAS = { journal: 'article', web: 'website', webpage: 'website', film: 'video', document: 'archive', picture: 'image', photo: 'image' };
 
 const SRC_HOLDERS = { title: '', container: '', publisher: '', doi: '10.1000/xyz', url: 'https://', pages: '12-30' };
 
-const SRC_HALF = new Set(['date', 'accessed', 'city', 'edition', 'volume', 'issue', 'pages', 'degree']);
+const SRC_HALF = new Set(['date', 'accessed', 'city', 'edition', 'volume', 'issue', 'pages', 'degree', 'licence']);
 
-const SRC_CONTAINER = { article: 'journal', website: 'site', video: 'site', newspaper: 'newspaper', chapter: 'book' };
+const SRC_CONTAINER = { article: 'journal', website: 'site', video: 'site', newspaper: 'newspaper', chapter: 'book', image: 'site' };
 
-const SRC_ORDER = ['author', 'editor', 'date', 'title', 'container', 'publisher', 'city', 'edition', 'volume', 'issue', 'pages', 'school', 'degree', 'url', 'doi', 'accessed'];
+const SRC_ORDER = ['author', 'editor', 'date', 'title', 'container', 'publisher', 'city', 'edition', 'volume', 'issue', 'pages', 'school', 'degree', 'url', 'doi', 'licence', 'accessed'];
 
-const SRC_SLOT = { year: 'date', journal: 'container', site: 'container', newspaper: 'container', book: 'container' };
+const SRC_SLOT = { year: 'date', journal: 'container', site: 'container', newspaper: 'container', book: 'container', license: 'licence' };
 
 const SRC_STOP = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'for', 'to', 'how', 'what', 'why', 'with']);
 
@@ -830,6 +831,7 @@ function srcPanelFor(model) {
     type: 'button',
     class: `pill ghost small rw-mode${SRC_LIST.text ? ' on' : ''}`,
     title: SRC_LIST.text ? 'Edit as a list' : 'Edit as text',
+    'aria-label': SRC_LIST.text ? 'Edit as a list' : 'Edit as text',
     html: `${icon(SRC_LIST.text ? 'list' : 'code', 14)}<span>${SRC_LIST.text ? 'List' : 'Text'}</span>`,
     onclick: () => {
       if (!S.panel) return;
@@ -841,40 +843,17 @@ function srcPanelFor(model) {
       if (fresh && body) srcAnimate(fresh, [{ opacity: 0.4, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260 });
     },
   });
-  holder.append(h('div', { class: 'rw-head' }, h('div', { class: 'group-title' }, count), toggle));
+  const add = h('button', { type: 'button', class: 'pill small srcs-add', html: `${icon('plus', 15)}<span>Add source</span>` });
+  add.addEventListener('click', () => openSourceLookup());
+  holder.append(h('div', { class: 'rw-head' }, h('div', { class: 'group-title' }, count), add, toggle));
   if (SRC_LIST.text) {
     holder.append(bodyArea(model, { label: '', placeholder: '', mono: true, rows: 14 }));
     return holder;
   }
-  const status = srcStatusLine();
-  const slot = h('div', { class: 'srcs-slot' });
   const list = h('div', { class: 'srcs-list' });
-  const openForm = (fields, origin) => {
-    SRC_LIST.open = { mode: 'add', fields };
-    slot.replaceChildren(srcAddForm(model, fields));
-    const form = slot.firstChild;
-    const from = origin ? origin.getBoundingClientRect() : null;
-    const to = form.getBoundingClientRect();
-    const zoom = form.offsetHeight ? to.height / form.offsetHeight : 1;
-    form.style.transformOrigin = from ? `${Math.max(0, (from.left + from.width / 2 - to.left) / zoom)}px 0` : 'center top';
-    srcAnimate(form, [{ height: '0px', opacity: 0, transform: 'scale(0.94)', marginTop: '-6px' }, { height: `${to.height / zoom}px`, opacity: 1, transform: 'none', marginTop: '0px' }], { duration: 420 });
-    srcRise([...form.querySelectorAll('.srcf-types, .srcf-f, .srcs-form-foot')], 22);
-    form.view.focus();
-  };
-  const paste = srcPasteBar({ onStatus: status.set, onFound: (found) => openForm(srcFound(found), paste.bar) });
-  const add = h('button', { type: 'button', class: 'pill solid small srcs-add', html: `${icon('plus', 15)}<span>Add</span>` });
-  add.addEventListener('click', () => {
-    if (SRC_LIST.open && SRC_LIST.open.mode === 'add') {
-      const form = slot.firstChild;
-      if (form && form.view) form.view.focus();
-      return;
-    }
-    openForm({ type: 'website' }, add);
-  });
-  holder.append(h('div', { class: 'srcs-top' }, paste.bar, add), status.node, slot, list);
+  holder.append(list);
   items.forEach((item) => list.append(srcCard(model, item, list)));
   if (!items.length) list.append(h('div', { class: 'srcs-empty', text: 'No sources yet' }));
-  if (SRC_LIST.open && SRC_LIST.open.mode === 'add') slot.append(srcAddForm(model, SRC_LIST.open.fields));
   if (SRC_LIST.fresh) {
     const card = list.querySelector(`.srcs-card[data-key="${CSS.escape(SRC_LIST.fresh)}"]`);
     const grow = SRC_LIST.grow;
@@ -920,45 +899,6 @@ function srcFlash(card, delay = 0) {
       card.flashTimer = setTimeout(() => card.classList.remove('srcs-new'), 1500);
     }, away ? 420 : 0);
   }, delay);
-}
-
-function srcAddForm(model, fields) {
-  const wrap = h('div', { class: 'srcs-form' });
-  const preview = srcPreviewBox();
-  const save = h('button', { type: 'button', class: 'pill solid small', 'data-save': '1', html: `${icon('plus', 15)}<span>Add source</span>` });
-  const view = srcFormView(fields, {
-    onChange: (next) => {
-      SRC_LIST.open = { mode: 'add', fields: next };
-      save.disabled = !srcClean(next.title);
-      preview.update(next);
-    },
-    onSubmit: () => save.click(),
-  });
-  const close = () => {
-    SRC_LIST.open = null;
-    wrap.close = null;
-    const height = wrap.offsetHeight;
-    wrap.style.pointerEvents = 'none';
-    srcAnimate(wrap, [{ height: `${height}px`, opacity: 1, transform: 'none' }, { height: '0px', opacity: 0, transform: 'scale(0.96)', marginTop: '-10px' }], { duration: 300 }).finished.then(() => wrap.remove(), () => wrap.remove());
-  };
-  const cancel = h('button', { type: 'button', class: 'pill ghost small', text: 'Cancel', onclick: close });
-  save.addEventListener('click', () => {
-    const next = view.read();
-    if (!srcClean(next.title)) return;
-    SRC_LIST.open = { mode: 'add', fields: next };
-    const { key, existed } = addSource(next);
-    toast(existed ? 'Already in your sources' : 'Source added');
-    const form = document.querySelector('#panel .srcs-form');
-    if (form && form.close) form.close();
-    else SRC_LIST.open = null;
-    srcFlash(document.querySelector(`#panel .srcs-card[data-key="${CSS.escape(key)}"]`), 300);
-  });
-  wrap.close = close;
-  save.disabled = !srcClean(fields.title);
-  wrap.append(view.node, preview.box, h('div', { class: 'srcs-form-foot' }, cancel, save));
-  wrap.view = view;
-  preview.update(view.read());
-  return wrap;
 }
 
 function srcCardFace(fields) {
@@ -1338,11 +1278,10 @@ function openSourceLookup(options = {}) {
   const box = h(
     'div',
     { class: 'src-box', role: 'dialog', 'aria-label': 'Add source' },
-    h('div', { class: 'src-head' }, h('div', { class: 'src-title', text: 'Add source' }), h('button', { type: 'button', class: 'round src-close', title: 'Close', html: icon('close', 16), onclick: () => closeSourceLookup() })),
+    h('div', { class: 'src-head' }, h('div', { class: 'src-title', text: 'Add source' }), foot, h('button', { type: 'button', class: 'round src-close', title: 'Close', html: icon('close', 16), onclick: () => closeSourceLookup() })),
     h('div', { class: 'src-search' }, paste.bar),
     status.node,
     h('div', { class: 'src-body' }, formSlot, preview.box),
-    foot,
   );
   SRC.root = h('div', { class: 'src-back' }, box);
   SRC.root.addEventListener('mousedown', (event) => {
@@ -1965,7 +1904,7 @@ document.addEventListener(
   if (!base) return;
   if (kind === 'bibliography') {
     PANELS[kind] = (model, body, range) => {
-      body.append(section(null, h('button', { type: 'button', class: 'pill solid src-panel-add', html: `${icon('plus', 16)}<span>Add source</span>`, onclick: () => openSourceLookup() })));
+      body.append(section(null, h('button', { type: 'button', class: 'pill src-panel-add', html: `${icon('plus', 16)}<span>Add source</span>`, onclick: () => openSourceLookup() })));
       base(model, body, range);
     };
     return;
@@ -1980,11 +1919,13 @@ document.addEventListener(
       base(model, body, range);
       return;
     }
+    body.classList.add('rowsview', 'srcs-view');
     body.append(srcPanelFor(model));
-    body.append(section('Options', stackLine('Citation style', segmented(
+    body.append(section(null, line('Citation style', cards(
       [['apa', 'APA'], ['mla', 'MLA'], ['harvard', 'Harvard'], ['chicago', 'Chicago'], ['chicago-notes', 'Chicago notes'], ['ieee', 'IEEE']].map(([value, label]) => ({ value, label })),
       srcStyle(),
       (value) => setCitationStyle(value),
+      2,
     ))));
   };
 });

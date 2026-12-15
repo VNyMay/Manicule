@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 import time
@@ -6,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from e2e import App, check
+from hands import CTRL, SHIFT, SIZES, click, key, normal_window, window, write
 
 STUDIO = Path(__file__).resolve().parent.parent
 SHEETS = ["flow.css", "floatbar.css", "swipe.css", "comments.css", "callouts.css", "sectionpill.css", "pager.css", "format.css", "rich.css", "insert.css"]
@@ -317,6 +319,241 @@ def test_tabs_arrive_with_motion(app):
     check(box[0] == "1" and box[1] in ("none", "0px"), f"the page should end exactly in place: {box}")
 
 
+def new_blank(app, slow_render=0):
+    if slow_render:
+        app.js(f"(() => {{ if (!window.__api) window.__api = api; api = (path, body) => path === '/api/render' ? new Promise((done) => setTimeout(() => done(window.__api(path, body)), {int(slow_render * 1000)})) : window.__api(path, body); return 0; }})()")
+    app.js("createFrom({ id: '', name: 'Blank' }); 0")
+    app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.on && !!FLOW.editor && /^Untitled document/.test(S.name || '')", 15, "a new blank document")
+
+
+def fast_api(app):
+    app.js("(() => { if (window.__api) api = window.__api; return 0; })()")
+
+
+def drop_blanks(app):
+    fast_api(app)
+    for path in app.essays.glob("Untitled document*.txt"):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+LOOK = "({ scale: S.scale, title: document.getElementById('title').value, pill: document.getElementById('statusPill').textContent, rendered: S.pages.length })"
+
+
+def test_a_blank_document_opens_at_its_final_zoom_with_its_title(app):
+    app.fresh()
+    try:
+        for width, height, scale in SIZES:
+            window(app, width, height, scale)
+            new_blank(app, slow_render=3)
+            first = app.js(LOOK)
+            check(first["rendered"] == 0, f"this check must run before the first render: {first}")
+            app.settled(60)
+            later = app.js(LOOK)
+            check(abs(first["scale"] - later["scale"]) < 0.005, f"the page must not rescale after the first render: {first} then {later} at {width}x{height}")
+            check(first["title"] and first["title"] == later["title"], f"the title should show from the start: {first} then {later}")
+            check("page" in first["pill"], f"the page count should show from the start: {first}")
+            drop_blanks(app)
+            app.js("goHome()")
+            app.wait("document.documentElement.classList.contains('home')", 10, "home")
+    finally:
+        drop_blanks(app)
+        normal_window(app)
+
+
+def test_a_document_opens_with_its_header_in_place(app):
+    app.fresh()
+    app.js("goHome()")
+    app.wait("document.documentElement.classList.contains('home')", 10, "home")
+    time.sleep(1)
+    app.js("(() => { if (!window.__api) window.__api = api; api = (path, body) => path === '/api/render' ? new Promise((done) => setTimeout(() => done(window.__api(path, body)), 3000)) : window.__api(path, body); return 0; })()")
+    try:
+        app.js(f"openPath({json.dumps(str(app.essay))}); 0")
+        app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor.state.doc.textContent.includes('Newcomen')", 15, "the essay")
+        time.sleep(0.3)
+        first = app.js(LOOK)
+        check(first["rendered"] == 0, f"this check must run before the first render: {first}")
+        slide = app.js("shapeStandIn('midnight').querySelector('.sh-standin-col b').textContent")
+        check(slide.startswith("Steam Power"), f"the stand-in slide should show the document title, not the file name: {slide}")
+        app.settled(60)
+        later = app.js(LOOK)
+        check(first["title"] == later["title"] and first["title"].startswith("Steam Power"), f"the title should be there before the first render: {first} then {later}")
+        check(abs(first["scale"] - later["scale"]) < 0.005, f"the zoom should be final before the first render: {first} then {later}")
+        check("pages" in first["pill"] and first["pill"] == later["pill"], f"the status pill should not change after the first render: {first} then {later}")
+    finally:
+        fast_api(app)
+
+
+def test_a_heading_in_a_blank_document_stays_on_the_page_and_in_view(app):
+    app.fresh()
+    window(app, *SIZES[0])
+    try:
+        new_blank(app)
+        app.settled(60)
+        app.js("FLOW.editor.commands.focus('end'); 0")
+        write(app, "My plan")
+        app.js("flowSetBlock('h1'); 0")
+        app.settled(60)
+        key(app, "Enter")
+        write(app, "First step")
+        app.settled(60)
+        seen = app.js("""(() => {
+          const ed = FLOW.editor;
+          const box = document.getElementById('scroll').getBoundingClientRect();
+          const caret = ed.view.coordsAtPos(ed.state.selection.head);
+          return { pages: S.pages.length, inView: caret.top >= box.top && caret.bottom <= box.bottom, text: ed.state.doc.textContent };
+        })()""")
+        check(seen["pages"] == 1, f"a heading in a short blank document should not start a new page: {seen}")
+        check(seen["inView"], f"the caret should stay in view after choosing Heading: {seen}")
+        check("My plan" in seen["text"] and "First step" in seen["text"], f"typing should land in the document: {seen}")
+    finally:
+        drop_blanks(app)
+        normal_window(app)
+
+
+def test_escape_from_statistics_gives_the_caret_back(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.4)
+    before = app.js("FLOW.editor.state.selection.from")
+    click(app, "[...document.querySelectorAll('#statusPill button')].find((b) => /words/.test(b.textContent))")
+    app.wait("!!document.querySelector('#statsSheet:not(.leaving)')", 5, "the statistics")
+    time.sleep(0.4)
+    key(app, "Escape")
+    app.wait("!document.querySelector('#statsSheet')", 5, "the statistics to close")
+    time.sleep(0.3)
+    key(app, "Q")
+    time.sleep(0.4)
+    seen = app.js(f"({{ focus: FLOW.editor.view.hasFocus(), at: FLOW.editor.state.doc.textBetween({before} - 3, {before} + 1) }})")
+    check(seen["focus"] and seen["at"].endswith("Q"), f"after Escape the next key should type where the caret was: {seen}")
+
+
+def test_fast_typing_undoes_in_steps(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.6)
+    before = app.js("FLOW.editor.state.doc.textContent")
+    write(app, " Rail came later than the canals. Coal moved by water first", 0.03)
+    key(app, "Enter")
+    write(app, "Then the engines came to town", 0.03)
+    time.sleep(0.2)
+    typed = app.js("FLOW.editor.state.doc.textContent")
+    key(app, "z", CTRL)
+    time.sleep(0.4)
+    once = app.js("FLOW.editor.state.doc.textContent")
+    check(once != before, "one undo after fast typing must not throw away everything typed")
+    check(len(before) < len(once) < len(typed), f"one undo should take back only the last words: {len(before)} < {len(once)} < {len(typed)}")
+    for _ in range(14):
+        key(app, "z", CTRL)
+        time.sleep(0.15)
+    check(app.js("FLOW.editor.state.doc.textContent") == before, "undo should still walk all the way back")
+
+
+def test_redo_with_nothing_to_redo_changes_nothing(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.6)
+    write(app, " Zed.", 0.08)
+    time.sleep(0.8)
+    typed = app.js("FLOW.editor.state.doc.textContent")
+    key(app, "z", CTRL)
+    time.sleep(0.4)
+    check("Zed." not in app.js("FLOW.editor.state.doc.textContent"), "Ctrl+Z should take the words back")
+    key(app, "z", CTRL | SHIFT)
+    time.sleep(0.4)
+    check(app.js("FLOW.editor.state.doc.textContent") == typed, "Ctrl+Shift+Z should bring them back")
+    app.js("window.__keys = []; window.addEventListener('keydown', (event) => setTimeout(() => __keys.push([event.key, event.defaultPrevented])), true); 0")
+    for _ in range(2):
+        key(app, "z", CTRL | SHIFT)
+        time.sleep(0.4)
+        check(app.js("FLOW.editor.state.doc.textContent") == typed, "Ctrl+Shift+Z with nothing left to redo must not change the page")
+    key(app, "y", CTRL)
+    time.sleep(0.4)
+    check(app.js("FLOW.editor.state.doc.textContent") == typed, "Ctrl+Y with nothing left to redo must not change the page")
+    keys = app.js("__keys")
+    check(len(keys) == 3 and all(prevented for _, prevented in keys), f"undo keys with nothing to do must not fall through to the browser's own undo: {keys}")
+
+
+def test_save_and_print_keys_stay_in_the_app(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.4)
+    app.js("window.__keys = []; window.addEventListener('keydown', (event) => setTimeout(() => __keys.push([event.key, event.defaultPrevented])), true); window.__exported = 0; exportPdf = () => { window.__exported += 1; }; 0")
+    key(app, "s", CTRL)
+    key(app, "p", CTRL)
+    time.sleep(0.5)
+    seen = app.js("({ keys: __keys, exported: __exported })")
+    check(all(prevented for _, prevented in seen["keys"]) and len(seen["keys"]) == 2, f"Ctrl+S and Ctrl+P must not reach the browser: {seen}")
+    check(seen["exported"] == 1, f"Ctrl+P should export the PDF: {seen}")
+
+
+def test_the_zoom_menu_ticks_the_zoom_you_see(app):
+    app.fresh()
+    click(app, "document.getElementById('zoomIn')")
+    time.sleep(0.8)
+    shown = app.js("Math.round(S.scale / (96 / 72) * 100)")
+    click(app, "document.querySelector('#zoomHolder .drop')")
+    app.wait("!!document.querySelector('.menu:not(.leaving) .list-row')", 5, "the zoom menu")
+    ticked = app.js("[...document.querySelectorAll('.menu:not(.leaving) .list-row.on')].map((row) => row.textContent.trim())")
+    key(app, "Escape")
+    check(ticked == [f"{shown}%"], f"the zoom menu should tick {shown}%, not Fit width: {ticked}")
+
+
+def test_the_blank_tile_makes_a_blank_page(app):
+    app.fresh()
+    try:
+        new_blank(app)
+        app.settled(60)
+        seen = app.js("({ text: FLOW.editor.state.doc.textContent, blocks: FLOW.editor.state.doc.childCount })")
+        check(seen["text"] == "" and seen["blocks"] == 1, f"a Blank document should start empty: {seen}")
+    finally:
+        drop_blanks(app)
+
+
+def test_zooming_in_preview_keeps_your_place_in_write(app):
+    app.fresh()
+    window(app, *SIZES[0])
+    spot = """(() => {
+      const scroll = document.getElementById('scroll');
+      const line = scroll.getBoundingClientRect().top + Math.min(140, scroll.clientHeight / 4);
+      if (!FLOW.on) {
+        const sheets = [...document.getElementById('pages').children];
+        const at = sheets.findIndex((sheet) => sheet.getBoundingClientRect().bottom > line);
+        const box = sheets[at].getBoundingClientRect();
+        return [at, (line - box.top) / box.height];
+      }
+      const zoom = FLOW.zoomer.getBoundingClientRect().width / FLOW.zoomer.offsetWidth;
+      const y = (line - FLOW.sheet.getBoundingClientRect().top) / zoom;
+      let page = FLOW.frontCount || 0;
+      while (page < S.pages.length - 1 && flowPageTop(page + 1) <= y) page += 1;
+      return [page, (y - flowPageTop(page)) / (S.pages[page].h * flowPageK(page) * FLOW_L)];
+    })()"""
+    try:
+        app.js("(() => { const h = [...document.querySelectorAll('.flow-doc h1')][2]; const s = document.getElementById('scroll'); s.scrollTop += h.getBoundingClientRect().top - s.getBoundingClientRect().top - 100; return 0; })()")
+        time.sleep(0.8)
+        for round in range(2):
+            before = app.js(spot)
+            key(app, "p", CTRL | SHIFT)
+            app.wait("!FLOW.on && document.querySelectorAll('#pages > *').length > 0", 10, "Preview")
+            time.sleep(1.0)
+            shown = app.js(spot)
+            check(shown[0] == before[0] and abs(shown[1] - before[1]) < 0.03, f"Preview should open where Write was: {before} then {shown}")
+            for _ in range(2):
+                click(app, "document.getElementById('zoomIn')")
+                time.sleep(0.7)
+            zoomed = app.js(spot)
+            key(app, "p", CTRL | SHIFT)
+            app.wait("FLOW.on", 10, "Write")
+            time.sleep(1.2)
+            back = app.js(spot)
+            check(back[0] == zoomed[0] and abs(back[1] - zoomed[1]) < 0.03, f"after zooming in Preview, Write should show the same place (round {round + 1}): {zoomed} then {back}")
+    finally:
+        normal_window(app)
+        app.js("setZoom('fit'); 0")
+
+
 STATIC = [test_sheets_have_no_dead_font_shorthands, test_sheets_have_no_glass]
 LIVE = [
     test_tabs_arrive_with_motion,
@@ -336,6 +573,16 @@ LIVE = [
     test_comment_on_the_word_at_the_caret,
     test_block_bar_waits_for_a_click,
     test_insert_and_page_quiet,
+    test_a_blank_document_opens_at_its_final_zoom_with_its_title,
+    test_a_document_opens_with_its_header_in_place,
+    test_a_heading_in_a_blank_document_stays_on_the_page_and_in_view,
+    test_escape_from_statistics_gives_the_caret_back,
+    test_fast_typing_undoes_in_steps,
+    test_redo_with_nothing_to_redo_changes_nothing,
+    test_save_and_print_keys_stay_in_the_app,
+    test_the_zoom_menu_ticks_the_zoom_you_see,
+    test_the_blank_tile_makes_a_blank_page,
+    test_zooming_in_preview_keeps_your_place_in_write,
 ]
 
 

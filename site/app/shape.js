@@ -8,7 +8,7 @@ Object.assign(ICON_SET, {
 });
 
 const SHAPE_FORMATS = [
-  { id: 'pdf', label: 'Document', icon: 'shapePdf' },
+  { id: 'pdf', label: 'PDF', icon: 'shapePdf' },
   { id: 'docx', label: 'Word', icon: 'shapeWord' },
   { id: 'slides', label: 'Slides', icon: 'shapeSlides' },
 ];
@@ -55,14 +55,6 @@ function shapePages() {
   return S.pages || [];
 }
 
-function shapeNote(format) {
-  const pages = (S.pages || []).length;
-  if (format.id === 'pdf') return pages ? `PDF · ${pages} ${pages === 1 ? 'page' : 'pages'}` : 'PDF';
-  if (format.id === 'docx') return '.docx';
-  const deck = SHAPE.decks.get(shapeDeckKey());
-  return deck && deck.source === S.source ? `${deck.slides} ${deck.slides === 1 ? 'slide' : 'slides'}` : '16:9';
-}
-
 function shapeName(index) {
   const slides = SHAPE.format === 'slides';
   const outline = slides && SHAPE.deck && SHAPE.deck.outline ? SHAPE.deck.outline[index] : '';
@@ -75,39 +67,62 @@ function shapeFormats() {
     const row = h(
       'button',
       { type: 'button', class: `sh-format list-row${on ? ' sel' : ''}`, 'data-format': format.id, 'aria-pressed': String(on) },
-      h('span', { class: 'sh-icon', html: icon(format.icon, 18) }),
-      h('span', { class: 'sh-name' }, h('b', { text: format.label }), h('small', { text: shapeNote(format) })),
+      h('span', { class: 'sh-icon', html: icon(format.icon, 17) }),
+      h('span', { class: 'sh-name', text: format.label }),
     );
     row.addEventListener('click', () => shapePick(format.id));
     return row;
   });
-  return h('aside', { class: 'sh-formats on-mat', 'aria-label': 'Format' }, ...list);
+  return h('div', { class: 'sh-formats', role: 'group', 'aria-label': 'Format' }, ...list);
 }
 
-function shapeRadios(group, items, current, pick) {
-  const buttons = [...group.querySelectorAll('[role=radio]')];
-  buttons.forEach((button, at) => {
-    const on = items[at] === current;
-    button.setAttribute('aria-checked', String(on));
-    button.tabIndex = on ? 0 : -1;
-  });
+function shapeRadios(group, items, now, pick) {
+  shapeChecked(group, items, now());
   group.addEventListener('keydown', (event) => {
     const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
     const edge = { Home: 0, End: items.length - 1 }[event.key];
     if (step === undefined && edge === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    const at = Math.max(0, items.indexOf(current));
+    const at = Math.max(0, items.indexOf(now()));
     const next = edge !== undefined ? edge : (at + step + items.length) % items.length;
     SHAPE.focus = `${group.dataset.radio}:${items[next]}`;
     pick(items[next]);
   });
 }
 
+function shapeChecked(group, items, current) {
+  [...group.querySelectorAll('[role=radio]')].forEach((button, at) => {
+    const on = items[at] === current;
+    button.setAttribute('aria-checked', String(on));
+    button.tabIndex = on ? 0 : -1;
+  });
+}
+
+function shapeSync(rows) {
+  rows.querySelectorAll('.sh-swatch').forEach((swatch) => {
+    const on = swatch.dataset.theme === SHAPE.theme;
+    const pending = Boolean(SHAPE.waiting && on);
+    swatch.classList.toggle('on', on);
+    swatch.classList.toggle('pending', pending);
+    if (pending) swatch.setAttribute('aria-busy', 'true');
+    else swatch.removeAttribute('aria-busy');
+  });
+  shapeChecked(rows.querySelector('.sh-swatches'), SHAPE_THEMES.map((item) => item.id), SHAPE.theme);
+  const segment = rows.querySelector('.sh-seg');
+  shapeChecked(segment, SHAPE_DENSITIES.map((item) => item[0]), SHAPE.density);
+  const on = segment.querySelector(`button[data-density="${SHAPE.density}"]`);
+  segment.querySelectorAll('button').forEach((button) => button.classList.toggle('on', button === on));
+  const thumb = segment.querySelector('.seg-thumb');
+  if (on && thumb && on.offsetWidth) {
+    const at = pillBox(on, segment);
+    thumb.style.left = `${at.x}px`;
+    thumb.style.width = `${at.w}px`;
+  }
+}
+
 function shapeOptions() {
-  const box = h('aside', { class: 'sh-options on-mat' });
-  if (SHAPE.format !== 'slides') return box;
-  const theme = shapeTheme();
+  if (SHAPE.format !== 'slides') return null;
   const swatches = h(
     'div',
     { class: 'sh-swatches', role: 'radiogroup', 'aria-label': 'Theme', 'data-radio': 'theme' },
@@ -121,14 +136,15 @@ function shapeOptions() {
       );
       if (pending) swatch.setAttribute('aria-busy', 'true');
       swatch.addEventListener('click', () => shapeSet('theme', item.id));
+      swatch.addEventListener('animationend', () => swatch.classList.remove('just'));
       return swatch;
     }),
   );
-  shapeRadios(swatches, SHAPE_THEMES.map((item) => item.id), SHAPE.theme, (value) => shapeSet('theme', value));
+  shapeRadios(swatches, SHAPE_THEMES.map((item) => item.id), () => SHAPE.theme, (value) => shapeSet('theme', value));
   const segment = segmented(SHAPE_DENSITIES.map(([value, label]) => ({ value, label })), SHAPE.density, (value) => shapeSet('density', value));
   segment.classList.add('sh-seg');
   segment.setAttribute('role', 'radiogroup');
-  segment.setAttribute('aria-label', 'Text per slide');
+  segment.setAttribute('aria-label', 'Text on each slide');
   segment.dataset.radio = 'density';
   const thumb = segment.querySelector('.seg-thumb');
   if (thumb) thumb.classList.add('sh-seg-thumb');
@@ -136,12 +152,13 @@ function shapeOptions() {
     button.dataset.density = SHAPE_DENSITIES[at][0];
     button.setAttribute('role', 'radio');
   });
-  shapeRadios(segment, SHAPE_DENSITIES.map((item) => item[0]), SHAPE.density, (value) => shapeSet('density', value));
-  box.append(
-    h('div', { class: 'sh-group' }, h('div', { class: 'sh-label' }, h('span', { text: 'Theme' }), h('em', { text: theme.label })), swatches),
-    h('div', { class: 'sh-group' }, h('div', { class: 'sh-label' }, h('span', { text: 'Text per slide' })), segment),
+  shapeRadios(segment, SHAPE_DENSITIES.map((item) => item[0]), () => SHAPE.density, (value) => shapeSet('density', value));
+  return h(
+    'div',
+    { class: 'sh-rows' },
+    h('div', { class: 'sh-row', 'data-row': 'theme' }, h('span', { class: 'sh-label', text: 'Theme' }), swatches),
+    h('div', { class: 'sh-row', 'data-row': 'density' }, h('span', { class: 'sh-label', text: 'Text' }), segment),
   );
-  return box;
 }
 
 function shapePlain(value) {
@@ -226,7 +243,7 @@ function shapeFit() {
   if (!SHAPE.root) return;
   SHAPE.root.querySelectorAll('.sh-format').forEach((row) => {
     const name = row.querySelector('.sh-name');
-    if (name && name.offsetWidth <= 1) row.title = name.querySelector('b').textContent;
+    if (name && name.offsetWidth <= 1) row.title = name.textContent;
     else row.removeAttribute('title');
   });
   const centre = SHAPE.root.querySelector('.sh-centre');
@@ -322,19 +339,26 @@ function shapePaint() {
   const runs = shapeRuns();
   const focus = SHAPE.focus || shapeFocusKey(document.activeElement);
   SHAPE.focus = '';
-  const keep = [...SHAPE.root.children].find((child) => child.classList.contains('sh-formats'));
+  const keep = [...SHAPE.root.children].find((child) => child.classList.contains('sh-side'));
   if (keep) {
     keep.querySelectorAll('.sh-format').forEach((row) => {
       const on = row.dataset.format === SHAPE.format;
       row.classList.toggle('sel', on);
       row.setAttribute('aria-pressed', String(on));
-      const format = SHAPE_FORMATS.find((item) => item.id === row.dataset.format);
-      const note = row.querySelector('.sh-name small');
-      if (format && note) note.textContent = shapeNote(format);
     });
     [...SHAPE.root.children].forEach((child) => child !== keep && child.remove());
-    SHAPE.root.append(shapeCentre(), shapeOptions());
-  } else SHAPE.root.replaceChildren(shapeFormats(), shapeCentre(), shapeOptions());
+    const tall = keep.offsetHeight;
+    const was = keep.querySelector('.sh-rows');
+    if (was && SHAPE.format === 'slides') shapeSync(was);
+    else {
+      const rows = shapeOptions();
+      if (was) was.remove();
+      if (rows) keep.append(rows);
+      if (rows) rows.classList.add('sh-rows-in');
+    }
+    SHAPE.root.prepend(shapeCentre());
+    shapeGrow(keep, tall);
+  } else SHAPE.root.replaceChildren(shapeCentre(), h('aside', { class: 'sh-side' }, shapeFormats(), shapeOptions()));
   const frame = SHAPE.root.querySelector('.sh-frame:not(.sh-ghost)');
   const now = frame && frame.querySelector(':scope > :is(img, .sh-standin)');
   const same = oldFrame && now && oldFrame.tagName === now.tagName && oldFrame.getAttribute('src') === now.getAttribute('src');
@@ -366,9 +390,17 @@ function shapeRuns() {
   SHAPE.root.getAnimations({ subtree: true }).forEach((run) => {
     const target = run.effect && run.effect.target;
     const name = run.animationName || '';
-    if (target && /^sh-(side|frame|thumb|mark)-in$/.test(name)) runs.set(`${name}:${target.dataset.index || ''}`, { run, at: run.currentTime });
+    if (target && /^sh-(side|frame|thumb|mark|row|count)-in$/.test(name)) runs.set(`${name}:${target.dataset.index || target.dataset.row || ''}`, { run, at: run.currentTime });
   });
   return runs;
+}
+
+function shapeGrow(box, from) {
+  const to = box.offsetHeight;
+  if (!from || Math.abs(to - from) < 1 || motionCalm()) return;
+  box.getAnimations().forEach((run) => run.id === 'sh-grow' && run.cancel());
+  const run = box.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: tierPace(460, 340), easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  run.id = 'sh-grow';
 }
 
 function shapeReveal(smooth) {

@@ -28,7 +28,7 @@ function updateNote() {
   } else if (progress.stage === 'ready') {
     note.replaceChildren(h('span', { class: 'update-dot' }), h('span', { text: `Version ${info.latest} is ready` }), button('Restart to update', updateInstall));
   } else if (progress.stage === 'error') {
-    note.replaceChildren(h('span', { class: 'update-dot bad' }), h('span', { text: plainError(progress.error) || 'The update could not be downloaded.' }), button('Try again', updateStart));
+    note.replaceChildren(h('span', { class: 'update-dot bad' }), h('span', { text: plainError(progress.error) || 'Could not download the update' }), button('Try again', updateStart));
   } else {
     note.replaceChildren(h('span', { class: 'update-dot' }), h('span', { text: `Version ${info.latest} is available` }), button('Update', updateStart));
   }
@@ -65,7 +65,7 @@ async function updateInstall() {
     toast(answer.error, true);
     return;
   }
-  const back = h('div', { id: 'updatingSheet' }, h('div', { class: 'updating-card' }, h('span', { class: 'update-spin big' }), h('b', { text: `Updating to version ${UPDATE.info.latest}` }), h('span', { text: 'Manicule will close and open again by itself in about a minute. Your work is saved.' })));
+  const back = h('div', { id: 'updatingSheet' }, h('div', { class: 'updating-card' }, h('span', { class: 'update-spin big' }), h('b', { text: `Updating to version ${UPDATE.info.latest}` }), h('span', { text: 'Manicule reopens in about a minute. Your work is saved.' })));
   document.body.append(back);
 }
 

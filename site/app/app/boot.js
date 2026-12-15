@@ -18,6 +18,8 @@ const isLocal = (raw) => {
   return LOCAL.test(url.pathname.slice(1)) || (url.pathname.startsWith(BASE) && LOCAL.test(url.pathname.slice(BASE.length)));
 };
 const started = performance.now();
+const ROOT = document.documentElement;
+const progress = (value) => ROOT.style.setProperty('--boot', String(Math.max(0, Math.min(1, value))));
 const marks = {};
 const mark = (name) => {
   marks[name] = Math.round(performance.now() - started);
@@ -91,6 +93,11 @@ async function loadScripts(list) {
   const texts = list.map(scriptText);
   texts.forEach((text) => text.catch(() => null));
   const runs = [];
+  let loaded = 0;
+  texts.forEach((text) => text.then(() => {
+    loaded += 1;
+    progress(0.2 + (0.7 * loaded) / texts.length);
+  }, () => null));
   for (const [index, text] of texts.entries()) {
     const url = URL.createObjectURL(new Blob([await text], { type: 'text/javascript' }));
     runs.push(new Promise((resolve, reject) => {
@@ -161,9 +168,39 @@ async function until(test, ms) {
   return null;
 }
 
+function pendingOpen() {
+  try {
+    return sessionStorage.getItem('manicule.open') || '';
+  } catch (error) {
+    return '';
+  }
+}
+
+async function reopen(path) {
+  const root = document.documentElement;
+  try {
+    const home = await until(() => typeof S !== 'undefined' && typeof openPath === 'function' && (root.classList.contains('home') || S.name), 15000);
+    if (!home || S.name) return true;
+    const api = window.MANICULE_IPAD && window.MANICULE_IPAD.api;
+    const found = api ? await api.store.stat(path).catch(() => null) : null;
+    if (!found || found.dir || (api.reachable && !(await api.reachable(path)))) return false;
+    await openPath(path);
+    await until(() => !root.classList.contains('home') && S.name, 6000);
+    return Boolean(S.name);
+  } catch (error) {
+    return false;
+  } finally {
+    root.classList.remove('reopening');
+  }
+}
+
 async function straightIn(first) {
   const root = document.documentElement;
-  if (new URLSearchParams(location.search).has('home')) return;
+  const homeOnly = new URLSearchParams(location.search).has('home');
+  const again = first || homeOnly ? '' : pendingOpen();
+  if (!again) root.classList.remove('reopening');
+  if (homeOnly) return;
+  if (again && (await reopen(again))) return;
   let touched = false;
   const mark = (event) => {
     if (!(event.target instanceof Element) || !event.target.closest('#welcomeSheet')) touched = true;
@@ -197,9 +234,30 @@ async function straightIn(first) {
   }
 }
 
+function outbox() {
+  try {
+    const items = JSON.parse(localStorage.getItem('manicule.outbox') || '[]');
+    return Array.isArray(items) ? items : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+async function deliver(api) {
+  const items = outbox();
+  if (!items.length) return;
+  try {
+    marks.replayed = (await api.replay(items)).length;
+    const left = outbox().filter((item) => !items.some((done) => done.at === item.at && done.route === item.route));
+    if (left.length) localStorage.setItem('manicule.outbox', JSON.stringify(left));
+    else localStorage.removeItem('manicule.outbox');
+  } catch (error) {}
+}
+
 async function main() {
   installWatch();
-  const registered = serviceWorker();
+  progress(0.06);
+  if (pendingOpen()) ROOT.classList.add('reopening');
   const engine = createEngine();
   const exported = installExports(engine);
   engine.start().then(() => mark('engine'), (error) => {
@@ -208,27 +266,33 @@ async function main() {
   const api = await boot({ assets, base: BASE, engine: { route: engine.route } });
   engine.attach(api);
   mark('backend');
+  progress(0.18);
+  await deliver(api);
   answerWorker(api);
   patchImages(api);
-  window.MANICULE_IPAD = { api, engine, marks, worker: registered, exports: exported };
+  let ready = Promise.resolve(null);
+  window.MANICULE_IPAD = { api, engine, marks, worker: null, exports: exported };
   forgetDeadPages();
   const first = firstVisit();
   await startStudio();
   mark('studio');
+  progress(1);
+  ready = serviceWorker();
+  window.MANICULE_IPAD.worker = ready;
   installReady();
   straightIn(first);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && typeof window.saveOnLeave === 'function') window.saveOnLeave();
   });
-  registered.then((registration) => {
+  ready.then((registration) => {
     const warm = () => navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ type: 'warm' });
     if (!registration) return;
     if (navigator.serviceWorker.controller) setTimeout(warm, 4000);
-    else navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(warm, 4000), { once: true });
+    navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(warm, 4000));
   });
 }
 
 main().catch((error) => {
-  document.documentElement.classList.remove('booting');
+  document.documentElement.classList.remove('booting', 'reopening');
   document.body.textContent = String((error && error.message) || error);
 });

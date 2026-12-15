@@ -8,6 +8,7 @@ const THEMES = [
   { id: 'dark', name: 'Graphite', mat: '#111113', paper: '#2c2c2e', ink: '#0a84ff' },
   { id: 'ink', name: 'Midnight', mat: '#080c14', paper: '#111a29', ink: '#94b2ff' },
   { id: 'contrast', name: 'High contrast', mat: '#ffffff', paper: '#ffffff', ink: '#005c3f' },
+  { id: 'classic', name: 'Classic', mat: '#f1f3f4', paper: '#ffffff', ink: '#2f6fd6' },
 ];
 
 const SIZES = [
@@ -517,6 +518,17 @@ window.addEventListener('keydown', (event) => {
   top.close();
 });
 
+function pillBox(el, host) {
+  const outer = host.getBoundingClientRect();
+  const inner = el.getBoundingClientRect();
+  const hs = getComputedStyle(host);
+  const es = getComputedStyle(el);
+  const k = outer.width / parseFloat(hs.width) || 1;
+  const w = parseFloat(es.width);
+  const h = parseFloat(es.height);
+  return { x: ((inner.left + inner.right) / 2 - outer.left) / k - parseFloat(hs.borderLeftWidth) - w / 2, y: ((inner.top + inner.bottom) / 2 - outer.top) / k - parseFloat(hs.borderTopWidth) - h / 2, w, h };
+}
+
 function glideMark(box, target, kind, before = null) {
   if (!box) return null;
   let mark = [...box.children].find((child) => child.classList.contains(kind));
@@ -525,11 +537,12 @@ function glideMark(box, target, kind, before = null) {
     return mark;
   }
   const place = () => {
+    const at = pillBox(target, box);
     mark.style.opacity = '';
-    mark.style.width = `${target.offsetWidth}px`;
-    mark.style.height = `${target.offsetHeight}px`;
+    mark.style.width = `${at.w}px`;
+    mark.style.height = `${at.h}px`;
     mark.style.borderRadius = getComputedStyle(target).borderRadius;
-    mark.style.transform = `translate(${target.offsetLeft}px, ${target.offsetTop}px)`;
+    mark.style.transform = `translate(${at.x}px, ${at.y}px)`;
   };
   const fresh = !mark;
   if (fresh) {
@@ -723,7 +736,7 @@ function showMenu(button, choices, current, onPick, up) {
   if (search) search.focus();
 }
 
-function dropdown({ choices, value, onPick, label, className = '', keep = false, up = false, leading = '' }) {
+function dropdown({ choices, value, onPick, label, className = '', keep = false, up = false, leading = '', now = null }) {
   const text = h('span', { class: 'drop-text' });
   const button = h('button', { type: 'button', class: `drop ${className}`.trim() });
   let current = value;
@@ -739,6 +752,7 @@ function dropdown({ choices, value, onPick, label, className = '', keep = false,
   button.addEventListener('click', () => {
     if (openMenu && openMenu.button === button) closeMenu();
     else {
+      if (now) current = now();
       showMenu(button, choices, current, (picked) => {
         current = picked;
         paint();

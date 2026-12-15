@@ -12,7 +12,8 @@
 <link rel="apple-touch-icon" href="img/icon-180.png">
 <link rel="preload" href="fonts/fraunces-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/fraunces-italic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/caveat-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/caveat-700.woff2" as="font" type="font/woff2" crossorigin media="(min-width: 861px)">
+<link rel="preload" href="media/hero.webp" as="image" type="image/webp" fetchpriority="high" media="(min-width: 700px)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Manicule">
 <meta property="og:title" content="Manicule: just write, it draws the rest">
@@ -76,7 +77,7 @@
 
 <section class="hero" id="top">
   <div class="wrap hero-copy">
-    <a class="pill-note rise" style="--d:0" href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.2">
+    <a class="pill-note rise" style="--d:0" href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.3">
       <span class="sig" aria-hidden="true">&#x2766;</span>
       <span>New in 4.1 Fleuron</span>
       <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
@@ -107,8 +108,8 @@
 
   <div class="wrap hero-stage rise" style="--d:6">
     <div class="peek" aria-hidden="true">
-      <img src="img/page-3.webp" width="600" height="849" decoding="async" alt="">
-      <img src="img/page-2.webp" width="600" height="849" decoding="async" alt="">
+      <img src="img/page-3.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+      <img src="img/page-2.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
     </div>
     <div class="window tilt" id="heroWindow">
       <div class="screen">
@@ -131,6 +132,66 @@
     <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="12" rx="2"/><path d="M8 20h8M12 16.5V20"/></svg>Completely local</li>
     <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12.5 9 18 21 6"/></svg>Works offline</li>
   </ul>
+</section>
+
+<section class="live" id="live" aria-labelledby="liveTitle">
+  <div class="wrap">
+    <h2 class="live-title reveal" id="liveTitle">Type a line. <em class="mark">Watch it draw.</em></h2>
+    <div class="lv-box reveal" data-kind="chart">
+      <div class="lv-ed">
+        <div class="lv-chips" role="tablist" aria-label="Blocks">
+          <button class="lv-chip" type="button" role="tab" aria-selected="true" data-kind="chart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg><span>Chart</span></button>
+          <button class="lv-chip" type="button" role="tab" aria-selected="false" tabindex="-1" data-kind="equation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2"/></svg><span>Equation</span></button>
+          <button class="lv-chip" type="button" role="tab" aria-selected="false" tabindex="-1" data-kind="molecule"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1"/><path d="M20.2 20.2c2.04-2.03.02-7.36-4.5-11.9-4.54-4.52-9.87-6.54-11.9-4.5-2.04 2.03-.02 7.36 4.5 11.9 4.54 4.52 9.87 6.54 11.9 4.5Z"/><path d="M15.7 15.7c4.52-4.54 6.54-9.87 4.5-11.9-2.03-2.04-7.36-.02-11.9 4.5-4.52 4.54-6.54 9.87-4.5 11.9 2.03 2.04 7.36.02 11.9-4.5Z"/></svg><span>Molecule</span></button>
+          <button class="lv-chip" type="button" role="tab" aria-selected="false" tabindex="-1" data-kind="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg><span>Map</span></button>
+          <span class="lv-pill" aria-hidden="true"></span>
+        </div>
+        <div class="lv-panel">
+          <div class="lv-faces">
+            <div class="lv-face lv-front"><div class="lv-row"><span class="lv-label" data-m="k:type">Type</span><div class="lv-seg" role="radiogroup" aria-label="Chart type" style="--i:0"><span class="lv-seg-pill" aria-hidden="true"></span><button type="button" role="radio" aria-checked="true" data-m="v:type" data-type="bar">Bar</button><button type="button" role="radio" aria-checked="false" data-type="line">Line</button><button type="button" role="radio" aria-checked="false" data-type="pie">Pie</button></div></div><div class="lv-row lv-top"><span class="lv-label" data-m="k:---">Data</span><div class="lv-grid"><span class="lv-well lv-head-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="0,0" data-m="c:0,0" value="" placeholder="Drink" spellcheck="false" autocomplete="off" aria-label="Column 1 name"></span><span class="lv-well lv-head-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="0,1" data-m="c:0,1" value="" placeholder="Cups" spellcheck="false" autocomplete="off" aria-label="Column 2 name"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="1,0" data-m="c:1,0" value="" placeholder="Coffee" spellcheck="false" autocomplete="off" aria-label="Row 1 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="1,1" data-m="c:1,1" value="" placeholder="3" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 1 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="2,0" data-m="c:2,0" value="" placeholder="Tea" spellcheck="false" autocomplete="off" aria-label="Row 2 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="2,1" data-m="c:2,1" value="" placeholder="5" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 2 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="3,0" data-m="c:3,0" value="" placeholder="Water" spellcheck="false" autocomplete="off" aria-label="Row 3 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="3,1" data-m="c:3,1" value="" placeholder="8" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 3 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="4,0" data-m="c:4,0" value="" placeholder="" spellcheck="false" autocomplete="off" aria-label="Row 4 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="4,1" data-m="c:4,1" value="" placeholder="" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 4 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="5,0" data-m="c:5,0" value="" placeholder="" spellcheck="false" autocomplete="off" aria-label="Row 5 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="5,1" data-m="c:5,1" value="" placeholder="" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 5 value"></span></div></div><div class="lv-row"><span class="lv-label" data-m="k:caption">Caption</span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-text" type="text" data-key="caption" data-m="v:caption" value="" placeholder="Cups a day." spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Caption"></span></div></div>
+            <div class="lv-face lv-back" aria-hidden="true" inert>
+              <span class="lv-surface" aria-hidden="true"></span>
+              <div class="lv-field">
+                <pre class="lv-hl" aria-hidden="true"><span class="lv-dim">:::chart</span>
+<span class="lv-key">type</span><span class="lv-dim">:</span> bar
+<span class="lv-key">caption</span><span class="lv-dim">:</span> Cups a day.
+<span class="lv-dim">---</span>
+<span class="lv-dim">|</span> Drink <span class="lv-dim">|</span> Cups <span class="lv-dim">|</span>
+<span class="lv-dim">|</span>---<span class="lv-dim">|</span>---<span class="lv-dim">|</span>
+<span class="lv-dim">|</span> Coffee <span class="lv-dim">|</span> <span class="lv-num">3</span> <span class="lv-dim">|</span>
+<span class="lv-dim">|</span> Tea <span class="lv-dim">|</span> <span class="lv-num">5</span> <span class="lv-dim">|</span>
+<span class="lv-dim">|</span> Water <span class="lv-dim">|</span> <span class="lv-num">8</span> <span class="lv-dim">|</span>
+<span class="lv-dim">:::</span></pre>
+                <textarea class="lv-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Saved text">:::chart
+type: bar
+caption: Cups a day.
+---
+| Drink | Cups |
+|---|---|
+| Coffee | 3 |
+| Tea | 5 |
+| Water | 8 |
+:::</textarea>
+              </div>
+            </div>
+          </div>
+          <div class="lv-tools">
+            <button class="lv-reset" type="button" aria-label="Reset the example" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+            <button class="lv-code" type="button" aria-pressed="false" aria-label="Show the text Manicule saves" title="What Manicule saves"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lv-c1" d="m8 7-5 5 5 5"/><path class="lv-c2" d="m16 7 5 5-5 5"/><path class="lv-c3" d="m13.5 4-3 16"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="lv-desk">
+        <div class="lv-sheet">
+          <div class="lv-col">
+            <div class="lv-fig" data-kind="chart"><figure class="lv-figure" style="width:86%"><svg viewBox="0 0 520 325" width="520" height="325" role="img" style="width:100%;height:auto;display:block;font-size:12px;font-family:inherit"><title>Cups a day.</title><defs><clipPath id="lvc0"><rect x="32.480000000000004" y="10" width="471.52" height="291"/></clipPath></defs><line x1="32.480000000000004" y1="299" x2="504" y2="299" stroke="#e3e3dc" stroke-width="0.8"/><line x1="28.480000000000004" y1="299" x2="32.480000000000004" y2="299" stroke="#141414" stroke-width="1"/><text x="24.480000000000004" y="303" text-anchor="end" fill="#141414">0</text><line x1="32.480000000000004" y1="227.25" x2="504" y2="227.25" stroke="#e3e3dc" stroke-width="0.8"/><line x1="28.480000000000004" y1="227.25" x2="32.480000000000004" y2="227.25" stroke="#141414" stroke-width="1"/><text x="24.480000000000004" y="231.25" text-anchor="end" fill="#141414">2</text><line x1="32.480000000000004" y1="155.5" x2="504" y2="155.5" stroke="#e3e3dc" stroke-width="0.8"/><line x1="28.480000000000004" y1="155.5" x2="32.480000000000004" y2="155.5" stroke="#141414" stroke-width="1"/><text x="24.480000000000004" y="159.5" text-anchor="end" fill="#141414">4</text><line x1="32.480000000000004" y1="83.75" x2="504" y2="83.75" stroke="#e3e3dc" stroke-width="0.8"/><line x1="28.480000000000004" y1="83.75" x2="32.480000000000004" y2="83.75" stroke="#141414" stroke-width="1"/><text x="24.480000000000004" y="87.75" text-anchor="end" fill="#141414">6</text><line x1="32.480000000000004" y1="12" x2="504" y2="12" stroke="#e3e3dc" stroke-width="0.8"/><line x1="28.480000000000004" y1="12" x2="32.480000000000004" y2="12" stroke="#141414" stroke-width="1"/><text x="24.480000000000004" y="16" text-anchor="end" fill="#141414">8</text><line x1="32.480000000000004" y1="12" x2="32.480000000000004" y2="299" stroke="#141414" stroke-width="1.2"/><line x1="32.480000000000004" y1="299" x2="504" y2="299" stroke="#141414" stroke-width="1.2"/><line x1="111.07" y1="299" x2="111.07" y2="303" stroke="#141414"/><text x="111.07" y="317" text-anchor="middle" fill="#141414">Coffee</text><line x1="268.24" y1="299" x2="268.24" y2="303" stroke="#141414"/><text x="268.24" y="317" text-anchor="middle" fill="#141414">Tea</text><line x1="425.41" y1="299" x2="425.41" y2="303" stroke="#141414"/><text x="425.41" y="317" text-anchor="middle" fill="#141414">Water</text><g><rect x="54.48" y="191.38" width="113.16" height="107.63" fill="#1f4e79"/><rect x="211.66" y="119.63" width="113.16" height="179.38" fill="#1f4e79"/><rect x="368.83" y="12" width="113.16" height="287" fill="#1f4e79"/></g><line x1="32.480000000000004" y1="299" x2="504" y2="299" stroke="#141414" stroke-width="1.2"/></svg><figcaption class="lv-cap"><b>Figure 1:</b> Cups a day.</figcaption></figure></div>
+          </div>
+        </div>
+        <p class="lv-note" aria-live="polite"></p>
+      </div>
+    </div>
+    <p class="lv-open reveal"><a href="app/">Open Manicule<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a></p>
+  </div>
 </section>
 
 <section class="tour" id="tour" aria-labelledby="tourTitle">
@@ -215,30 +276,30 @@
           <p>They update as you write. Wide tables can go landscape.</p>
         </div>
         <figure class="shot shot-pages">
-          <img src="img/pages.webp" width="1200" height="760" loading="lazy" decoding="async" alt="Four exported pages: a cover, a contents page, a page with a figure and the references">
+          <img src="img/pages.webp" width="1200" height="760" loading="lazy" fetchpriority="low" decoding="async" alt="Four exported pages: a cover, a contents page, a page with a figure and the references">
         </figure>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/cite.webp" width="800" height="500" loading="lazy" decoding="async" alt="Typing @ in a sentence opens a list of sources, sections and figures"></figure>
+        <figure class="shot"><img src="img/cite.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="Typing @ in a sentence opens a list of sources, sections and figures"></figure>
         <h3>Type @ to cite.</h3>
         <p>APA, MLA, Harvard, Chicago, IEEE.</p>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/add.webp" width="800" height="500" loading="lazy" decoding="async" alt="The Insert menu in its gallery layout, with suggested blocks, families of blocks and a preview"></figure>
+        <figure class="shot"><img src="img/add.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="The Insert menu in its gallery layout, with suggested blocks, families of blocks and a preview"></figure>
         <h3>Type / for the rest.</h3>
         <p>Tables, graphs, equations, diagrams, puzzles. Over 400 blocks.</p>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/templates.webp" width="800" height="500" loading="lazy" decoding="async" alt="The template gallery with Blank, Essay, Report and Lab Report templates"></figure>
+        <figure class="shot"><img src="img/templates.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="The template gallery with Blank, Essay, Report and Lab Report templates"></figure>
         <h3>Start from a template.</h3>
         <p>Essay, report, paper, letter, worksheet.</p>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/check.webp" width="800" height="500" loading="lazy" decoding="async" alt="The Check panel showing one thing to check, the checks passed and a place for your own checklist"></figure>
+        <figure class="shot"><img src="img/check.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="The Check panel showing one thing to check, the checks passed and a place for your own checklist"></figure>
         <h3>Check before you send it.</h3>
         <p>Word count and what is left to fix.</p>
       </article>
@@ -325,9 +386,9 @@
       </button>
       <span class="press-slot" aria-hidden="true"></span>
       <div class="fan" aria-hidden="true">
-        <img src="img/page-2.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
-        <img src="img/page-1.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
-        <img src="img/page-3.webp" width="600" height="849" loading="lazy" decoding="async" alt="">
+        <img src="img/page-2.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+        <img src="img/page-1.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+        <img src="img/page-3.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
       </div>
       <p class="press-done" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5 6.8 11.5 12.5 4.8"/></svg>9 pages, ready to print</p>
     </div>
@@ -352,7 +413,7 @@
             <a class="btn btn-small lit" href="app/">Open Manicule</a>
           </div>
         </div>
-        <img class="mobile-qr" src="img/app-qr.svg" width="116" height="116" loading="lazy" decoding="async" alt="QR code that opens the Manicule app">
+        <img class="mobile-qr" src="img/app-qr.svg" width="116" height="116" loading="lazy" fetchpriority="low" decoding="async" alt="QR code that opens the Manicule app">
       </article>
       <article class="path lit reveal" id="desktop">
         <div class="path-copy">
@@ -406,7 +467,7 @@
           <p class="ss-text">App: Manicule-Setup.exe<br>Publisher: Unknown publisher</p>
           <span class="ss-btn ss-run">Run anyway</span><span class="ss-btn ss-ghost">Don't run</span>
         </div>
-        <img class="ss-hand" src="img/hand.webp" width="66" height="40" loading="lazy" decoding="async" alt="">
+        <img class="ss-hand" src="img/hand.webp" width="66" height="40" loading="lazy" fetchpriority="low" decoding="async" alt="">
       </div>
     </div>
 
@@ -507,7 +568,7 @@
 
 <section class="last" aria-labelledby="lastTitle">
   <div class="wrap last-in reveal">
-    <img class="last-hand" src="img/hand.webp" width="132" height="81" loading="lazy" decoding="async" alt="" aria-hidden="true">
+    <img class="last-hand" src="img/hand.webp" width="132" height="81" loading="lazy" fetchpriority="low" decoding="async" alt="" aria-hidden="true">
     <h2 id="lastTitle">Just <em class="mark">start writing.</em></h2>
     <div class="cta last-cta">
       <a class="btn btn-big btn-paper lit" href="app/" data-web>
@@ -537,12 +598,12 @@
       <a href="https://github.com/VNyMay/Manicule/blob/main/LICENSE">MIT licence</a>
       <a href="https://github.com/VNyMay/Manicule/issues">Report a problem</a>
     </nav>
-    <p class="foot-mark"><img src="img/hand.webp" width="33" height="20" loading="lazy" decoding="async" alt="" aria-hidden="true">A manicule is the little pointing hand readers drew in the margins of books.</p>
+    <p class="foot-mark"><img src="img/hand.webp" width="33" height="20" loading="lazy" fetchpriority="low" decoding="async" alt="" aria-hidden="true">A manicule is the little pointing hand readers drew in the margins of books.</p>
     <p class="foot-marks">Each release is named after a scribe's mark.
       <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.0.0"><span class="sig" aria-hidden="true">&para;</span>3.0 Pilcrow</a>
       <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.1.0"><span class="sig" aria-hidden="true">&gt;</span>3.1 Diple</a>
       <a href="https://github.com/VNyMay/Manicule/releases/tag/v3.2.0"><span class="sig" aria-hidden="true">&divide;</span>3.2 Obelus</a>
-      <a href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.2"><span class="sig" aria-hidden="true">&#x2766;</span>4.1 Fleuron</a>
+      <a href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.3"><span class="sig" aria-hidden="true">&#x2766;</span>4.1 Fleuron</a>
     </p>
   </div>
 </footer>

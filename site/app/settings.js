@@ -73,23 +73,55 @@ function settingsAppearance() {
 }
 
 function settingsFolder(store) {
-  const name = h('span', { class: 'folder-name' });
-  const change = h('button', { type: 'button', class: 'pill ghost small folder-pick', html: icon('folder', 15) }, name);
-  const row = settingRow('Documents', h('div', { class: 'field folder-field' }, change));
+  const where = h('div', { class: 'cloud-where' });
+  const list = h('div', { class: 'cloud-list' });
+  const row = settingRow('Documents', where, true);
+  const moves = settingRow('Move to', list, true);
   row.hidden = true;
-  change.addEventListener('click', () => {
-    if (typeof storageSheet === 'function' && typeof STORE !== 'undefined' && STORE.info) storageSheet();
-  });
+  moves.hidden = true;
+  const paint = (info, fresh = false) => {
+    if (!info || info.error || !info.current || info.folders === false) return;
+    if (typeof STORE !== 'undefined') STORE.info = info;
+    const cloud = Boolean(info.cloud);
+    const change = h('button', { type: 'button', class: 'pill ghost small cloud-change', text: 'Change' });
+    change.addEventListener('click', () => {
+      if (typeof storageSheet === 'function') storageSheet();
+    });
+    where.dataset.kind = info.cloud || 'local';
+    where.replaceChildren(
+      h('span', { class: `cloud-mark${cloud ? ' on' : ''}`, html: icon(cloud ? 'cloud' : 'laptop', 18) }),
+      h('span', { class: 'cloud-main' }, h('b', { text: info.service || 'This computer' }), h('span', { text: typeof storageShort === 'function' ? storageShort(info.current) : info.current, title: info.current })),
+      change,
+    );
+    const open = (info.services || []).filter((item) => !item.used);
+    list.replaceChildren(
+      ...open.map((item) => {
+        const button = h(
+          'button',
+          { type: 'button', class: 'list-row cloud-option', 'data-kind': item.kind, 'data-root': item.root },
+          h('span', { class: 'cloud-mark', html: icon('cloud', 18) }),
+          h('span', { class: 'cloud-main' }, h('b', { text: item.name }), h('span', { text: typeof storageShort === 'function' ? storageShort(item.root) : item.root, title: item.root })),
+          h('span', { class: 'cloud-go', text: 'Move' }),
+        );
+        button.addEventListener('click', () => {
+          if (typeof cloudAsk === 'function') cloudAsk(item);
+        });
+        return button;
+      }),
+    );
+    row.hidden = false;
+    moves.hidden = !open.length;
+    if (fresh) where.classList.remove('cloud-swap');
+    if (fresh && typeof motionCalm === 'function' && !motionCalm()) {
+      void where.offsetWidth;
+      where.classList.add('cloud-swap');
+    }
+  };
+  if (typeof STORE !== 'undefined') STORE.paint = (info) => row.isConnected && paint(info, true);
   api('/api/storage')
-    .then((info) => {
-      if (!info || info.error || !info.current || info.folders === false) return;
-      if (typeof STORE !== 'undefined') STORE.info = info;
-      name.textContent = info.cloud && info.service ? info.service : String(info.current).split(/[\\/]/).filter(Boolean).pop();
-      change.title = info.current;
-      row.hidden = false;
-    })
+    .then((info) => paint(info))
     .catch(() => {});
-  store.append(row);
+  store.append(row, moves);
 }
 
 function settingsAbout() {

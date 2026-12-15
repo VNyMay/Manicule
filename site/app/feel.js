@@ -55,7 +55,7 @@ const FEEL_ITEMS = [
   '#proof .pf-row',
   '#proof .pb-moment',
   '#gallery .g-close',
-  '.fp-sheet :is(.fp-card:not(.renaming), .fp-place, .fp-crumb, .fp-nav, .pill)',
+  '.fp-sheet :is(.fp-place, .fp-crumb, .fp-nav, .pill)',
   '.stat-tile',
   '.stat-chip',
   '.news-item',
@@ -577,19 +577,19 @@ function feelEdgeTick(now) {
 const FEEL_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 function feelCard() {
-  const card = FEEL.anchor && FEEL.anchor.closest && FEEL.anchor.closest('#recent button.sheet, #start .tile, #start .home-doc, #start .home-hero');
+  const card = FEEL.anchor && FEEL.anchor.closest && FEEL.anchor.closest('#recent button.sheet, #start .tile, #start .home-doc, #start .home-hero, #classicHome :is(.ch-card, .ch-tile)');
   if (!card || !card.isConnected || performance.now() - FEEL.anchorAt > 5000) return null;
-  const paper = card.querySelector('.home-sheet.front');
+  const paper = card.querySelector('.home-stack > .home-sheet, .home-sheet.front, .ch-thumb, .ch-paper');
   const rect = (paper || card).getBoundingClientRect();
   const mark = paper && paper.querySelector('.home-mark');
   const spot = mark && mark.getBoundingClientRect();
-  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, line: spot && spot.height ? spot.top + spot.height / 2 : null };
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, line: spot && spot.height ? spot.top + spot.height / 2 : null, paper };
 }
 
 function feelTarget(path) {
   const card = [...document.querySelectorAll('#start [data-path]')].find((item) => item.dataset.path === path && item.getClientRects().length);
   if (!card) return null;
-  return card.matches('.home-sheet') ? card : card.querySelector('.home-sheet.front') || card;
+  return card.matches('.home-sheet') ? card : card.querySelector('.home-sheet.front, .ch-thumb > img') || card.querySelector('.ch-thumb') || card;
 }
 
 function feelSheet(scroll) {
@@ -628,7 +628,7 @@ function feelGrow(from) {
     caret = null;
   }
   const lined = from.line !== null && from.line !== undefined && caret !== null && caret > box.top && caret < box.bottom;
-  const anchorY = lined ? caret : page.top;
+  const anchorY = lined ? caret : Math.max(page.top, box.top);
   const landY = lined ? from.line : from.top;
   const origin = `${page.left - box.left}px ${anchorY - box.top}px`;
   return scroll.animate(
@@ -748,7 +748,12 @@ function feelOpen(from) {
     const fades = [...start.children].map((child) => child.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: 'ease-out', fill: 'forwards' }));
     if (fades.length) fades[fades.length - 1].finished.then(barIn, barIn);
     else barIn();
-    const grow = feelGrow(from);
+    const now = from.paper && from.paper.isConnected ? from.paper.getBoundingClientRect() : null;
+    const grow = feelGrow(now && now.width ? { ...from, left: now.left, top: now.top, width: now.width, height: now.height } : from);
+    if (from.paper) {
+      [...from.paper.children].forEach((child) => (child.style.visibility = 'hidden'));
+      from.paper.animate([{ opacity: 1 }, { opacity: 0, offset: 0.1 }, { opacity: 0 }], { duration: tierPace(600, 520), easing: FEEL_EASE, fill: 'forwards' });
+    }
     drop();
     const finish = () => {
       barIn();
@@ -780,7 +785,7 @@ function feelPage() {
   const shot = best && S.pages[Number(best.dataset.page)];
   if (best && shot && shot.url && seen > 80) {
     const rect = best.getBoundingClientRect();
-    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, url: shot.url, clip: Math.max(0, view.top - rect.top) };
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, url: shot.url, clip: Math.max(0, view.top - rect.top), index: Number(best.dataset.page) };
   }
   const sheet = feelSheet(scroll);
   if (!sheet) return null;
@@ -796,12 +801,16 @@ function feelPaper(rect) {
     page.style.backgroundImage = `url("${rect.url}")`;
     page.style.clipPath = `inset(${rect.clip}px 0 0 0)`;
     page.dataset.clip = rect.clip;
+    page.dataset.index = rect.index;
   }
   document.body.append(page);
   return page;
 }
 
 function feelLand(page, sheet) {
+  const start = document.getElementById('start');
+  start.classList.add('home-landing');
+  sheet.classList.add('feel-landing');
   const desk = sheet.parentElement;
   const box = desk.getBoundingClientRect();
   const zoom = box.width / Math.max(1, desk.offsetWidth);
@@ -812,29 +821,52 @@ function feelLand(page, sheet) {
   const top = Math.max(0, (box.top - to.top) / scale);
   const bottom = Math.max(0, (to.top + from.height * scale - box.bottom) / scale);
   const left = Math.max(0, (box.left - to.left) / scale);
-  const start = document.getElementById('start');
-  start.classList.add('home-landing');
-  const move = `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scale}) rotate(-1.6deg)`;
-  page.animate(
+  const turn = getComputedStyle(sheet).rotate;
+  const move = `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scale}) rotate(${turn && turn !== 'none' ? turn : '0deg'})`;
+  const edge = `inset(${top}px 0 ${bottom}px ${left}px)`;
+  const flight = page.animate(
     [
       { transformOrigin: '0 0', transform: 'none', clipPath: `inset(${clip}px 0 0 0)`, boxShadow: '0 20px 60px -20px rgb(10 14 50 / 0.5)' },
-      { transformOrigin: '0 0', transform: move, clipPath: `inset(${top}px 0 ${bottom}px ${left}px)`, boxShadow: '0 26px 50px -18px rgb(10 14 50 / 0.55)' },
+      { transformOrigin: '0 0', transform: move, clipPath: edge, boxShadow: '0 26px 50px -18px rgb(10 14 50 / 0.55)' },
     ],
     { duration: 520, easing: 'cubic-bezier(0.3, 0.75, 0.25, 1.06)', fill: 'forwards' },
-  ).onfinish = () => {
+  );
+  const settle = () => {
     start.classList.remove('home-landing');
-    page.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = () => page.remove();
+    sheet.classList.remove('feel-landing');
+  };
+  flight.oncancel = () => {
+    settle();
+    page.remove();
+  };
+  flight.onfinish = () => {
+    settle();
+    if (!page.isConnected) return;
+    if (Number(page.dataset.index) === 0) {
+      page.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = () => page.remove();
+      return;
+    }
+    const hinge = (turn) => `${move} translate(0px, ${from.height / 2}px) perspective(${Math.round(from.width * 3.6)}px) rotateY(${turn}deg) translate(0px, ${-from.height / 2}px)`;
+    const leaf = page.animate(
+      [
+        { transformOrigin: '0 0', transform: hinge(0), clipPath: edge, filter: 'brightness(1)', boxShadow: '0 26px 50px -18px rgb(10 14 50 / 0.55)' },
+        { transformOrigin: '0 0', transform: hinge(-90), clipPath: edge, filter: 'brightness(0.82)', boxShadow: '0 40px 70px -24px rgb(10 14 50 / 0.3)' },
+      ],
+      { duration: tierPace(340, 280), easing: 'cubic-bezier(0.5, 0, 0.75, 0.35)', fill: 'forwards' },
+    );
+    leaf.onfinish = () => page.remove();
+    leaf.oncancel = () => page.remove();
   };
 }
 
 function feelClose(page, path) {
   const card = feelTarget(path);
-  if (card && card.matches('.home-sheet.front') && page.classList.contains('shot')) {
+  if (card && card.matches('.home-sheet.front, .ch-thumb > img') && page.classList.contains('shot')) {
     feelLand(page, card);
     return;
   }
   const from = page.getBoundingClientRect();
-  const to = card ? card.getBoundingClientRect() : null;
+  const to = card ? (card.closest('.ch-thumb') || card).getBoundingClientRect() : null;
   if (!to || !to.width) {
     page.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(0.94)' }], { duration: 260, easing: FEEL_EASE }).onfinish = () => page.remove();
     return;

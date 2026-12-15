@@ -234,6 +234,8 @@ def settings_css(cfg, font):
         rules.append(f".cover.cv{{zoom:{1 / zoom:.4f}}}")
     if cfg.get("justify", "yes").lower() in {"no", "off", "false"}:
         rules.append("p,li{text-align:left}")
+    if cfg.get("look", "").strip().lower() == "classic":
+        rules.append("body{font-variant-ligatures:none}")
     style = cfg.get("heading-style", "rule").lower()
     if style == "underline":
         rules.append(
@@ -255,6 +257,14 @@ def settings_css(cfg, font):
             "section.sec.flow{margin-top:0}"
             ":root{--head:var(--accent);--cover-rule:0pt;--cover-pad:4pt}"
         )
+    elif style == "bold":
+        rules.append(
+            "h1,h2,h3{border-bottom:0;padding-bottom:0;font-weight:700;font-style:normal}"
+            f"h1{{margin:18pt 0 6pt;font-size:{16 / zoom:.2f}pt}}h2{{margin:14pt 0 4pt;font-size:{13 / zoom:.2f}pt}}"
+            f"h3{{margin:12pt 0 2pt;font-size:{11.5 / zoom:.2f}pt}}"
+            "section.sec.flow{margin-top:0}"
+            ":root{--cover-rule:0pt;--cover-pad:4pt}"
+        )
     if cfg.get("heading-size", "").strip():
         heading = number("heading-size", 15)
         rules.append(f"h1{{font-size:{heading / zoom:.2f}pt}}h2{{font-size:{heading * 0.85 / zoom:.2f}pt}}")
@@ -273,7 +283,7 @@ def settings_css(cfg, font):
     if cfg.get("contents-numbers", "yes").strip().lower() in OFF:
         rules.append(".toc:not(.lof){--n1:0em;--n2:0em;--sub:1.6em}.toc:not(.lof) a .n{display:none}")
     if cfg.get("contents-dots", "yes").strip().lower() in OFF:
-        rules.append(".toc .dots{visibility:hidden}")
+        rules.append(".toc .fill::before{visibility:hidden}")
     if cfg.get("caption-style", "bold").lower() == "italic":  # whole caption italic, like a Word document
         rules.append(".cap{font-style:italic}.cap .lab{font-weight:400}")
     indent = cfg.get("paragraph-indent", "").strip()
@@ -1260,6 +1270,16 @@ def source_labels(compiler):
     return labels
 
 
+def cite_forms(compiler):
+    from lib import citations
+
+    entries = getattr(compiler, "bib_entries", {})
+    style = compiler.cite_style()
+    if style not in citations.STYLES:
+        style = "apa"
+    return {key: citations.form_samples(entry, style, entry.number or "n", entries) for key, entry in entries.items()}
+
+
 def source_gaps(compiler):
     from lib.kits.bib import source_gaps as found
 
@@ -1290,6 +1310,8 @@ def studio_build(essay, source, output):
         "sectionWords": [[item["level"], item["title"], item["words"], item["counted"]] for item in section_words(page)],
         "cites": dict(getattr(compiler, "cite_map", {})),
         "sources": source_labels(compiler),
+        "citeForms": cite_forms(compiler),
+        "citeHtml": dict(getattr(compiler, "cite_html", {})),
         "sourceGaps": source_gaps(compiler),
         "settings": {
             key: compiler.cfg.get(key, "")
@@ -1325,7 +1347,8 @@ def studio_build(essay, source, output):
             )
             sizes, regions = studio_regions(output, margin_of(cfg))
             bare = getattr(compiler, "bare_lines", set())
-            caption_edges(output, regions, [item["id"] for item in compiler.ranges if item["kind"] == "table" and item["id"] not in bare])
+            sided = getattr(compiler, "side_lines", set())
+            caption_edges(output, regions, [item["id"] for item in compiler.ranges if item["kind"] == "table" and item["id"] not in bare | sided])
             for item in compiler.ranges:
                 if item["kind"] == "table" and item["id"] in bare and regions.get(item["id"]):
                     regions[item["id"]][0]["bare"] = True

@@ -1,38 +1,38 @@
 {
-  "version": "4.1.2",
+  "version": "4.1.3",
   "name": "Fleuron",
   "items": [
     [
-      "Choose your motion",
-      "Heavy, Medium or Light in Settings, with the cursor glow back. Heavy is the default on devices that can run it."
+      "A real file explorer",
+      "Select, rename, move and delete, type a path, and get anything back from Recently deleted for 30 days."
     ],
     [
-      "Design and Settings",
-      "Your document's look lives in Design, the app's in Settings, and the cover switch is on page 1."
+      "Sources and citations",
+      "Add source sits in the top bar. Cite in the text, a caption, a footnote or a picture credit."
     ],
     [
-      "Calmer menus and buttons",
-      "Grouped, aligned and consistent everywhere."
+      "Tables on the page",
+      "Edit cells right on the page, drag rows and columns, and pull an edge to resize."
     ],
     [
-      "Captions when you want them",
-      "Tables and figures have no caption until you switch one on."
+      "Equations as you type",
+      "Type ^ or / and the cursor moves into the power or the fraction."
     ],
     [
-      "Cite anywhere",
-      "Type @ in a caption or source to pick a source."
+      "Captions your way",
+      "Above, below or beside, with or without the Figure label."
     ],
     [
-      "AI help",
-      "Opens straight away and gets you unstuck."
+      "Files that travel",
+      "A .manicule file carries every picture and file it uses."
     ],
     [
-      "Files on the web",
-      "Delete, rename, move, import and download, and add your own folders in Chrome and Edge."
+      "Home and Classic",
+      "Recent documents as stacks of real pages, and a Classic look."
     ],
     [
-      "Fixes",
-      "The top bar fits when a document opens in Think, the colour picker is tidy, and Home quotes end on a whole word."
+      "Calmer and smoother",
+      "Less text, clearer choices, sharper pictures and smoother typing."
     ]
   ]
 }

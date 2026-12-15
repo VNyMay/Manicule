@@ -135,14 +135,14 @@ class Updater:
             if size and part.stat().st_size != size:
                 raise ValueError("The download was incomplete. Try again.")
             if installer.get("sha256") and digest.hexdigest() != installer["sha256"]:
-                raise ValueError("The download was damaged, so it was not used. Try again.")
+                raise ValueError("The download was damaged. Try again.")
             part.replace(target)
             self.file = target
             self.state["stage"] = "ready"
         except ValueError as error:
             self.state = {"stage": "error", "error": str(error), "done": 0, "total": 0}
         except Exception:
-            self.state = {"stage": "error", "error": "The update could not be downloaded. Check your internet connection and try again.", "done": 0, "total": 0}
+            self.state = {"stage": "error", "error": "Could not download the update. Check your connection.", "done": 0, "total": 0}
 
     def install(self):
         if self.state["stage"] != "ready" or not self.file or not self.file.is_file():

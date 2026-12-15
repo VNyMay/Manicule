@@ -171,7 +171,7 @@ function ctxPng(url) {
 function ctxCard(event) {
   const card = event.target.closest('#recent button.sheet[data-path]');
   if (!card || card.classList.contains('renaming')) return null;
-  return essayCardActions(card, card.dataset.path, S.startState || {});
+  return essayCardActions(card, card.dataset.path, S.startState || {}, true);
 }
 
 function ctxInit() {

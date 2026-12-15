@@ -116,13 +116,12 @@ function menuFit(node, limit = Infinity) {
   const style = getComputedStyle(node);
   const cap = Math.min(limit, parseFloat(style.maxHeight) || Infinity);
   if (!Number.isFinite(cap) || node.scrollHeight <= cap + 1) return null;
-  const pad = parseFloat(style.paddingBottom) || 0;
   const edge = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
   const rows = [...node.children].filter((row) => row.matches('.frow, button') && row.offsetHeight);
   let fit = 0;
-  rows.forEach((row) => {
-    const bottom = row.offsetTop + row.offsetHeight + pad + edge;
-    if (bottom <= cap) fit = bottom;
+  rows.forEach((row, index) => {
+    const peek = row.offsetTop + Math.round(row.offsetHeight / 2) + edge;
+    if (index && peek <= cap) fit = peek;
   });
   if (!fit) return null;
   node.style.maxHeight = `${fit}px`;
@@ -180,10 +179,18 @@ function shellToggled(anchor) {
   return FLOW.closedFrom === anchor && performance.now() - (FLOW.closedAt || 0) < 400;
 }
 
+function shellSources() {
+  const check = document.getElementById('checkBtn');
+  if (!check || document.getElementById('sourcesBtn') || typeof openSourceLookup !== 'function') return;
+  const button = h('button', { id: 'sourcesBtn', class: 'pill soft', type: 'button', title: 'Add source', html: `${icon('quote', 17)}<span>Add source</span>` });
+  button.addEventListener('click', () => openSourceLookup());
+  check.before(button);
+}
+
 function shellDesign() {
   const check = document.getElementById('checkBtn');
   if (!check || document.getElementById('designBtn')) return;
-  const button = h('button', { id: 'designBtn', class: 'pill soft', type: 'button', title: 'Cover, fonts, margins and page', 'aria-haspopup': 'menu', html: `${icon('palette', 17)}<span>Design</span>${icon('chevron', 14)}` });
+  const button = h('button', { id: 'designBtn', class: 'pill soft', type: 'button', title: 'Design', 'aria-haspopup': 'menu', html: `${icon('palette', 17)}<span>Design</span>${icon('chevron', 14)}` });
   check.before(button);
   const later = (run) => () => setTimeout(run, 0);
   button.addEventListener('mousedown', (event) => {
@@ -192,6 +199,7 @@ function shellDesign() {
     flowMenu(button, [
       { label: 'Cover page', icon: 'cover', run: later(() => openCover()) },
       { label: 'Fonts, margins and page', icon: 'page', run: later(() => openSettings('page')) },
+      ...(typeof classicDesign === 'function' ? [{ label: classicDesignLabel(), icon: 'textIcon', run: later(() => classicDesign()) }] : []),
       { label: 'App colours', icon: 'palette', cls: 'sep-top', run: later(() => openColours(button)) },
       { label: 'Settings', icon: 'gear', run: later(() => openSettings()) },
     ]);
@@ -202,8 +210,8 @@ function shellDock() {
   const dock = document.getElementById('dock');
   if (!dock || dock.querySelector('.view-switch')) return;
   const thumb = h('span', { class: 'view-thumb' });
-  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Write and edit your document', html: `${icon('paragraph', 15)}<span>Write</span>` });
-  const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'See the exact PDF pages (Ctrl+Shift+P)', html: `${icon('page', 15)}<span>Preview</span>` });
+  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Write', html: `${icon('paragraph', 15)}<span>Write</span>` });
+  const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'Preview (Ctrl+Shift+P)', html: `${icon('page', 15)}<span>Preview</span>` });
   const toggle = h('div', { class: 'view-switch', role: 'group', 'aria-label': 'View' }, thumb, write, look);
   write.addEventListener('click', () => !FLOW.on && flowShow(true));
   look.addEventListener('click', () => FLOW.on && flowShow(false));
@@ -783,6 +791,7 @@ function shellInit() {
   shellRefit();
   shellPalette();
   shellDesign();
+  shellSources();
   shellDock();
   shellFitTween();
   shellPopToggle();

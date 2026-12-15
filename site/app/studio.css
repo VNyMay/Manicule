@@ -1397,6 +1397,11 @@ html.home #outlineBtn {
   box-shadow: var(--lift-shadow);
 }
 
+#tip > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 #tip.glide {
   transition:
     left 200ms var(--ease-out),

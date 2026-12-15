@@ -47,7 +47,43 @@ def test_a_missing_picture_never_reloads_the_app(app):
     check(app.js("typeof FLOW !== 'undefined' && !!FLOW.editor"), "the editor should still be there")
 
 
-TESTS = [test_a_script_that_fails_to_load_is_fetched_again, test_a_missing_picture_never_reloads_the_app]
+FIRST_HOME = """(() => {
+  window.__first = null;
+  new MutationObserver(() => {
+    if (window.__first !== null || !document.documentElement || !document.documentElement.classList.contains('home') || typeof showStart !== 'function') return;
+    window.__first = { classic: String(showStart).includes('classicHome'), modes: document.documentElement.classList.contains('tk-has-modes') };
+  }).observe(document, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
+})()"""
+
+
+def test_every_part_starts_before_the_first_screen(app):
+    from lib.setup import browser as find_browser
+    from playwright.sync_api import sync_playwright
+
+    app.fresh()
+    app.js("goHome(); 0")
+    app.wait("document.documentElement.classList.contains('home') && !document.getElementById('start').hidden", 15, "the home screen")
+    time.sleep(1)
+
+    def late(route):
+        time.sleep(1.5)
+        route.continue_()
+
+    with sync_playwright() as play:
+        browser = play.chromium.launch(executable_path=find_browser())
+        try:
+            page = browser.new_page()
+            page.add_init_script(FIRST_HOME)
+            page.route("**/classic.js", late)
+            page.goto(app.url)
+            page.wait_for_function("() => window.__first !== null", timeout=30000)
+            first = page.evaluate("() => window.__first")
+        finally:
+            browser.close()
+    check(first["classic"] and first["modes"], f"the first screen should wait until every part of the app has started, even when one script arrives late: {first}")
+
+
+TESTS = [test_a_script_that_fails_to_load_is_fetched_again, test_a_missing_picture_never_reloads_the_app, test_every_part_starts_before_the_first_screen]
 
 
 def main():

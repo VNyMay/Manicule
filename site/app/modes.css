@@ -153,6 +153,7 @@ html.home #modeSwitch.tk-modes {
 #modeSwitch .tk-mode {
   width: 38px;
   height: 32px;
+  line-height: normal;
 }
 
 #modeSwitch .tk-mode.on {

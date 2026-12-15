@@ -191,7 +191,7 @@
   flex: none;
   display: grid;
   place-items: center;
-  color: var(--green);
+  color: var(--pf-accent);
 }
 
 .pb-obj.pb-here {
@@ -217,7 +217,7 @@
   width: 2px;
   margin-left: -1px;
   border-radius: 2px;
-  background: var(--green);
+  background: var(--pf-accent);
   opacity: 0;
   pointer-events: none;
   will-change: transform;
@@ -247,16 +247,15 @@
 }
 
 .pb-deck {
-  --surface: var(--card);
   position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 16px 8px;
-  border-radius: 14px;
-  background-color: var(--surface);
-  box-shadow: var(--lift-shadow);
+  padding: 12px 18px 10px 14px;
+  border-radius: var(--calm-radius-box, 24px);
+  background-color: var(--pf-surface);
+  box-shadow: var(--pf-box);
 }
 
 .pb-bar {
@@ -279,7 +278,12 @@
   translate: 2px 0;
 }
 
-.pb-play {
+#proof .pb-play {
+  --b-bg: var(--pf-solid);
+  --b-bg-hover: color-mix(in srgb, var(--pf-solid) 90%, #ffffff);
+  --b-bg-press: color-mix(in srgb, var(--pf-solid) 88%, #000000);
+  --b-ink: var(--on-accent, #ffffff);
+  --b-ink-hover: var(--on-accent, #ffffff);
   margin-right: 2px;
   display: grid;
   place-items: center;
@@ -291,8 +295,8 @@
   stroke-width: 1.2;
   transition:
     opacity 180ms ease,
-    scale 300ms var(--ease-spring),
-    rotate 300ms var(--ease-spring);
+    scale 420ms var(--pf-spring),
+    rotate 420ms var(--pf-spring);
 }
 
 .pb-play svg:first-child {
@@ -323,11 +327,11 @@
   position: relative;
   flex: none;
   display: inline-flex;
-  margin-left: 8px;
+  margin-left: 10px;
   padding: 3px;
-  border-radius: 999px;
-  background: rgb(var(--shadow) / 0.07);
-  box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.08);
+  border-radius: 11px;
+  background: var(--pf-field);
+  box-shadow: inset 0 0 0 1px var(--pf-line);
   isolation: isolate;
 }
 
@@ -337,12 +341,14 @@
   bottom: 3px;
   left: 0;
   z-index: -1;
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: 0 1px 4px rgb(var(--shadow) / 0.22), inset 0 1px 0 var(--hi-line);
+  border-radius: var(--calm-radius-cell, 8px);
+  background: var(--calm-field-focus, var(--surface));
+  box-shadow:
+    0 0 0 1px rgb(var(--pf-shade) / 0.06),
+    0 2px 5px -3px rgb(var(--pf-shade) / 0.4);
   transition:
-    transform 340ms var(--ease-spring),
-    width 320ms var(--ease-out);
+    transform 300ms cubic-bezier(0.25, 1, 0.5, 1),
+    width 300ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .pb-thumb.snap {
@@ -353,12 +359,12 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
+  height: 30px;
   padding: 0 11px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--calm-radius-cell, 8px);
   background-color: transparent;
-  color: var(--muted);
+  color: var(--pf-ink-3);
   font-family: var(--f-ui);
   font-size: 12.5px;
   font-weight: 600;
@@ -373,7 +379,16 @@
 
 .pb-speeds button:hover,
 .pb-speeds button.on {
-  color: var(--text);
+  color: var(--pf-ink);
+}
+
+[data-theme='contrast'] #proof .pb-thumb {
+  background: var(--calm-ink, #000000);
+  box-shadow: none;
+}
+
+[data-theme='contrast'] #proof .pb-speeds button.on {
+  color: var(--calm-surface, #ffffff);
 }
 
 .pb-speeds button:active {
@@ -381,7 +396,7 @@
 }
 
 .pb-speeds button svg {
-  transition: rotate 520ms var(--ease-spring);
+  transition: rotate 600ms var(--pf-spring);
 }
 
 .pb-speeds button.on svg {
@@ -395,7 +410,7 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 1px;
-  color: var(--muted);
+  color: var(--pf-ink-3);
   font-size: 12.5px;
   line-height: 1.2;
   white-space: nowrap;
@@ -403,7 +418,7 @@
 }
 
 .pb-when small {
-  color: var(--text);
+  color: var(--pf-ink);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -413,9 +428,9 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin-left: 8px;
-  padding-left: 14px;
-  box-shadow: inset 1px 0 0 var(--line);
+  margin-left: 10px;
+  padding-left: 16px;
+  box-shadow: inset 1px 0 0 var(--pf-line);
 }
 
 .pb-count b {
@@ -429,8 +444,8 @@
 }
 
 .pb-count span {
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--pf-ink-3);
+  font-size: 12.5px;
 }
 
 .pb-track {
@@ -453,23 +468,23 @@
 }
 
 .pb-band {
-  fill: rgb(var(--shadow) / 0.05);
+  fill: var(--pf-field);
 }
 
 .pb-lit .pb-band {
-  fill: rgb(var(--accent-rgb) / 0.1);
+  fill: color-mix(in srgb, var(--pf-accent) 11%, var(--pf-surface));
 }
 
 .pb-line {
   fill: none;
-  stroke: var(--line-strong);
+  stroke: var(--pf-line-2);
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .pb-lit .pb-line {
-  stroke: var(--green);
+  stroke: var(--pf-accent);
   stroke-width: 2.5;
 }
 
@@ -482,13 +497,13 @@
 }
 
 .pb-rule {
-  stroke: var(--line);
+  stroke: var(--pf-line);
   stroke-width: 1;
 }
 
 .pb-dot {
-  fill: var(--surface);
-  stroke: var(--muted);
+  fill: var(--pf-surface);
+  stroke: var(--pf-ink-3);
   stroke-width: 2;
 }
 
@@ -515,7 +530,7 @@
   bottom: 2px;
   width: 2px;
   border-radius: 2px;
-  background: var(--green);
+  background: var(--pf-accent);
 }
 
 .pb-playhead::after {
@@ -526,12 +541,12 @@
   width: 16px;
   height: 16px;
   box-sizing: border-box;
-  border: 3.5px solid var(--green);
+  border: 3.5px solid var(--pf-accent);
   border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgb(var(--shadow) / 0.3);
+  background: var(--pf-surface);
+  box-shadow: 0 1px 3px rgb(var(--pf-shade) / 0.3);
   transition:
-    scale 240ms var(--ease-spring),
+    scale 420ms var(--pf-spring),
     box-shadow 220ms ease;
 }
 
@@ -545,9 +560,12 @@
 }
 
 .pb-track:focus-visible {
-  outline: 2px solid rgb(var(--accent-rgb) / 0.5);
-  outline-offset: 4px;
-  border-radius: 8px;
+  outline: none;
+}
+
+.pb-track:focus-visible .pb-playhead::after {
+  scale: 1.18;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--pf-accent) 22%, transparent);
 }
 
 .pb-ghost::before {
@@ -557,7 +575,7 @@
   top: 4px;
   bottom: 2px;
   width: 1px;
-  background: var(--line-strong);
+  background: var(--pf-line-2);
   opacity: 0;
   transition: opacity 160ms ease;
 }
@@ -572,12 +590,12 @@
 }
 
 #proof .pb-side {
-  gap: 14px;
-  animation: pf-share-in calc(460ms * var(--pace)) calc(120ms * var(--pace)) var(--ease-out) backwards;
+  gap: 10px;
+  animation: pf-share-in calc(520ms * var(--pace)) calc(120ms * var(--pace)) var(--pf-spring) backwards;
 }
 
 .pb-total {
-  color: var(--muted);
+  color: var(--pf-ink-3);
   font-family: var(--f-ui);
   font-size: 13px;
   font-weight: 600;
@@ -595,27 +613,56 @@
   overflow: auto;
 }
 
+.pb-list > .pf-none {
+  padding: 18px 12px;
+  border-radius: var(--calm-radius-group, 14px);
+  background: var(--pf-field);
+  box-shadow: inset 0 0 0 1px var(--pf-line);
+  color: var(--pf-ink-3);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  animation: pb-moment-in calc(420ms * var(--pace)) var(--calm-ease, var(--ease-out)) 200ms backwards;
+}
+
 .list-row.pb-moment {
   flex: none;
   flex-direction: column;
   align-items: stretch;
   gap: 5px;
-  padding: 10px 12px 10px 16px;
+  padding: 10px 12px 10px 18px;
   min-height: 0;
+  border-radius: var(--calm-radius-field, 10px);
+  color: var(--pf-ink);
   font-weight: 400;
-  animation: fade-in 320ms ease backwards;
+  animation: pb-moment-in calc(420ms * var(--pace)) var(--calm-ease, var(--ease-out)) backwards;
   animation-delay: calc(200ms + var(--i, 0) * 36ms);
+  transition:
+    background-color 200ms var(--calm-ease, ease),
+    color 200ms var(--calm-ease, ease),
+    scale 160ms var(--ease-out);
+}
+
+@keyframes pb-moment-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.list-row.pb-moment:not(:disabled, .on):hover {
+  background-color: var(--pf-field);
 }
 
 .list-row.pb-moment::before {
   content: '';
   position: absolute;
-  left: 4px;
-  top: 10px;
-  bottom: 10px;
+  left: 6px;
+  top: 12px;
+  bottom: 12px;
   width: 3px;
   border-radius: 2px;
-  background: var(--line-strong);
+  background: var(--pf-line-2);
 }
 
 .list-row.pb-moment.pb-c::before {
@@ -631,11 +678,11 @@
 }
 
 .list-row.pb-moment.next {
-  color: var(--muted);
+  color: var(--pf-ink-3);
 }
 
 .list-row.pb-moment.on {
-  background-color: rgb(var(--accent-rgb) / 0.08);
+  background-color: color-mix(in srgb, var(--pf-accent) 9%, var(--pf-surface));
 }
 
 .pb-row {
@@ -656,7 +703,7 @@
 }
 
 .pb-row small {
-  color: var(--muted);
+  color: var(--pf-ink-3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -672,7 +719,7 @@
 }
 
 .pb-moment em {
-  color: var(--muted);
+  color: var(--pf-ink-3);
   font-size: 12.5px;
   font-style: normal;
 }
@@ -705,7 +752,41 @@
   }
 }
 
+@media (max-width: 600px) {
+  .pb-bar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .pb-when {
+    display: none;
+  }
+
+  .pb-count {
+    margin-left: auto;
+    padding-left: 0;
+    box-shadow: none;
+  }
+
+  .pb-speeds {
+    order: 9;
+    display: flex;
+    width: 100%;
+    margin: 0;
+  }
+
+  .pb-speeds button {
+    flex: 1;
+    justify-content: center;
+    padding: 0 6px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .pb-track:focus-visible .pb-playhead::after {
+    scale: 1;
+  }
+
   .pb.pb-enter .pb-sheet,
   .pb.pb-enter .pb-deck,
   #proof .pb-side,

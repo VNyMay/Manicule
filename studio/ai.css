@@ -6,9 +6,10 @@
   max-height: calc((100vh - 24px) / var(--ui, 1));
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
-  background-color: var(--surface);
-  box-shadow: 0 0 0 1px var(--edge, var(--line)), var(--float-shadow, 0 10px 34px rgb(var(--shadow) / 0.26));
+  border-radius: var(--calm-radius-box, 16px);
+  background-color: var(--calm-surface, var(--surface));
+  color: var(--calm-ink, var(--text));
+  box-shadow: var(--calm-big, 0 10px 34px rgb(var(--shadow) / 0.26));
   overflow: hidden;
   overflow: clip;
 }
@@ -17,47 +18,130 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 12px 4px 18px;
+  padding: 16px 14px 6px 24px;
 }
 
 .ai-title {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-weight: 700;
+  font: 700 17px/1.2 var(--f-ui);
+  letter-spacing: -0.01em;
 }
 
 .ai-title svg {
-  color: var(--accent-ink, var(--green));
+  display: none;
+}
+
+.ai-head .ai-close.round {
+  --b-bg: var(--calm-surface, var(--surface));
+  --b-bg-hover: var(--calm-surface, var(--surface));
+  --b-bg-press: var(--calm-soft, var(--panel));
+  --b-ink: var(--calm-ink-3, var(--muted));
+  --b-ink-hover: var(--calm-accent, var(--green));
+  border-radius: 50%;
+  box-shadow: var(--calm-knob, none);
+}
+
+@media (pointer: fine) {
+  .ai-head .ai-close.round {
+    width: 34px;
+    height: 34px;
+  }
 }
 
 .ai-tabs.segments {
   flex: none;
   width: auto;
-  margin: 8px 16px 4px;
+  margin: 8px 22px 4px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--calm-field, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
 }
 
 .ai-tabs.segments button {
   flex: 1;
+  height: 32px;
+  border-radius: var(--calm-radius-cell, 8px);
+  color: var(--calm-ink-3, var(--muted));
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ai-tabs.segments button.on {
+  color: var(--calm-ink, var(--text));
+}
+
+.ai-tabs.segments.has-thumb button.on {
+  background: transparent;
+  box-shadow: none;
+}
+
+.ai-tabs.segments .seg-thumb {
+  top: 3px;
+  bottom: 3px;
+  border-radius: var(--calm-radius-cell, 8px);
+  background: var(--calm-field-focus, var(--surface));
+  box-shadow: var(--calm-lift, none);
+}
+
+.ai-tabs.segments.ready .seg-thumb {
+  transition: left calc(0.6s * var(--pace, 1)) var(--calm-spring, var(--ease)), width calc(0.6s * var(--pace, 1)) var(--calm-spring, var(--ease));
 }
 
 .ai-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 16px 16px;
+  gap: 12px;
+  padding: 12px 22px 22px;
   overflow: hidden auto;
+}
+
+.ai-body > .group-title {
+  color: var(--calm-ink-3, var(--muted));
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 .ai-kinds {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px 6px;
+  margin-top: -4px;
 }
 
 .ai-kinds .list-row {
   min-height: 34px;
   padding: 5px 10px;
+  border-radius: var(--calm-radius-field, 10px);
+  color: var(--calm-ink-2, var(--text));
+  font-size: 14px;
+  font-weight: 500;
+  transition: background-color 0.25s var(--calm-ease, ease), color 0.25s var(--calm-ease, ease), box-shadow 0.25s var(--calm-ease, ease), scale var(--fast) var(--calm-ease, ease);
+}
+
+.ai-kinds .list-row svg {
+  color: var(--calm-ink-3, var(--muted));
+  transition: color 0.25s var(--calm-ease, ease), transform calc(0.6s * var(--pace, 1)) var(--calm-spring, var(--ease));
+}
+
+.ai-kinds .list-row:not(.on):hover {
+  background-color: var(--calm-hover, var(--panel));
+  color: var(--calm-ink, var(--text));
+}
+
+.ai-kinds .list-row.on {
+  background-color: var(--calm-field, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
+  color: var(--calm-ink, var(--text));
+  font-weight: 600;
+}
+
+.ai-kinds .list-row.on svg {
+  color: var(--calm-accent, var(--green));
+  transform: rotate(-8deg) scale(1.08);
 }
 
 .ai-kinds .list-row span {
@@ -71,11 +155,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 4px;
+  margin-top: 2px;
   padding: 10px 10px 10px 6px;
-  border-radius: 12px;
-  background-color: color-mix(in srgb, var(--text) 4%, var(--surface));
-  box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: var(--calm-radius-group, 12px);
+  background-color: var(--calm-field, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
   cursor: grab;
   user-select: none;
   transition:
@@ -86,20 +170,21 @@
 }
 
 .ai-card:hover {
-  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.4);
+  box-shadow: inset 0 0 0 1px var(--calm-line-2, var(--line-strong));
 }
 
 .ai-card:active,
 .ai-card.dragging {
   cursor: grabbing;
   scale: 0.98;
-  box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / 0.55);
+  background-color: var(--calm-field-focus, var(--surface));
+  box-shadow: var(--calm-glow, inset 0 0 0 2px rgb(var(--accent-rgb) / 0.55));
 }
 
 .ai-grip {
   display: inline-flex;
-  color: var(--muted);
-  opacity: 0.6;
+  color: var(--calm-ink-3, var(--muted));
+  opacity: 0.7;
 }
 
 .ai-doc {
@@ -109,7 +194,7 @@
   flex: none;
   width: 38px;
   height: 44px;
-  color: var(--accent-ink, var(--green));
+  color: var(--calm-accent, var(--green));
 }
 
 .ai-doc svg {
@@ -142,7 +227,7 @@
 }
 
 .ai-meta {
-  color: var(--muted);
+  color: var(--calm-ink-3, var(--muted));
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
@@ -165,12 +250,29 @@
   gap: 4px;
 }
 
-.ai-actions .pill {
+#aiHub .ai-actions .pill {
+  --b-bg: var(--calm-surface, var(--surface));
+  --b-bg-hover: var(--calm-surface, var(--surface));
+  --b-bg-press: var(--calm-press, var(--panel));
+  --b-ink: var(--calm-ink, var(--text));
+  --b-ink-hover: var(--calm-ink, var(--text));
+  --b-line: var(--calm-line, var(--line));
   justify-content: flex-start;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: var(--calm-radius-cell, 8px);
+}
+
+#aiHub .ai-actions .pill:not(:disabled):hover {
+  --b-line: var(--calm-line-2, var(--line-strong));
+}
+
+.ai-actions .pill svg {
+  color: var(--calm-ink-3, var(--muted));
 }
 
 .ai-actions .pill.done svg {
-  color: var(--green);
+  color: var(--calm-accent, var(--green));
 }
 
 .ai-reply {
@@ -180,23 +282,28 @@
   max-height: 42vh;
   padding: 10px 12px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--calm-radius-group, 12px);
   resize: vertical;
-  color: var(--text);
-  background-color: color-mix(in srgb, var(--text) 4%, var(--surface));
-  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--calm-ink, var(--text));
+  background-color: var(--calm-code, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
   font: 12.5px/1.5 'JetBrains Mono', Consolas, monospace;
   outline: none;
   transition: box-shadow 160ms ease, background-color 160ms ease;
 }
 
+.ai-reply:hover {
+  box-shadow: inset 0 0 0 1px var(--calm-line-2, var(--line-strong));
+}
+
 .ai-reply:focus {
-  box-shadow: inset 0 0 0 1.5px rgb(var(--accent-rgb) / 0.6);
+  background-color: var(--calm-field-focus, var(--surface));
+  box-shadow: var(--calm-glow, inset 0 0 0 1.5px rgb(var(--accent-rgb) / 0.6));
 }
 
 .ai-reply.over {
-  background-color: rgb(var(--accent-rgb) / 0.07);
-  box-shadow: inset 0 0 0 2px rgb(var(--accent-rgb) / 0.6);
+  background-color: var(--calm-soft, var(--panel));
+  box-shadow: inset 0 0 0 2px var(--calm-accent-2, var(--green));
 }
 
 .ai-state {
@@ -217,15 +324,17 @@
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  color: var(--muted);
-  background-color: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--calm-ink-2, var(--muted));
+  background-color: var(--calm-field, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
   font-size: 12px;
   font-weight: 600;
 }
 
 .ai-chip.ok {
-  color: var(--accent-ink, var(--green));
-  background-color: rgb(var(--accent-rgb) / 0.11);
+  color: var(--calm-accent, var(--green));
+  background-color: var(--calm-soft, var(--panel));
+  box-shadow: none;
 }
 
 .ai-chip.bad {
@@ -256,7 +365,7 @@
 .ai-issues li b {
   flex: none;
   min-width: 52px;
-  color: var(--muted);
+  color: var(--calm-ink-3, var(--muted));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -268,7 +377,7 @@
 }
 
 .ai-issues li.more {
-  color: var(--muted);
+  color: var(--calm-ink-3, var(--muted));
 }
 
 .ai-foot {

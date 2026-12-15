@@ -1369,7 +1369,7 @@ function notesFilter(hex) {
 function notesCount() {
   const dock = document.getElementById('dock');
   if (!NOTES.chip) {
-    NOTES.chip = h('button', { type: 'button', id: 'noteCount', class: 'pill quiet small', hidden: true, title: 'Comments (Alt+PgDn for the next)' });
+    NOTES.chip = h('button', { type: 'button', id: 'noteCount', class: 'pill quiet small', hidden: true, title: 'Comments (Alt+PgDn)' });
     NOTES.chipSep = h('span', { class: 'sep note-count-sep', hidden: true });
     flowPress(NOTES.chip, () => notesListOpen(NOTES.chip));
   }

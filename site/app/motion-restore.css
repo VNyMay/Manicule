@@ -1,0 +1,586 @@
+.segments.ready .seg-thumb,
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments.ready .seg-thumb,
+.ai-tabs.segments.ready .seg-thumb,
+:is(.src-box, .srcs-view) .srcf-types.segments.ready .seg-thumb,
+.rowsview .segments.ready:not(.fcite-forms) .seg-thumb,
+#shape .sh-seg.ready .seg-thumb {
+  transition: left var(--slow) var(--ease), width var(--slow) var(--ease);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments button {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    border-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease),
+    opacity var(--fast) ease,
+    transform var(--mid) var(--ease),
+    scale var(--fast) var(--ease),
+    translate var(--mid) var(--ease);
+}
+
+#shape .sh-seg button {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    scale var(--fast) var(--ease-out);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .field input[type='checkbox'] {
+  transition: background-color var(--mid) ease;
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .field input[type='checkbox']::before {
+  transition:
+    left var(--slow) var(--ease-spring),
+    width var(--fast) ease;
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .field input.nf-toggle::before {
+  transition:
+    left var(--slow) var(--ease-spring),
+    width var(--fast) ease,
+    box-shadow 200ms var(--ease);
+}
+
+.set-tab.list-row,
+.ai-kinds .list-row {
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    scale 160ms var(--ease-out);
+}
+
+#shape .sh-format,
+#shape .sh-format:hover,
+#shape .sh-format.sel,
+.list-row.pf-row {
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    scale 160ms var(--ease-out);
+}
+
+#shape .sh-format:not(:disabled):active {
+  transition-duration: 70ms;
+}
+
+.set-tab.list-row svg,
+.ai-kinds .list-row svg,
+#shape .sh-icon svg {
+  transition:
+    color 140ms ease,
+    transform 320ms var(--ease-spring);
+}
+
+.sh-icon {
+  transition: color 160ms ease;
+}
+
+.theme,
+.set-page .theme {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    border-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease),
+    opacity var(--fast) ease,
+    transform var(--mid) var(--ease),
+    scale var(--fast) var(--ease),
+    translate var(--mid) var(--ease);
+}
+
+.theme:active,
+.set-page .theme:active {
+  transition-duration: 70ms;
+}
+
+.theme-tile {
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease,
+    color 140ms ease,
+    scale 160ms var(--ease-out);
+}
+
+.fpop-input,
+.fpop-search,
+.cmd-head,
+#palette .palette-search,
+.check-own-input {
+  transition:
+    border-color var(--fast) ease,
+    background-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .field textarea.wrap-text {
+  transition:
+    height 160ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 160ms ease;
+}
+
+.fp-search {
+  transition:
+    width 260ms var(--ease),
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.recent-search {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 200ms ease,
+    max-width 300ms var(--ease-lift);
+}
+
+.rowsview .field input[type='text'],
+.rowsview .field input[type='number'],
+.rowsview .line textarea,
+.rowsview .cell:not(.head),
+.rowsview .field input[type='text']:focus,
+.rowsview .field input[type='number']:focus,
+.rowsview .line textarea:focus,
+.rowsview .cell:not(.head):focus {
+  transition:
+    border-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease);
+}
+
+.rowsview .field textarea.wrap-text,
+.rowsview .field textarea.wrap-text:focus,
+.rowsview .line textarea.wrap-text,
+.rowsview .line textarea.wrap-text:focus {
+  transition:
+    height 160ms ease,
+    border-color 120ms ease,
+    box-shadow 160ms ease;
+}
+
+.rowsview .line > label,
+:is(.src-box, .srcs-view) .srcf-f > label {
+  transition: color var(--fast) ease;
+}
+
+.rowsview .drop {
+  transition:
+    background-color var(--fast) ease,
+    color var(--fast) ease,
+    border-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease),
+    opacity var(--fast) ease,
+    transform var(--mid) var(--ease),
+    scale var(--fast) var(--ease),
+    translate var(--mid) var(--ease);
+}
+
+.rowsview .numbox {
+  transition:
+    background-color var(--fast) ease,
+    border-color var(--fast) ease,
+    box-shadow var(--mid) var(--ease);
+}
+
+.rowsview .rows-more > .more-head svg {
+  transition: transform var(--mid) var(--ease);
+}
+
+.rowsview .rows-src {
+  transition: box-shadow var(--mid) var(--ease);
+}
+
+.rowsview .rows-face.morph-in .rows-src {
+  animation: rows-src-in 420ms var(--ease-out) both;
+}
+
+:is(.src-box, .srcs-view) .srcf :is(input[type='text'], input[type='url'], input[type='date']) {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 220ms var(--ease-out),
+    color 160ms ease;
+}
+
+:is(.srcs-view, .src-box) .srcs-paste {
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 260ms var(--ease-out);
+}
+
+.srcs-view .srcs-face {
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+:is(.srcs-view .srcs-add, .src-panel-add, .cover-make).pill svg,
+.tk-inbox-head .tk-add svg,
+#proof .pf-big svg {
+  transition:
+    transform 320ms var(--ease-spring),
+    translate 320ms var(--ease-spring),
+    rotate 320ms var(--ease-spring);
+}
+
+.cover-tools .cv-tool.pill svg {
+  transition:
+    color var(--fast) ease,
+    transform 320ms var(--ease-spring),
+    translate 320ms var(--ease-spring),
+    rotate 320ms var(--ease-spring);
+}
+
+#palette.ins-vis .iv-chip svg {
+  transition:
+    color var(--fast) ease,
+    opacity 150ms ease,
+    transform 320ms var(--ease-spring),
+    translate 300ms var(--ease-spring);
+}
+
+.cvh,
+.cvrot {
+  transition: scale 160ms var(--ease-pop);
+}
+
+.check-box {
+  transition:
+    background-color var(--mid) ease,
+    border-color var(--mid) ease,
+    box-shadow var(--mid) ease,
+    color var(--fast) ease,
+    transform var(--fast) ease;
+}
+
+#outline .lift-into {
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.fb::before {
+  transition:
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+
+.fb-bar {
+  transition:
+    opacity 140ms ease,
+    translate 160ms ease;
+}
+
+.fb-bar > .fb-grip {
+  transition: color var(--fast) ease;
+}
+
+.fb-size {
+  transition:
+    opacity 140ms ease,
+    box-shadow 140ms ease,
+    scale var(--fast) var(--ease);
+}
+
+.fb-cap {
+  transition:
+    background-color var(--fast) ease,
+    border-color var(--fast) ease,
+    opacity var(--mid) var(--ease);
+}
+
+.flow-handle {
+  transition:
+    opacity 140ms ease,
+    top 90ms ease;
+}
+
+.flow-between-dot {
+  transition:
+    transform 260ms var(--ease-spring),
+    background-color var(--fast) ease,
+    color var(--fast) ease;
+}
+
+.flow-page-tag {
+  transition:
+    opacity 140ms ease,
+    translate 160ms ease;
+}
+
+.page-switches {
+  transition: opacity 180ms ease;
+}
+
+.page-switches .cover-toggle {
+  transition:
+    opacity 180ms ease,
+    translate 260ms var(--ease-pop),
+    box-shadow 200ms ease,
+    color 200ms ease,
+    background-color 200ms ease,
+    scale var(--fast) var(--ease);
+}
+
+.page-switches .cover-toggle .switch {
+  transition: background-color 220ms ease;
+}
+
+.page-switches .cover-toggle .switch i {
+  transition: translate 260ms var(--ease-lift);
+}
+
+.iv-sheet {
+  transition:
+    translate 240ms var(--ease-spring),
+    scale var(--fast) var(--ease),
+    box-shadow 200ms ease;
+}
+
+.cmd-row .cmd-group {
+  transition:
+    opacity var(--fast) ease,
+    translate var(--mid) var(--ease);
+}
+
+.stat-bar i {
+  transition: width 640ms var(--ease-out);
+}
+
+.tour-dots span {
+  transition:
+    width var(--slow) var(--ease),
+    background-color var(--mid) ease;
+}
+
+#think .tk-rail .spill.vert .mode-thumb {
+  transition:
+    transform 320ms var(--ease-swing),
+    width 320ms var(--ease-out),
+    height 320ms var(--ease-out);
+}
+
+#think .tk-rail .spill.vert .mode-thumb.snap {
+  transition: none;
+}
+
+#think .tk-rail .spill.vert .tk-tool,
+#think .tk-rail .spill.vert .tk-tool:hover,
+#think .tk-rail .spill.vert .tk-tool.on {
+  transition:
+    color var(--dur-fast) var(--ease),
+    scale 140ms var(--ease-out);
+}
+
+#think .tk-rail .spill.vert .tk-tool:active {
+  transition-duration: var(--dur-fast), 60ms;
+}
+
+#think .tk-rail .spill.vert .tk-tool svg {
+  transition:
+    transform 320ms var(--ease-spring),
+    stroke var(--dur-fast) var(--ease);
+}
+
+#think .tk-tool::after {
+  transition:
+    opacity 160ms ease,
+    transform 240ms var(--ease-out);
+}
+
+.tk-inbox {
+  transition:
+    box-shadow 200ms ease,
+    background-color 200ms ease;
+}
+
+#think .tk-inbox .menu-hl {
+  transition:
+    transform 180ms var(--ease-out),
+    height 180ms var(--ease-out),
+    width 180ms var(--ease-out),
+    opacity 140ms ease,
+    background-color 120ms ease;
+}
+
+#think .tk-inbox .menu-hl.snap {
+  transition:
+    opacity 140ms ease,
+    background-color 120ms ease;
+}
+
+.tk-item {
+  transition:
+    background-color 160ms ease,
+    opacity 200ms ease;
+}
+
+.tk-dtrack i {
+  animation: tk-bar-in 560ms var(--ease-out) calc(var(--i, 0) * 50ms + 80ms) both;
+}
+
+.tk-dform input {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 200ms ease;
+}
+
+.ev-form input,
+.ev-form textarea {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.ev-panel {
+  animation: ev-panel-in 380ms var(--ease-out) backwards;
+}
+
+.ev-result {
+  animation: pop-up 360ms 120ms var(--ease-lift) backwards;
+}
+
+.ev-panel.ev-kept,
+.ev-kept .ev-result {
+  animation: none;
+}
+
+#shape.sh-enter .sh-side {
+  animation: sh-side-in 420ms var(--ease-out) 130ms backwards;
+}
+
+.sh-format-mark {
+  transition:
+    transform 320ms var(--ease-swing),
+    width 320ms var(--ease-out),
+    height 320ms var(--ease-out),
+    opacity 160ms ease;
+}
+
+.sh-strip-mark {
+  transition:
+    transform 360ms var(--ease-spring),
+    width 300ms var(--ease-out),
+    height 300ms var(--ease-out);
+}
+
+.sh-format-mark.snap,
+.sh-strip-mark.snap {
+  transition: none;
+}
+
+.sh-swatch {
+  transition:
+    box-shadow 200ms var(--ease),
+    translate 300ms var(--ease-lift),
+    scale 140ms var(--ease-out);
+}
+
+.sh-swatch:active {
+  transition-duration: 200ms, 300ms, 60ms;
+}
+
+.sh-label {
+  transition: color 160ms ease;
+}
+
+.pf-band {
+  transition: opacity 200ms ease;
+}
+
+.pf-tip {
+  transition:
+    left 160ms var(--ease-out),
+    top 160ms var(--ease-out),
+    opacity 140ms ease,
+    scale 200ms var(--ease-out);
+}
+
+#proof.pf-enter .pf-share {
+  animation: pf-share-in 460ms 140ms var(--ease-out) backwards;
+}
+
+#proof .pb-side {
+  animation: pf-share-in calc(460ms * var(--pace)) calc(120ms * var(--pace)) var(--ease-out) backwards;
+}
+
+#proof.pf-enter .pf-fact {
+  animation: fade-in calc(420ms * var(--pace)) ease backwards;
+  animation-delay: calc(calc(140ms * var(--pace)) + min(var(--i, 0), 8) * calc(30ms * var(--pace)));
+}
+
+.list-row.pb-moment {
+  animation: fade-in 320ms ease backwards;
+  animation-delay: calc(200ms + var(--i, 0) * 36ms);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    scale 160ms var(--ease-out);
+}
+
+.pb-list > .pf-none {
+  animation: fade-in 320ms ease 200ms backwards;
+}
+
+.pb-speeds button svg {
+  transition: rotate 520ms var(--ease-spring);
+}
+
+.pb-thumb {
+  transition:
+    transform 340ms var(--ease-spring),
+    width 320ms var(--ease-out);
+}
+
+.pb-thumb.snap {
+  transition: none;
+}
+
+.pb-playhead::after {
+  transition:
+    scale 240ms var(--ease-spring),
+    box-shadow 220ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cvh,
+  .cvrot,
+  .sh-format-mark,
+  .sh-strip-mark,
+  #think .tk-rail .spill.vert .mode-thumb,
+  #think .tk-rail .spill.vert .tk-tool,
+  #think .tk-rail .spill.vert .tk-tool svg,
+  .iv-sheet {
+    transition: none;
+  }
+
+  .pf-band,
+  .pf-tip {
+    transition-duration: 1ms;
+  }
+
+  .tk-dtrack i,
+  .ev-panel,
+  .ev-result,
+  #shape.sh-enter .sh-side,
+  #proof.pf-enter .pf-share,
+  #proof.pf-enter .pf-fact,
+  #proof .pb-side,
+  .list-row.pb-moment,
+  .pb-list > .pf-none,
+  .rowsview .rows-face.morph-in .rows-src {
+    animation: none;
+  }
+}
+
+html.lite .iv-sheet {
+  transition: none;
+}

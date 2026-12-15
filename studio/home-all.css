@@ -1,0 +1,344 @@
+#start.home-all #recent.on-mat:not(.as-list) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  align-items: start;
+  gap: 34px 28px;
+  margin-top: 16px;
+  padding: 8px 4px 24px;
+}
+
+#start.home-all #recent > .sheet-slot {
+  width: 100%;
+  max-width: none;
+}
+
+#start.home-all #recent button.sheet.stacked {
+  --dx: 1px;
+  --dy: 2px;
+  --tail: 8px;
+  --band: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+  aspect-ratio: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: var(--on-mat);
+  text-align: left;
+  transform: none;
+  rotate: none;
+  translate: none;
+  scale: none;
+  animation: none;
+  transition: opacity 220ms ease;
+}
+
+#start.home-all #recent button.sheet.stacked::before,
+#start.home-all #recent button.sheet.stacked::after {
+  display: none;
+}
+
+#start.home-all #recent button.sheet.stacked .home-stack {
+  flex: none;
+  width: 64%;
+}
+
+#start.home-all #recent button.sheet.stacked .sheet-title {
+  flex: none;
+  margin-top: calc(10 * var(--dy) + var(--tail) + 8px);
+  font-family: var(--f-display);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+  color: var(--on-mat);
+  text-indent: 0;
+  overflow-wrap: break-word;
+  hyphens: manual;
+  text-wrap: pretty;
+  text-decoration: underline 2px transparent;
+  text-underline-offset: 4px;
+  transition: text-decoration-color var(--fast) ease;
+}
+
+#start.home-all #recent button.sheet.stacked .sheet-where {
+  margin-top: 4px;
+  font: 500 12.5px/1.3 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--on-mat-2);
+}
+
+#start.home-all #recent button.sheet.stacked .sheet-file {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#start.home-all #recent button.sheet.stacked:is(:hover, :focus-visible, .opening) .sheet-title,
+#start.home-all #recent .sheet-slot:hover > button.sheet.stacked .sheet-title {
+  text-decoration-color: var(--marker);
+}
+
+[data-theme='contrast'] #start.home-all #recent button.sheet.stacked:is(:hover, :focus-visible, .opening) .sheet-title,
+[data-theme='contrast'] #start.home-all #recent .sheet-slot:hover > button.sheet.stacked .sheet-title {
+  text-decoration-color: #000000;
+}
+
+#start.home-all #recent .home-sheet.text {
+  padding: 12px 11px 0;
+}
+
+#start.home-all #recent .home-sheet.text h4 {
+  margin-bottom: 7px;
+  font-size: 8px;
+}
+
+#start.home-all #recent .home-sheet.text p {
+  margin-bottom: 5px;
+  font-size: 5.6px;
+}
+
+#start #recent .home-stack > .home-sheet.home-inked > * {
+  animation: home-inked calc(var(--slow) * 1.6) var(--ease) backwards;
+}
+
+#start #recent .home-stack-sheet.home-spread {
+  animation: home-stack-spread calc(560ms * var(--pace)) var(--ease-out) backwards;
+}
+
+#start.home-all #recent button.sheet.stacked :is(.home-stack, .home-stack-sheet:not(.home-spread), .home-ribbon, .sheet-title, .sheet-where) {
+  animation: none;
+}
+
+#start.home-swap.home-all #recent:not(.as-list) button.sheet.stacked {
+  animation: home-rise calc(420ms * var(--pace)) var(--ease-out) calc(min(var(--i, 0), 14) * 32ms) backwards;
+}
+
+#start.home-all #recent button.sheet.stacked.gone {
+  pointer-events: none;
+  animation: sheet-gone 320ms cubic-bezier(0.5, 0, 0.75, 0) forwards;
+}
+
+#start.home-all #recent button.sheet.stacked.opening {
+  cursor: progress;
+}
+
+@media (hover: hover) {
+  #start.home-all #recent:not(.as-list) :is(button.sheet.stacked:hover, .sheet-slot:hover > button.sheet.stacked) .home-stack {
+    transition:
+      transform 140ms linear,
+      scale calc(420ms * var(--pace)) var(--ease-lift);
+  }
+
+  #start.home-all #recent:not(.as-list) :is(button.sheet.stacked:hover, .sheet-slot:hover > button.sheet.stacked) .home-stack > .home-sheet {
+    translate: calc(-2px * var(--reach)) calc(var(--lift-card) * -1.25);
+    rotate: calc(-1.2deg * var(--reach));
+    box-shadow:
+      0 0 0 1px rgb(var(--shadow) / 0.1),
+      0 2px 3px rgb(var(--shadow) / 0.16),
+      calc(var(--lx, 0) * -14px) calc(16px + var(--ly, 0) * -9px) 26px -12px rgb(var(--shadow) / 0.5);
+  }
+
+  html:not(.lite) #start.home-all #recent:not(.as-list) :is(button.sheet.stacked:hover, .sheet-slot:hover > button.sheet.stacked) .home-stack-sheet {
+    translate: calc(var(--k) * (var(--dx) + 0.5px * var(--reach))) calc(var(--k) * (var(--dy) + 0.3px * var(--reach)));
+    rotate: calc(var(--k) * 0.22deg * var(--reach));
+  }
+
+  html:not(.lite) #start.home-all #recent:not(.as-list) :is(button.sheet.stacked:hover, .sheet-slot:hover > button.sheet.stacked) .home-ribbon {
+    rotate: calc((var(--lx, 0) * -16deg + 3deg) * var(--reach));
+  }
+}
+
+#start.home-all #recent:not(.as-list) button.sheet.stacked:focus-visible .home-stack > .home-sheet {
+  translate: 0 calc(var(--lift-card) * -1.25);
+  rotate: calc(-1.2deg * var(--reach));
+  box-shadow:
+    0 0 0 1px rgb(var(--shadow) / 0.1),
+    0 2px 3px rgb(var(--shadow) / 0.16),
+    0 16px 26px -12px rgb(var(--shadow) / 0.5);
+}
+
+#start.home-all #recent:not(.as-list) button.sheet.stacked:active .home-stack {
+  scale: 0.975;
+  transition:
+    transform 140ms linear,
+    scale 90ms ease-out;
+}
+
+#start.home-all #recent:not(.as-list) button.sheet.stacked:active .home-stack > .home-sheet {
+  translate: 0 calc(var(--lift-card) * -0.4);
+  rotate: 0deg;
+  transition:
+    translate 90ms ease-out,
+    rotate 120ms ease-out,
+    scale 90ms ease-out,
+    box-shadow 120ms ease-out;
+}
+
+#start.home-all #recent:not(.as-list) button.sheet.stacked:active .home-stack-sheet {
+  transition-duration: 120ms;
+}
+
+#start.home-all #recent button.sheet.stacked.opening .home-stack {
+  transform: none;
+  scale: none;
+}
+
+#start.home-all #recent:not(.as-list) button.sheet.stacked.opening .home-stack > .home-sheet {
+  translate: 0 calc(var(--lift-card) * -2.2);
+  rotate: 0deg;
+  scale: 1.03;
+  box-shadow:
+    0 0 0 1px rgb(var(--shadow) / 0.1),
+    0 4px 6px rgb(var(--shadow) / 0.14),
+    0 30px 40px -20px rgb(var(--shadow) / 0.62);
+}
+
+#start.home-all #recent button.sheet.stacked.opening .home-stack-sheet {
+  translate: calc(var(--k) * var(--dx)) calc(var(--k) * var(--dy));
+  rotate: 0deg;
+}
+
+#start.home-all #recent button.sheet.stacked .sheet-check {
+  top: 7px;
+  left: 7px;
+  width: 24px;
+  height: 24px;
+}
+
+#start.home-all #recent button.sheet.stacked.picked .home-stack > .home-sheet {
+  outline: 2px solid var(--on-mat);
+  outline-offset: 3px;
+}
+
+#start.home-all #recent:not(.as-list) .sheet-slot > .sheet-more {
+  --b-ink: var(--on-mat);
+  --b-ink-hover: var(--on-mat);
+  top: 0;
+  right: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--on-mat);
+}
+
+#start.home-all #recent:not(.as-list) .sheet-slot > .sheet-more:is(:hover, .open) {
+  background: var(--tool);
+}
+
+#start.home-all #recent:not(.as-list) .sheet-slot > .sheet-more:active {
+  background: var(--tool-deep);
+}
+
+#start.home-all #recent:not(.as-list) .sheet-slot:hover > .sheet-more,
+#start.home-all #recent:not(.as-list) .sheet-slot > .sheet-more:is(:focus-visible, .open) {
+  translate: 0 -4px;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked {
+  --dx: 0.5px;
+  --dy: 0.6px;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 60px 7px 12px;
+  border-radius: 10px;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked .home-stack {
+  width: 28px;
+  transform: none;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked .home-ribbon {
+  display: none;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked .sheet-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  -webkit-line-clamp: 1;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked .sheet-where {
+  flex: none;
+  max-width: 42%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked .sheet-file {
+  display: inline;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked .sheet-file::after {
+  content: ' \00B7  ';
+}
+
+#start.home-all #recent.as-list .home-sheet.text {
+  padding: 3px 3px 0;
+}
+
+#start.home-all #recent.as-list .home-sheet.text :is(h4, p) {
+  margin-bottom: 1px;
+  font-size: 1.6px;
+}
+
+#start.home-all #recentBox.picking #recent.as-list button.sheet.stacked {
+  padding-left: 46px;
+}
+
+#start.home-all #recent.as-list button.sheet.stacked .sheet-check {
+  top: 50%;
+  left: 12px;
+  margin-top: -12px;
+}
+
+html.phone #start.home-all #recentBox .recent-title {
+  flex: 1 0 calc(100% - 72px);
+}
+
+html.phone #start.home-all #recentBox #recentClose {
+  order: 1;
+}
+
+html.phone #start.home-all #recentBox :is(#recentSort, #recentView, #recentSelect) {
+  order: 2;
+}
+
+html.phone #start.home-all #recent.on-mat:not(.as-list) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 26px 18px;
+}
+
+html.phone #start.home-all #recent button.sheet.stacked .home-stack {
+  width: min(62%, 112px);
+}
+
+html.phone #start.home-all #recent button.sheet.stacked .sheet-title {
+  font-size: 14.5px;
+}
+
+html.phone #start.home-all #recent button.sheet.stacked .sheet-where {
+  font-size: 12.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #start #recent .home-stack > .home-sheet.home-inked > *,
+  #start #recent .home-stack-sheet.home-spread,
+  #start.home-swap.home-all #recent button.sheet.stacked {
+    animation: none;
+  }
+}

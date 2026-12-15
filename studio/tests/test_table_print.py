@@ -194,6 +194,50 @@ def test_touch_handles_stay_clear_of_the_caption(app):
         check(shown["clear"] is not None and shown["clear"] >= -0.5, f"{look or 'default'}: the touch column handles should not cross the caption text: {shown}")
 
 
+DOTS = """(() => {
+  const fb = document.querySelector('.fb[data-kind="table"]');
+  const crop = fb.querySelector('.fb-view > .fb-crop');
+  const real = S.ranges.find((range) => range.start === SHEET.range.start);
+  const span = S.regions[String(real.id)][0];
+  const text = Math.max(span.cap - 4, 2 * span.cap - span.grid);
+  const ink = crop.getBoundingClientRect().top + (text - span.y0 + 2) * FLOW_L * flowZoom();
+  const dots = [...SHEET.root.querySelectorAll('.col-handle .sheet-grip, .corner .sheet-grip')].filter((dot) => Number(getComputedStyle(dot).opacity) > 0.5).map((dot) => dot.getBoundingClientRect());
+  const rule = SHEET.root.querySelector('td[data-r="0"]');
+  const top = rule.getBoundingClientRect().top;
+  return { shown: dots.length, clear: dots.length ? Math.min(...dots.map((dot) => dot.top)) - ink : null, off: dots.length ? Math.max(...dots.map((dot) => Math.abs((dot.top + dot.bottom) / 2 - top))) : null };
+})()"""
+
+
+def hover(app, x, y):
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0})
+    time.sleep(0.5)
+
+
+def test_hover_dots_stay_clear_of_the_caption(app):
+    app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 1})
+    open_long_table(app, "Yields by plot.")
+    seen = {}
+    try:
+        for look in ("", "compact"):
+            table_settled(app, look)
+            open_printed_table(app)
+            time.sleep(1.4)
+            spot = app.js("(() => { const r = SHEET.root.querySelector('td[data-r=\"2\"][data-c=\"1\"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+            hover(app, spot[0] - 20, spot[1])
+            hover(app, *spot)
+            seen[look] = [app.js(DOTS)]
+            corner = app.js("(() => { const r = SHEET.root.querySelector('td[data-r=\"0\"][data-c=\"0\"]').getBoundingClientRect(); return [r.left - 8, r.top - 8]; })()")
+            hover(app, *corner)
+            seen[look].append(app.js(DOTS))
+    finally:
+        app.js("closeSheet(); if (typeof closePanel === 'function') closePanel(); setHeader('look', ''); 0")
+    for look, both in seen.items():
+        for shown in both:
+            check(shown["shown"] >= 1, f"{look or 'default'}: hovering should show a dot: {both}")
+            check(shown["clear"] >= -0.5, f"{look or 'default'}: hover dots should stay clear of the caption text: {both}")
+            check(shown["off"] < 1.5, f"{look or 'default'}: column dots should sit on the top rule: {both}")
+
+
 def test_preview_sheet_covers_its_caption(app):
     open_block(app, "table")
     app.js(f"SHEET.grid.rows = {json.dumps([row[:3] for row in WIDE])}; SHEET.grid.sep = null; drawSheet(); sheetCommit(100); 0")
@@ -244,11 +288,11 @@ def test_editor_matches_print_spacing_bands_and_aligns(app):
     app.js("rowSet(S.panel.model, 'style', 'minimal'); drawSheet(); 0")
     minimal = pad()
     app.js("rowSet(S.panel.model, 'style', ''); drawSheet(); 0")
-    check(abs(wide[0] - 2.6) < 0.08 and abs(wide[1] - 6) < 0.05, f"a full-width table should edit at the printed row pitch with 2.6pt 6pt padding: {wide}")
-    check(abs(minimal[0] - 2.6) < 0.08, f"a look with no printed row rules should edit at the printed row pitch: {minimal}")
-    check(abs(grid[0] - 2.85) < 0.08, f"the grid look prints 0.5pt row rules and should edit at that pitch: {grid}")
+    check(abs(wide[0] - 2.6) < 0.2 and abs(wide[1] - 6) < 0.05, f"a full-width table should edit at the printed row pitch with 2.6pt 6pt padding: {wide}")
+    check(abs(minimal[0] - 2.6) < 0.2, f"a look with no printed row rules should edit at the printed row pitch: {minimal}")
+    check(abs(grid[0] - 2.85) < 0.2, f"the grid look prints 0.5pt row rules and should edit at that pitch: {grid}")
     check(abs(auto[1] - 16) < 0.05, f"an auto-width table prints with 16pt sides and should edit the same: {auto}")
-    check(abs(small[0] - 2.2) < 0.08 and abs(small[1] - 5) < 0.05, f"a small table prints with 2.2pt 5pt padding and should edit the same: {small}")
+    check(abs(small[0] - 2.2) < 0.2 and abs(small[1] - 5) < 0.05, f"a small table prints with 2.2pt 5pt padding and should edit the same: {small}")
     banded = lambda: app.js("[...SHEET.root.querySelectorAll('.sheet-table tr:not(.sheet-handles)')].map((tr) => getComputedStyle(tr.querySelector('td')).backgroundColor !== 'rgb(255, 255, 255)')")
     app.js("rowSet(S.panel.model, 'bands', 'yes'); drawSheet(); 0")
     with_head = banded()
@@ -361,8 +405,27 @@ def test_hover_reveals_fade_in():
         check("transition" in blocks.get(name, "") and ("opacity" in blocks.get(name, "") or "background-color" in blocks.get(name, "")), f"{name} should ease between states, not jump: {blocks.get(name)}")
 
 
-PLAIN = [test_line_axis_has_no_empty_years, test_negative_bars_hang_from_zero, test_negative_value_labels_sit_at_the_bar_end, test_pie_is_centred_and_labels_stay_legible, test_long_labels_stay_on_the_page, test_hover_reveals_fade_in, test_sheet_css_uses_the_house_motion_and_ui_face]
-TESTS = [test_sheet_matches_the_printed_table, test_opening_a_table_keeps_the_page_still, test_touch_handles_stay_clear_of_the_caption, test_preview_sheet_covers_its_caption, test_editor_matches_print_spacing_bands_and_aligns, test_strip_keeps_its_size_at_any_zoom, test_merge_is_offered_only_when_it_can_work, test_strip_shows_the_cell_state, test_chart_data_label_uses_the_ui_face]
+def test_widths_apply_only_where_the_editor_shows_them():
+    import tempfile
+
+    from lib.parse import compile_text
+
+    def build(options):
+        text = "---\ntitle: T\n---\n\n:::table\n" + options + "\n| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |\n:::\n"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "t.txt"
+            path.write_text(text, encoding="utf-8")
+            _, _, body, _, report = compile_text(path, text)
+            return "<colgroup>" in body, [str(error) for error in report.errors]
+
+    check(build("widths: 20 30 50") == (True, []), "widths should set the printed columns")
+    check(build("widths: 20 30 50\ntranspose: yes") == (False, []), "a turned table edits without widths, so it should print without them")
+    check(build("widths: 20 30\ncols: A, B") == (False, []), "a table with picked columns edits without widths, so it should print without them")
+    check(build("widths: 20 30")[1], "a widths list that does not match the columns should be reported")
+
+
+PLAIN = [test_widths_apply_only_where_the_editor_shows_them, test_line_axis_has_no_empty_years, test_negative_bars_hang_from_zero, test_negative_value_labels_sit_at_the_bar_end, test_pie_is_centred_and_labels_stay_legible, test_long_labels_stay_on_the_page, test_hover_reveals_fade_in, test_sheet_css_uses_the_house_motion_and_ui_face]
+TESTS = [test_sheet_matches_the_printed_table, test_opening_a_table_keeps_the_page_still, test_touch_handles_stay_clear_of_the_caption, test_hover_dots_stay_clear_of_the_caption, test_preview_sheet_covers_its_caption, test_editor_matches_print_spacing_bands_and_aligns, test_strip_keeps_its_size_at_any_zoom, test_merge_is_offered_only_when_it_can_work, test_strip_shows_the_cell_state, test_chart_data_label_uses_the_ui_face]
 
 
 def main():

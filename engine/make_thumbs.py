@@ -6,12 +6,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import webp_out
+
 HERE = Path(__file__).resolve().parent
 STUDIO = HERE.parent / "studio"
 SOURCE = STUDIO / "previews"
 OUT = SOURCE / "thumbs"
-BOX = (400, 300)
-QUALITY = 70
+BOX = (480, 360)
+QUALITY = 80
 MOST_UP = 1.6
 WIDEST = 1500
 STRIP = 1000
@@ -33,14 +35,16 @@ PROSE = (
 IDS = """
 const fs = require('fs');
 const out = new Function(fs.readFileSync('blocks.js', 'utf8') + '; return TEMPLATES')().map((t) => t.id);
+const later = [];
 const registerKit = (spec) => spec.kinds.forEach((k) => out.push(k.kind));
 for (const f of fs.readdirSync('.').filter((f) => /^kit-(?!bundle).*\\.js$/.test(f))) {
   try {
-    new Function('registerKit', fs.readFileSync(f, 'utf8'))(registerKit);
+    new Function('registerKit', 'TEMPLATES', 'BLOCKS', fs.readFileSync(f, 'utf8'))(registerKit, later, { map: true });
   } catch (error) {
     process.stderr.write(`${f}: ${error.message}\\n`);
   }
 }
+later.forEach((t) => out.push(t.id));
 process.stdout.write(JSON.stringify([...new Set(out)]));
 """
 
@@ -352,29 +356,40 @@ def drawn(kind):
     return image
 
 
-def make(kind):
-    source = SOURCE / f"{kind}.webp"
-    if source.exists() and kind not in DRAWN:
-        return shaped(Image.open(source), kind in WHOLE, CLOSE.get(kind, 0))
+def make(kind, master=None):
+    if master is not None and kind not in DRAWN:
+        return shaped(master, kind in WHOLE, CLOSE.get(kind, 0))
     return shaped(drawn(kind))
 
 
 def main():
+    import make_previews
+
     OUT.mkdir(exist_ok=True)
     wanted = set(sys.argv[1:])
     ids = template_ids()
-    made = 0
-    for kind in ids:
-        if wanted and kind not in wanted:
-            continue
-        make(kind).save(OUT / f"{kind}.webp", "WEBP", quality=QUALITY, method=6)
-        made += 1
+    chosen = [kind for kind in ids if not wanted or kind in wanted]
+    built = {kind for kind in make_previews.templates() if kind not in make_previews.SKIP and kind not in DRAWN}
+    made, failed = 0, []
+    if any(kind in built for kind in chosen):
+        for kind, pair, error in make_previews.pictures({kind for kind in chosen if kind in built}):
+            if not pair:
+                failed.append(f"{kind}: {error}")
+                continue
+            webp_out.save(make(kind, pair[0]), OUT / f"{kind}.webp", QUALITY)
+            made += 1
+    for kind in chosen:
+        if kind not in built:
+            webp_out.save(make(kind), OUT / f"{kind}.webp", QUALITY)
+            made += 1
     names = set(ids)
     for old in OUT.glob("*.webp"):
         if old.stem not in names:
             old.unlink()
     total = sum(file.stat().st_size for file in OUT.glob("*.webp"))
     print(f"{made} thumbnails, {total // 1024} KB")
+    if failed:
+        sys.exit("could not draw: " + "; ".join(failed))
 
 
 if __name__ == "__main__":

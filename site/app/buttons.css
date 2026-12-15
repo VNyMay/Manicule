@@ -52,7 +52,7 @@
   white-space: nowrap;
 }
 
-.pill:has(> svg:first-child):has(> span) {
+.pill:has(> svg:first-child):has(> span):not(:where(.only-icon, .wide)) {
   padding-left: 13px;
 }
 
@@ -104,7 +104,7 @@
   font-size: 13px;
 }
 
-.pill.small:has(> svg:first-child):has(> span) {
+.pill.small:has(> svg:first-child):has(> span):not(:where(.only-icon, .wide)) {
   padding-left: 10px;
 }
 
@@ -149,7 +149,7 @@
   font-size: 15px;
 }
 
-.pill.tall:has(> svg:first-child):has(> span) {
+.pill.tall:has(> svg:first-child):has(> span):not(:where(.only-icon, .wide)) {
   padding-left: 18px;
 }
 
@@ -357,7 +357,7 @@
 }
 
 .split > .pill:last-child {
-  padding: 0 10px 0 8px;
+  padding: 0 9px;
   border-radius: 5px 999px 999px 5px;
 }
 

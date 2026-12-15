@@ -60,8 +60,12 @@ function proofSources() {
   return used.size;
 }
 
-function proofFact(value, label, before = '') {
-  return h('span', { class: 'pf-fact' }, before ? `${before} ` : null, h('b', { text: value }), label ? ` ${label}` : null);
+function proofFact(value, label) {
+  return h('span', { class: 'pf-fact' }, h('b', { text: value }), h('small', { text: ` ${label}` }));
+}
+
+function proofUnit(value, one, many = `${one}s`) {
+  return Number(value) === 1 ? one : many;
 }
 
 function proofLedger(data) {
@@ -69,13 +73,13 @@ function proofLedger(data) {
   const cited = proofSources();
   const words = Number(data.words) || 0;
   if (!sessions.length) {
-    const started = data.started ? `${proofDay(data.started).replace(/^(Today|Yesterday)$/, (word) => word.toLowerCase())}, ${proofTime(data.started)}` : '';
+    const started = data.started ? `${proofDay(data.started)}, ${proofTime(data.started)}` : '';
     return h(
-      'p',
+      'div',
       { class: 'pf-ledger' },
-      started ? proofFact(started, '', 'Record started') : null,
-      proofFact(proofCount(words, 'word'), 'so far'),
-      cited ? proofFact(String(cited), cited === 1 ? 'source cited' : 'sources cited') : null,
+      started ? proofFact(started, 'record started') : null,
+      proofFact(words.toLocaleString(), `${proofUnit(words, 'word')} so far`),
+      cited ? proofFact(String(cited), `${proofUnit(cited, 'source')} cited`) : null,
     );
   }
   const days = new Set(sessions.map((item) => new Date(item.start).toDateString())).size;
@@ -83,15 +87,15 @@ function proofLedger(data) {
   const share = seen >= 5 ? Math.round(((data.typed || 0) / seen) * 100) : null;
   const pastes = data.pastes || 0;
   return h(
-    'p',
+    'div',
     { class: 'pf-ledger' },
     proofFact(proofDuration(data.minutes), days > 1 ? `writing over ${days} days` : 'writing'),
-    proofFact(String(sessions.length), sessions.length === 1 ? 'session' : 'sessions'),
+    proofFact(String(sessions.length), proofUnit(sessions.length, 'session')),
     share === null ? null : proofFact(`${share}%`, 'of new text typed'),
-    pastes ? proofFact(`${proofCount(pastes, 'paste')},`, data.cited >= pastes ? (pastes === 1 ? 'cited' : 'all cited') : data.cited ? `${data.cited} cited` : 'not cited') : null,
-    data.earlier ? proofFact(proofCount(data.earlier, 'word'), 'already there') : null,
-    data.changed ? proofFact(proofCount(data.changed, 'word'), 'added outside Manicule') : null,
-    proofFact(String(cited), cited === 1 ? 'source cited' : 'sources cited'),
+    pastes ? proofFact(String(pastes), `${proofUnit(pastes, 'paste')}, ${data.cited >= pastes ? (pastes === 1 ? 'cited' : 'all cited') : data.cited ? `${data.cited} cited` : 'not cited'}`) : null,
+    data.earlier ? proofFact(Number(data.earlier).toLocaleString(), `${proofUnit(data.earlier, 'word')} already there`) : null,
+    data.changed ? proofFact(Number(data.changed).toLocaleString(), `${proofUnit(data.changed, 'word')} added outside Manicule`) : null,
+    proofFact(String(cited), `${proofUnit(cited, 'source')} cited`),
   );
 }
 
@@ -371,11 +375,11 @@ function proofStampLine(data) {
 
 function proofRecordRow(data) {
   const line = proofStampLine(data);
-  const since = data.started ? `Writing record since ${proofShort(data.started)}` : 'Writing record';
+  const since = data.started ? `Since ${proofShort(data.started)}` : 'On';
   return h(
     'div',
     { class: 'pf-in pf-rec' },
-    h('span', { class: 'pf-ck', html: icon('proofShield', 15) }),
+    h('span', { class: 'pf-key', text: 'Record' }),
     h(
       'div',
       { class: 'pf-rec-text' },
@@ -417,7 +421,7 @@ function proofShare(data) {
   const name = got ? got.name || `${proofStem()}.manicule` : `${proofStem()}.manicule`;
   const words = Number.isFinite(S.words) && S.words !== null ? S.words : histWordsOf(S.source || '');
   const cited = proofSources();
-  const item = (glyph, text) => h('div', { class: 'pf-in' }, h('span', { class: 'pf-ck', html: icon(glyph, 15) }), h('span', { text }));
+  const item = (label, text) => h('div', { class: 'pf-in' }, h('span', { class: 'pf-key', text: label }), h('span', { text }));
   const button = got ? null : h('button', { type: 'button', class: 'pill solid wide pf-big', html: `${icon('upload', 17)}<span>Share for review</span>`, onclick: proofShareNow });
   const code = sealed
     ? h(
@@ -433,14 +437,14 @@ function proofShare(data) {
   return h(
     'aside',
     { class: 'pf-share' },
-    h('div', { class: 'pf-head' }, h('h3', { text: got ? 'Received' : 'Share it' }), h('button', { type: 'button', class: 'round pf-close', title: 'Close (Esc)', html: icon('close', 16), onclick: proofBack })),
+    h('div', { class: 'pf-head' }, h('h3', { text: got ? 'Received' : 'Share' }), h('button', { type: 'button', class: 'round pf-close', title: 'Close (Esc)', html: icon('close', 16), onclick: proofBack })),
     h('div', { class: 'pf-file' }, proofFileIcon(data), h('div', { class: 'pf-name' }, h('b', { text: name, title: name }), h('small', { text: sub }), code), where),
     got ? proofVerdict(got) : null,
     h(
       'div',
       { class: 'pf-inside' },
-      item('proofPen', `Draft, ${proofCount(words, 'word')}`),
-      item('bibliography', cited ? proofCount(cited, 'source') + ' cited' : 'No sources cited'),
+      item('Draft', proofCount(words, 'word')),
+      item('Sources', cited ? `${cited} cited` : 'None cited'),
       proofRecordRow(data),
     ),
     button,
@@ -572,14 +576,39 @@ async function proofShareNow() {
     const last = where.slice(0, Math.max(0, where.lastIndexOf('/'), where.lastIndexOf('\\')));
     const [chosen] = (await chooseFiles({ save: true, title: 'Share for review', purpose: 'export', ext: 'manicule', name: `${proofStem()}.manicule`, start: last || PROOF.folder || '' })) || [];
     if (!chosen || !chosen.path || !PROOF.root || S.path !== path) return;
-    const button = PROOF.root.querySelector('.pf-big');
-    if (button) {
-      button.classList.add('busy');
-      button.setAttribute('aria-busy', 'true');
-    }
+    await proofSeal(path, chosen.path, false);
+  } finally {
+    PROOF.busy = false;
+  }
+}
+
+async function proofSealAnyway(path, target) {
+  if (PROOF.busy || !PROOF.root || S.path !== path) return;
+  PROOF.busy = true;
+  try {
+    await proofSeal(path, target, true);
+  } finally {
+    PROOF.busy = false;
+  }
+}
+
+async function proofSeal(path, target, anyway) {
+  const button = PROOF.root.querySelector('.pf-big');
+  if (button) {
+    button.classList.add('busy');
+    button.setAttribute('aria-busy', 'true');
+  }
+  try {
     if (typeof saveNow === 'function') await saveNow();
     if (typeof proofFlush === 'function') await proofFlush();
-    const answer = await api('/api/eb_export', { path, target: chosen.path }).catch(() => null);
+    const answer = await api('/api/eb_export', { path, target, anyway }).catch(() => null);
+    if (answer && answer.missing) {
+      toast(answer.missing, true, [
+        { label: 'Seal anyway', run: () => proofSealAnyway(path, target) },
+        { label: 'Cancel', run: () => {} },
+      ]);
+      return;
+    }
     if (!answer || answer.error || !answer.path) {
       toast(String((answer && answer.error) || 'Could not share').replace(/^\w+: /, ''), true);
       return;
@@ -589,7 +618,6 @@ async function proofShareNow() {
     toast(`Saved ${String(answer.path).split(/[\\/]/).pop()}${stamped ? '' : ', without a timestamp'}`, 'ok', [{ label: 'Show in folder', run: () => api('/api/reveal', { path: answer.path }) }]);
     if (await proofLoad()) proofPaint();
   } finally {
-    PROOF.busy = false;
     const now = PROOF.root && PROOF.root.querySelector('.pf-big');
     if (now) {
       now.classList.remove('busy');

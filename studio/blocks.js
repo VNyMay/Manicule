@@ -26,7 +26,7 @@ const BLOCKS = {
     label: 'Table',
     keys: {
       src: 'f', sheet: 't', cols: 't', rows: 't', sort: 't', decimals: 't', thousands: 'y', sci: 't', 'group-digits': 'n',
-      align: 't', place: ['', 'left', 'center', 'right'], wrap: ['', 'left', 'right', 'no'], group: 't', total: 'y', size: ['', 'normal', 'small', 'tiny'], width: 't', caption: 't', id: 't',
+      align: 't', place: ['', 'left', 'center', 'right'], wrap: ['', 'left', 'right', 'no'], group: 't', total: 'y', size: ['', 'normal', 'small', 'tiny'], width: 't', widths: 't', caption: 't', id: 't',
       source: 't', note: 't', header: 'y', split: 'y', style: ['', 'classic', 'grid', 'striped', 'minimal'],
       transpose: 'y', 'head-color': 't', bands: 't',
     },
@@ -120,6 +120,8 @@ function prettyKey(key) {
 
 const INLINE_KINDS = 'fig|tbl|eq|code|sec|def|thm|lem|prop|cor|ex|rem';
 const INLINE_CITE = new RegExp(`\\s*\\[((?:-?@(?!(?:${INLINE_KINDS}):)[A-Za-z][\\w:.-]*)(?:\\s*,\\s*[^\\];@]+?)?(?:\\s*;\\s*-?@[A-Za-z][\\w:.-]*(?:\\s*,\\s*[^\\];@]+?)?)*)\\](?![({])`, 'g');
+const INLINE_FORM_ATTR = '\\{((?:\\s*(?:sentence|full|title|link|by|adapted|data|courtesy|photo|unlisted|prefix="[^"{}\\n]*"))+\\s*)\\}';
+const INLINE_FORM_CITE = new RegExp(INLINE_CITE.source.replace(/\(\?!\[\(\{\]\)$/, INLINE_FORM_ATTR), 'g');
 const INLINE_NARRATIVE = new RegExp(`(?<![\\w@/.])@((?!(?:${INLINE_KINDS}):)[A-Za-z][A-Za-z0-9_-]*\\d[A-Za-z0-9_-]*)(?: ?\\[([^\\]@;\\x00]+)\\](?![({]))?`, 'g');
 const INLINE_REF = new RegExp(`@(${INLINE_KINDS}):([A-Za-z][\\w-]*)`, 'g');
 const INLINE_EMPHASIS = [
@@ -178,6 +180,11 @@ function inlinePlain(source, { cites = false, trim = true } = {}) {
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (all, body) => hold(body.trim()));
   text = text.replace(/\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)/g, (all, body) => hold(body));
   const shown = typeof S !== 'undefined' && S.cites ? S.cites : {};
+  text = text.replace(INLINE_FORM_CITE, (all, inner, form) => {
+    if (!cites && !/(^|\s)(sentence|title)(\s|$)/.test(form.trim())) return '';
+    const label = shown[all.trim()] || (typeof flowCiteGuess === 'function' ? flowCiteGuess(all.trim()) : '');
+    return `${/^\s/.test(all) ? ' ' : ''}${label}`;
+  });
   text = text.replace(INLINE_CITE, (all, inner) => {
     if (!cites) return '';
     const lead = all.match(/^\s*/)[0];
@@ -255,6 +262,7 @@ function splitDirective(name, inner) {
   if (dash >= 0) return { head: inner.slice(0, dash), body: inner.slice(dash + 1), dashes: true };
   const schema = schemaOf(name);
   const known = new Set(Object.keys(schema ? schema.keys : {}));
+  if (known.has('caption')) ['caption-side', 'caption-label'].forEach((key) => known.add(key));
   const first = inner.find((line) => line.trim());
   if (schema && schema.optional && !(first && /^(src|file|path)\s*:/i.test(first.trim()))) return { head: [], body: inner, dashes: false };
   let index = 0;
@@ -382,7 +390,7 @@ function serializeBlock(model) {
 }
 
 const TEMPLATES = [
-  { group: 'Text', id: 'heading', label: 'Section heading', icon: 'heading', kind: 'heading', lines: ['# New section'] },
+  { group: 'Text', id: 'heading', label: 'Heading', icon: 'heading', kind: 'heading', lines: ['# New section'] },
   { group: 'Text', id: 'subheading', label: 'Sub-heading', icon: 'heading', kind: 'heading', lines: ['## New sub-heading'] },
   { group: 'Text', id: 'subsubheading', label: 'Sub-sub-heading', icon: 'heading', kind: 'heading', lines: ['### New minor heading'] },
   { group: 'Text', id: 'paragraph', label: 'Text', icon: 'paragraph', kind: 'para', lines: ['New paragraph.'] },

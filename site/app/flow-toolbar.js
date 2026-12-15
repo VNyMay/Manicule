@@ -303,24 +303,30 @@ function flowPlacePop(node, anchor) {
   const floor = flowFloor();
   const roomBelow = floor - rect.bottom - 6;
   const roomAbove = rect.top - 6 - ceiling;
+  const inDoc = Boolean(anchor.caret || (anchor instanceof Node && FLOW.root && FLOW.root.contains(anchor)));
   let height = box.height;
   let up = height > roomBelow && height <= roomAbove;
+  let top = null;
   if (height > roomBelow && height > roomAbove) {
     up = roomAbove > roomBelow;
-    height = Math.max(roomAbove, roomBelow);
-    node.style.maxHeight = `${height / zoom}px`;
-    node.style.overflowY = 'auto';
-    const fit = typeof menuFit === 'function' ? menuFit(node, height / zoom) : null;
-    if (fit) height = fit * zoom;
+    if (inDoc && height <= floor - ceiling) {
+      top = Math.min(floor - height, Math.max(ceiling, up ? rect.top - 6 - height : rect.bottom + 6));
+    } else {
+      height = Math.max(roomAbove, roomBelow);
+      node.style.maxHeight = `${height / zoom}px`;
+      node.style.overflowY = 'auto';
+      const fit = typeof menuFit === 'function' ? menuFit(node, height / zoom) : null;
+      if (fit) height = fit * zoom;
+    }
   }
   const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left));
   node.style.left = `${left / zoom}px`;
-  node.style.top = `${(up ? rect.top - 6 - height : rect.bottom + 6) / zoom}px`;
+  node.style.top = `${(top === null ? (up ? rect.top - 6 - height : rect.bottom + 6) : top) / zoom}px`;
   node.style.animation = '';
   node.classList.toggle('up', up);
   FLOW.pop = node;
   FLOW.popAnchor = anchor;
-  FLOW.popFollow = anchor.caret || (anchor instanceof Node && FLOW.root && FLOW.root.contains(anchor)) ? { node, anchor, up, height, zoom } : null;
+  FLOW.popFollow = inDoc ? { node, anchor, up, height, zoom } : null;
   anchor.classList && anchor.classList.add('popped');
   popState(anchor, true);
   reveal(node);
@@ -389,7 +395,7 @@ function flowColorMenu(anchor, key) {
   flowPlacePop(box, anchor);
 }
 
-function flowInputPop(anchor, { value = '', placeholder = '', preview = null, onDone, onRemove = null, multiline = false, keep = false, math = false }) {
+function flowInputPop(anchor, { value = '', placeholder = '', preview = null, onDone, onRemove = null, multiline = false, keep = false, math = false, cite = null, caret = null }) {
   flowPopClose();
   const box = h('div', { class: 'fmenu finput' });
   let input = h(multiline ? 'textarea' : 'input', { type: 'text', class: 'fpop-input', spellcheck: multiline ? 'true' : 'false', placeholder });
@@ -408,6 +414,16 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     onDone(text);
   };
   input.addEventListener('input', paint);
+  if (cite) {
+    input.addEventListener('input', (event) => {
+      const at = input.selectionStart;
+      if (event.data !== '@' || input.value[at - 1] !== '@' || (at > 1 && !/[\s([]/.test(input.value[at - 2]))) return;
+      const text = input.value;
+      FLOW.popSave = null;
+      flowPopClose();
+      cite(text, at);
+    });
+  }
   const keys = (event) => {
     event.stopPropagation();
     if (event.key === 'Enter' && (!multiline || !event.shiftKey)) {
@@ -444,10 +460,16 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     if (input.value.trim() && input.value !== value) onDone(input.value);
   };
   paint();
-  setTimeout(() => {
+  if (caret !== null) {
     input.focus();
-    input.select();
-  }, 20);
+    input.setSelectionRange(caret, caret);
+    setTimeout(() => box.isConnected && document.activeElement !== input && input.focus(), 20);
+  } else {
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 20);
+  }
   if (!math || typeof loadMathlive !== 'function') return;
   loadMathlive().then(() => {
     if (!box.isConnected) return;
@@ -503,9 +525,14 @@ function flowNewChip(kind) {
       placeholder: 'Footnote',
       multiline: true,
       keep: true,
+      cite: (text, at) => {
+        const rest = `${text.slice(0, at - 1)}${text.slice(at)}`.trim();
+        FLOW.editor.view.dispatch(FLOW.editor.state.tr.replaceWith(from, to, FLOW.editor.schema.nodes.chip.create({ kind: 'note', src: `^[${flowNoteText(rest)}]`, label: '†' })));
+        flowNoteCite(from, text, at);
+      },
       onDone: (text) => {
         if (!text.trim()) return FLOW.editor.commands.focus();
-        flowPutChip(from, to, 'note', `^[${text.trim().replace(/\]/g, '\\]')}]`, '†');
+        flowPutChip(from, to, 'note', `^[${flowNoteText(text.trim())}]`, '†');
       },
     });
   }
@@ -528,7 +555,9 @@ function flowPutCite(from, to, key, label) {
     FLOW.editor.view.dispatch(FLOW.editor.state.tr.insertText(' ', a, b));
     at = a + 1;
   } else if (b > a) FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(a, b));
-  flowPutChip(at, at, 'cite', `[@${key}]`, label);
+  const parts = citeStart('body', key);
+  const src = flowCiteSource(parts);
+  flowPutChip(at, at, 'cite', src, flowCiteLabel(src, parts, citeFormOf(parts) === 'brackets' ? label : ''));
   return flowCiteMergeAt(at);
 }
 
@@ -553,12 +582,12 @@ function flowChipPop(dom, pos) {
   } else if (kind === 'note' && src.startsWith('[^')) {
     FLOW.editor.commands.focus();
   } else if (kind === 'note') {
-    flowInputPop(dom, { value: src.slice(2, -1).replace(/\\\]/g, ']'), multiline: true, onDone: (text) => (text.trim() ? replace(`^[${text.trim().replace(/\]/g, '\\]')}]`, '†') : remove()), onRemove: remove });
+    flowInputPop(dom, { value: src.slice(2, -1).replace(/\\\]/g, ']'), multiline: true, cite: (text, at) => flowNoteCite(pos, text, at), onDone: (text) => (text.trim() ? replace(`^[${flowNoteText(text.trim())}]`, '†') : remove()), onRemove: remove });
   } else if (kind === 'cite') flowCiteCard(dom, pos);
   else if (kind === 'ref') flowRefPop(dom, { pos, remove });
 }
 
-function flowPickList(anchor, items, { empty, onPick, onRemove = null, extra = null }) {
+function flowPickList(anchor, items, { empty, onPick, onRemove = null, extra = null, onCancel = null, focus = true }) {
   flowPopClose();
   const box = h('div', { class: 'fmenu fpick-list' });
   const input = h('input', { type: 'text', class: 'fpop-input', placeholder: 'Search', spellcheck: 'false' });
@@ -609,7 +638,8 @@ function flowPickList(anchor, items, { empty, onPick, onRemove = null, extra = n
     } else if (event.key === 'Escape') {
       event.preventDefault();
       flowPopClose();
-      FLOW.editor.commands.focus();
+      if (onCancel) onCancel();
+      else FLOW.editor.commands.focus();
     }
   });
   box.append(input, list);
@@ -626,9 +656,11 @@ function flowPickList(anchor, items, { empty, onPick, onRemove = null, extra = n
     }
     box.append(foot);
   }
+  box.pickInput = input;
   flowPlacePop(box, anchor);
   draw();
-  setTimeout(() => input.focus(), 20);
+  if (focus === 'now') input.focus();
+  if (focus) setTimeout(() => box.isConnected && document.activeElement !== input && input.focus(), 20);
 }
 
 function flowCitePop(anchor, existing = null) {
@@ -649,10 +681,7 @@ function flowCitePop(anchor, existing = null) {
           const spot = FLOW.keep || { from, to };
           FLOW.keep = null;
           const at = existing ? flowPutCite(spot.to, spot.to, key, (info && info.label) || `(${key})`) : flowPutCite(spot.from, spot.to, key, (info && info.label) || `(${key})`);
-          requestAnimationFrame(() => {
-            const dom = FLOW.editor.view.nodeDOM(at);
-            if (dom && dom.nodeType === 1) flowCiteCard(dom, at, 'last');
-          });
+          flowCiteFresh(at);
         },
       });
     });
@@ -670,10 +699,7 @@ function flowCitePop(anchor, existing = null) {
         FLOW.editor.commands.focus();
       } else {
         const at = flowPutCite(from, to, item.key, `(${item.key})`);
-        requestAnimationFrame(() => {
-          const dom = FLOW.editor.view.nodeDOM(at);
-          if (dom && dom.nodeType === 1) flowCiteCard(dom, at, 'last');
-        });
+        flowCiteFresh(at);
       }
     },
   });

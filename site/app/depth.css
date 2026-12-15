@@ -181,17 +181,19 @@ body {
 
 .themes {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .theme {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 7px;
-  padding: 6px 6px 8px;
-  border-radius: 14px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 10px 5px 5px;
+  border-radius: 12px;
+  text-align: left;
   border: 1px solid var(--edge);
   background: var(--surface);
   font-size: 12.5px;
@@ -217,8 +219,10 @@ body {
 
 .theme .scene {
   position: relative;
-  height: 54px;
-  border-radius: 9px;
+  flex: none;
+  width: 58px;
+  height: 40px;
+  border-radius: 8px;
   overflow: hidden;
   background-color: var(--m);
   background-image:
@@ -231,10 +235,10 @@ body {
 .theme .scene i {
   position: absolute;
   left: 50%;
-  top: 9px;
-  width: 34px;
-  height: 46px;
-  margin-left: -17px;
+  top: 8px;
+  width: 26px;
+  height: 36px;
+  margin-left: -13px;
   border-radius: 2px;
   background: #fff;
   rotate: -4deg;
@@ -244,10 +248,10 @@ body {
 
 .theme .scene b {
   position: absolute;
-  left: calc(50% - 11px);
-  top: 18px;
-  width: 22px;
-  height: 4px;
+  left: calc(50% - 8px);
+  top: 15px;
+  width: 16px;
+  height: 3px;
   border-radius: 2px;
   background: var(--k);
   rotate: -4deg;
@@ -258,6 +262,12 @@ body {
 .theme:hover .scene b {
   rotate: 2deg;
   translate: 0 -3px;
+}
+
+.theme-label {
+  min-width: 0;
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
 #appearance {

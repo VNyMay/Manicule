@@ -26,7 +26,7 @@ html.phone body #bar {
   align-items: center;
 }
 
-html.phone body #bar :is(#outlineBtn, #searchBtn, #helpBtn, #coloursBtn, #modeSwitch, #status, #coverBtn, #themeBtn, #designBtn, #checkBtn, #exportMore, #fileTag, .bar-sep, .tk-sep) {
+html.phone body #bar :is(#outlineBtn, #searchBtn, #helpBtn, #coloursBtn, #modeSwitch, #status, #coverBtn, #themeBtn, #designBtn, #sourcesBtn, #checkBtn, #exportMore, #fileTag, .bar-sep, .tk-sep) {
   display: none !important;
 }
 
@@ -674,16 +674,54 @@ html.phone .home-hello {
 }
 
 html.phone .home-hero {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 16px;
+  display: flow-root;
   min-height: 0;
-  margin-top: 14px;
+  margin-top: 18px;
 }
 
 html.phone .home-desk {
-  align-self: center;
-  zoom: 0.78;
+  --hw: 108px;
+  --dx: 1px;
+  --dy: 2px;
+  --tail: 12px;
+  --band: 10px;
+  float: left;
+  width: calc(var(--hw) + 14px);
+  margin-right: 16px;
+  padding-bottom: 38px;
+}
+
+html.phone .home-hero.first .home-desk {
+  --hw: 150px;
+  float: none;
+  margin: 0 auto;
+}
+
+html.phone #start .home-hero .home-info {
+  display: block;
+  margin-bottom: 0;
+}
+
+html.phone #start .home-hero :is(.home-last, .home-foot) {
+  clear: left;
+}
+
+html.phone .home-kick {
+  padding-top: 4px;
+  font-size: 11.5px;
+}
+
+html.phone .home-meta {
+  font-size: 14px;
+}
+
+html.phone .home-last {
+  margin-top: 12px;
+  padding: 12px 16px;
+}
+
+html.phone .home-quote {
+  font-size: 15.5px;
 }
 
 html.phone .home-title {
@@ -724,12 +762,25 @@ html.phone #start #recentBox .recent-search {
 }
 
 html.phone #start:not(.home-all) #recent {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 14px;
 }
 
-html.phone #start:not(.home-all) #recent > :nth-child(n + 5) {
+html.phone:not(.phone-wide) #start:not(.home-all) #recent > :nth-child(n + 4) {
   display: none;
+}
+
+html.phone #start:not(.home-all) #recent button.sheet.stacked .home-stack {
+  width: min(calc(100% - 10px), 96px);
+}
+
+html.phone #start:not(.home-all) #recent button.sheet.stacked .sheet-title {
+  margin-top: calc(10 * var(--dy) + var(--tail) + 6px);
+  font-size: 14px;
+}
+
+html.phone #start:not(.home-all) #recent button.sheet.stacked .sheet-where {
+  font-size: 12px;
 }
 
 html.phone #start.home-all #recent:not(.as-list) {
@@ -1398,6 +1449,7 @@ html.phone.phone-wide .home-hello {
 }
 
 html.phone.phone-wide .home-hero {
+  display: flex;
   flex-direction: row;
   align-items: center;
   gap: 32px;
@@ -1405,8 +1457,9 @@ html.phone.phone-wide .home-hero {
 }
 
 html.phone.phone-wide .home-desk {
+  --hw: 124px;
   flex: none;
-  zoom: 0.52;
+  margin-right: 0;
 }
 
 html.phone.phone-wide #start .home-hero .home-info {
@@ -1424,6 +1477,23 @@ html.phone.phone-wide #start .hero {
 html.phone.phone-wide .home-title {
   font-size: 22px;
   overflow-wrap: anywhere;
+}
+
+html.phone.phone-wide .home-quote {
+  max-height: calc(1.55em * 2);
+}
+
+html.phone.phone-wide .home-quote.clipped {
+  -webkit-mask-image: linear-gradient(transparent, #000 0.9em);
+  mask-image: linear-gradient(transparent, #000 0.9em);
+}
+
+html.phone.phone-wide #start:not(.home-all) #recent {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+html.phone.phone-wide #start:not(.home-all) #recent > :nth-child(n + 5) {
+  display: none;
 }
 
 html.phone.phone-wide .home-go {

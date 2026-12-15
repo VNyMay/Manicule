@@ -50,6 +50,7 @@ const CV_PRESETS = {
       cvTextBox('{subject}', { x: '9', y: '10', w: '82', size: '12', color: '#ffffff', align: 'left', upper: '1', spacing: '1.5' }),
       cvTextBox('{title}', { x: '9', y: '56', w: '82', size: '38', bold: '1', color: '#ffffff', align: 'left', line: '1.1' }),
       cvTextBox('{author}    {session}    Word count: {words}', { x: '9', y: '88', w: '82', size: '11', color: '#ffffff', align: 'left' }),
+      ...(picture && headerValue('cover-credit') ? [cvTextBox(headerValue('cover-credit'), { x: '9', y: '94', w: '82', size: '8', color: '#ffffff', align: 'left', opacity: '0.72' })] : []),
     ];
   },
 };
@@ -283,7 +284,7 @@ function cvInspectPanel() {
   panel.classList.remove('wide');
   const box = CV.boxes[CV.sel];
   const title = box ? { text: 'Text box', rect: 'Shape', ellipse: 'Shape', line: 'Line', image: 'Picture' }[box.kind] : CV.target ? 'Page' : 'Cover';
-  CV.inspector = h('div', { class: 'panel-body cv-panel' });
+  CV.inspector = h('div', { class: 'panel-body cv-panel rowsview' });
   panel.replaceChildren(
     h('div', { class: 'panel-head' }, h('span', { text: title }), h('button', { class: 'round', html: icon('close', 16), title: 'Done', onclick: cvExitPage })),
     CV.inspector,
@@ -397,7 +398,7 @@ function cvRichText(index) {
   el.style.cursor = 'text';
   const lone = (box.text.match(/^\{(\w+)\}$/) || [])[1];
   const field = lone && lone !== 'words' && CV_FIELDS.some((item) => item[0] === lone) ? lone : null;
-  const tokens = [...box.text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).filter((key) => CV_FIELDS.some((item) => item[0] === key));
+  const tokens = [...box.text.matchAll(/(?<!\])\{(\w+)\}/g)].map((match) => match[1]).filter((key) => CV_FIELDS.some((item) => item[0] === key));
   const shown = field ? cvFieldValue(field) || '' : cvShow(box);
   el.replaceChildren(inlineNodes(shown.replace(/\n/g, BREAK)));
   const typed = () => bodyMd(el).replace(/\\\\\n/g, ' ').replace(/\s+/g, ' ').trim();

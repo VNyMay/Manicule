@@ -333,6 +333,41 @@ function flowRenumber() {
   FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_NUM_KEY, true).setMeta('addToHistory', false));
 }
 
+const FLOW_CLOSE_HISTORY = 'closeHistory$';
+
+const FlowUndoSteps = () => TT.Extension.create({
+  name: 'flowUndoSteps',
+  priority: 1000,
+  addProseMirrorPlugins() {
+    let words = 0;
+    let ended = false;
+    const close = (view) => {
+      words = 0;
+      ended = false;
+      view.dispatch(view.state.tr.setMeta(FLOW_CLOSE_HISTORY, true));
+    };
+    return [new TT.Plugin({
+      props: {
+        handleKeyDown(view, event) {
+          const name = String(event.key || '').toLowerCase();
+          if ((event.ctrlKey || event.metaKey) && !event.altKey && (name === 'z' || name === 'y')) {
+            if (name === 'y' || event.shiftKey) FLOW.editor.commands.redo();
+            else FLOW.editor.commands.undo();
+            return true;
+          }
+          if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+          if (event.key === 'Enter') close(view);
+          else if (event.key === ' ') {
+            words += 1;
+            if (ended || words >= 5) close(view);
+          } else if (event.key.length === 1) ended = /[.!?]/.test(event.key);
+          return false;
+        },
+      },
+    })];
+  },
+});
+
 function flowExtensions() {
   return [
     TT.StarterKit.configure({
@@ -346,6 +381,7 @@ function flowExtensions() {
       trailingNode: false,
       dropcursor: { color: 'var(--flow-accent, #1f7a3d)', width: 3 },
     }),
+    FlowUndoSteps(),
     FlowListItem(),
     FlowParagraph(),
     FlowHeading(),
@@ -403,7 +439,7 @@ function flowMount() {
       attributes: { spellcheck: 'true', lang: 'en', class: 'flow-doc' },
       scrollThreshold: { top: 72, bottom: 96, left: 0, right: 0 },
       scrollMargin: { top: 72, bottom: 96, left: 5, right: 5 },
-      handleKeyDown: (view, event) => flowSlashKey(event),
+      handleKeyDown: (view, event) => flowSlashKey(event) || flowCiteKey(event),
       handleDOMEvents: {
         mousedown: (view, event) => {
           if (event.button !== 0 || event.shiftKey || event.detail > 1 || !FLOW.gaps) return false;
@@ -440,6 +476,7 @@ function flowMount() {
       swipeFlowSoon(true);
       flowSlashCheck();
       flowFindCount();
+      if (typeof flowCiteDots === 'function') flowCiteDots();
       if (FLOW.outlineSoon) FLOW.outlineSoon();
       if (FLOW.notes && FLOW.notes.length) requestAnimationFrame(flowNotesPlace);
       if (!FLOW.fitQueued) {

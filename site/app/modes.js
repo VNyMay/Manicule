@@ -188,7 +188,8 @@ function modeThumb() {
   if (!thumb || !on || !box.offsetWidth) return;
   const tight = document.getElementById('bar').classList.contains('tk-tight');
   const shown = [...box.querySelectorAll('.tk-mode')].filter((button) => !button.hidden);
-  pillGlide(thumb, 3 + shown.indexOf(on) * 38, undefined, tight ? 38 : 88);
+  const unit = Math.max(38, parseFloat(getComputedStyle(on).minWidth) || 0);
+  pillGlide(thumb, 3 + shown.indexOf(on) * unit, undefined, tight ? unit : 88);
 }
 
 function modeWatch() {

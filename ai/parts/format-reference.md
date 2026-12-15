@@ -93,7 +93,7 @@ Everything is optional except `title`.
 
 Details (all optional, shown only when written): `title`, `subtitle`, `subject`, `author`, `candidate` (candidate number), `school`, `supervisor`, `session`, `course`, `date` (`date: today` writes today's date), `word-count` (`auto`, a number, or `off`), and any number of extra `cover-line: text` lines.
 
-Looks: `cover-color` (the band, bar or panel colour; default is `accent`), `cover-text` (the text colour on coloured or picture covers), `cover-align` (`left`, `center`, `right`), `cover-logo: path` (a small logo beside the subject), and `cover-image: path` (the full page picture in `image`; a picture strip above the title in `classic`, `formal`, `modern` and `minimal`).
+Looks: `cover-color` (the band, bar or panel colour; default is `accent`), `cover-text` (the text colour on coloured or picture covers), `cover-align` (`left`, `center`, `right`), `cover-logo: path` (a small logo beside the subject), and `cover-image: path` (the full page picture in `image`; a picture strip above the title in `classic`, `formal`, `modern` and `minimal`), with `cover-credit` for its credit line, which takes citations like `[@key]{by}`).
 
 Free cover (`cover-style: free`): every `cover-box: kind | settings | content` line adds one box, drawn in order (later boxes on top). `cover-color` is the page colour. Kinds: `text`, `rect`, `ellipse`, `line`, `image` (content = picture path). Position and size are percentages of the page: `x`, `y`, `w`, `h`. Text settings: `size` (pt), `bold`, `italic`, `underline`, `upper`, `font`, `color`, `align` (left/center/right/justify), `valign` (top/middle/bottom), `spacing`, `line`. Shape settings: `bg` (fill), `border`, `bw` (border width pt), `radius`, `opacity` (0-1), `rot` (degrees). Text content may use `{question}`, `{title}`, `{subject}`, `{subtitle}`, `{author}`, `{candidate}`, `{school}`, `{supervisor}`, `{session}`, `{course}`, `{date}`, `{words}`, and `\n` for a new line.
 
@@ -287,7 +287,7 @@ source: Own work
 | `width` | `70%` (of the text width), `8cm`, `60mm`, `3in`, or `small` (45%) / `medium` (65%) / `large` (86%) / `full` (100%). Default `image-width` |
 | `height` | Maximum height, same units |
 | `align` | `center` (default), `left`, `right` |
-| `source` | Credit line under the caption ("Source: " is added unless you write it) |
+| `source` | Credit line under the caption ("Source: " is added unless you write it or it starts with a credit citation like `[@key]{by}`) |
 | `alt` | Alternative text (default: the caption) |
 | `border` | `yes` draws a thin frame |
 | `wrap` | `right` or `left`: the image floats to that side and the text flows around it, like a magazine layout (default `width` becomes 36%). Put the figure **before the paragraph it should sit beside**. Without `wrap` the image sits between paragraphs |

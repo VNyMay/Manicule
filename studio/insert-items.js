@@ -981,6 +981,7 @@ function insertBig(item, from = 0) {
   if (!view) return;
   const cards = insertPaletteVisible().filter((card) => card.template && !card.template.action);
   const at = cards.findIndex((card) => card.template === item);
+  INSERT_PAL.ahead = (at < 0 ? [] : [cards[at - 1], cards[at + 1]]).filter(Boolean).map((card) => h('img', { src: `previews/${card.template.id}.webp`, alt: '' }));
   const step = (dir) => {
     const next = cards[at + dir];
     if (!next) return;

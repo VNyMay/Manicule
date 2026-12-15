@@ -94,10 +94,7 @@ const FlowChip = () => TT.Node.create({
     return ({ node, getPos }) => {
       const dom = chip(node.attrs.kind, node.attrs.src, flowChipLabel(node.attrs.kind, node.attrs.src, node.attrs.label));
       dom.classList.add('fchip');
-      if (node.attrs.kind === 'cite') {
-        dom.classList.toggle('narr', !String(node.attrs.src).startsWith('['));
-        dom.title = flowChipLabel(node.attrs.kind, node.attrs.src, node.attrs.label);
-      }
+      if (node.attrs.kind === 'cite') flowCitePaint(dom, flowChipLabel(node.attrs.kind, node.attrs.src, node.attrs.label));
       if (node.attrs.kind === 'note') {
         dom.title = node.attrs.src.startsWith('[^') ? 'Footnote' : node.attrs.src.slice(2, -1);
         dom.textContent = '';
@@ -218,6 +215,13 @@ function flowDrawView(view, node) {
   if (crop.stale) view.classList.add('fb-stale');
 }
 
+function flowCaptionMoves(view, node) {
+  const kind = node.attrs.kind;
+  const model = captionable(kind) ? captionModel(node.attrs.src, kind) : null;
+  const on = Boolean(model && captionOn(model));
+  return Boolean(view.capMove) || (view.capOn !== undefined && view.capOn !== on);
+}
+
 function flowCaptionEase(view, node, before) {
   const kind = node.attrs.kind;
   const model = captionable(kind) ? captionModel(node.attrs.src, kind) : null;
@@ -283,7 +287,7 @@ const FlowFigure = () => TT.Node.create({
         label.replaceChildren(h('span', { html: icon(flowKindIcon(current.attrs.kind), 14) }), h('span', { text: flowKindLabel(current.attrs.kind) }));
         bar.querySelector('.fb-grip').title = `${flowKindLabel(current.attrs.kind)}: drag to move`;
         dom.dataset.kind = current.attrs.kind;
-        const before = view.isConnected ? view.offsetHeight : 0;
+        const before = view.isConnected && flowCaptionMoves(view, current) ? view.offsetHeight : 0;
         flowDrawView(view, current);
         if (typeof aiSlotPaint === 'function') aiSlotPaint(view, current, getPos);
         captionZone(dom, current, getPos);

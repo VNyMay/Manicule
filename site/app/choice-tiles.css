@@ -1,0 +1,125 @@
+#aiHub .ai-kinds,
+#welcomeSheet .welcome-choices,
+#storageSheet .storage-list,
+.fpop .fpop-chips,
+.rowsview .chips {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--calm-field, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
+}
+
+#welcomeSheet .welcome-choices,
+#storageSheet .storage-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#storageSheet .storage-list {
+  margin: 0;
+}
+
+.fpop .fpop-chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+
+.rowsview .chips {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.rowsview .chips.wide {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: row;
+}
+
+#aiHub .ai-kinds > .list-row,
+#welcomeSheet .welcome-choices > .welcome-choice.list-row,
+#storageSheet .storage-list > .storage-option.list-row {
+  border-radius: var(--calm-radius-cell, 8px);
+}
+
+#aiHub .ai-kinds > .list-row:not(.on),
+#welcomeSheet .welcome-choices > .welcome-choice.list-row:not(.on),
+#storageSheet .storage-list > .storage-option.list-row:not(.on) {
+  background-color: var(--calm-cell);
+  box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
+}
+
+#aiHub .ai-kinds > .list-row:not(:disabled, .on):hover,
+#welcomeSheet .welcome-choices > .welcome-choice.list-row:not(:disabled, .on):hover,
+#storageSheet .storage-list > .storage-option.list-row:not(:disabled, .on):hover {
+  background-color: var(--calm-cell-hover);
+  color: var(--calm-ink, var(--text));
+}
+
+.fpop .fpop-chips > .fpop-chip.pill:not(.on),
+.rowsview .chips > .chip.pill:not(.on) {
+  --b-bg: var(--calm-cell);
+  --b-bg-hover: var(--calm-cell-hover);
+  --b-line: var(--calm-line, var(--line));
+  --b-ink: var(--calm-ink-2, var(--text));
+  --b-ink-hover: var(--calm-ink, var(--text));
+  background-color: var(--b-bg);
+  box-shadow: inset 0 0 0 1px var(--b-line);
+  color: var(--b-ink);
+}
+
+.fpop .fpop-chips > .fpop-chip.pill,
+.rowsview .chips > .chip.pill {
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  border-radius: var(--calm-radius-cell, 8px);
+}
+
+.rowsview .chips.wide > .chip.pill {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+  white-space: normal;
+  text-align: left;
+}
+
+.fpop .fpop-chips > .fpop-chip.pill:not(:disabled, .on):hover,
+.rowsview .chips > .chip.pill:not(:disabled, .on):hover {
+  background-color: var(--b-bg-hover);
+  color: var(--b-ink-hover);
+}
+
+:root:not([data-theme='contrast']) #aiHub .ai-kinds > .list-row.on,
+:root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on,
+:root:not([data-theme='contrast']) #storageSheet .storage-list > .storage-option.list-row.on,
+:root:not([data-theme='contrast']) .fpop .fpop-chips > .fpop-chip.pill.on,
+:root:not([data-theme='contrast']) .rowsview .chips > .chip.pill.on {
+  --b-bg: var(--calm-field-focus, var(--surface));
+  --b-bg-hover: var(--calm-field-focus, var(--surface));
+  --b-ink: var(--calm-accent, var(--accent));
+  --b-ink-hover: var(--calm-accent, var(--accent));
+  background-color: var(--calm-field-focus, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--calm-pick-ring), 0 3px 8px -5px rgb(var(--calm-shadow, var(--shadow)) / 0.45);
+  color: var(--calm-accent, var(--accent));
+}
+
+:root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on .welcome-choice-main > b,
+:root:not([data-theme='contrast']) #storageSheet .storage-list > .storage-option.list-row.on .storage-option-main > b {
+  color: var(--calm-accent, var(--accent));
+}
+
+#palette.ins-vis .iv-quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(208px, 100%), 1fr));
+}
+
+#palette.ins-vis .iv-quick > .iv-chip {
+  justify-content: flex-start;
+  width: auto;
+  max-width: none;
+}
+
+html.phone #palette.ins-vis .iv-quick {
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+}

@@ -1,5 +1,6 @@
 import argparse
 import base64
+import io
 import json
 import math
 import mimetypes
@@ -34,7 +35,7 @@ CHECKS = DATA / "checks.json"
 PICKS = DATA / "picks.json"
 PICK_THUMBS = DATA / "pickthumbs"
 PREFS_LOCK = threading.Lock()
-STARTER = "title: Untitled document\nsubject:\ncover: no\ncontents: no\n---\n\n# Introduction\n\n"
+STARTER = "title: Untitled document\nsubject:\ncover: no\ncontents: no\nsection-breaks: no\n---\n\n"
 STARTER_DIR = STUDIO / "starters"
 OWN_TEMPLATES = DATA / "templates"
 STARTERS = (
@@ -61,6 +62,15 @@ STARTERS = (
     ("worksheet", "Worksheet", "General", "Questions and answer key"),
 )
 PNG_DPI = 144
+THUMB_WIDTH = 800
+THUMB_QUALITY = 80
+PEEK_METHOD = 1
+TEMPLATE_BOX = (420, 594)
+PICTURES = {".webp": "image/webp", ".png": "image/png"}
+HELD_THUMBS = {f"thumb{at}{suffix}" for at in ("", "-at") for suffix in PICTURES}
+THUMB_TURNS = {}
+THUMB_LOCK = threading.Lock()
+FIRST_PAGES = threading.Lock()
 SLIDE_DPI = 120
 SLIDE_KEEP = 8
 PINNED = {"/api/render", "/api/save", "/api/record_event", "/api/words", "/api/capture_clipboard", "/api/capture_pdf"}
@@ -85,8 +95,9 @@ import fileops  # noqa: E402
 import history  # noqa: E402
 import record  # noqa: E402
 import update  # noqa: E402
+import storage  # noqa: E402
 from storage import Storage  # noqa: E402
-from lib import setup, temps  # noqa: E402
+from lib import setup, temps, util  # noqa: E402
 
 STORAGE = Storage(
     DATA, os.environ.get("MANICULE_ESSAYS") or os.environ.get("ESSAY_BUILDER_ESSAYS") or (None if (ROOT / "installed.flag").is_file() else ROOT / "Essays")
@@ -274,39 +285,40 @@ class State:
         folder = DATA / "deleted"
         return sorted(folder.iterdir()) if folder.is_dir() else []
 
-    def untrash(self, token):
+    def untrash(self, token, into=None):
         hold = DATA / "deleted" / re.sub(r"[^\w-]", "", str(token))
         origin = json.loads((hold / "origin.json").read_text(encoding="utf-8"))
         target = Path(origin["path"])
         source = hold / target.name
-        if target.exists():
-            target = unique_path(target)
+        if not (source.exists() or source.is_symlink()):
+            raise FileNotFoundError(str(source))
+        if into is not None:
+            target = Path(into) / target.name
+        target = fileops.restored(target, source.is_dir())
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(source), target)
         if (hold / "versions").is_dir() and not versions_folder(target).exists():
             shutil.move(str(hold / "versions"), versions_folder(target))
         carry(hold / "sidecars" / Path(origin["path"]).name, target, move=True)
-        shutil.rmtree(hold, ignore_errors=True)
+        for at in ("", "-at"):
+            for suffix in PICTURES:
+                if (hold / f"thumb{at}{suffix}").is_file() and thumb_file(target, at) is None:
+                    THUMBS.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(hold / f"thumb{at}{suffix}"), THUMBS / Path(thumb_name(target, at)).with_suffix(suffix))
+        left = [item for item in hold.rglob("*") if item.is_file() and item.name not in HELD_THUMBS | {"origin.json"}]
+        if left:
+            (hold / "origin.json").rename(hold / "restored.json")
+        else:
+            try:
+                fileops.wipe(hold)
+            except OSError:
+                pass
         if target.is_file() and target.suffix.lower() == ".txt":
             self.remember(target)
         return str(target)
 
-    def purge_held(self, age=2 * 24 * 3600):
-        for hold in self.held():
-            try:
-                stamp = int(hold.name.split("-")[0]) / 1000
-            except ValueError:
-                stamp = 0
-            if time.time() - stamp < age:
-                continue
-            for item in hold.iterdir():
-                if item.name == "origin.json":
-                    continue
-                try:
-                    recycle(item)
-                except OSError:
-                    pass
-            shutil.rmtree(hold, ignore_errors=True)
+    def purge_held(self):
+        fileops.expire(DATA / "deleted")
 
     def rename_file(self, path, name):
         source = Path(path)
@@ -326,13 +338,13 @@ class State:
             if versions.is_dir() and not versions_folder(target).exists():
                 shutil.move(str(versions), versions_folder(target))
             carry(source, target, move=True)
-            old_thumb = THUMBS / thumb_name(source)
-            if old_thumb.is_file():
+            self.thumb_done()
+            for old_thumb, new_thumb in thumb_moves(source, target):
                 try:
-                    old_thumb.replace(THUMBS / thumb_name(target))
+                    old_thumb.replace(new_thumb)
                 except OSError:
                     try:
-                        shutil.copyfile(old_thumb, THUMBS / thumb_name(target))
+                        shutil.copyfile(old_thumb, new_thumb)
                     except OSError:
                         pass
         stored = [str(target) if item == str(source) else item for item in self.stored()]
@@ -359,7 +371,8 @@ class State:
         target = free_stem(source, name) if name else None
         if target is None:
             return None
-        versions, thumb = versions_folder(source), THUMBS / thumb_name(source)
+        self.thumb_done()
+        versions, thumbs = versions_folder(source), list(thumb_moves(source, target))
         made = ebfile.sidecars(target)
         moves = [(source, target)] + [(item, made[key]) for key, item in ebfile.sidecars(source).items() if item.exists() and not item.is_symlink()]
         moves += [(source.with_suffix(extension), target.with_suffix(extension)) for extension in ebfile.EXTENSIONS if source.with_suffix(extension).is_file()]
@@ -385,9 +398,9 @@ class State:
                 shutil.move(str(versions), versions_folder(target))
             except OSError:
                 pass
-        if thumb.is_file():
+        for old_thumb, new_thumb in thumbs:
             try:
-                thumb.replace(THUMBS / thumb_name(target))
+                old_thumb.replace(new_thumb)
             except OSError:
                 pass
         shift_paths({str(source): str(target)})
@@ -619,7 +632,7 @@ class State:
 
         with pymupdf.open(pdf) as doc:
             if "essay-project.zip" not in doc.embfile_names():
-                raise ValueError("This PDF was not made by Manicule, so it cannot be edited")
+                raise ValueError("Only PDFs made by Manicule can be opened")
             data = doc.embfile_get("essay-project.zip")
         ESSAYS.mkdir(parents=True, exist_ok=True)
         stem = re.sub(r"[^\w -]+", "", pdf.stem).strip() or "Document"
@@ -672,7 +685,7 @@ class State:
         ESSAYS.mkdir(parents=True, exist_ok=True)
         clean = re.sub(r"[^\w. -]+", "", Path(name).name).strip() or "Document.txt"
         if Path(clean).suffix.lower() not in {".txt", ".pdf", ".docx", *ebfile.EXTENSIONS}:
-            raise ValueError("Choose a document (.txt or .manicule), a Word file (.docx) or a PDF made by Manicule")
+            raise ValueError("Choose a .txt, .manicule, .docx or Manicule PDF")
         if Path(clean).suffix.lower() == ".docx" or ebfile.is_bundle(clean):
             with tempfile.TemporaryDirectory() as folder:
                 source = Path(folder) / clean
@@ -832,26 +845,75 @@ class State:
         pdf = getattr(self, "last_pdf", None)
         if not self.path or not pdf or not Path(pdf).is_file():
             return {"url": ""}
-        name = thumb_name(self.path).replace(".png", "-at.png")
+        target = THUMBS / thumb_name(self.path, "-at")
         try:
             THUMBS.mkdir(parents=True, exist_ok=True)
             with self.lock, pymupdf.open(pdf) as doc:
                 if not 0 <= page < len(doc):
                     return {"url": ""}
-                doc[page].get_pixmap(matrix=pymupdf.Matrix(1.3, 1.3)).save(str(THUMBS / name))
+                zoom = thumb_zoom(doc[page].rect)
+                pixmap = doc[page].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+            target = save_thumb(pixmap, target, thumb_turn(target), PEEK_METHOD)
+            if target is None:
+                return {"url": ""}
         except Exception:
             return {"url": ""}
-        return {"url": f"/thumb/{name}?t={int((THUMBS / name).stat().st_mtime * 1000)}"}
+        return {"url": f"/thumb/{target.name}?t={int(target.stat().st_mtime * 1000)}"}
 
     def make_thumb(self, pdf):
         import pymupdf
 
         try:
             THUMBS.mkdir(parents=True, exist_ok=True)
+            target = THUMBS / thumb_name(self.path)
             with pymupdf.open(pdf) as doc:
-                doc[0].get_pixmap(matrix=pymupdf.Matrix(0.62, 0.62)).save(str(THUMBS / thumb_name(self.path)))
+                key = (str(target), self.page_key(doc, doc[0]))
+                if key == getattr(self, "thumb_key", None) and target.is_file():
+                    return
+                zoom = thumb_zoom(doc[0].rect)
+                pixmap = doc[0].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+            self.thumb_key = key
+            self.thumb_jobs = [job for job in getattr(self, "thumb_jobs", []) if not job.done()] + [self.pool.submit(save_thumb, pixmap, target, thumb_turn(target))]
         except Exception:
             pass
+
+    def first_page(self, item):
+        import pymupdf
+
+        path = Path(item)
+        if path.suffix.lower() != ".txt" or item not in self.everything(True) or not path.is_file():
+            return {}
+        if thumb_url(path):
+            return {"thumb": thumb_url(path)}
+        with FIRST_PAGES:
+            if thumb_url(path):
+                return {"thumb": thumb_url(path)}
+            folder = Path(tempfile.mkdtemp(prefix="first-", dir=self.work))
+            try:
+                output = folder / "first.pdf"
+                stamp = path.stat().st_mtime_ns
+                result = build.studio_build(path, path.read_text(encoding="utf-8-sig"), output)
+                if "pdf" not in result or not output.is_file() or not path.is_file() or path.stat().st_mtime_ns != stamp:
+                    return {}
+                with pymupdf.open(output) as doc:
+                    pages = len(doc)
+                    zoom = thumb_zoom(doc[0].rect)
+                    pixmap = doc[0].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+                THUMBS.mkdir(parents=True, exist_ok=True)
+                target = THUMBS / thumb_name(path)
+                save_thumb(pixmap, target, thumb_turn(target))
+                return {"thumb": thumb_url(path), "pages": pages}
+            except (Exception, SystemExit):
+                return {}
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def thumb_done(self):
+        for job in getattr(self, "thumb_jobs", []):
+            try:
+                job.result(timeout=5)
+            except Exception:
+                pass
 
     def clean(self, keep):
         for file in self.work.iterdir():
@@ -869,7 +931,7 @@ class State:
                 found = re.search(r"(\d+) error", str(error))
                 if found:
                     count = int(found.group(1))
-                    return {"error": f"Fix {'this problem' if count == 1 else f'these {count} problems'} first, then export again.", "problems": count}
+                    return {"error": f"Fix {'this problem' if count == 1 else f'these {count} problems'} first", "problems": count}
                 return {"error": str(error)}
         if not target.is_file():
             return {"error": "no PDF was produced"}
@@ -1053,15 +1115,6 @@ def font_lists():
     return FONT_LISTS
 
 
-def unique_path(target):
-    number = 2
-    candidate = target
-    while candidate.exists():
-        candidate = target.with_name(f"{target.stem} ({number}){target.suffix}")
-        number += 1
-    return candidate
-
-
 CLIENT_EVENTS = {"open", "close", "type", "paste", "cite"}
 UNTITLED = re.compile(r"(?i)^untitled document(?: \d+)?$")
 RESERVED = re.compile(r"(?i)^(?:con|prn|aux|nul|com\d|lpt\d)$")
@@ -1142,32 +1195,6 @@ def evidence(route, body):
     return capture.check(essay, body.get("id"), str(body.get("quote") or ""))
 
 
-def recycle(path):
-    if sys.platform == "win32":
-        import ctypes
-        from ctypes import wintypes
-
-        class Operation(ctypes.Structure):
-            _fields_ = [
-                ("hwnd", wintypes.HWND),
-                ("wFunc", wintypes.UINT),
-                ("pFrom", wintypes.LPCWSTR),
-                ("pTo", wintypes.LPCWSTR),
-                ("fFlags", ctypes.c_uint16),
-                ("fAnyOperationsAborted", wintypes.BOOL),
-                ("hNameMappings", ctypes.c_void_p),
-                ("lpszProgressTitle", wintypes.LPCWSTR),
-            ]
-
-        operation = Operation(None, 3, str(path) + "\0", None, 0x40 | 0x10 | 0x4 | 0x400, False, None, None)
-        if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation)) or operation.fAnyOperationsAborted:
-            raise OSError("The document could not be moved to the Recycle Bin")
-        return
-    folder = DATA / "trash"
-    folder.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(path), folder / f"{int(time.time())}-{Path(path).name}")
-
-
 def open_bundle(path):
     checked = ebfile.verify(path)
     essay = ebfile.unpack(path, ESSAYS)
@@ -1191,21 +1218,80 @@ def pick_file():
     return done.stdout.strip()
 
 
-def thumb_name(path):
+def thumb_name(path, at=""):
     import hashlib
 
     try:
         path = Path(path).resolve()
     except OSError:
         pass
-    return hashlib.sha1(str(path).lower().encode("utf-8")).hexdigest()[:16] + ".png"
+    return hashlib.sha1(str(path).lower().encode("utf-8")).hexdigest()[:16] + at + ".webp"
+
+
+def thumb_file(path, at=""):
+    for suffix in PICTURES:
+        file = THUMBS / Path(thumb_name(path, at)).with_suffix(suffix)
+        if file.is_file():
+            return file
+    return None
+
+
+def thumb_files(path):
+    for at in ("", "-at"):
+        for suffix in PICTURES:
+            file = THUMBS / Path(thumb_name(path, at)).with_suffix(suffix)
+            if file.is_file():
+                yield at, file
+
+
+def thumb_moves(source, target):
+    for at, old in thumb_files(source):
+        yield old, THUMBS / Path(thumb_name(target, at)).with_suffix(old.suffix)
 
 
 def thumb_url(path):
-    file = THUMBS / thumb_name(path)
-    if not file.is_file():
+    file = thumb_file(path)
+    if file is None:
         return ""
     return f"/thumb/{file.name}?t={int(file.stat().st_mtime)}"
+
+
+def thumb_zoom(rect):
+    return min(4, max(THUMB_WIDTH / max(rect.width, 1), THUMB_WIDTH * 297 / 210 / max(rect.height, 1)))
+
+
+def thumb_turn(target):
+    with THUMB_LOCK:
+        THUMB_TURNS[target] = THUMB_TURNS.get(target, 0) + 1
+        return THUMB_TURNS[target]
+
+
+def thumb_bytes(pixmap, method):
+    try:
+        from PIL import Image
+    except ImportError:
+        return pixmap.tobytes("png"), ".png"
+    out = io.BytesIO()
+    Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples).save(out, "WEBP", quality=THUMB_QUALITY, method=method)
+    return out.getvalue(), ".webp"
+
+
+def save_thumb(pixmap, target, turn, method=4):
+    body, suffix = thumb_bytes(pixmap, method)
+    part = target.with_name(f"{target.stem}-{os.getpid()}-{turn}.part")
+    part.write_bytes(body)
+    with THUMB_LOCK:
+        try:
+            if THUMB_TURNS.get(target) != turn:
+                return None
+            made = target.with_suffix(suffix)
+            os.replace(part, made)
+        finally:
+            part.unlink(missing_ok=True)
+        for other in PICTURES:
+            if other != suffix:
+                target.with_suffix(other).unlink(missing_ok=True)
+    return made
 
 
 def save_template(name, page=""):
@@ -1231,18 +1317,24 @@ def save_template(name, page=""):
             from PIL import Image
 
             with Image.open(picture) as image:
-                image.thumbnail((360, 520))
-                image.save(OWN_TEMPLATES / f"{clean}.png")
+                image.thumbnail(TEMPLATE_BOX)
+                image.convert("RGB").save(OWN_TEMPLATES / f"{clean}.webp", "WEBP", quality=THUMB_QUALITY, method=6)
+            (OWN_TEMPLATES / f"{clean}.png").unlink(missing_ok=True)
         except Exception:
+            (OWN_TEMPLATES / f"{clean}.webp").unlink(missing_ok=True)
             shutil.copyfile(picture, OWN_TEMPLATES / f"{clean}.png")
     return {"ok": True, "id": f"mine:{clean}"}
+
+
+def picture_of(file):
+    return next((item for item in (file.with_suffix(suffix) for suffix in PICTURES) if item.is_file()), None)
 
 
 def remove_template(ident):
     name = str(ident or "")
     if not name.startswith("mine:"):
         return {"error": "Only your own templates can be removed"}
-    for suffix in (".txt", ".png"):
+    for suffix in (".txt", *PICTURES):
         file = OWN_TEMPLATES / f"{Path(name[5:]).name}{suffix}"
         if file.is_file():
             file.unlink()
@@ -1256,14 +1348,14 @@ def own_templates():
     for file in sorted(OWN_TEMPLATES.glob("*.txt"), key=lambda item: item.stat().st_mtime, reverse=True):
         head = file.read_text(encoding="utf-8").split("\n---", 1)[0]
         limit = re.search(r"^word-limit[ \t]*:[ \t]*(\d+)[ \t]*$", head, re.M)
-        thumb = file.with_suffix(".png")
+        thumb = picture_of(file)
         out.append(
             {
                 "id": f"mine:{file.stem}",
                 "name": file.stem,
                 "group": "Mine",
                 "note": f"{int(limit.group(1)):,} words" if limit else "Your template",
-                "thumb": f"/mytemplates/{quote(thumb.name)}?t={int(thumb.stat().st_mtime)}" if thumb.is_file() else "",
+                "thumb": f"/mytemplates/{quote(thumb.name)}?t={int(thumb.stat().st_mtime)}" if thumb else "",
                 "mine": True,
             }
         )
@@ -1278,14 +1370,14 @@ def starters():
             continue
         head = file.read_text(encoding="utf-8").split("\n---", 1)[0]
         limit = re.search(r"^word-limit[ \t]*:[ \t]*(\d+)[ \t]*$", head, re.M)
-        thumb = STARTER_DIR / f"{ident}.png"
+        thumb = picture_of(file)
         out.append(
             {
                 "id": ident,
                 "name": name,
                 "group": group,
                 "note": " · ".join(part for part in (note, f"{int(limit.group(1)):,} words" if limit else "") if part),
-                "thumb": f"/starters/{ident}.png?t={int(thumb.stat().st_mtime)}" if thumb.is_file() else "",
+                "thumb": f"/starters/{thumb.name}?t={int(thumb.stat().st_mtime)}" if thumb else "",
             }
         )
     return out
@@ -1302,7 +1394,61 @@ def essay_title(path):
             text = handle.read(8192)
     except OSError:
         return ""
-    return display_title(text)
+    title = display_title(text)
+    if not title or title.lower() in GENERIC_TITLES or PLACEHOLDER_TITLE.search(title):
+        return path.stem
+    return title
+
+
+PEEKS = {}
+
+
+def essay_peek(path):
+    path = Path(path)
+    try:
+        stat = path.stat()
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+        if key in PEEKS:
+            return PEEKS[key]
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return {}
+    head, rule, body = text.replace("\r\n", "\n").partition("\n---\n")
+    if not rule:
+        body = text
+    heading, paras, fence = "", [], False
+    for line in body.split("\n"):
+        bare = line.strip()
+        if bare.startswith("```"):
+            fence = not fence
+            continue
+        if bare.startswith(":::"):
+            fence = bare != ":::"
+            continue
+        if fence or not bare or bare.startswith(("%%", "|", "!", "<", "[^", "---")):
+            continue
+        if bare.startswith("#"):
+            if not heading and not paras:
+                heading = plain(bare.lstrip("#").strip())[:80]
+            continue
+        words = plain(re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", bare))
+        words = re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\(,\s*", "(", re.sub(r"\s*\(\s*\)", "", words))).strip()
+        if words:
+            paras.append(words[:400])
+        if len(paras) >= 4:
+            break
+    out = {"head": heading, "paras": paras}
+    try:
+        from lib.parse import compile_text
+
+        compiler, front, content, title, report = compile_text(path, text, True)
+        out["words"] = build.word_count(content)
+    except Exception:
+        pass
+    if len(PEEKS) > 64:
+        PEEKS.clear()
+    PEEKS[key] = out
+    return out
 
 
 from lib.inline import plain  # noqa: E402
@@ -1564,7 +1710,7 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/file_bytes":
                 body, kind, _ = browse.read_file(path)
                 return self.send_bytes(200, body, kind)
-            body, kind = browse.thumb(path, box, PICK_THUMBS, lambda item: THUMBS / thumb_name(item))
+            body, kind = browse.thumb(path, box, PICK_THUMBS, thumb_file)
             return self.send_bytes(200, body, kind, {"Cache-Control": "private, max-age=600"})
         except Exception:
             return self.send_bytes(204, b"", "text/plain")
@@ -1604,7 +1750,8 @@ class Handler(BaseHTTPRequestHandler):
                 kind = DOCX_TYPE if file.suffix.lower() == ".docx" else "application/pdf"
                 return self.send_bytes(200, file.read_bytes(), kind, disposition)
         if route.startswith("/file/") and STATE.path:
-            file = (STATE.path.parent / route[len("/file/"):]).resolve()
+            wanted = route[len("/file/"):]
+            file = (util.linked(STATE.path).get(util.link_key(wanted)) or STATE.path.parent / wanted).resolve()
             if file.is_file() and STATE.path.parent in file.parents:
                 kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
                 return self.send_bytes(200, file.read_bytes(), kind)
@@ -1617,20 +1764,20 @@ class Handler(BaseHTTPRequestHandler):
             source = source.replace("export{a as default};", ";window.AsciiMath=a;")
             return self.send_bytes(200, source.encode("utf-8"), "text/javascript; charset=utf-8")
         if route.startswith("/vendor/mathlive/"):
-            base = ENGINE / "node_modules" / "mathlive"
+            base = (ENGINE / "node_modules" / "mathlive").resolve()
             file = (base / route[len("/vendor/mathlive/"):]).resolve()
             if file.is_file() and base in file.parents and file.suffix in {".js", ".css", ".woff2", ".woff", ".ttf"}:
                 kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf"}
                 return self.send_bytes(200, file.read_bytes(), kinds[file.suffix], {"Cache-Control": "max-age=86400"})
         if route.startswith("/vendor/katex/"):
-            base = ENGINE / "node_modules" / "katex" / "dist"
+            base = (ENGINE / "node_modules" / "katex" / "dist").resolve()
             file = (base / route[len("/vendor/katex/"):]).resolve()
             if file.is_file() and base in file.parents and file.suffix in {".js", ".css", ".woff2", ".woff", ".ttf"}:
                 kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
                 return self.send_bytes(200, file.read_bytes(), kind)
         if route.startswith("/fontfile/"):
             file = Path(unquote(route[len("/fontfile/"):])).resolve()
-            if file.is_file() and (ENGINE / "fonts") in file.parents and file.suffix in {".woff2", ".woff", ".ttf", ".otf"}:
+            if file.is_file() and ({(ENGINE / "fonts").resolve(), (STUDIO / "typefaces").resolve()} & set(file.parents)) and file.suffix in {".woff2", ".woff", ".ttf", ".otf"}:
                 return self.send_bytes(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "font/woff2", {"Cache-Control": "max-age=86400"})
         if route == "/kit-bundle.js":
             files = {file.name: file.read_text(encoding="utf-8") for file in sorted(STUDIO.glob("kit-*.js"))}
@@ -1648,9 +1795,12 @@ class Handler(BaseHTTPRequestHandler):
             if file.is_file() and file.suffix == ".woff2":
                 return self.send_bytes(200, file.read_bytes(), "font/woff2", {"Cache-Control": "max-age=86400"})
         if route.startswith("/thumb/"):
-            file = (THUMBS / Path(route).name).resolve()
-            if file.parent == THUMBS.resolve() and file.suffix == ".png" and file.is_file():
-                return self.send_bytes(200, file.read_bytes(), "image/png", {"Cache-Control": "max-age=31536000"})
+            asked = THUMBS / Path(route).name
+            if asked.suffix in PICTURES:
+                for file in (asked, *(asked.with_suffix(suffix) for suffix in PICTURES)):
+                    file = file.resolve()
+                    if file.parent == THUMBS.resolve() and file.is_file():
+                        return self.send_bytes(200, file.read_bytes(), PICTURES[file.suffix], {"Cache-Control": "max-age=31536000"})
             return self.send_bytes(404, b"not found", "text/plain")
         if route.startswith("/previews/"):
             folder = (STUDIO / "previews").resolve()
@@ -1661,13 +1811,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(200, file.read_bytes(), "image/webp", {"Cache-Control": "max-age=86400"})
         if route.startswith("/mytemplates/"):
             file = (OWN_TEMPLATES / Path(unquote(route)).name).resolve()
-            if file.parent == OWN_TEMPLATES.resolve() and file.suffix == ".png" and file.is_file():
-                return self.send_bytes(200, file.read_bytes(), "image/png", {"Cache-Control": "max-age=86400"})
+            if file.parent == OWN_TEMPLATES.resolve() and file.suffix in PICTURES and file.is_file():
+                return self.send_bytes(200, file.read_bytes(), PICTURES[file.suffix], {"Cache-Control": "max-age=86400"})
             return self.send_bytes(404, b"not found", "text/plain")
         if route.startswith("/starters/"):
             file = (STARTER_DIR / Path(route).name).resolve()
-            if file.parent == STARTER_DIR.resolve() and file.suffix == ".png" and file.is_file():
-                return self.send_bytes(200, file.read_bytes(), "image/png", {"Cache-Control": "max-age=86400"})
+            if file.parent == STARTER_DIR.resolve() and file.suffix in PICTURES and file.is_file():
+                return self.send_bytes(200, file.read_bytes(), PICTURES[file.suffix], {"Cache-Control": "max-age=86400"})
             return self.send_bytes(404, b"not found", "text/plain")
         name = "index.html" if route in {"/", ""} else route.lstrip("/")
         file = STUDIO / name
@@ -1749,7 +1899,10 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Choose a folder that exists")
                 if target.suffix.lower() != ebfile.EXTENSION:
                     target = target.with_name(f"{target.name}{ebfile.EXTENSION}")
-                seal = ebfile.pack(essay, target)
+                try:
+                    seal = ebfile.pack(essay, target, body.get("anyway") is True)
+                except ebfile.Missing as missing:
+                    return self.send_json({"missing": str(missing), "files": [key for key, _ in missing.problems]})
                 ebfile.retire(essay.with_suffix(".eb"), target)
                 if chosen:
                     saved = load_links()
@@ -1868,8 +2021,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(STORAGE.describe(ESSAYS))
             if route == "/api/storage_set":
                 return self.send_json(change_storage(str(body.get("path", "")), bool(body.get("move"))))
+            if route in {"/api/storage_cloud", "/api/storage_undo"}:
+                return self.send_json(cloud_storage(self, route, body))
             if route == "/api/library":
                 return self.send_json({"items": STATE.library()})
+            if route == "/api/peek":
+                item = str(body.get("path") or "")
+                if not item.lower().endswith(".txt") or item not in STATE.everything(True):
+                    return self.send_json({})
+                return self.send_json(essay_peek(item))
+            if route == "/api/first_page":
+                return self.send_json(STATE.first_page(str(body.get("path") or "")))
             if route == "/api/fonts":
                 return self.send_json(font_lists())
             if route in {"/api/forget", "/api/trash"}:
@@ -1919,7 +2081,7 @@ class Handler(BaseHTTPRequestHandler):
                     shutil.copyfile(source, body["path"])
                     notes = source.with_name(f"{STATE.path.stem}.slides-notes.txt")
                     if slides and notes.is_file():
-                        shutil.copyfile(notes, Path(body["path"]).with_name(notes.name))
+                        shutil.copyfile(notes, Path(body["path"]).with_name(f"{Path(body['path']).stem}.slides-notes.txt"))
                 except OSError:
                     return self.send_json({"error": f"Could not save {Path(body['path']).name}. Is it open in another app?"})
                 saved = load_links()
@@ -2193,13 +2355,28 @@ def change_storage(path, move):
     if not path.strip() or not Path(path).expanduser().is_absolute():
         return {"error": "Choose a folder first."}
     try:
-        target = STORAGE.choose(Path(path).expanduser())
+        wanted = Path(path).expanduser()
+        done = fileops.move_root(sys.modules[__name__], wanted, merge=True) if move and not storage.same(ESSAYS, wanted) else {}
+        target = STORAGE.choose(wanted)
+    except fileops.Refused as error:
+        return {"error": str(error)}
     except OSError as error:
         return {"error": f"Manicule can't save in that folder ({error.strerror or error})."}
-    moved = STORAGE.move(ESSAYS, target, skip=[DATA, BACKUPS]) if move else {}
-    shift_paths(moved)
     ESSAYS = target
-    return dict(STORAGE.describe(ESSAYS), moved=len(moved))
+    return dict(STORAGE.describe(ESSAYS), moved=done.get("documents", 0))
+
+
+def cloud_storage(handler, route, body):
+    if not browse.local(handler):
+        return {"error": "Not allowed"}
+    try:
+        if route == "/api/storage_cloud":
+            return fileops.cloud(sys.modules[__name__], body.get("root"))
+        return fileops.cloud_undo(sys.modules[__name__], body.get("token"))
+    except fileops.Refused as error:
+        return {"error": str(error)}
+    except OSError as error:
+        return {"error": f"Could not move your documents ({fileops.plain(error).lower()})."}
 
 
 class Server(ThreadingHTTPServer):

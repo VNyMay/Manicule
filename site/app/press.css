@@ -1182,7 +1182,29 @@ html.home #homeBtn .word::before {
   transition: opacity 180ms ease, translate 260ms var(--ease-pop), box-shadow 200ms ease, color 200ms ease;
 }
 
+.page-switches {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-switches .cover-toggle {
+  position: relative;
+  top: auto;
+  right: auto;
+}
+
+.flow-page-sheet:has(> .page-switches) .flow-page-tag {
+  right: auto;
+  left: 14px;
+}
+
 .page:hover .cover-toggle,
+.flow-page-sheet:hover .cover-toggle,
 .cover-toggle:focus-visible {
   opacity: 1;
 }
@@ -2118,8 +2140,18 @@ body.marqueeing * {
   background: var(--mat, #eceff1);
 }
 
+.help-view.waiting:not(.leaving) > * {
+  visibility: hidden;
+  animation: none;
+}
+
+.help-view.waiting:not(.leaving) > * > * {
+  animation: none;
+}
+
 .help-view-sample img {
   display: block;
+  width: min(calc(var(--wide) * 1px / 2.24), calc(84vh / var(--ui) * var(--wide) / var(--tall)));
   max-width: 100%;
   max-height: calc(84vh / var(--ui));
   border-radius: 4px;
@@ -2385,7 +2417,7 @@ body.page-dragging * {
 }
 
 .theme-card {
-  width: min(620px, calc(100vw - 48px));
+  width: min(720px, calc(100vw - 48px));
   padding: 22px 24px 18px;
   border-radius: 14px;
   background: var(--surface);
@@ -2399,9 +2431,15 @@ body.page-dragging * {
 
 .theme-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
   margin: 18px 0 16px;
+}
+
+@media (max-width: 700px) {
+  .theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .theme-tile {
@@ -2663,7 +2701,7 @@ div.sheet {
 }
 
 .sheet-scroll {
-  overflow-x: auto;
+  position: relative;
 }
 
 .sheet-table {
@@ -2695,99 +2733,105 @@ div.sheet {
 }
 
 .sheet-table td:focus {
-  position: relative;
-  z-index: 1;
-  outline: 2px solid var(--green);
-  outline-offset: -1px;
-}
-
-.sheet-table td.picked {
-  background: rgb(var(--accent-rgb) / 0.12);
+  outline: none;
 }
 
 .sheet.picking .sheet-table td.picked ::selection {
   background: transparent;
 }
 
-.sheet-table .sheet-handles th {
-  height: 10px;
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-}
-
-.sheet-table .row-handle {
-  width: 12px;
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-}
-
-.sheet-table .corner {
-  width: 12px;
-  border: 0;
-}
-
-.sheet-table .sheet-handles th:not(.corner),
+.sheet-table .sheet-handles th,
 .sheet-table .row-handle {
   position: relative;
+  height: 0;
+  padding: 0;
+  border: 0;
   background: transparent;
+  font-size: 0;
+  line-height: 0;
+}
+
+.sheet-table .row-handle,
+.sheet-table .corner {
+  width: 0;
 }
 
 .sheet-table .sheet-grip {
   position: absolute;
-  background: var(--green);
+  z-index: 3;
+  width: calc(7 * var(--sheet-ui, 1px));
+  height: calc(7 * var(--sheet-ui, 1px));
+  border-radius: 50%;
+  background: var(--sheet-ink-3, #5c628d);
+  box-shadow: 0 0 0 calc(2 * var(--sheet-ui, 1px)) var(--sheet-paper, #ffffff);
   opacity: 0;
-  transition: opacity var(--fast) var(--ease), width var(--mid) var(--ease), height var(--mid) var(--ease), background-color var(--mid) var(--ease);
+  scale: 0.3;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: none;
+  transition: opacity var(--fast) var(--ease), scale var(--mid) var(--sheet-spring, var(--ease)), background-color var(--mid) var(--ease);
+}
+
+.sheet-table .sheet-grip::before {
+  content: '';
+  position: absolute;
+  inset: calc(-7 * var(--sheet-ui, 1px));
+  border-radius: 50%;
 }
 
 .sheet-table .row-handle .sheet-grip {
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 3px;
+  top: 50%;
+  right: calc(7.5 * var(--sheet-ui, 1px));
+  margin-top: calc(-3.5 * var(--sheet-ui, 1px));
 }
 
 .sheet-table .col-handle .sheet-grip {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
+  top: 0;
+  left: 50%;
+  margin: calc(var(--sheet-lid, 1px) / 2 - 3.5 * var(--sheet-ui, 1px)) 0 0 calc(-3.5 * var(--sheet-ui, 1px));
 }
 
-.sheet-table :is(.row-handle, .col-handle):hover .sheet-grip {
-  opacity: 0.35;
+.sheet-table .corner .sheet-grip {
+  top: 0;
+  right: calc(7.5 * var(--sheet-ui, 1px));
+  margin-top: calc(var(--sheet-lid, 1px) / 2 - 3.5 * var(--sheet-ui, 1px));
+  border-radius: calc(2 * var(--sheet-ui, 1px));
+  cursor: pointer;
 }
 
-.sheet-table :is(.row-handle, .col-handle).on .sheet-grip {
+.sheet-table :is(.row-handle, .col-handle, .corner):is(.near, .held, .lit, .shaded) .sheet-grip {
+  pointer-events: auto;
+}
+
+.sheet-table :is(.row-handle, .col-handle, .corner):is(.near, .held) .sheet-grip {
   opacity: 1;
+  scale: 1;
 }
 
-.sheet-table .row-handle.lit .sheet-grip {
-  width: 100%;
+.sheet-table :is(.row-handle, .col-handle).lit .sheet-grip {
+  background: var(--shade, var(--sheet-accent, #5866c4));
   opacity: 1;
+  scale: 1.2;
 }
 
-.sheet-table .col-handle.lit .sheet-grip {
-  height: 100%;
-  opacity: 1;
+.sheet-table .sheet-grip:hover,
+.sheet.dragging .sheet-table .lit .sheet-grip {
+  background: var(--shade, var(--sheet-accent, #5866c4));
+  scale: 1.45;
+}
+
+.sheet.dragging .sheet-table .sheet-grip {
+  cursor: grabbing;
 }
 
 .sheet-table .shaded .sheet-grip {
   background: var(--shade);
   opacity: 1;
+  scale: 1;
 }
 
-.sheet-table .col-handle.shaded.on .sheet-grip {
-  height: 5px;
-}
-
-.sheet-table .row-handle.shaded.on .sheet-grip {
-  width: 5px;
-}
-
-.sheet-table .corner:hover {
-  background: rgb(var(--accent-rgb) / 0.12);
+.sheet-table .shaded.lit .sheet-grip {
+  scale: 1.45;
 }
 
 .fb > .sheet {
@@ -2806,10 +2850,6 @@ div.sheet {
   background: var(--cell-fill);
 }
 
-.sheet-table td.filled.picked {
-  background: linear-gradient(rgb(var(--accent-rgb) / 0.2), rgb(var(--accent-rgb) / 0.2)), var(--cell-fill);
-}
-
 .sheet-table td.ink-light,
 .sheet.head-dark .sheet-table tr.head td:not(.filled) {
   color: #ffffff;
@@ -2819,7 +2859,7 @@ div.sheet {
   background: var(--sheet-head);
 }
 
-.sheet.banded .sheet-table tr.band td:not(.filled, .picked) {
+.sheet.banded .sheet-table tr.band td:not(.filled) {
   background: var(--sheet-band);
 }
 
@@ -3030,7 +3070,7 @@ div.sheet {
 
 .sheet.below .sheet-bar {
   position: static;
-  margin: 0 0 8px -12px;
+  margin: 0 0 22px -12px;
   padding: 0;
   background: transparent;
   box-shadow: none;
@@ -3072,10 +3112,6 @@ div.sheet {
 .sheet-table td.merged-in {
   background: repeating-linear-gradient(135deg, transparent 0 6px, rgb(var(--accent-rgb) / 0.07) 6px 8px);
   cursor: default;
-}
-
-.sheet-table td.merged-in.picked {
-  background: rgb(var(--accent-rgb) / 0.16);
 }
 
 #recent.as-list .sheet .sheet-where {

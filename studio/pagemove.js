@@ -86,7 +86,7 @@ function movePages(from, to) {
   S.arrivePage = first;
   unpickPage();
   restoreSource(writeGroups(head, texts));
-  toast('Moved. Ctrl+Z brings it back.', 'ok');
+  toast('Moved', 'ok', [{ label: 'Undo', run: () => undo(-1) }]);
 }
 
 function duplicatePages(index) {

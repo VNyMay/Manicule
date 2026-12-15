@@ -10,6 +10,11 @@ body {
   overscroll-behavior: none;
 }
 
+html.finger .flow-handle:is(:not(.on), .typing),
+html.finger :is(.iv-card, .iv-look.zoomable):not(.touched, .on) .iv-zoom {
+  opacity: 0.001;
+}
+
 html:not(.phone) body #bar {
   padding-left: calc(14px + var(--safe-l) / var(--ui));
   padding-right: calc(14px + var(--safe-r) / var(--ui));

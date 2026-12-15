@@ -127,26 +127,36 @@ def test_editing_grid_is_one_sheet(app):
     open_block(app, "table")
     fill(app)
     app.js("(() => { const td = SHEET.root.querySelector('td[data-r=\"2\"][data-c=\"1\"]'); td.focus(); return 0; })()")
-    time.sleep(0.5)
+    time.sleep(0.8)
     shown = app.js(
         """(() => {
       const table = SHEET.root.querySelector('.sheet-table');
       const cells = [...table.querySelectorAll('td[data-r]')];
       const look = (el) => getComputedStyle(el);
-      const grips = [...table.querySelectorAll('.row-handle, .col-handle')].filter((th) => Number(look(th.querySelector('.sheet-grip')).opacity) > 0).map((th) => (th.dataset.r !== undefined ? `r${th.dataset.r}` : `c${th.dataset.c}`));
+      const grips = [...table.querySelectorAll('.sheet-grip')].filter((dot) => Number(look(dot).opacity) > 0.05);
+      const sizes = [...table.querySelectorAll('.sheet-grip')].map((dot) => [parseFloat(look(dot).width), parseFloat(look(dot).height), look(dot).borderRadius]);
+      const glides = [...SHEET.root.querySelectorAll('.sheet-glide')].filter((el) => Number(look(el).opacity) > 0.5);
+      const active = cells.find((td) => td.dataset.r === '2' && td.dataset.c === '1').getBoundingClientRect();
+      const glide = glides[0] ? glides[0].getBoundingClientRect() : null;
       return {
         collapse: look(table).borderCollapse,
         round: cells.filter((td) => look(td).borderTopLeftRadius !== '0px').length,
         widths: [...new Set(cells.filter((td) => !td.closest('tr.head')).map((td) => look(td).borderLeftWidth))],
         outlined: cells.filter((td) => look(td).outlineStyle !== 'none').length,
-        grips,
+        glides: glides.length,
+        off: glide ? Math.max(Math.abs(glide.left - active.left), Math.abs(glide.top - active.top), Math.abs(glide.width - active.width), Math.abs(glide.height - active.height)) : null,
+        ring: glides[0] ? look(glides[0]).borderTopLeftRadius : '',
+        grips: grips.length,
+        bars: sizes.filter(([w, h, r]) => Math.max(w, h) > 12 || Math.abs(w - h) > 0.5).length,
       };
     })()"""
     )
     check(shown["collapse"] == "collapse" and shown["round"] == 0, f"the grid should be one sheet with square cells: {shown}")
-    check(shown["widths"] == ["1px"], f"cells should share one hairline: {shown}")
-    check(shown["outlined"] == 1, f"only the active cell should be outlined: {shown}")
-    check(sorted(shown["grips"]) == ["c1", "r2"], f"handles should show only on the active row and column: {shown}")
+    check(shown["widths"] == ["0px"], f"the classic look prints no lines between cells, so the editor should draw none: {shown}")
+    check(shown["outlined"] == 0, f"no cell should draw a hard outline: {shown}")
+    check(shown["glides"] == 1 and shown["off"] is not None and shown["off"] < 1.5, f"one soft highlight should sit exactly on the active cell: {shown}")
+    check(shown["ring"] not in ("", "0px"), f"the active cell highlight should be rounded: {shown}")
+    check(shown["grips"] == 0 and shown["bars"] == 0, f"handles should be small round dots that stay hidden until the pointer comes near: {shown}")
 
 
 TESTS = [

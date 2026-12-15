@@ -12,7 +12,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 FIELDS = {
     "type", "author", "editor", "year", "date", "month", "day", "title", "container", "journal", "site", "book",
     "newspaper", "publisher", "city", "volume", "issue", "pages", "edition", "url", "doi", "accessed", "school",
-    "degree", "number", "version", "medium", "translator",
+    "degree", "number", "version", "medium", "translator", "licence", "license",
 }
 TYPE_NAMES = {
     "book": "book", "article": "article", "journal": "article", "website": "website", "web": "website", "webpage": "website",
@@ -588,12 +588,12 @@ def family_list(e, short=False):
     return labels
 
 
-def author_text(e, style):
+def author_text(e, style, narrative=False):
     names = family_list(e)
     if isinstance(names, str):
         return names
     count = len(names)
-    joiner = " & " if style == "apa" else " and "
+    joiner = " & " if style == "apa" and not narrative else " and "
     limit = 2 if style in {"apa", "mla", "harvard"} else 3
     if style == "chicago":
         limit = 3
@@ -657,7 +657,7 @@ def cite_group(items, entries, style, order, narrative=False):
         parts.sort(key=lambda p: p[0])
     if narrative and len(items) == 1:
         e = entries[items[0][0]]
-        who = author_text(e, style)
+        who = author_text(e, style, True)
         year = (e.year or "n.d.") + e.suffix
         loc = locator_text(items[0][2], style)
         if style == "mla":
@@ -666,6 +666,223 @@ def cite_group(items, entries, style, order, narrative=False):
             return f"{who} ({year}" + (f", {loc}" if loc else "") + ")"
         return f"{who} ({year}" + (f", {loc}" if loc else "") + ")"
     return "(" + "; ".join(text for _, text in parts) + ")"
+
+
+CREDITS = ("by", "adapted", "data", "courtesy", "photo")
+FORM_KINDS = ("full", "title", *CREDITS, "sentence")
+FORM_TOKEN = re.compile(r'prefix="([^"{}\n\x00]*)"|([a-z]+)')
+LEADS = {"by": "By", "adapted": "Adapted from", "data": "Data from", "courtesy": "Courtesy of", "photo": "Photo:"}
+QUOTED = {"article", "chapter", "newspaper", "website", "video", "social", "ai", "image", "lecture", "interview", "dataset"}
+IMAGE_SITES = (
+    (re.compile(r"wikimedia|commons\.wiki", re.I), "Wikimedia Commons"),
+    (re.compile(r"flickr", re.I), "Flickr"),
+    (re.compile(r"unsplash", re.I), "Unsplash"),
+    (re.compile(r"pexels", re.I), "Pexels"),
+    (re.compile(r"pixabay", re.I), "Pixabay"),
+    (re.compile(r"openverse", re.I), "Openverse"),
+    (re.compile(r"getty\s?images", re.I), "Getty Images"),
+    (re.compile(r"shutterstock", re.I), "Shutterstock"),
+    (re.compile(r"alamy", re.I), "Alamy"),
+    (re.compile(r"istock", re.I), "iStock"),
+)
+
+
+def read_form(text):
+    words, prefix = set(), None
+    for lead, word in FORM_TOKEN.findall(text or ""):
+        if word:
+            words.add(word)
+        else:
+            prefix = lead.strip()
+    kind = next((name for name in FORM_KINDS if name in words), "")
+    if not kind and "link" in words:
+        kind = "link"
+    if not kind and prefix is not None:
+        kind = "prefix"
+    return {"kind": kind, "unlisted": "unlisted" in words, "prefix": prefix, "link": "link" in words and kind != "link"}
+
+
+def inline_form(form):
+    return bool(form) and form["kind"] not in {"", "sentence"}
+
+
+def image_site(e):
+    for value in (e.container(), e.get("publisher"), e.get("url")):
+        for pattern, name in IMAGE_SITES:
+            if value and pattern.search(value):
+                return name
+    return ""
+
+
+def credit_names(e, style):
+    def one(n):
+        if n.org:
+            return clean(n.org)
+        if style in {"mla", "chicago", "chicago-notes"}:
+            return clean(f"{n.given} {n.family}".strip())
+        return clean(f"{n.initials()} {n.family}".strip())
+
+    out = [one(n) for n in e.authors]
+    if len(out) >= 3:
+        return f"{out[0]} et al."
+    return " and ".join(out)
+
+
+def credit_who(e, style):
+    return credit_names(e, style) or image_site(e) or clean(e.container()) or clean(e.get("publisher")) or title_html(e, style)
+
+
+def linked(text):
+    def swap(match):
+        url, trail = match.group(0), ""
+        while url and url[-1] in ".,;:)]":
+            url, trail = url[:-1], url[-1] + trail
+        return f'<a class="url" href="{url.replace(chr(34), "%22")}">{url}</a>{trail}'
+
+    return re.sub(r"https?://[^\s<]+", swap, text)
+
+
+MINOR_WORDS = {"a", "an", "and", "as", "at", "but", "by", "for", "if", "in", "nor", "of", "off", "on", "or", "per", "so", "the", "to", "up", "via", "yet"}
+LOCATED = {"brackets", "sentence", "year", "adapted", "data"}
+
+
+def apa_title(text):
+    out, start = [], True
+    for word in str(text or "").split(" "):
+        bits = []
+        for k, bit in enumerate(word.split("-")):
+            core = re.sub(r"[^\w']", "", bit).lower()
+            if (start and k == 0) or core not in MINOR_WORDS:
+                bit = re.sub(r"^([^\w]*)([a-z])(?![\w']*[A-Z])", lambda m: m.group(1) + m.group(2).upper(), bit)
+            bits.append(bit)
+        out.append("-".join(bits))
+        if word:
+            start = bool(re.search(r"[:?!\u2014\u2013]$", word))
+    return " ".join(out)
+
+
+def title_html(e, style, link=False):
+    raw = e.get("title") or e.key
+    if style == "apa":
+        title = rich(apa_title(raw))
+        shown = f"“{title}”" if e.type in {"article", "chapter", "newspaper"} else f"<em>{title}</em>"
+    elif style == "harvard":
+        title = rich(raw)
+        shown = f"‘{title}’" if e.type in {"article", "chapter"} else f"<em>{title}</em>"
+    else:
+        title = rich(raw)
+        shown = f"“{title}”" if e.type in QUOTED else f"<em>{title}</em>"
+    url = e.link()
+    if link and url:
+        return f'<a class="url" href="{clean(url).replace(chr(34), "%22")}">{shown}</a>'
+    return shown
+
+
+def link_html(e, style):
+    url = e.link()
+    if not url:
+        return title_html(e, style)
+    return linked(clean(url))
+
+
+def with_locator(text, locator):
+    loc = locator_text(locator or "", "apa")
+    return re.sub(r"\.?$", f", {loc}.", text, count=1) if loc else text
+
+
+def apa_credit(e, locator=""):
+    title = rich(apa_title(e.get("title") or e.key))
+    loc = locator_text(locator or "", "apa")
+    names = credit_names(e, "apa")
+    rest = [f"by {names}"] if names else []
+    rest.append(e.year or "n.d.")
+    if e.type == "article":
+        volume = f", <em>{clean(e.get('volume'))}</em>" if e.get("volume") else ""
+        issue = f"({clean(e.get('issue'))})" if e.get("issue") else ""
+        pages = f", {loc}" if loc else f", {spans(clean(e.get('pages')))}" if e.get("pages") else ""
+        rest.append(f"<em>{clean(e.container())}</em>{volume}{issue}{pages}" if e.container() else loc)
+    elif e.type == "chapter":
+        book = f"<em>{clean(e.get('book', 'container'))}</em>" if e.get("book", "container") else ""
+        rest.append(f"{book} ({loc})".strip() if loc else book)
+    else:
+        rest.append(clean(e.get("publisher") or e.container()))
+    tail = ", ".join(part for part in rest if part)
+    page = f" ({loc})" if loc and e.type not in {"article", "chapter"} else ""
+    if e.type in {"article", "chapter", "newspaper"}:
+        head = f"“{title}”{page}, " if page else f"“{title},” "
+    else:
+        head = f"<em>{title}</em>{page}, "
+    link = e.link()
+    return linked(f"{head}{tail}" + (f" ({clean(link)})" if link else "") + ".")
+
+
+def credit_reference(e, style, number=0, locator="", entries=None):
+    if style == "ieee":
+        if number:
+            loc = locator_text(locator or "", style)
+            return f"[{number}" + (f", {loc}" if loc else "") + "]"
+        return with_locator(linked(ieee_reference(e)), locator)
+    if style == "apa":
+        return apa_credit(e, locator)
+    if style == "chicago-notes":
+        return linked(chicago_note(e, locator or "", True))
+    if number and style in {"harvard", "chicago", "mla"}:
+        pool = dict(entries or {})
+        pool[e.key] = e
+        items, order = [(e.key, False, locator or "")], {e.key: number}
+        if style == "harvard":
+            return cite_group(items, pool, style, order, True)
+        return cite_group(items, pool, style, order)[1:-1]
+    return with_locator(linked(REFERENCE[style](e)), locator)
+
+
+def form_lead(form):
+    return LEADS.get(form["kind"], "") if form["prefix"] is None else form["prefix"]
+
+
+def form_body(e, form, style, number=0, locator="", entries=None):
+    kind = form["kind"]
+    if kind == "full":
+        return linked(REFERENCE[style](e))
+    if kind == "title":
+        return title_html(e, style, form["link"])
+    if kind == "link":
+        return link_html(e, style)
+    if kind in {"adapted", "data"}:
+        return credit_reference(e, style, number, locator, entries)
+    if kind == "courtesy":
+        return clean(e.get("publisher")) or clean(e.container()) or credit_names(e, style) or image_site(e) or title_html(e, style)
+    names = credit_names(e, style)
+    site = image_site(e)
+    licence = clean(e.get("licence", "license"))
+    return credit_who(e, style) + (f", {licence}" if licence else "") + (f", via {site}" if names and site else "")
+
+
+def form_html(e, form, style, number=0, locator="", entries=None):
+    lead = form_lead(form)
+    body = form_body(e, form, style, number, locator, entries)
+    return f"{lead} {body}" if lead else body
+
+
+def form_samples(e, style, number, entries=None):
+    pool = dict(entries or {})
+    pool[e.key] = e
+    order = {e.key: number}
+    out = {
+        "brackets": cite_group([(e.key, False, "")], pool, style, order),
+        "sentence": cite_group([(e.key, False, "")], pool, style, order, True),
+        "year": cite_group([(e.key, True, "")], pool, style, order),
+    }
+    for kind in ("full", "title", "link", *CREDITS):
+        out[kind] = form_html(e, read_form(kind), style, number, "", pool)
+    for kind in ("adapted", "data"):
+        out[f"{kind}Alone"] = form_html(e, read_form(kind), style, 0, "", pool)
+    out["titleLink"] = form_html(e, read_form("title link"), style, number, "", pool)
+    out["who"] = form_html(e, read_form('prefix=""'), style, number, "", pool)
+    out["site"] = image_site(e)
+    out["url"] = e.link()
+    out["listed"] = bool(getattr(e, "number", 0))
+    return out
 
 
 def assign_suffixes(cited):

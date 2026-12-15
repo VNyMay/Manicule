@@ -309,6 +309,23 @@
   bottom: auto;
 }
 
+.fb-cap.side {
+  --cap-edge: calc(10px + (100% - 20px - var(--crop-w, 100% - 20px)) / 2);
+  top: 0;
+  bottom: auto;
+  width: calc(var(--crop-w, 100% - 20px) * 0.28);
+}
+
+.fb-cap.side-left {
+  left: var(--cap-edge);
+  right: auto;
+}
+
+.fb-cap.side-right {
+  left: auto;
+  right: var(--cap-edge);
+}
+
 .fb-cap:hover,
 .fb-cap.editing {
   background: rgb(var(--accent-rgb) / 0.07);

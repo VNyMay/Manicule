@@ -7,17 +7,17 @@
  {
   "id": "essay",
   "name": "Essay",
-  "words": 4170
+  "words": 4498
  },
  {
   "id": "report",
   "name": "Report",
-  "words": 4199
+  "words": 4527
  },
  {
   "id": "research",
   "name": "Research paper",
-  "words": 4030
+  "words": 4358
  },
  {
   "id": "science",
@@ -52,6 +52,6 @@
  {
   "id": "everything",
   "name": "Full guide",
-  "words": 31939
+  "words": 32287
  }
 ]

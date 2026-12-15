@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 HOME = HERE / "fonts"
 PACKAGES = HOME / "node_modules" / "@fontsource"
+BUNDLED = HERE.parent / "studio" / "typefaces"
 CATALOGUE = HOME / "catalogue.json"
 API = "https://api.fontsource.org/v1/fonts"
 MAX_AGE = 30 * 86400
@@ -252,6 +253,18 @@ def faces(ident, as_name):
     return text.replace("font-display: swap", "font-display: block")
 
 
+def bundled(ident, as_name):
+    css = []
+    for path in sorted(BUNDLED.glob(f"{ident}-latin-*.woff2")):
+        found = re.fullmatch(rf"{re.escape(ident)}-latin-(\d+)-(normal|italic)\.woff2", path.name)
+        if found:
+            css.append(
+                f"@font-face {{\n  font-family: '{as_name}';\n  font-style: {found.group(2)};\n  font-display: block;\n"
+                f"  font-weight: {found.group(1)};\n  src: url(\"{path.as_uri()}\") format('woff2');\n}}"
+            )
+    return "\n".join(css)
+
+
 def similar(name):
     families = {meta["family"].lower(): meta["family"] for meta in catalogue().values()
                 if meta.get("family") and meta.get("category") not in SKIP_CATEGORIES}
@@ -265,7 +278,10 @@ def resolve(name, warn):
     twin = TWINS.get(name.lower())
     ident = font_id(twin or name)
     if not downloaded(ident):
+        local = bundled(ident, name) if twin else ""
         meta = catalogue().get(ident)
+        if meta is None and local:
+            return local
         if meta is None and not CATALOGUE.is_file():
             warn(f"font '{name}' could not be looked up (no internet?); using the default font")
             return ""
@@ -277,6 +293,8 @@ def resolve(name, warn):
             return ""
         say(f"downloading '{meta['family']}' (first use only) ...")
         if not install(ident):
+            if local:
+                return local
             warn(f"font '{name}' could not be downloaded (internet? Node.js?); using the default font")
             return ""
     return faces(ident, name)

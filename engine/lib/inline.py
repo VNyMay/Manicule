@@ -1,5 +1,6 @@
 import re
 
+from .citations import CREDITS, inline_form, read_form
 from .styling import style_css
 
 KINDS = {"fig", "tbl", "eq", "code", "sec", "def", "thm", "lem", "prop", "cor", "ex", "rem"}
@@ -16,6 +17,7 @@ CITE = re.compile(
     r"(?:\s*;\s*-?@[A-Za-z][\w:.-]*(?:\s*,\s*[^\];@]+?)?)*)\]"
 )
 INNER_CITE = re.compile(CITE.pattern + r"(?![({])")
+FORM_CITE = re.compile(CITE.pattern + r'\{((?:\s*(?:sentence|full|title|link|by|adapted|data|courtesy|photo|unlisted|prefix="[^"{}\n\x00]*"))+\s*)\}')
 NARRATIVE = re.compile(
     r"(?<![\w@/.])(@(?!(?:fig|tbl|eq|code|sec|def|thm|lem|prop|cor|ex|rem):)[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*)"
     r"(?: ?\[([^\]@;\x00]+)\](?![({]))?"
@@ -91,15 +93,22 @@ def note_end(text, start):
 
 
 def next_cite(text, at):
+    formed = FORM_CITE.search(text, at)
+    while formed and formed.start() > 0 and text[formed.start() - 1] == "\\":
+        formed = FORM_CITE.search(text, formed.end())
     bracket = INNER_CITE.search(text, at)
     named = NARRATIVE.search(text, at)
     while bracket and bracket.start() > 0 and text[bracket.start() - 1] == "\\":
         bracket = INNER_CITE.search(text, bracket.end())
+    if formed and (not bracket or formed.start() < bracket.start()) and (not named or formed.start() < named.start() + 2):
+        if inline_form(read_form(formed.group(2))):
+            return next_cite(text, formed.end())
+        return formed.start(), formed.end(), formed.group(1), False, formed.group(2)
     if bracket and (not named or bracket.start() <= named.start()):
-        return bracket.start(), bracket.end(), bracket.group(1), False
+        return bracket.start(), bracket.end(), bracket.group(1), False, None
     if named:
         raw = named.group(1) + (f", {named.group(2).strip()}" if named.group(2) else "")
-        return named.start(), named.end(), raw, True
+        return named.start(), named.end(), raw, True, None
     return None
 
 
@@ -113,7 +122,7 @@ def pull_notes(text, doc, where, keep):
         first = min([spot for spot in (ref.start() if ref else -1, start, cite[0] if cite else -1) if spot >= 0], default=-1)
         if cite and cite[0] == first:
             out.append(text[at : cite[0]])
-            out.append(keep(doc.add_cite(cite[2], cite[3], where)))
+            out.append(keep(doc.add_cite(cite[2], cite[3], where, cite[4])))
             at = cite[1]
             continue
         if ref and (start < 0 or ref.start() < start):
@@ -160,6 +169,7 @@ def render_inline(text, doc=None, where=""):
     text = escape(text)
 
     if doc is not None and hasattr(doc, "add_cite"):
+        text = FORM_CITE.sub(lambda match: keep(doc.add_cite(match.group(1), False, where, match.group(2))), text)
         text = INNER_CITE.sub(lambda match: keep(doc.add_cite(match.group(1), False, where)), text)
 
     def wrap(match):
@@ -253,6 +263,11 @@ def without_notes(text):
     return NOTE_REF.sub("", "".join(out))
 
 
+def credit_lead(text):
+    match = FORM_CITE.match(str(text or "").strip())
+    return bool(match) and read_form(match.group(2))["kind"] in {*CREDITS, "prefix"}
+
+
 def cite_name(key, names):
     if key in names:
         return names[key]
@@ -260,7 +275,18 @@ def cite_name(key, names):
     return f"{found.group(1).capitalize()} ({found.group(2)})" if found else key
 
 
+def prose_cite(match, names):
+    kind = read_form(match.group(3))["kind"]
+    keys = re.findall(r"-?@([A-Za-z][\w:.-]*)", match.group(2))
+    if kind == "sentence":
+        return match.group(1) + " and ".join(cite_name(key, names) for key in keys)
+    if kind == "title" and all(f"title:{key}" in names for key in keys):
+        return match.group(1) + "; ".join(names[f"title:{key}"] for key in keys)
+    return ""
+
+
 def unref(text, names):
+    text = re.sub(r"(\s*)" + FORM_CITE.pattern, lambda match: prose_cite(match, names), text)
     text = re.sub(r"\s*" + CITE.pattern, "", text)
     text = REF.sub(lambda match: names.get(f"{match.group(1)}:{match.group(2)}", ""), text)
     return NARRATIVE.sub(lambda match: cite_name(match.group(1)[1:], names) + (f", {match.group(2).strip()}" if match.group(2) else ""), text)

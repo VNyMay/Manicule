@@ -204,21 +204,6 @@ html {
   }
 }
 
-@media (pointer: coarse) {
-  .sheet-table .row-handle,
-  .sheet-table .corner {
-    width: 28px;
-  }
-
-  .sheet-table .sheet-handles th {
-    height: 28px;
-  }
-
-  .sheet-table .sheet-grip {
-    inset: 5px;
-  }
-}
-
 @media (pointer: coarse) and (max-width: 900px) {
   html:not(.home, .phone) body #statusPill:not(.bad) > .pill:first-child:not(:only-child) {
     justify-content: center;

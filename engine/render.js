@@ -46,7 +46,7 @@ html.replace(/<h([12])[^>]*\sid="([^"]+)"[^>]*>([\s\S]*?)<\/h\1>/g, (whole, leve
     level,
     id,
     num: match ? match[1] : '',
-    title: own !== null ? own : (match ? match[2] : inner).trim(),
+    title: (own !== null ? own : match ? match[2] : inner).replace(/<sup class="fnr"[^>]*>[\s\S]*?<\/sup>/g, '').replace(/<\/?a\b[^>]*>/g, '').trim(),
     words: counted ? Number(counted[1]) : null,
   });
 });
@@ -63,11 +63,11 @@ const toc = entries
     const last = e.level !== '1' && (!next || next.level === '1') && i > 0 && entries[i - 1].level !== '1';
     const cls = e.level === '1' ? `l1 b${kids ? ' has' : ''}` : `l2${last ? ' end' : ''}`;
     return `<a class="${cls}" href="#${e.id}"><span class="n">${e.num}</span>`
-      + `<span class="t">${e.title}${e.words === null ? '' : ` <span class="w">(${e.words.toLocaleString('en')} ${e.words === 1 ? 'word' : 'words'})</span>`}<span class="dots"></span></span>`
-      + `<span class="pg">${pageOf(e.id)}</span></a>`;
+      + `<span class="t">${e.title}${e.words === null ? '' : ` <span class="w">(${e.words.toLocaleString('en')} ${e.words === 1 ? 'word' : 'words'})</span>`}</span>`
+      + `<span class="lead"><span class="dots"><span class="fill"><span class="pg">${pageOf(e.id)}</span></span></span></span></a>`;
   })
   .join('\n');
-html = html.replace('<!--TOC-->', `<nav class="toc${entries.some((e) => e.num) ? '' : ' nonum'}">\n${toc}\n</nav>`);
+html = html.replace('<!--TOC-->', `<nav class="toc${entries.some((e) => e.num) ? '' : ' unnumbered'}">\n${toc}\n</nav>`);
 
 html = html.replace(/@PG:([\w-]+)@/g, (_, id) => pageOf(id));
 html = html.replace(/<span class="ixp">([^<]*)<\/span>/g, (_, list) => `<span class="ixp">${pageRuns(list)}</span>`);

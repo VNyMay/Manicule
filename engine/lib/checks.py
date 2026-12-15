@@ -1002,17 +1002,17 @@ def plain_message(text):
     found = re.match(r"^reference @(\w+):([\w.-]+) does not exist", text)
     if found:
         kind = KIND_NAMES.get(found.group(1), found.group(1))
-        return f"A link points to a {kind} called “{found.group(2)}” that doesn't exist. Click here and pick the right {kind} with @"
+        return f"Link to a missing {kind}: “{found.group(2)}”"
     found = re.match(r"^the id '([^']+)' is used twice for (\w+)", text)
     if found:
         kind = KIND_NAMES.get(found.group(2), found.group(2))
-        return f"Two {kind}s have the same label “{found.group(1)}”. Change one of them"
+        return f"Two {kind}s share the label “{found.group(1)}”"
     found = re.match(r"^chart column '([^']+)' is not in the data", text)
     if found:
-        return f"A chart asks for a column called “{found.group(1)}” that isn't in its data, so another column was used"
+        return f"Chart column “{found.group(1)}” is not in its data"
     found = re.match(r"^unknown option '([^']+)'", text)
     if found:
-        return f"“{found.group(1)}” is not a setting Manicule knows, so it was ignored"
+        return f"Unknown setting “{found.group(1)}” ignored"
     text = re.sub(r"\s*\((?:use |known |add it |did you mean |allowed: )[^()]*(?:\([^()]*\)[^()]*)*\)", "", text).strip()
     return text[:1].upper() + text[1:] if text else text
 
@@ -1156,7 +1156,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
     title_word = spec.get("title", "title")
     if spec and not (has_title or lead_ok()):
         still_default = bool(title_value) and normal(title_value) == normal(default_title)
-        text = f"Write your own {title_word} (it still says “{title_value}” from the template)" if still_default else f"No {title_word}"
+        text = f"{title_word.capitalize()} still from the template" if still_default else f"No {title_word}"
         add("error", text, header_line.get("title") or (lead_texts[0][0] if lead_texts else None))
     elif not title_value and not cfg.get("question"):
         add("error", "No title", compiler.front[0] if compiler.front else 1)
@@ -1212,7 +1212,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
             add("warn", f"{name} has no caption", item["line"].no)
             missing_caption += 1
         elif re.fullmatch(r"\s*[A-Za-z]+ caption\.?\s*", str(item["caption"])):
-            add("warn", f"{name} still has the sample caption “{item['caption'].strip()}”", item["line"].no)
+            add("warn", f"{name} has the sample caption", item["line"].no)
             missing_caption += 1
     for item in mains:
         if item["kind"] not in {"fig", "tbl"} or roles.get(item["line"].no, "body") == "end" and not item["id"]:
@@ -1237,11 +1237,14 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
 
     entries = getattr(compiler, "bib_entries", {})
     cites = getattr(compiler, "bib_cites", [])
-    used, bad, first_cite = set(), 0, None
-    for raw, narrative, where in cites:
+    forms = getattr(compiler, "bib_forms", {})
+    used, kept, bad, first_cite = set(), set(), 0, None
+    for index, (raw, narrative, where) in enumerate(cites):
         for key, _, _ in group_items(raw):
             if key in entries:
                 used.add(key)
+                if not forms.get(index, {}).get("unlisted"):
+                    kept.add(key)
                 first_cite = first_cite or where_line(where, path.name)
             elif not narrative:
                 add("error", f"No source for [@{key}]", where_line(where, path.name))
@@ -1273,7 +1276,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
         ):
             manual = manual or main[k + 1].kind in {"para", "list"}
     listed = getattr(compiler, "bib_marks", 0) > 0 or manual
-    if used and not getattr(compiler, "bib_marks", 0):
+    if kept and not getattr(compiler, "bib_marks", 0):
         add("error", "No reference list", first_cite)
     elif used or manual:
         add("ok", "Reference list in place")

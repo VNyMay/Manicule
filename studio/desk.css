@@ -392,11 +392,11 @@ html.focus-mode body #checkSheet {
 }
 
 @media (max-width: 520px) {
-  html:not(.phone) #bar #designBtn > span {
+  html:not(.phone) #bar :is(#designBtn, #sourcesBtn) > span {
     display: none;
   }
 
-  html:not(.phone) #bar #designBtn {
+  html:not(.phone) #bar :is(#designBtn, #sourcesBtn) {
     padding-left: 11px !important;
     padding-right: 11px !important;
   }

@@ -77,6 +77,31 @@ class Api:
         self._full = False
         self._saved = None
         self._keep = None
+        self._leaving = False
+        self._gone = False
+
+    def _closing(self):
+        if self._leaving or self._gone:
+            return None
+        self._leaving = True
+        threading.Thread(target=self._leave, daemon=True).start()
+        return False
+
+    def _ask(self):
+        try:
+            asked = self._window.evaluate_js("typeof nativeLeave === 'function' ? (nativeLeave(), 1) : 0")
+        except Exception:
+            asked = 0
+        if not asked and not self._gone:
+            self._window.destroy()
+
+    def _leave(self):
+        threading.Thread(target=self._ask, daemon=True).start()
+        end = time.time() + 7
+        while time.time() < end and not self._gone:
+            time.sleep(0.1)
+        if not self._gone:
+            self._window.destroy()
 
     def _hwnd(self):
         if self._handle is None:
@@ -227,6 +252,7 @@ class Api:
         return "maximized" if user32.IsZoomed(self._hwnd()) else "normal"
 
     def close(self):
+        self._leaving = True
         self._window.destroy()
 
     def drag_files(self, paths):
@@ -298,6 +324,8 @@ def main():
     api._window = window
     window.events.shown += lambda: api._install()
     window.events.loaded += lambda: api._allow_drag_regions()
+    window.events.closing += api._closing
+    window.events.closed += lambda: setattr(api, "_gone", True)
     webview.start(private_mode=False, storage_path=None)
 
 

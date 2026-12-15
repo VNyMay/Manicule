@@ -17,8 +17,18 @@ export class EngineClient {
   call(type, fields = {}, transfer = []) {
     const id = this.next;
     this.next += 1;
+    const limit = type === 'init' ? Math.max(this.timeout, 240000) : this.timeout;
     return new Promise((resolve, reject) => {
-      this.calls.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (!this.calls.has(id)) return;
+        this.calls.delete(id);
+        reject(new Error(`the engine did not answer (${type})`));
+      }, limit);
+      const done = (callback) => (value) => {
+        clearTimeout(timer);
+        callback(value);
+      };
+      this.calls.set(id, { resolve: done(resolve), reject: done(reject) });
       this.worker.postMessage({ type, id, ...fields }, transfer);
     });
   }

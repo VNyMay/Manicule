@@ -14,6 +14,7 @@ import record
 
 STUDIO = Path(__file__).resolve().parent
 FOLDERS = ("images", "data", "assets")
+LINKED = "linked"
 REQUIRED = ("manifest.json", "essay.txt", "board.json", "record.jsonl", "seal.json")
 SPECIAL = ("essay.txt", "record.jsonl")
 BOARD = {"version": 1, "nodes": [], "inbox": []}
@@ -21,6 +22,19 @@ LIMIT = 2_000_000_000
 EXTENSION = ".manicule"
 EXTENSIONS = (EXTENSION, ".eb")
 NOT_OURS = "This is not a Manicule file"
+TOO_LARGE = "This file would be too large to open"
+SYSTEM = ("/etc", "/bin", "/sbin", "/usr", "/lib", "/lib64", "/boot", "/dev", "/proc", "/sys", "/System", "/Library", "/private/etc", "/root")
+WINDOWS = ("SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData")
+
+
+class Missing(ValueError):
+    def __init__(self, problems):
+        self.problems = problems
+        names = [PurePosixPath(key.replace("\\", "/")).name or key for key, _ in problems]
+        gone = all(reason == "missing" for _, reason in problems)
+        more = f" and {len(names) - 1} more" if len(names) > 1 else ""
+        verb = ("is" if len(names) == 1 else "are") + " missing" if gone else "can't be included"
+        super().__init__(f"{names[0]}{more} {verb}")
 
 
 def is_bundle(path):
@@ -64,6 +78,7 @@ def sidecars(essay):
     return {
         "board.json": essay.with_name(f"{essay.stem}.board.json"),
         "evidence": essay.with_name(f"{essay.stem}.evidence"),
+        "linked": essay.with_name(f"{essay.stem}.linked"),
         "record.jsonl": record.path_for(essay),
         "received.json": essay.with_name(f"{essay.stem}.received.json"),
     }
@@ -114,12 +129,16 @@ def sha_stream(handle):
     return hashed.hexdigest()
 
 
+def engine():
+    folder = str(STUDIO.parent / "engine")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+
+
 def essay_title(text, fallback):
     head = re.split(r"^---[ \t]*$", text.replace("\r\n", "\n"), maxsplit=1, flags=re.M)[0]
     match = re.search(r"^title:(.*)$", head, flags=re.M)
-    engine = str(Path(__file__).resolve().parents[1] / "engine")
-    if engine not in sys.path:
-        sys.path.insert(0, engine)
+    engine()
     from lib.inline import plain
 
     title = plain(match.group(1)) if match else ""
@@ -139,6 +158,76 @@ def assets(essay, text):
                 yield relative, file
 
 
+def references(essay, text):
+    engine()
+    from lib.parse import compile_text
+
+    return compile_text(essay, text, True)[0].bases.seen
+
+
+def system_roots():
+    if sys.platform == "win32":
+        return [Path(os.environ[name]) for name in WINDOWS if os.environ.get(name)]
+    return [Path(name) for name in SYSTEM]
+
+
+def junction(path):
+    return path.is_symlink() or bool(getattr(os.path, "isjunction", lambda _: False)(path))
+
+
+def barred(found, folder):
+    found = Path(found)
+    home = Path.home()
+    real = found.resolve()
+    if real in {home, Path(real.anchor)} or not real.is_file():
+        return True
+    places = (real, Path(os.path.abspath(found)))
+    if any(place == root or root in place.parents for place in places for root in system_roots()):
+        return True
+    trusted = {folder, *folder.parents, home, *home.parents}
+    current = Path(found.anchor)
+    for part in found.parts[1:]:
+        current = current.parent if part == ".." else current / part
+        if current not in trusted and junction(current):
+            return True
+    return False
+
+
+def readable(path):
+    try:
+        with open(path, "rb") as handle:
+            handle.read(1)
+    except OSError:
+        return False
+    return True
+
+
+def gather(essay, text, packed):
+    folder = essay.parent
+    links, linked, problems, numbers = {}, {}, {}, {}
+    for key, found in references(essay, text):
+        if not key or key in links or key in problems:
+            continue
+        if found is None:
+            problems[key] = "missing"
+            continue
+        place = Path(os.path.abspath(found))
+        relative = place.relative_to(folder).as_posix() if folder in place.parents else None
+        if relative in packed:
+            if key != relative:
+                links[key] = relative
+            continue
+        if barred(found, folder) or not readable(found):
+            problems[key] = "blocked"
+            continue
+        real = Path(found).resolve()
+        if real not in numbers:
+            numbers[real] = f"{LINKED}/{len(numbers) + 1}/{leaf(real.name)}"
+            linked[numbers[real]] = real
+        links[key] = numbers[real]
+    return links, linked, list(problems.items())
+
+
 def replace(temp, target):
     for attempt in range(20):
         try:
@@ -149,7 +238,7 @@ def replace(temp, target):
     os.replace(temp, target)
 
 
-def pack(essay_path, out_path):
+def pack(essay_path, out_path, anyway=False):
     essay = Path(essay_path).resolve()
     out = Path(out_path)
     raw = essay.read_bytes()
@@ -158,6 +247,17 @@ def pack(essay_path, out_path):
     paths = sidecars(essay)
     if paths["received.json"].is_file():
         raise ValueError("A received file cannot be sealed again")
+    extra = dict(assets(essay, text))
+    links, linked, problems = gather(essay, text, set(extra))
+    if problems and not anyway:
+        raise Missing(problems)
+    extra.update(linked)
+    if paths["evidence"].is_dir():
+        for file in sorted(paths["evidence"].rglob("*")):
+            if file.is_file() and not file.is_symlink():
+                extra[f"evidence/{file.relative_to(paths['evidence']).as_posix()}"] = file
+    if len(raw) + sum(file.stat().st_size for file in extra.values()) > LIMIT:
+        raise ValueError(TOO_LARGE)
     with anchor.GUARD:
         anchor.now(essay)
         known = record.events(record.read(paths["record.jsonl"]))
@@ -165,14 +265,11 @@ def pack(essay_path, out_path):
     state = record.check(log.decode("utf-8"))
     stamps = anchor.final(state["head"])
     board = paths["board.json"].read_bytes() if paths["board.json"].is_file() else dumps(BOARD)
-    files = {"essay.txt": raw, "board.json": board, "record.jsonl": log}
-    for relative, file in assets(essay, text):
-        files[relative] = file
-    if paths["evidence"].is_dir():
-        for file in sorted(paths["evidence"].rglob("*")):
-            if file.is_file() and not file.is_symlink():
-                files[f"evidence/{file.relative_to(paths['evidence']).as_posix()}"] = file
-    files["manifest.json"] = dumps({"format": "eb", "version": 1, "title": essay_title(text, essay.stem), "created": stamp(), "app": app_version()})
+    files = {"essay.txt": raw, "board.json": board, "record.jsonl": log, **extra}
+    manifest = {"format": "eb", "version": 1, "title": essay_title(text, essay.stem), "created": stamp(), "app": app_version()}
+    if links:
+        manifest["links"] = dict(sorted(links.items()))
+    files["manifest.json"] = dumps(manifest)
     out.parent.mkdir(parents=True, exist_ok=True)
     temp = out.with_name(f".{out.name}.saving")
     hashes = {}
@@ -208,6 +305,10 @@ def safe(name):
     return all(part not in {"", ".", ".."} for part in PurePosixPath(name.rstrip("/")).parts)
 
 
+def leaf(name):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(" .") or "file"
+
+
 def clean_stem(stem):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "", stem).strip(" .") or "Document"
 
@@ -222,6 +323,8 @@ def destination(name, stem):
     top, _, rest = name.partition("/")
     if top == "evidence" and rest:
         return f"{stem}.evidence/{rest}"
+    if top == LINKED and re.fullmatch(r"\d+/[^/]+", rest):
+        return f"{stem}.linked/{rest}"
     if top in FOLDERS and rest:
         return name
     return None
@@ -273,12 +376,25 @@ def unpack(eb_path, dest_parent):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.open(info) as reader, open(target, "wb") as writer:
                     shutil.copyfileobj(reader, writer)
+            links = carried(manifest.get("links"), names, stem)
+            if links:
+                mapped = temp / f"{stem}.linked" / "map.json"
+                mapped.parent.mkdir(parents=True, exist_ok=True)
+                mapped.write_bytes(dumps(links))
             folder = unique_folder(parent, stem)
             replace(temp, folder)
         except BaseException:
             shutil.rmtree(temp, ignore_errors=True)
             raise
     return folder / f"{stem}.txt"
+
+
+def carried(links, names, stem):
+    kept = {}
+    for key, value in links.items() if isinstance(links, dict) else ():
+        if isinstance(key, str) and isinstance(value, str) and value in names and value.partition("/")[0] in (LINKED, *FOLDERS) and destination(value, stem):
+            kept[key] = value
+    return kept
 
 
 def load_json(data):

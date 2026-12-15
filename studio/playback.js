@@ -877,8 +877,9 @@ function pbSwap(show) {
   const calm = modeCalm();
   const base = PROOF.root.getBoundingClientRect();
   const zoom = pbZoom(PROOF.root, base);
-  [...PROOF.root.children].forEach((node) => {
-    if (node.classList.contains('pb') || node.classList.contains('pb-side')) return;
+  const nodes = [...PROOF.root.children].filter((node) => !node.classList.contains('pb') && !node.classList.contains('pb-side'));
+  const boxes = nodes.map((node) => node.getBoundingClientRect());
+  nodes.forEach((node, index) => {
     node.getAnimations().forEach((anim) => anim.cancel());
     if (show) {
       node.style.cssText = '';
@@ -886,13 +887,12 @@ function pbSwap(show) {
       if (!calm) node.animate([{ opacity: 0, translate: '0 12px' }, { opacity: 1, translate: '0 0' }], { duration: 360, delay: 120, fill: 'backwards', easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
       return;
     }
-    const box = node.getBoundingClientRect();
     node.inert = true;
     if (calm) {
       node.style.display = 'none';
       return;
     }
-    pbPin(node, box, base, zoom);
+    pbPin(node, boxes[index], base, zoom);
     node.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.985 }], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)' }).onfinish = () => {
       if (node.inert) node.style.display = 'none';
     };
@@ -958,20 +958,20 @@ function pbDrop() {
 function pbClose() {
   if (!PB.root) return;
   const nodes = [PB.root, PB.side];
+  const boxes = nodes.map((node) => (node.isConnected ? [node.getBoundingClientRect(), node.parentElement.getBoundingClientRect()] : null));
   const calm = modeCalm();
   pbDrop();
   if (PROOF.root) {
     PROOF.root.classList.remove('pb-on');
     pbSwap(true);
   }
-  nodes.forEach((node) => {
+  nodes.forEach((node, index) => {
     node.inert = true;
-    if (calm || !node.isConnected) {
+    if (calm || !node.isConnected || !boxes[index]) {
       node.remove();
       return;
     }
-    const box = node.getBoundingClientRect();
-    const base = node.parentElement.getBoundingClientRect();
+    const [box, base] = boxes[index];
     pbPin(node, box, base, pbZoom(node.parentElement, base));
     node.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.985 }], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)' }).onfinish = () => node.remove();
   });

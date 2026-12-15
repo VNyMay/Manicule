@@ -13,7 +13,7 @@
 }
 
 .feel-light.on {
-  opacity: 1;
+  opacity: 0.5;
   transition-duration: 160ms;
 }
 
@@ -465,7 +465,7 @@ body.feel-dragging * {
   animation: none !important;
 }
 
-#start.home-landing .home-sheet.front {
+#start.home-landing :is(.home-sheet.front, .feel-landing) {
   opacity: 0;
 }
 

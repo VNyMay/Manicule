@@ -45,6 +45,7 @@ function flowLookCss(set, zoom) {
   if (style === 'underline') rules.push(`.flow-doc h1,.flow-doc h2{font-weight:400;border-bottom:0;padding-bottom:0;text-decoration:underline;text-underline-offset:${at(3.5)}}.flow-doc h1{font-size:${at(17 / zoom)};margin-bottom:${at(14)}}.flow-doc h2{font-size:${at(14 / zoom)}}`);
   else if (style === 'plain') rules.push(`.flow-doc h1,.flow-doc h2{border-bottom:0;padding-bottom:0}.flow-doc h1{font-size:${at(17 / zoom)};margin-bottom:${at(12)}}`);
   else if (style === 'accent') rules.push(`.flow-doc h1,.flow-doc h2,.flow-doc h3{color:var(--flow-accent)}.flow-doc h1{border-bottom:0;padding-bottom:0;margin:${at(20)} 0 ${at(6)};font-size:${at(15 / zoom)};line-height:1.3}.flow-doc h2{margin:${at(14)} 0 ${at(4)};font-size:${at(12.5 / zoom)}}.flow-doc h3{margin:${at(10)} 0 ${at(2)}}`);
+  else if (style === 'bold') rules.push(`.flow-doc h1,.flow-doc h2,.flow-doc h3{border-bottom:0;padding-bottom:0;font-weight:700;font-style:normal}.flow-doc h1{margin:${at(18)} 0 ${at(6)};font-size:${at(16 / zoom)}}.flow-doc h2{margin:${at(14)} 0 ${at(4)};font-size:${at(13 / zoom)}}.flow-doc h3{margin:${at(12)} 0 ${at(2)};font-size:${at(11.5 / zoom)}}`);
   const big = parseFloat(set['heading-size']);
   if (big) rules.push(`.flow-doc h1{font-size:${at(big / zoom)}}.flow-doc h2{font-size:${at((big * 0.85) / zoom)}}`);
   const colour = String(set['heading-color'] || '').trim();
@@ -119,7 +120,8 @@ function flowAfterRender(sent) {
   FLOW.root.querySelectorAll('.fchip.ref, .fchip.cite').forEach((dom) => {
     const kind = dom.classList.contains('ref') ? 'ref' : 'cite';
     const label = flowChipLabel(kind, dom.dataset.src, dom.textContent);
-    if (label && dom.textContent !== label) dom.textContent = label;
+    if (kind === 'cite') flowCitePaint(dom, label);
+    else if (label && dom.textContent !== label) dom.textContent = label;
     if (kind === 'ref') {
       const missing = !(S.labels && S.labels[String(dom.dataset.src || '').replace(/^@/, '')]);
       dom.classList.toggle('missing', missing);
@@ -189,13 +191,13 @@ function flowFrontPages(blocks, rectsOf) {
   }
   const items = [];
   const coverOn = typeof coverIsOn === 'function' && coverIsOn();
-  const contentsOn = /^(yes|on|true)$/i.test(String(S.settings.contents || ''));
+  const contentsOn = frontContentsOn();
   for (let i = 0; i < count; i += 1) {
     const page = S.pages[i];
     if (!page) continue;
     const isCover = coverOn && i === 0;
     const label = isCover ? 'Design the cover' : i === (coverOn ? 1 : 0) && contentsOn ? 'Contents settings' : 'Settings';
-    const sheet = h('div', { class: 'flow-page-sheet', title: label });
+    const sheet = h('div', { class: 'flow-page-sheet' });
     sheet.style.width = `${page.w * FLOW_L}px`;
     sheet.style.height = `${page.h * FLOW_L}px`;
     sheet.append(h('img', { src: page.url, alt: '', draggable: 'false' }), h('span', { class: 'flow-page-tag', html: `${icon(isCover ? 'shapes' : 'gear', 14)}<span>${label}</span>` }));
@@ -212,24 +214,53 @@ function flowFrontPages(blocks, rectsOf) {
   }
   FLOW.front.replaceChildren(...items);
   FLOW.front.hidden = !items.length;
-  flowCoverToggle(coverOn, items[0] || FLOW.sheet);
+  flowCoverToggle(coverOn, items[0] || FLOW.sheet, contentsOn);
   if (FLOW.replace) FLOW.replace();
 }
 
-function flowCoverToggle(on, host) {
-  document.querySelectorAll('.flow-cover-toggle').forEach((node) => node.remove());
+function flowCoverToggle(on, host, contents = frontContentsOn()) {
+  document.querySelectorAll('.flow-page-switches').forEach((node) => node.remove());
   if (!host) return;
-  const button = h('button', { type: 'button', class: `cover-toggle flow-cover-toggle${on ? ' on' : ''}`, contenteditable: 'false', title: on ? 'Turn the cover off' : 'Turn the cover on', html: '<span class="switch"><i></i></span><span>Cover</span>' });
-  button.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
+  host.append(frontSwitches(on, contents, true));
+}
+
+function frontContentsOn() {
+  return !/^(no|off|false)$/i.test(String((S.settings && S.settings.contents) || 'no').trim());
+}
+
+function frontSwitches(cover, contents, write = false) {
+  return h('div', { class: `page-switches${write ? ' flow-page-switches' : ''}`, contenteditable: 'false' }, frontSwitch('cover', cover, write), frontSwitch('contents', contents, write));
+}
+
+function frontSwitch(key, on, write) {
+  const name = key === 'cover' ? 'Cover' : 'Contents';
+  const what = key === 'cover' ? 'cover' : 'contents page';
+  const button = h('button', {
+    type: 'button',
+    role: 'switch',
+    'aria-checked': String(on),
+    class: `cover-toggle${key === 'contents' ? ' contents-toggle' : ''}${write ? ` flow-${key}-toggle` : ''}${on ? ' on' : ''}`,
+    contenteditable: 'false',
+    title: on ? `Turn the ${what} off` : `Turn the ${what} on`,
+    html: `<span class="switch"><i></i></span><span>${name}</span>`,
   });
+  if (write) {
+    button.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+  }
+  let timer = null;
   button.addEventListener('click', (event) => {
     event.stopPropagation();
-    button.classList.toggle('on');
-    setTimeout(() => {
+    const want = button.classList.toggle('on');
+    button.setAttribute('aria-checked', String(want));
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (want === on) return;
       commitHistory();
-      if (on) setHeader('cover', 'no');
+      if (key === 'contents') setHeader('contents', want ? 'yes' : 'no');
+      else if (!want) setHeader('cover', 'no');
       else {
         setHeader('cover', 'yes');
         if (!headerValue('cover-style')) setHeader('cover-style', 'classic');
@@ -237,7 +268,7 @@ function flowCoverToggle(on, host) {
       commitHistory();
     }, 180);
   });
-  host.append(button);
+  return button;
 }
 
 function flowPageLayout() {
