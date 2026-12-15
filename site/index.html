@@ -108,14 +108,14 @@
 
   <div class="wrap hero-stage rise" style="--d:6">
     <div class="peek" aria-hidden="true">
-      <img src="img/page-3.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
-      <img src="img/page-2.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+      <img src="img/page-3.webp" srcset="img/page-3.webp 300w, img/page-3-2x.webp 600w" sizes="190px" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+      <img src="img/page-2.webp" srcset="img/page-2.webp 300w, img/page-2-2x.webp 600w" sizes="190px" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
     </div>
     <div class="window tilt" id="heroWindow">
       <div class="screen">
         <video id="heroVideo" muted loop playsinline controls preload="none" poster="media/hero.webp" width="1600" height="1000" aria-label="Manicule opening on Home, continuing a document where it stopped and typing on the page">
-          <source src="media/hero.mp4" type="video/mp4">
-          <source src="media/hero.webm" type="video/webm">
+          <source src="media/hero-hq.mp4" data-lite="media/hero-lite.mp4" type="video/mp4">
+          <source src="media/hero-hq.webm" data-lite="media/hero-lite.webm" type="video/webm">
         </video>
       </div>
       <span class="sheen" aria-hidden="true"></span>
@@ -230,27 +230,27 @@ caption: Cups a day.
         <div class="screen panels">
           <div class="panel on" role="tabpanel" id="panel-write" aria-labelledby="tab-write">
             <video muted playsinline preload="none" data-poster="media/write.webp" width="1600" height="1000" aria-label="Selecting a sentence, highlighting it from the floating toolbar and adding a citation with @">
-              <source src="media/write.mp4" type="video/mp4">
-              <source src="media/write.webm" type="video/webm">
+              <source src="media/write-hq.mp4" data-lite="media/write-lite.mp4" type="video/mp4">
+              <source src="media/write-hq.webm" data-lite="media/write-lite.webm" type="video/webm">
             </video>
             <noscript><img src="media/write.webp" width="1600" height="1000" loading="lazy" alt="The Write view with a page of the document and the floating toolbar"></noscript>
           </div>
           <div class="panel" role="tabpanel" id="panel-think" aria-labelledby="tab-think" hidden>
-            <video muted playsinline preload="none" data-poster="media/think.webp" width="1600" height="1000" aria-label="The Think board laying out a claim for each section and the sources, then linking two sources to a claim">
-              <source src="media/think.mp4" type="video/mp4">
-              <source src="media/think.webm" type="video/webm">
+            <video muted playsinline preload="none" data-poster="media/think.webp" width="1600" height="1000" aria-label="The Think board with a claim for each section and the sources, typing the main point, then linking two sources to a claim">
+              <source src="media/think-hq.mp4" data-lite="media/think-lite.mp4" type="video/mp4">
+              <source src="media/think-hq.webm" data-lite="media/think-lite.webm" type="video/webm">
             </video>
           </div>
           <div class="panel" role="tabpanel" id="panel-shape" aria-labelledby="tab-shape" hidden>
             <video muted playsinline preload="none" data-poster="media/shape.webp" width="1600" height="1000" aria-label="Shape turning the document into slides, moving through them and switching the theme">
-              <source src="media/shape.mp4" type="video/mp4">
-              <source src="media/shape.webm" type="video/webm">
+              <source src="media/shape-hq.mp4" data-lite="media/shape-lite.mp4" type="video/mp4">
+              <source src="media/shape-hq.webm" data-lite="media/shape-lite.webm" type="video/webm">
             </video>
           </div>
           <div class="panel" role="tabpanel" id="panel-proof" aria-labelledby="tab-proof" hidden>
             <video muted playsinline preload="none" data-poster="media/proof.webp" width="1600" height="1000" aria-label="Proof showing time writing, sessions and words typed, then playing the writing back">
-              <source src="media/proof.mp4" type="video/mp4">
-              <source src="media/proof.webm" type="video/webm">
+              <source src="media/proof-hq.mp4" data-lite="media/proof-lite.mp4" type="video/mp4">
+              <source src="media/proof-hq.webm" data-lite="media/proof-lite.webm" type="video/webm">
             </video>
           </div>
         </div>
@@ -276,30 +276,30 @@ caption: Cups a day.
           <p>They update as you write. Wide tables can go landscape.</p>
         </div>
         <figure class="shot shot-pages">
-          <img src="img/pages.webp" width="1200" height="760" loading="lazy" fetchpriority="low" decoding="async" alt="Four exported pages: a cover, a contents page, a page with a figure and the references">
+          <picture><source type="image/avif" srcset="img/pages.avif 673w, img/pages-2x.avif 1346w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 92vw, 673px"><img src="img/pages.webp" srcset="img/pages.webp 673w, img/pages-2x.webp 1346w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 92vw, 673px" width="1346" height="852" loading="lazy" fetchpriority="low" decoding="async" alt="Four exported pages: a cover, a contents page, a page with a figure and the references"></picture>
         </figure>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/cite.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="Typing @ in a sentence opens a list of sources, sections and figures"></figure>
+        <figure class="shot"><picture><source type="image/avif" srcset="img/cite.avif 552w, img/cite-2x.avif 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px"><img src="img/cite.webp" srcset="img/cite.webp 552w, img/cite-2x.webp 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px" width="1104" height="690" loading="lazy" fetchpriority="low" decoding="async" alt="Typing @ in a sentence opens a list of sources, sections and figures"></picture></figure>
         <h3>Type @ to cite.</h3>
         <p>APA, MLA, Harvard, Chicago, IEEE.</p>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/add.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="The Insert menu in its gallery layout, with suggested blocks, families of blocks and a preview"></figure>
+        <figure class="shot"><picture><source type="image/avif" srcset="img/add.avif 552w, img/add-2x.avif 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px"><img src="img/add.webp" srcset="img/add.webp 552w, img/add-2x.webp 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px" width="1104" height="690" loading="lazy" fetchpriority="low" decoding="async" alt="The Insert menu in its gallery layout, with suggested blocks, families of blocks and a preview"></picture></figure>
         <h3>Type / for the rest.</h3>
         <p>Tables, graphs, equations, diagrams, puzzles. Over 400 blocks.</p>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/templates.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="The template gallery with Blank, Essay, Report and Lab Report templates"></figure>
+        <figure class="shot"><picture><source type="image/avif" srcset="img/templates.avif 552w, img/templates-2x.avif 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px"><img src="img/templates.webp" srcset="img/templates.webp 552w, img/templates-2x.webp 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px" width="1104" height="690" loading="lazy" fetchpriority="low" decoding="async" alt="The template gallery with Blank, Essay, Report and Lab Report templates"></picture></figure>
         <h3>Start from a template.</h3>
         <p>Essay, report, paper, letter, worksheet.</p>
       </article>
 
       <article class="card lit reveal">
-        <figure class="shot"><img src="img/check.webp" width="800" height="500" loading="lazy" fetchpriority="low" decoding="async" alt="The Check panel showing one thing to check, the checks passed and a place for your own checklist"></figure>
+        <figure class="shot"><picture><source type="image/avif" srcset="img/check.avif 552w, img/check-2x.avif 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px"><img src="img/check.webp" srcset="img/check.webp 552w, img/check-2x.webp 1104w" sizes="(max-width: 560px) calc(100vw - 60px), (max-width: 1080px) 46vw, 552px" width="1104" height="690" loading="lazy" fetchpriority="low" decoding="async" alt="The Check panel showing one thing to check, the checks passed and a place for your own checklist"></picture></figure>
         <h3>Check before you send it.</h3>
         <p>Word count and what is left to fix.</p>
       </article>
@@ -386,9 +386,9 @@ caption: Cups a day.
       </button>
       <span class="press-slot" aria-hidden="true"></span>
       <div class="fan" aria-hidden="true">
-        <img src="img/page-2.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
-        <img src="img/page-1.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
-        <img src="img/page-3.webp" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+        <img src="img/page-2.webp" srcset="img/page-2.webp 300w, img/page-2-2x.webp 600w" sizes="(max-width: 560px) 200px, 280px" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+        <img src="img/page-1.webp" srcset="img/page-1.webp 300w, img/page-1-2x.webp 600w" sizes="(max-width: 560px) 200px, 280px" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
+        <img src="img/page-3.webp" srcset="img/page-3.webp 300w, img/page-3-2x.webp 600w" sizes="(max-width: 560px) 200px, 280px" width="600" height="849" loading="lazy" fetchpriority="low" decoding="async" alt="">
       </div>
       <p class="press-done" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5 6.8 11.5 12.5 4.8"/></svg>9 pages, ready to print</p>
     </div>

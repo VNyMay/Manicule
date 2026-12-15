@@ -144,9 +144,9 @@ function conceal(node, remove = false) {
 
 const MENU_ROWS = '.frow, .menu-list > button, .fpop-item, .hv-menu > button, .fx-toggle, .swatch, .tab-emo, .palette-grid button, .swatch-dot, .swatch-reset, .mathpal > button';
 
-function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
+function menuGrow(node, anchor, pick = MENU_ROWS, retry = true, again = false) {
   if (!node || !node.isConnected) return;
-  node.style.animationName = 'none';
+  if (!again) node.style.animationName = 'none';
   node.querySelectorAll('.mrow').forEach((row) => row.classList.remove('mrow'));
   const box = node.getBoundingClientRect();
   const scale = node.offsetWidth ? box.width / node.offsetWidth : 1;
@@ -200,9 +200,11 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true) {
     row.classList.add('mrow');
     return row;
   });
-  void node.offsetWidth;
-  node.style.animationName = '';
-  if (!rows.length && retry) requestAnimationFrame(() => node.isConnected && !node.classList.contains('leaving') && menuGrow(node, anchor, pick, false));
+  if (!again) {
+    void node.offsetWidth;
+    node.style.animationName = '';
+  }
+  if (!rows.length && retry) requestAnimationFrame(() => node.isConnected && !node.classList.contains('leaving') && menuGrow(node, anchor, pick, false, true));
 }
 
 const MOTION_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';

@@ -3483,6 +3483,56 @@ def test_insert_between_blocks(app):
     app.browser.key("Escape")
 
 
+def test_insert_opens_with_one_grow(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    time.sleep(0.6)
+    spot = app.js("""(() => {
+      const dom = [...FLOW.editor.view.dom.children].filter((el) => !el.classList.contains('pg-gap'));
+      const i = dom.findIndex((el) => el.textContent.includes('Newcomen'));
+      const a = dom[i].getBoundingClientRect(), b = dom[i + 1].getBoundingClientRect();
+      return [a.left + a.width / 2, (a.bottom + b.top) / 2];
+    })()""")
+    app.js("flowPopClose(); flowSlashClose(); conceal(document.querySelector('#palette'))")
+    time.sleep(0.4)
+    for attempt in range(4):
+        for dy in (6, 0):
+            app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0], "y": spot[1] + dy})
+            time.sleep(0.25)
+        if app.js("!!document.querySelector('.flow-between.on')"):
+            break
+    app.js("""(() => {
+      const p = document.getElementById('palette');
+      const rec = window.__grow = { starts: [], widths: [], late: false };
+      p.addEventListener('animationstart', (e) => { if (e.target === p) rec.starts.push(e.animationName); });
+      const real = window.menuGrow;
+      window.menuGrow = function (node, anchor, pick, retry, again) {
+        if (node === p && !rec.late) { rec.late = true; return real.call(this, node, anchor, '.rows-not-built-yet', true, again); }
+        return real.apply(this, arguments);
+      };
+      const tick = () => { if (!p.hidden) rec.widths.push(Math.round(p.getBoundingClientRect().width)); if (rec.widths.length < 40) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+      return 0;
+    })()""")
+    box = app.js("(() => { const r = document.querySelector('.flow-between.on .flow-between-dot').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    app.browser.click(box[0], box[1])
+    app.wait("!document.querySelector('#palette').hidden", 5, "Insert to open from the +")
+    time.sleep(1.2)
+    rec = app.js("window.__grow")
+    widths = [w for w in rec["widths"] if w]
+    drops = [(a, b) for a, b in zip(widths, widths[1:]) if b < a - 2]
+    check(rec["late"] and len(widths) > 5, f"the open should be watched with late rows: {rec}")
+    check(not drops and rec["starts"].count("menu-grow") == 1 and set(rec["starts"]) == {"menu-grow"}, f"Insert must grow once and never shrink back while opening: starts {rec['starts']}, widths {widths}")
+    rival = app.js("(() => { const p = document.getElementById('palette'); p.classList.remove('mg'); const name = getComputedStyle(p).animationName; p.classList.add('mg'); return name; })()")
+    check(rival == "none", f"a placed Insert panel must have no second opening animation to clash with the grow: {rival}")
+    app.browser.key("Escape")
+    app.wait("document.querySelector('#palette').hidden", 5, "Insert to close")
+    count = app.js("[...FLOW.editor.view.dom.children].filter((el) => !el.classList.contains('pg-gap')).length")
+    time.sleep(0.8)
+    check(app.js("[...FLOW.editor.view.dom.children].filter((el) => !el.classList.contains('pg-gap')).length") == count, "closing Insert must leave no stray empty line behind")
+    check(app.errors() == "[]", app.errors())
+
+
 def test_at_finds_blocks_by_name(app):
     app.fresh()
     app.caret_to_paragraph("Newcomen")
@@ -9435,6 +9485,7 @@ APP_TESTS = [
     test_welcome_choice_opens_its_group,
     test_outline_word_counts_are_exact,
     test_insert_between_blocks,
+    test_insert_opens_with_one_grow,
     test_at_finds_blocks_by_name,
     test_text_size_shortcuts,
     test_first_run_welcome,

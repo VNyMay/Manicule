@@ -278,15 +278,8 @@ html.flow-mode:has(#outline:not([hidden])) #statusPill {
   }
 }
 
-#palette.dropped:not([hidden]):not(.leaving) {
-  animation: palette-drop 260ms var(--ease-out);
-}
-
-@keyframes palette-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.97);
-  }
+#palette.dropped:not(.mg) {
+  animation: none;
 }
 
 #palette.dropped {

@@ -301,15 +301,79 @@
 
   const link = navigator.connection;
   const lite = Boolean(link && (link.saveData || /(^|-)(2g|3g)$/.test(link.effectiveType || "")));
+  const quick = link && link.effectiveType ? link.effectiveType === "4g" && !(link.downlink > 0 && link.downlink < 3) : !handheld;
+  let sharp = !lite && quick;
+
+  function grade(video) {
+    const box = (video.closest(".screen, .tour-window") || video).getBoundingClientRect().width || innerWidth;
+    const big = box * (devicePixelRatio || 1) > 1200 || (!handheld && innerWidth >= 1100);
+    return sharp && big ? "hq" : "lite";
+  }
+
+  function source(video, kind) {
+    if (video.dataset.grade === kind) return;
+    video.dataset.grade = kind;
+    let moved = false;
+    $$("source", video).forEach((s) => {
+      s.dataset.hq = s.dataset.hq || s.getAttribute("src");
+      const want = kind === "hq" ? s.dataset.hq : s.dataset.lite;
+      if (s.getAttribute("src") === want) return;
+      s.setAttribute("src", want);
+      moved = true;
+    });
+    if (!moved) return;
+    if (video.dataset.loaded) video.load();
+    else video.dataset.fresh = "1";
+  }
+
+  function ahead(video) {
+    const t = video.currentTime;
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (video.buffered.start(i) <= t + 0.1 && video.buffered.end(i) >= t) return video.buffered.end(i) - t;
+    }
+    return 0;
+  }
+
+  function grades() {
+    $$("video").forEach((video) => {
+      source(video, grade(video));
+      let begun = false;
+      let stalls = 0;
+      video.addEventListener("playing", () => (begun = true));
+      video.addEventListener("waiting", () => {
+        if (!begun || video.dataset.grade !== "hq" || ahead(video) > 1 || ++stalls < 2) return;
+        sharp = false;
+        $$("video").forEach((v) => v !== video && v.paused && v.readyState < 3 && source(v, "lite"));
+        video.dataset.soften = "1";
+        if (video.loop) {
+          video.dataset.looped = "1";
+          video.loop = false;
+        }
+      });
+      video.addEventListener("ended", () => {
+        if (!video.dataset.soften) return;
+        delete video.dataset.soften;
+        source(video, "lite");
+        if (!video.dataset.looped) return;
+        video.loop = true;
+        play(video);
+      });
+    });
+  }
 
   function load(video) {
     if (video.dataset.loaded) return;
     video.dataset.loaded = "1";
+    delete video.dataset.fresh;
     video.preload = "auto";
     video.load();
   }
 
   function play(video, blocked) {
+    if (video.dataset.fresh) {
+      delete video.dataset.fresh;
+      video.load();
+    }
     video.dataset.loaded = "1";
     const p = video.play();
     if (p && p.catch) p.catch((e) => blocked && e.name === "NotAllowedError" && blocked());
@@ -777,6 +841,7 @@
   nav();
   reveals();
   hero();
+  grades();
   heroVideo();
   tour();
   contents();
