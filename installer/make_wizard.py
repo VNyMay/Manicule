@@ -20,9 +20,9 @@ def font(size, bold=False):
 
 logo = Image.open(ICON).convert("RGBA")
 
-large = Image.new("RGB", (164, 314), "#5866c4")
+large = Image.new("RGB", (164, 314), "#1f2660")
 paint = ImageDraw.Draw(large)
-top, bottom = (112, 124, 214), (56, 64, 138)
+top, bottom = (25, 31, 76), (54, 66, 156)
 for y in range(314):
     mix = y / 313
     paint.line([(0, y), (164, y)], fill=tuple(round(a + (b - a) * mix) for a, b in zip(top, bottom)))
