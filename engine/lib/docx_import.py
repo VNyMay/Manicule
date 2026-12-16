@@ -20,6 +20,7 @@ BREAK = "\\\\\n"
 GUARD = "\u200b"
 TAB = "\x1f"
 BOX_WORDS = 60
+MIN_CONTRAST = 1.5
 PLAIN = (frozenset(), None, None, None)
 FLAG_ORDER = ("bold", "italic", "underline", "strike", "sup", "sub", "smallcaps", "caps")
 HEADINGS = {"h1", "h2", "h3"}
@@ -171,6 +172,32 @@ def unwrapped(text):
     return found.group(2) if found else text
 
 
+def shading(props):
+    fill = props.find(w("shd")) if props is not None else None
+    if fill is None:
+        return None
+    shade = ((fill.get(w("color")) if fill.get(w("val")) == "solid" else fill.get(w("fill"))) or "").lower()
+    return shade if re.fullmatch(r"[0-9a-f]{6}", shade) and shade != "ffffff" else None
+
+
+def luminance(color):
+    levels = [int(color.lstrip("#")[spot : spot + 2], 16) / 255 for spot in (0, 2, 4)]
+    red, green, blue = (level / 12.92 if level <= 0.03928 else ((level + 0.055) / 1.055) ** 2.4 for level in levels)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def readable(color, ground):
+    top, bottom = sorted((luminance(color), luminance(ground)), reverse=True)
+    return (top + 0.05) / (bottom + 0.05) >= MIN_CONTRAST
+
+
+def painted(text, fill):
+    whole = re.fullmatch(r"\[(.*)\]\{([^{}]*)\}", text)
+    if whole:
+        return f"[{whole.group(1)}]{{{whole.group(2)} fill=#{fill}}}"
+    return f"[{text}]{{fill=#{fill}}}"
+
+
 def run_props(props):
     out = {}
     if props is None:
@@ -199,10 +226,9 @@ def run_props(props):
     mark = props.find(w("highlight"))
     if mark is not None:
         out["bg"] = HIGHLIGHTS.get(mark.get(w("val")))
-    fill = props.find(w("shd"))
-    if fill is not None and not out.get("bg"):
-        shade = (fill.get(w("fill")) or "").lower()
-        out["bg"] = f"#{shade}" if re.fullmatch(r"[0-9a-f]{6}", shade) and shade != "ffffff" else None
+    if props.find(w("shd")) is not None and not out.get("bg"):
+        shade = shading(props)
+        out["bg"] = f"#{shade}" if shade else None
     return out
 
 
@@ -355,6 +381,7 @@ class Converter:
         self.headings = []
         self.numbered = 0
         self.hint = ""
+        self.ground = None
         self.cache = {}
         self.part_rels = {}
         self.usual_size = None
@@ -574,6 +601,9 @@ class Converter:
         color, shade, size = props.get("color"), props.get("bg"), props.get("size")
         if color in {"000000", self.usual_color} or linked:
             color = None
+        ground = "ffff00" if shade == "highlight" else shade[1:] if shade else self.ground or "ffffff"
+        if color and not readable(color, ground):
+            color = None
         if mode != "full" or not size or not self.usual_size or abs(size - self.usual_size) < 2:
             size = None
         if linked:
@@ -690,6 +720,11 @@ class Converter:
                         walk(child, field["link"] or link)
                 elif tag in {w("smartTag"), w("ins"), w("moveTo"), w("sdt"), w("sdtContent"), w("customXml"), w("dir"), w("bdo")}:
                     walk(child, link)
+                elif tag == f"{{{MC}}}AlternateContent":
+                    pick = child.find(f"{{{MC}}}Choice")
+                    pick = pick if pick is not None else child.find(f"{{{MC}}}Fallback")
+                    if pick is not None:
+                        walk(pick, link)
                 elif tag in {m("oMath"), m("oMathPara")} and mode != "running" and not self.in_toc():
                     for formula in [child] if tag == m("oMath") else child.findall(m("oMath")):
                         text = latex(formula)
@@ -1072,10 +1107,14 @@ class Converter:
                     line += ["^^"] * span
                     continue
                 aligns = []
+                fill = shading(setup)
+                held, self.ground = self.ground, fill
                 text = self.cell_text(cell, state, aligns).replace("|", "\\|")
+                self.ground = held
                 if span == 1 and aligns:
                     sides.setdefault(len(line), []).append((len(grid), aligns[0]))
-                line += [text if text not in {"^^", "<<", ">>"} else GUARD + text] + ["<<"] * (span - 1)
+                text = text if text not in {"^^", "<<", ">>"} else GUARD + text
+                line += [painted(text, fill) if fill else text] + ["<<"] * (span - 1)
             if line:
                 grid.append(line)
                 counting = counting and on(props, "tblHeader")

@@ -1,4 +1,5 @@
 import { zipSync, unzipSync } from './vendor/fflate.js';
+import { createAuth, provider, CloudStore, CloudGone, CloudDown, CLOUD_AT, CLOUD_NAMES } from './cloud.js';
 
 const ROOT = '/Manicule';
 const DATA = '/Data';
@@ -111,6 +112,8 @@ const SIDECARS = ['.board.json', '.record.jsonl', '.evidence', '.linked'];
 const RESERVED_NAMES = new Set(['con', 'prn', 'aux', 'nul', ...Array.from({ length: 9 }, (_, i) => `com${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`)]);
 const OUTSIDE = "This can't be changed here";
 const PLACES_AT = '/Folders';
+const BACKUP = '/Data/backup.json';
+const BACKUP_AT = '#backup';
 const COPY_CAP = 5000;
 const TAKE_CAP = 200 * 1024 * 1024;
 const ASSET_SCAN = 4000;
@@ -1027,6 +1030,9 @@ class LinkedStore {
   link(at, handle, name) {
     this.links.set(norm(at), { store: new OpfsStore(handle), handle, name, ok: false });
   }
+  mount(at, cloud, name, ready) {
+    this.links.set(norm(at), { store: cloudGuard(cloud), handle: null, name, ok: false, cloud, ready });
+  }
   unlink(at) {
     this.links.delete(norm(at));
   }
@@ -1036,6 +1042,7 @@ class LinkedStore {
     return '';
   }
   async allow(link) {
+    if (link.cloud) return link.ready();
     if (link.ok) return true;
     const handle = link.handle;
     if (typeof handle.queryPermission !== 'function') {
@@ -1062,6 +1069,7 @@ class LinkedStore {
     const link = this.links.get(at);
     if (!(await this.allow(link))) {
       if (quiet) return [null, clean];
+      if (link.cloud) fail('OSError', `Reconnect ${link.name}`);
       fail('PermissionError', `No access to ${link.name}`);
     }
     return [link.store, clean === at ? '/' : clean.slice(at.length)];
@@ -1130,6 +1138,24 @@ class LinkedStore {
     }
     await source.remove(a);
   }
+}
+
+function cloudGuard(cloud) {
+  const wrap = (name) => async (...args) => {
+    try {
+      return await cloud[name](...args);
+    } catch (error) {
+      if (error instanceof CloudGone) fail('OSError', `Reconnect ${CLOUD_NAMES[error.kind]}`);
+      if (error instanceof CloudDown) fail('OSError', `Could not reach ${CLOUD_NAMES[cloud.cloud]}`);
+      if (error instanceof PyErr) throw error;
+      if (['FileNotFoundError', 'FileExistsError', 'IsADirectoryError', 'OSError'].includes(error?.name)) fail(error.name, error.message);
+      if (error?.name === 'CloudClash') fail('FileExistsError', error.message);
+      throw error;
+    }
+  };
+  const guarded = { kind: 'cloud', cloud };
+  for (const name of ['stat', 'read', 'slice', 'list', 'mkdir', 'write', 'append', 'truncate', 'remove', 'copy', 'move']) guarded[name] = wrap(name);
+  return guarded;
 }
 
 function linksTable() {
@@ -2228,6 +2254,7 @@ function plainError(error) {
   if (type === 'FileNotFoundError') return 'That is not there any more';
   if (type === 'FileExistsError') return 'There is already something with that name here';
   if (type === 'PermissionError') return 'No access to that';
+  if (type === 'OSError' && /^(Reconnect|Could not reach) [A-Z]/.test(String(error.message))) return error.message;
   return 'Could not do that';
 }
 
@@ -2263,11 +2290,27 @@ export async function createApi(options = {}) {
   const plainStore = options.store || (await openStore(options.backend));
   const store = space ? new LinkedStore(plainStore) : plainStore;
   const links = space ? options.links || linksTable() : null;
+  let backupHandle = null;
+  let backupTimer = null;
+  let backupRunning = null;
   if (links) {
     try {
-      for (const row of (await links.all()) || []) if (row && row.handle && typeof row.at === 'string') store.link(row.at, row.handle, row.name || basename(row.at));
+      for (const row of (await links.all()) || []) {
+        if (!row || !row.handle || typeof row.at !== 'string') continue;
+        if (row.at === BACKUP_AT) backupHandle = row.handle;
+        else store.link(row.at, row.handle, row.name || basename(row.at));
+      }
     } catch (error) {}
   }
+  const cloudAuth = space ? options.cloudAuth || createAuth({ kv: options.cloudKv, keys: options.cloudKeys, fetch: options.cloudFetch }) : null;
+  const cloudNotes = [];
+  const cloudAt = (kind) => join(CLOUD_AT, CLOUD_NAMES[kind]);
+  const cloudMount = (kind) => {
+    const cloud = new CloudStore(provider(kind, cloudAuth), plainStore, { kv: cloudAuth.kv, device: options.device || 'web', wait: options.cloudWait, notice: (note) => cloudNotes.push(note) });
+    store.mount(cloudAt(kind), cloud, CLOUD_NAMES[kind], async () => cloudAuth.usable(kind));
+    return cloud;
+  };
+  if (cloudAuth) for (const kind of cloudAuth.connected()) cloudMount(kind);
   const baseClock = options.clock || (() => Date.now());
   let pinnedAt = null;
   const clock = () => (pinnedAt === null ? baseClock() : pinnedAt);
@@ -2302,6 +2345,7 @@ export async function createApi(options = {}) {
   const exclusive = (task) => {
     const run = queue.then(() => shared(task));
     queue = run.catch(() => null);
+    run.then(() => backupSoon(), () => null);
     return run;
   };
 
@@ -2494,7 +2538,11 @@ export async function createApi(options = {}) {
     const found = [];
     for (const item of await stored()) if ((await isFile(item)) && !hidden.has(item)) found.push(item);
     const own = (await isDir(ROOT)) ? (await essayFiles(ROOT)).filter((file) => ![BACKUPS, DATA].some((skip) => under(skip, file.path))) : [];
-    for (const at of await linkedOpen()) own.push(...(await essayFiles(at)).filter((file) => !/\/(backups?|\.trash|node_modules)\//i.test(file.path)));
+    for (const at of await linkedOpen()) {
+      try {
+        own.push(...(await essayFiles(at)).filter((file) => !/\/(backups?|\.trash|node_modules)\//i.test(file.path)));
+      } catch (error) {}
+    }
     own.sort((a, b) => b.mtime - a.mtime);
     const before = new Set(found);
     for (const file of own) {
@@ -2509,6 +2557,14 @@ export async function createApi(options = {}) {
     if (!space || !store.links) return [];
     const open = [];
     for (const [at, link] of store.links) {
+      if (link.cloud) {
+        if (!(await link.ready())) continue;
+        try {
+          const found = await store.stat(join(at, 'Manicule'));
+          if (found && found.dir) open.push(join(at, 'Manicule'));
+        } catch (error) {}
+        continue;
+      }
       let granted = link.ok;
       if (!granted && typeof link.handle.queryPermission === 'function') {
         try {
@@ -3067,6 +3123,7 @@ export async function createApi(options = {}) {
   async function engineImport(path, suffix) {
     if (engine && engine.importFile) {
       const made = await engine.importFile({ path, kind: suffix.slice(1), bytes: await readBytes(path), root: ROOT, api: handle });
+      if (made && made.error) fail('ValueError', made.error);
       if (made && made.path) {
         if (made.notice) S.notice = made.notice;
         await freshVersions(made.path);
@@ -3637,10 +3694,81 @@ export async function createApi(options = {}) {
 
   const canLink = () => space && typeof globalThis.showDirectoryPicker === 'function' && Boolean(links);
 
-  const linkedPlaces = () => (space ? [...store.links].map(([at, link]) => ({ id: 'folder', name: link.name, path: at, icon: 'folder', mine: true })) : []);
+  async function linkedPlaces() {
+    if (!space) return [];
+    const out = [];
+    for (const [at, link] of store.links) {
+      if (link.cloud) continue;
+      let ready = link.ok || typeof link.handle.queryPermission !== 'function';
+      if (!ready) {
+        try {
+          ready = (await link.handle.queryPermission({ mode: 'readwrite' })) === 'granted';
+        } catch (error) {
+          ready = false;
+        }
+        if (ready) link.ok = true;
+      }
+      out.push({ id: 'folder', name: link.name, path: at, icon: 'folder', mine: true, ready });
+    }
+    return out;
+  }
 
-  function spaceInfo() {
-    return { drives: linkedPlaces(), side: computer() ? 'This PC' : 'This device', link: canLink(), take: true, save: true, reveal: false };
+  function cloudPlaces() {
+    if (!cloudAuth) return [];
+    const out = [];
+    for (const kind of Object.keys(CLOUD_NAMES)) {
+      const link = store.links.get(cloudAt(kind));
+      if (!link && !cloudAuth.kinds().includes(kind)) continue;
+      const token = cloudAuth.saved(kind);
+      const status = link ? link.cloud.status() : null;
+      out.push({ id: 'cloud', kind, name: CLOUD_NAMES[kind], path: link ? cloudAt(kind) : '', icon: 'cloud', mine: true, connected: Boolean(link), ready: Boolean(link) && cloudAuth.usable(kind), account: token?.name || '', state: status ? (cloudAuth.usable(kind) ? status.state : 'reconnect') : 'off', waiting: status ? status.waiting : 0, last: status ? status.last : 0 });
+    }
+    return out;
+  }
+
+  async function spaceInfo() {
+    return { drives: await linkedPlaces(), clouds: cloudPlaces(), side: computer() ? 'This PC' : 'This device', link: canLink(), take: true, save: true, reveal: false };
+  }
+
+  async function cloudConnect(raw) {
+    const kind = pyStr(raw ?? '');
+    if (!cloudAuth || !cloudAuth.kinds().includes(kind)) fail('ValueError', 'Not available here');
+    const from = globalThis.location ? globalThis.location.href : '';
+    const url = await cloudAuth.start(kind, { from });
+    if (typeof options.go === 'function') options.go(url);
+    else if (globalThis.location && typeof globalThis.location.assign === 'function') globalThis.location.assign(url);
+    return { going: true, url };
+  }
+
+  async function cloudDisconnect(raw) {
+    const kind = pyStr(raw ?? '');
+    const at = cloudAt(kind);
+    const link = store.links.get(at);
+    if (link) {
+      try {
+        await link.cloud.flush();
+      } catch (error) {}
+      link.cloud.forgetAll();
+      store.unlink(at);
+      await plainStore.remove(link.cloud.home);
+    }
+    if (cloudAuth) cloudAuth.forget(kind);
+    if (S.path && (S.path === at || under(at, S.path))) S.path = null;
+    return { ok: true, clouds: cloudPlaces() };
+  }
+
+  async function cloudSync() {
+    const failed = [];
+    for (const [, link] of store.links) {
+      if (!link.cloud) continue;
+      try {
+        await link.cloud.flush();
+      } catch (error) {
+        failed.push(link.name);
+      }
+    }
+    const notes = cloudNotes.splice(0).map((note) => ({ name: CLOUD_NAMES[note.kind], file: basename(note.clash), copy: basename(note.copy) }));
+    return { clouds: cloudPlaces(), failed, notes };
   }
 
   async function spaceStart(raw) {
@@ -3648,6 +3776,7 @@ export async function createApi(options = {}) {
     const top = text.startsWith('/') ? topOf(text) : '';
     if (!top) return ROOT;
     const link = top === ROOT ? null : store.links.get(top);
+    if (link && link.cloud && !(await store.allow(link))) fail('OSError', `Reconnect ${link.name}`);
     if (link && !(await store.allow(link))) fail('PermissionError', `No access to ${link.name}`);
     return text;
   }
@@ -4055,7 +4184,7 @@ export async function createApi(options = {}) {
       if (route === '/api/files_places') {
         await store.mkdir(ROOT);
         const answer = { places: [{ id: 'essays', name: 'Manicule', path: ROOT, icon: 'essays' }, { id: 'recent', name: 'Recent', path: '', icon: 'clock' }], root: ROOT, open: S.path || '' };
-        return [space ? { ...answer, ...spaceInfo() } : answer, 200];
+        return [space ? { ...answer, ...(await spaceInfo()) } : answer, 200];
       }
       if (route === '/api/files_list') {
         if (body.virtual === 'recent') return [await filesRecent(), 200];
@@ -4115,6 +4244,146 @@ export async function createApi(options = {}) {
     const kept = (await readPicks()).filter((item) => !fresh.includes(norm(item.path)));
     await writeJson(PICKS, [...fresh.map((path) => ({ path, at: Math.trunc(seconds()) })), ...kept].slice(0, PICKS_MAX), 1);
     return picksRecent();
+  }
+
+  const backupState = () => readJsonOr(BACKUP, {});
+
+  async function backupFiles() {
+    if (!(await isDir(ROOT))) return [];
+    return (await walk(ROOT)).filter((item) => !item.dir && !unseenName(item.name));
+  }
+
+  async function backupZip() {
+    const entries = {};
+    const files = await backupFiles();
+    for (const item of files) {
+      const bytes = await readBytes(item.path);
+      if (bytes) entries[`Manicule/${item.path.slice(ROOT.length + 1)}`] = [bytes, { mtime: new Date(Math.max(item.mtime, 315532800000)) }];
+    }
+    const bytes = zipSync(entries, { level: 6 });
+    const day = new Date(clock());
+    const name = `Manicule backup ${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}.zip`;
+    return { name, data: toBase64(bytes), count: files.length, size: bytes.length };
+  }
+
+  async function backupDone() {
+    const state = await backupState();
+    state.last = clock();
+    state.kind = 'file';
+    await writeJson(BACKUP, state);
+    return backupInfo();
+  }
+
+  async function backupAllowed(ask = false) {
+    if (!backupHandle) return false;
+    if (typeof backupHandle.queryPermission !== 'function') return true;
+    try {
+      let state = await backupHandle.queryPermission({ mode: 'readwrite' });
+      const active = globalThis.navigator?.userActivation ? globalThis.navigator.userActivation.isActive : false;
+      if (state === 'prompt' && ask && active) state = await backupHandle.requestPermission({ mode: 'readwrite' });
+      return state === 'granted';
+    } catch (error) {
+      return false;
+    }
+  }
+
+  async function backupInfo() {
+    const state = await backupState();
+    return { last: state.last || 0, folder: backupHandle ? backupHandle.name : '', ready: await backupAllowed(), canFolder: canLink(), count: (await backupFiles()).filter((item) => isEssayPath(item.path)).length };
+  }
+
+  async function backupFolder(handle) {
+    await links.put({ at: BACKUP_AT, name: handle.name, handle });
+    backupHandle = handle;
+    const state = await backupState();
+    state.seen = {};
+    state.folder = handle.name;
+    await writeJson(BACKUP, state);
+    await backupMirror(true);
+    return backupInfo();
+  }
+
+  async function backupStop() {
+    if (links) await links.drop(BACKUP_AT);
+    backupHandle = null;
+    const state = await backupState();
+    delete state.seen;
+    delete state.folder;
+    await writeJson(BACKUP, state);
+    return backupInfo();
+  }
+
+  function backupSoon() {
+    if (!backupHandle || backupTimer) return;
+    backupTimer = setTimeout(() => {
+      backupTimer = null;
+      backupMirror().catch(() => null);
+    }, options.backupWait ?? 8000);
+  }
+
+  async function backupMirror(ask = false) {
+    if (backupRunning) return backupRunning;
+    backupRunning = (async () => {
+      if (!(await backupAllowed(ask))) return { ok: false, reconnect: Boolean(backupHandle) };
+      const target = new OpfsStore(backupHandle);
+      const state = await backupState();
+      const seen = isDict(state.seen) ? state.seen : {};
+      let wrote = 0;
+      for (const item of await backupFiles()) {
+        const rel = item.path.slice(ROOT.length + 1);
+        const stamp = `${item.size}:${Math.trunc(item.mtime)}`;
+        if (seen[rel] === stamp) continue;
+        const bytes = await readBytes(item.path);
+        if (!bytes) continue;
+        await target.write(`/${rel}`, bytes);
+        seen[rel] = stamp;
+        wrote += 1;
+      }
+      const fresh = await backupState();
+      fresh.seen = seen;
+      fresh.last = clock();
+      fresh.kind = 'folder';
+      await writeJson(BACKUP, fresh);
+      return { ok: true, wrote };
+    })().finally(() => {
+      backupRunning = null;
+    });
+    return backupRunning;
+  }
+
+  async function backupRestore(bytes) {
+    let files;
+    try {
+      files = unzipSync(bytes);
+    } catch (error) {
+      fail('ValueError', 'That is not a Manicule backup');
+    }
+    const names = Object.keys(files).filter((name) => name.startsWith('Manicule/') && !name.endsWith('/'));
+    if (!names.length) fail('ValueError', 'That is not a Manicule backup');
+    let added = 0;
+    let kept = 0;
+    for (const name of names) {
+      const rel = name.slice('Manicule/'.length);
+      if (parts(rel).some((part) => part === '..')) continue;
+      let target = join(ROOT, rel);
+      const now = await readBytes(target);
+      if (now) {
+        if (now.length === files[name].length && now.every((value, index) => value === files[name][index])) {
+          kept += 1;
+          continue;
+        }
+        const stem = stemOf(target);
+        const suffix = suffixOf(target);
+        let number = 1;
+        do {
+          target = withName(join(ROOT, rel), `${stem} (backup${number === 1 ? '' : ` ${number}`})${suffix}`);
+          number += 1;
+        } while (await exists(target));
+      }
+      await store.write(target, files[name]);
+      added += 1;
+    }
+    return { added, kept };
   }
 
   async function storageInfo() {
@@ -4304,7 +4573,7 @@ export async function createApi(options = {}) {
     return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = accept;
+      if (computer()) input.accept = accept;
       input.style.display = 'none';
       input.addEventListener('change', () => {
         resolve(input.files && input.files[0] ? input.files[0] : null);
@@ -4504,13 +4773,22 @@ export async function createApi(options = {}) {
     }
     if (route === '/api/browse_places') {
       const answer = { places: [{ id: 'essays', name: 'Manicule', path: ROOT, icon: 'essays' }], drives: [], recent: await picksRecent() };
-      return space ? { ...answer, drives: linkedPlaces(), side: spaceInfo().side } : answer;
+      return space ? { ...answer, drives: await linkedPlaces(), clouds: cloudPlaces(), side: computer() ? 'This PC' : 'This device' } : answer;
     }
     if (route === '/api/pick_recent') return { recent: await picksRemember(body.paths) };
     if (route === '/api/report') return { version, system: globalThis.navigator?.userAgent || 'unknown', python: '', installed: true, log: [] };
     if (route === '/api/update_download' || route === '/api/update_install') return { stage: 'error', error: 'Updates arrive with the app.' };
     if (route === '/api/update_progress') return { stage: 'idle', done: 0, total: 0 };
     if (route === '/api/storage') return storageInfo();
+    if (route === '/api/backup_info') return backupInfo();
+    if (route === '/api/backup_zip') return backupZip();
+    if (route === '/api/backup_done') return backupDone();
+    if (route === '/api/backup_stop') return backupStop();
+    if (route === '/api/backup_now') return { ...(await backupMirror(true)), ...(await backupInfo()) };
+    if (route === '/api/cloud_connect') return cloudConnect(body.kind);
+    if (route === '/api/cloud_disconnect') return cloudDisconnect(body.kind);
+    if (route === '/api/cloud_sync') return cloudSync();
+    if (route === '/api/clouds') return { clouds: cloudPlaces() };
     if (route.startsWith('/api/ai_')) return aiAnswer(route, body);
     if (route === '/api/words') {
       if (!S.path || typeof body.source !== 'string') return { words: null };
@@ -4676,6 +4954,23 @@ export async function createApi(options = {}) {
         }
         return json(await exclusive(() => linkFolder(picked)));
       }
+      if (route === '/api/backup_folder') {
+        if (!canLink()) return json({ error: 'Not available here' });
+        let picked;
+        try {
+          picked = await globalThis.showDirectoryPicker({ id: 'manicule-backup', mode: 'readwrite' });
+        } catch (error) {
+          return json({ cancelled: true });
+        }
+        return json(await exclusive(() => backupFolder(picked)));
+      }
+      if (route === '/api/backup_restore') {
+        const file = body.data ? null : await pickFile('.zip,application/zip');
+        if (file === undefined) return json({ headless: true });
+        if (file === null && !body.data) return json({ cancelled: true });
+        const bytes = body.data ? fromBase64(body.data) : new Uint8Array(await file.arrayBuffer());
+        return json(await exclusive(async () => ({ ...(await backupRestore(bytes)), ...(await snapshot()) })));
+      }
       if (route === '/api/pick') {
         const file = await pickFile();
         if (file === undefined) return json({ headless: true });
@@ -4685,7 +4980,7 @@ export async function createApi(options = {}) {
         }));
       }
       if (route === '/api/starters') await Promise.all(STARTERS.map(([ident]) => starterText(ident).catch(() => null)));
-      const outside = ENGINE_ROUTES.has(route) || ENGINE_EVIDENCE.has(route) || route.startsWith('/api/kit/') || route === '/api/words' || route === '/api/ai_check';
+      const outside = ENGINE_ROUTES.has(route) || ENGINE_EVIDENCE.has(route) || route.startsWith('/api/kit/') || route === '/api/words' || route === '/api/ai_check' || route.startsWith('/api/cloud');
       const answer = await (outside ? post(route, body) : exclusive(() => post(route, body)));
       if (answer === undefined) return { status: 404, type: 'text/plain', body: utf8('not found') };
       if (Array.isArray(answer)) return json(answer[0], answer[1]);
@@ -4777,6 +5072,7 @@ export async function createApi(options = {}) {
       if (!space || typeof path !== 'string') return true;
       const at = store.top(path);
       const link = at ? store.links.get(at) : null;
+      if (link && link.cloud) return link.ready();
       if (!link || link.ok || typeof link.handle.queryPermission !== 'function') return true;
       try {
         return (await link.handle.queryPermission({ mode: 'readwrite' })) === 'granted';
@@ -4853,8 +5149,40 @@ export async function createApi(options = {}) {
   return handle;
 }
 
+export async function cloudReturn(auth = createAuth()) {
+  if (typeof location === 'undefined') return null;
+  const back = await auth.finish(location.href);
+  if (back) {
+    let target = back.from || '';
+    try {
+      const url = new URL(target || location.href);
+      if (url.origin !== location.origin) target = '';
+      else target = `${url.pathname}${url.search}`;
+    } catch (error) {
+      target = '';
+    }
+    history.replaceState(null, '', target || location.pathname);
+    if (back.ok) {
+      provider(back.kind, auth).account().then((who) => auth.label(back.kind, who.name, who.hint)).catch(() => {});
+    }
+    return back;
+  }
+  for (const kind of auth.connected()) {
+    if (auth.needsRenew(kind)) {
+      auth.kv.set(`renew:${kind}`, Date.now());
+      location.replace(await auth.start(kind, { quiet: true, from: location.href }));
+      return { away: true };
+    }
+  }
+  return null;
+}
+
 export async function boot(options = {}) {
-  const api = await createApi({ autoShare: true, space: true, ...options });
+  const cloudAuth = options.cloudAuth || createAuth();
+  const back = await cloudReturn(cloudAuth);
+  if (back && back.away) await new Promise(() => {});
+  const api = await createApi({ autoShare: true, space: true, cloudAuth, ...options });
+  if (typeof window !== 'undefined') window.MANICULE_CLOUD = back && !back.away ? { kind: back.kind, ok: back.ok, quiet: back.quiet, name: CLOUD_NAMES[back.kind] } : null;
   api.install();
   const persisted = await api.persist();
   if (typeof window !== 'undefined') {

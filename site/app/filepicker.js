@@ -599,9 +599,10 @@ function fpSide(info) {
   const ui = FP.ui;
   const icons = { desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', cloud: 'cloud', essays: 'essays' };
   ui.places.replaceChildren(...(info.places || []).map((item) => fpPlaceButton(item, icons[item.icon] || 'folder')), h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
-  ui.drives.replaceChildren(...(info.drives || []).map((item) => fpPlaceButton(item, item.icon === 'usb' ? 'usb' : item.icon === 'folder' ? 'folder' : 'drive')));
+  const clouds = (info.clouds || []).filter((item) => item.connected && item.ready && item.path);
+  ui.drives.replaceChildren(...(info.drives || []).map((item) => fpPlaceButton(item, item.icon === 'usb' ? 'usb' : item.icon === 'folder' ? 'folder' : 'drive')), ...clouds.map((item) => fpPlaceButton(item, 'cloud')));
   ui.drivesHead.textContent = info.side || 'This PC';
-  ui.drivesHead.hidden = !(info.drives || []).length;
+  ui.drivesHead.hidden = !(info.drives || []).length && !clouds.length;
   fpRecent(info.recent || []);
 }
 

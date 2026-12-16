@@ -209,6 +209,24 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     }
   }
 
+  async function importFile({ path, kind, bytes, root = ROOT, api: handle }) {
+    if (!['docx', 'pdf'].includes(kind) || !bytes || !handle) return { error: 'Choose a .txt, .manicule, .docx or Manicule PDF' };
+    await start();
+    const work = `/import/${Math.random().toString(36).slice(2, 10)}`;
+    const source = `${work}/source/${path.split('/').pop()}`;
+    const taken = ((await handle.store.list(root).catch(() => null)) || []).map((item) => item.name);
+    await client.files([{ path: source, data: bytes.slice().buffer }]);
+    try {
+      const made = JSON.parse(await client.python(`import ipad, json\nipad.import_file(${JSON.stringify(kind)}, ${JSON.stringify(source)}, ${JSON.stringify(`${work}/out`)}, json.loads(${JSON.stringify(JSON.stringify(taken))}))`));
+      if (made.error) return { error: made.error };
+      const folder = `${root}/${made.folder}`;
+      for (const file of made.files) await handle.store.write(`${folder}/${file}`, await client.bytes(`${work}/out/${made.folder}/${file}`));
+      return { path: `${folder}/${made.text}`, notice: made.notice || null };
+    } finally {
+      await client.python(`import shutil\nshutil.rmtree(${JSON.stringify(work)}, ignore_errors=True)\n1`).catch(() => null);
+    }
+  }
+
   async function route(name, body, ctx) {
     if (name === '/api/render') return render(body, ctx);
     if (routes.has(name)) return routes.get(name)(body, ctx);
@@ -252,6 +270,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     sync,
     register: (name, handler) => routes.set(name, handler),
     route,
+    importFile,
     print: (ctx) => print(ctx),
     compile,
     attach(handle) {

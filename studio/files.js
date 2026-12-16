@@ -459,9 +459,10 @@ function fvSide(info, enter = true) {
   const pins = fvPins().map((path) => fvPlace(path, fvPinName(path), fpIcon('folder', 17), { mine: Boolean(FV.root) && fpInside(path, FV.root), kind: 'fv-pin', title: path }));
   const drives = (info.drives || []).map((item) => fvPlace(item.path, item.name, fpIcon(FP_ICONS[item.icon] || item.icon === 'folder' ? item.icon : 'drive', 17), { kind: 'fv-drive', title: item.mine ? item.name : item.path, mine: Boolean(item.mine) }));
   if (info.link) drives.push(fvLinkButton());
-  ui.places.replaceChildren(...places, ...(pins.length ? [head('Pinned'), ...pins] : []), ...(drives.length ? [head(info.side || 'This PC'), ...drives] : []), h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
+  const clouds = (info.clouds || []).map(fvCloudButton);
+  ui.places.replaceChildren(...places, ...(pins.length ? [head('Pinned'), ...pins] : []), ...(drives.length ? [head(info.side || 'This PC'), ...drives] : []), ...(clouds.length ? [head('Cloud'), ...clouds] : []), h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
   if (!enter || fvCalm()) return;
-  [...places, ...pins, ...drives].forEach((button, index) => button.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: tierPace(320, 260), delay: tierPace(140, 120) + index * tierPace(30, 20), easing: FV_EASE, fill: 'backwards' }));
+  [...places, ...pins, ...drives, ...clouds].forEach((button, index) => button.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: tierPace(320, 260), delay: tierPace(140, 120) + index * tierPace(30, 20), easing: FV_EASE, fill: 'backwards' }));
 }
 
 function fvLinkButton() {
@@ -470,6 +471,38 @@ function fvLinkButton() {
   button.querySelector('.fv-link-sub').textContent = 'Synced or local';
   button.addEventListener('click', () => fvLink(button));
   return button;
+}
+
+function fvCloudButton(item) {
+  if (item.connected && item.ready) {
+    const place = fvPlace(item.path, item.name, fpIcon('cloud', 17), { kind: 'fv-drive fv-cloud', mine: true, title: item.account || item.name });
+    place.dataset.cloud = item.kind;
+    return place;
+  }
+  const button = h('button', { type: 'button', class: `list-row fp-place fv-link fv-cloud-off${item.connected ? ' fv-cloud-again' : ''}`, 'data-cloud': item.kind, html: `<span class="fp-place-icon">${fpIcon('cloud', 17)}</span><span class="fv-link-text"><span class="fp-place-name"></span><small class="fv-link-sub"></small></span>` });
+  button.querySelector('.fp-place-name').textContent = item.name;
+  button.querySelector('.fv-link-sub').textContent = item.connected ? 'Reconnect' : 'Connect';
+  button.addEventListener('click', () => fvCloudConnect(item.kind, button));
+  return button;
+}
+
+async function fvCloudConnect(kind, button) {
+  if (typeof saveNow === 'function') await saveNow();
+  const answer = await fvApi('/api/cloud_connect', { kind });
+  if (answer.error) {
+    fvNote(fvErr(answer));
+    fpRefuseAt(button);
+  }
+}
+
+async function fvCloudOff(kind, path) {
+  const answer = await fvApi('/api/cloud_disconnect', { kind });
+  if (answer.error) {
+    fvNote(fvErr(answer));
+    return;
+  }
+  await fvPlacesAgain();
+  if (fvReal(FV.loc) && fpInside(FV.loc, path)) await fvGo(FV.root, { quiet: true });
 }
 
 async function fvPlacesAgain() {
@@ -929,6 +962,8 @@ function fvActions(item, chosen) {
   if (item && FV.insert && fvInsertKind(item)) out.push(pill('Insert', () => fvInsert(item), !fvOpenable(item)));
   if (item && !item.dir && !fvOpenable(item) && !(FV.insert && fvInsertKind(item))) out.push(pill('Preview', () => fvLookOpen(item)));
   if (item && !item.dir && chosen.length <= 1 && FV.places && FV.places.save) out.push(pill('Download', () => fvSaveCopy(item)));
+  const cloud = !item && !chosen.length && FV.places ? (FV.places.clouds || []).find((entry) => entry.connected && entry.path && fpSame(entry.path, FV.loc)) : null;
+  if (cloud) out.push(pill('Disconnect', () => fvCloudOff(cloud.kind, cloud.path)));
   if (chosen.length > 1) {
     if (chosen.every(fvMine)) out.push(pill('Move', () => fvSendTo(fvChosen(), 'move')));
     out.push(pill('Copy', () => fvSendTo(fvChosen(), 'copy')));
@@ -2051,6 +2086,11 @@ function fvContext(event) {
   const pin = event.target.closest('.fv-pin');
   if (pin) {
     ctxOpen(event, [{ label: 'Open', run: () => fvGo(pin.dataset.loc, { origin: pin }) }, { label: 'Unpin', run: () => fvPin([pin.dataset.loc], false) }]);
+    return;
+  }
+  const cloud = event.target.closest('.fv-cloud[data-cloud]');
+  if (cloud) {
+    ctxOpen(event, [{ label: 'Open', run: () => fvGo(cloud.dataset.loc, { origin: cloud }) }, { label: 'Disconnect', run: () => fvCloudOff(cloud.dataset.cloud, cloud.dataset.loc) }]);
     return;
   }
   const linked = event.target.closest('.fv-drive[data-mine="1"]');

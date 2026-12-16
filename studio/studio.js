@@ -2974,10 +2974,50 @@ function setZoom(value) {
   pagesRescale(value, box.left + scroll.clientWidth / 2, box.top + scroll.clientHeight / 2, 300);
 }
 
+const DOC_KINDS = ['txt', 'manicule', 'eb', 'docx', 'pdf'];
+
+function docFile(file) {
+  const name = String((file && file.name) || '');
+  return name.includes('.') && DOC_KINDS.includes(name.split('.').pop().toLowerCase());
+}
+
+async function openDeviceFile(file) {
+  const writing = Boolean(S.name) && !document.documentElement.classList.contains('home');
+  if (writing && typeof settle === 'function') await settle();
+  if (typeof flowQuiet === 'function' && writing) flowQuiet(true);
+  let state;
+  try {
+    state = await api('/api/import', { name: file.name, data: await toBase64(file) });
+  } catch (error) {
+    state = { error: 'Could not open that file' };
+  }
+  if (!state || state.error || !state.open) {
+    if (typeof flowQuiet === 'function' && writing) flowQuiet(false);
+    toast(String((state && state.error) || 'Could not open that file').replace(/^\w+: /, ''), true);
+    return null;
+  }
+  S.library = null;
+  if (typeof FV !== 'undefined' && FV.node && typeof filesClose === 'function') filesClose(true);
+  load(state);
+  return state;
+}
+
+function dropDocument(event) {
+  if (event.defaultPrevented || !event.dataTransfer || ![...(event.dataTransfer.types || [])].includes('Files')) return;
+  event.preventDefault();
+  if (event.type !== 'drop') return;
+  const file = [...event.dataTransfer.files].find(docFile);
+  if (file) openDeviceFile(file);
+}
+
 async function dropFile(event) {
   event.preventDefault();
   const file = [...event.dataTransfer.files].find((item) => item.type.startsWith('image/'));
-  if (!file) return;
+  if (!file) {
+    const doc = [...event.dataTransfer.files].find(docFile);
+    if (doc) openDeviceFile(doc);
+    return;
+  }
   const hit = event.target.closest ? event.target.closest('.hit') : null;
   if (hit) {
     const range = S.ranges.find((item) => String(item.id) === hit.dataset.id);
@@ -3531,6 +3571,8 @@ function bind() {
   const scroll = $('#scroll');
   scroll.addEventListener('dragover', (event) => event.preventDefault());
   scroll.addEventListener('drop', dropFile);
+  window.addEventListener('dragover', dropDocument);
+  window.addEventListener('drop', dropDocument);
   scroll.addEventListener('mousedown', (event) => {
     const blank = event.target === scroll || event.target.id === 'pages' || event.target.classList.contains('page') || (event.target.tagName === 'IMG' && event.target.parentNode && event.target.parentNode.classList.contains('page'));
     if (event.target === scroll || event.target.id === 'pages') conceal($('#palette'));

@@ -141,6 +141,77 @@ def ai_check(text, essays):
     return json.dumps(aihub.check(app, text))
 
 
+def embedded_zip(data):
+    import io
+    import zipfile
+    import zlib
+
+    for found in reversed(list(re.finditer(rb"/Type\s*/EmbeddedFile(?![A-Za-z])", data))):
+        head = data.rfind(b"obj", 0, found.start())
+        start = data.find(b"stream", found.end())
+        if head < 0 or start < 0 or data.find(b"endobj", head, start) >= 0:
+            continue
+        info = data[head:start]
+        start += 6
+        start += 2 if data[start : start + 2] == b"\r\n" else 1
+        try:
+            if b"/FlateDecode" in info:
+                raw = zlib.decompressobj().decompress(data[start:])
+            else:
+                size = re.search(rb"/Length\s+(\d+)(?!\s+\d+\s+R)", info)
+                raw = data[start : start + int(size.group(1))] if size else b""
+            with zipfile.ZipFile(io.BytesIO(raw)):
+                return raw
+        except (zlib.error, zipfile.BadZipFile, ValueError):
+            continue
+    return None
+
+
+def import_file(kind, source, work, taken):
+    import io
+    import zipfile
+
+    source = Path(source)
+    taken = {str(name).lower() for name in taken}
+    stem = re.sub(r"[^\w -]+", "", source.stem).strip() or "Document"
+    name, number = stem, 2
+    while name.lower() in taken:
+        name = f"{stem} {number}"
+        number += 1
+    folder = Path(work) / name
+    shutil.rmtree(folder, ignore_errors=True)
+    notice = None
+    if kind == "docx":
+        from lib.docx_import import import_docx
+
+        try:
+            target, warnings = import_docx(source, folder)
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            return json.dumps({"error": "This Word file could not be read"})
+        notice = "Imported from Word. " + "; ".join(warnings).capitalize() if warnings else "Imported from Word"
+    elif kind == "pdf":
+        data = embedded_zip(source.read_bytes())
+        if data is None:
+            return json.dumps({"error": "Only PDFs made by Manicule can be opened"})
+        folder.mkdir(parents=True)
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            for member in bundle.namelist():
+                if folder.resolve() not in (folder / member).resolve().parents:
+                    shutil.rmtree(folder, ignore_errors=True)
+                    return json.dumps({"error": "The project inside this PDF is not safe to open"})
+            bundle.extractall(folder)
+        texts = sorted(folder.glob("*.txt"))
+        if not texts:
+            shutil.rmtree(folder, ignore_errors=True)
+            return json.dumps({"error": "No document was found inside this PDF"})
+        target = texts[0]
+    else:
+        return json.dumps({"error": "Choose a .txt, .manicule, .docx or Manicule PDF"})
+    files = sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())
+    return json.dumps({"folder": name, "text": target.relative_to(folder).as_posix(), "files": files, "notice": notice})
+
+
 def font_lists():
     return json.dumps({"system": sorted(BUNDLED), "google": []})
 

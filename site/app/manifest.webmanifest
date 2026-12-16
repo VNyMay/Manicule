@@ -20,6 +20,48 @@
  "launch_handler": {
   "client_mode": "focus-existing"
  },
+ "file_handlers": [
+  {
+   "action": "./",
+   "accept": {
+    "application/x-manicule": [
+     ".manicule",
+     ".eb"
+    ],
+    "text/plain": [
+     ".txt"
+    ],
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
+     ".docx"
+    ]
+   },
+   "launch_type": "single-client"
+  }
+ ],
+ "share_target": {
+  "action": "share",
+  "method": "POST",
+  "enctype": "multipart/form-data",
+  "params": {
+   "files": [
+    {
+     "name": "file",
+     "accept": [
+      "text/plain",
+      ".txt",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ".docx",
+      "application/pdf",
+      ".pdf",
+      "application/x-manicule",
+      ".manicule",
+      ".eb",
+      "application/octet-stream"
+     ]
+    }
+   ]
+  }
+ },
  "icons": [
   {
    "src": "icons/icon-192.png",

@@ -14,6 +14,10 @@ async function storageLine() {
     return;
   }
   STORE.info = info;
+  if (info.folders === false) {
+    await backupLine(line, info);
+    return;
+  }
   const best = (info.options || []).find((item) => item.kind !== 'local');
   line.hidden = false;
   line.className = `storage-line ${info.cloud ? 'safe' : best ? 'nudge' : 'plain'}`;
@@ -32,7 +36,160 @@ async function storageLine() {
         },
       })
     : h('button', { type: 'button', class: 'storage-link pill quiet small', text: 'Change', onclick: () => storageSheet() });
-  line.replaceChildren(h('span', { class: 'storage-icon', html: icon(mark, 16) }), say, ...(info.folders === false ? [] : [change]));
+  line.replaceChildren(h('span', { class: 'storage-icon', html: icon(mark, 16) }), say, ...(info.folders === false ? await storageClouds() : [change]));
+  storageCloudBack();
+}
+
+async function backupLine(line, info) {
+  const back = await api('/api/backup_info').catch(() => null);
+  line.hidden = false;
+  if (!back || back.error) {
+    line.className = 'storage-line plain';
+    line.replaceChildren(h('span', { class: 'storage-icon', html: icon(info.icon || 'laptop', 16) }), h('span', { class: 'storage-text', text: info.label || 'Saved on this device' }));
+    return;
+  }
+  STORE.backup = back;
+  const pill = (text, run) => h('button', { type: 'button', class: 'storage-link pill quiet small', text, onclick: run });
+  const stale = !back.last || Date.now() - back.last > 7 * 86400000;
+  let text;
+  let mark = info.icon || 'laptop';
+  let tone = 'plain';
+  const actions = [];
+  if (back.folder && back.ready) {
+    text = ['Backed up to ', h('b', { text: back.folder })];
+    mark = 'cloud';
+    tone = 'safe';
+    actions.push(pill('Change', (event) => ctxOpen(event, [{ label: 'Back up now', run: () => backupNow() }, { label: 'Choose another folder', run: () => backupPickFolder() }, { label: 'Save a backup file', run: () => backupFile() }, { label: 'Restore a backup', run: () => backupRestore() }, { label: 'Stop backing up', run: () => backupStop(), danger: true }])));
+  } else if (back.folder) {
+    text = ['Backup to ', h('b', { text: back.folder }), ' is paused'];
+    tone = 'nudge';
+    actions.push(pill('Resume', () => backupNow()));
+  } else {
+    text = [back.last ? `${info.label || 'Saved on this device'} \u00b7 backed up ${timeAgo(back.last / 1000)}` : info.label || 'Saved on this device'];
+    tone = stale && back.count ? 'nudge' : 'plain';
+    const menu = [];
+    if (back.canFolder) menu.push({ label: 'Back up to a folder', run: () => backupPickFolder() });
+    menu.push({ label: back.canFolder ? 'Save a backup file' : 'Back up now', run: () => backupFile() });
+    menu.push({ label: 'Restore a backup', run: () => backupRestore() });
+    actions.push(pill('Back up', (event) => ctxOpen(event, menu)));
+  }
+  line.className = `storage-line ${tone}`;
+  line.replaceChildren(h('span', { class: 'storage-icon', html: icon(mark, 16) }), h('span', { class: 'storage-text' }, ...text), ...actions, ...(await storageClouds()));
+}
+
+function backupAgain() {
+  if (document.getElementById('storageLine') && STORE.info) backupLine(document.getElementById('storageLine'), STORE.info);
+}
+
+async function backupPickFolder() {
+  const answer = await api('/api/backup_folder', {}).catch(() => ({ error: 'Could not do that' }));
+  if (answer.cancelled) return;
+  if (answer.error) toast(answer.error, true);
+  else toast(`Backing up to ${answer.folder}`, 'ok');
+  backupAgain();
+}
+
+async function backupNow() {
+  const answer = await api('/api/backup_now', {}).catch(() => ({ error: 'Could not do that' }));
+  if (answer.error || answer.ok === false) toast(answer.error || 'Allow access to keep backing up', true);
+  else toast(`Backed up to ${answer.folder}`, 'ok');
+  backupAgain();
+}
+
+async function backupStop() {
+  await api('/api/backup_stop', {}).catch(() => null);
+  backupAgain();
+}
+
+function backupBytes(data) {
+  const raw = atob(data);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+async function backupFile() {
+  const picker = typeof window.showSaveFilePicker === 'function' ? window.showSaveFilePicker({ suggestedName: 'Manicule backup.zip', id: 'manicule-backup', types: [{ description: 'Manicule backup', accept: { 'application/zip': ['.zip'] } }] }).catch((error) => (error && error.name === 'AbortError' ? null : undefined)) : null;
+  const made = await api('/api/backup_zip', {}).catch(() => ({ error: 'Could not do that' }));
+  if (made.error) {
+    toast(made.error, true);
+    return;
+  }
+  const bytes = backupBytes(made.data);
+  if (picker) {
+    const handle = await picker;
+    if (handle === null) return;
+    if (handle) {
+      const writer = await handle.createWritable();
+      await writer.write(bytes);
+      await writer.close();
+      await backupSaved(made);
+      return;
+    }
+  }
+  const file = new File([bytes], made.name, { type: 'application/zip' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    toast(`Backup ready \u00b7 ${made.count} ${made.count === 1 ? 'file' : 'files'}`, 'ok', [{
+      label: 'Save to Files',
+      run: () => navigator.share({ files: [file] }).then(() => backupSaved(made), () => null),
+    }]);
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  const link = h('a', { href: url, download: made.name, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  await backupSaved(made);
+}
+
+async function backupSaved(made) {
+  await api('/api/backup_done', {}).catch(() => null);
+  toast(`Backed up ${made.count} ${made.count === 1 ? 'file' : 'files'}`, 'ok');
+  backupAgain();
+}
+
+async function backupRestore() {
+  const answer = await api('/api/backup_restore', {}).catch(() => ({ error: 'Could not do that' }));
+  if (answer.cancelled || answer.headless) return;
+  if (answer.error) {
+    toast(answer.error, true);
+    return;
+  }
+  toast(answer.added ? `Restored ${answer.added} ${answer.added === 1 ? 'file' : 'files'}` : 'Everything in that backup is already here', 'ok');
+  S.library = null;
+  const state = await fetch('/api/state').then((reply) => reply.json()).catch(() => null);
+  if (state && !state.open) showStart(state);
+  backupAgain();
+}
+
+async function storageClouds() {
+  const answer = await api('/api/clouds').catch(() => null);
+  const clouds = (answer && answer.clouds) || [];
+  if (!clouds.length) return [];
+  const pill = (text, run) => h('button', { type: 'button', class: 'storage-link pill quiet small', text, onclick: run });
+  const ready = clouds.filter((item) => item.connected && item.ready && item.path);
+  const again = clouds.filter((item) => item.connected && !item.ready);
+  const out = ready.map((item) => pill(item.name, () => openFiles({ start: item.path })));
+  out.push(...again.map((item) => pill(`Reconnect ${item.name}`, () => storageConnect(item.kind))));
+  const free = clouds.filter((item) => !item.connected);
+  if (free.length) out.push(pill(ready.length ? 'Add a drive' : 'Connect a drive', (event) => ctxOpen(event, free.map((item) => ({ label: item.name, run: () => storageConnect(item.kind) })))));
+  return out;
+}
+
+async function storageConnect(kind) {
+  if (typeof saveNow === 'function') await saveNow();
+  const answer = await api('/api/cloud_connect', { kind }).catch(() => ({ error: 'Could not connect' }));
+  if (answer.error) toast(answer.error, true);
+}
+
+function storageCloudBack() {
+  const back = window.MANICULE_CLOUD;
+  if (!back) return;
+  window.MANICULE_CLOUD = null;
+  if (back.ok) toast(`${back.name} connected`, 'ok', [{ label: 'Open', run: () => openFiles({ start: `/Cloud/${back.name}` }) }]);
+  else if (!back.quiet) toast(`Could not connect ${back.name}`, true);
 }
 
 function storageShort(path) {

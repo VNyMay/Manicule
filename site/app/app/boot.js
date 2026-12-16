@@ -1,5 +1,6 @@
 import { boot } from './api.js';
 import { createEngine } from './engine.js';
+import { installDevice } from './device.js';
 import { installExports } from './exports.js';
 import { installReady, installWatch } from './install.js';
 
@@ -194,12 +195,17 @@ async function reopen(path) {
   }
 }
 
+const busy = () => Boolean(window.MANICULE_IPAD && window.MANICULE_IPAD.device && window.MANICULE_IPAD.device.busy());
+
 async function straightIn(first) {
   const root = document.documentElement;
   const homeOnly = new URLSearchParams(location.search).has('home');
   const again = first || homeOnly ? '' : pendingOpen();
   if (!again) root.classList.remove('reopening');
-  if (homeOnly) return;
+  if (homeOnly || busy()) {
+    root.classList.remove('reopening');
+    return;
+  }
   if (again && (await reopen(again))) return;
   let touched = false;
   const mark = (event) => {
@@ -212,7 +218,7 @@ async function straightIn(first) {
       const found = document.querySelector('#homeHero:not([hidden])');
       return found && (found.dataset.path || found.dataset.first) ? found : null;
     }, 15000);
-    if (!hero || !root.classList.contains('home') || touched) return;
+    if (!hero || !root.classList.contains('home') || touched || busy()) return;
     if (first) {
       await until(() => document.getElementById('welcomeSheet'), 2500);
       const done = await until(() => !document.getElementById('welcomeSheet'), 600000);
@@ -226,7 +232,7 @@ async function straightIn(first) {
     if (hero.dataset.first || typeof homeContinue !== 'function' || typeof S === 'undefined' || S.name) return;
     const api = window.MANICULE_IPAD && window.MANICULE_IPAD.api;
     if (api && api.reachable && !(await api.reachable(hero.dataset.path))) return;
-    if (!root.classList.contains('home') || touched || S.name) return;
+    if (!root.classList.contains('home') || touched || S.name || busy()) return;
     homeContinue();
   } finally {
     removeEventListener('pointerdown', mark, true);
@@ -263,7 +269,8 @@ async function main() {
   engine.start().then(() => mark('engine'), (error) => {
     marks.engineError = String((error && error.message) || error);
   });
-  const api = await boot({ assets, base: BASE, engine: { route: engine.route } });
+  const api = await boot({ assets, base: BASE, autoShare: false, engine: { route: engine.route, importFile: engine.importFile } });
+  const device = installDevice(api);
   engine.attach(api);
   mark('backend');
   progress(0.18);
@@ -271,7 +278,7 @@ async function main() {
   answerWorker(api);
   patchImages(api);
   let ready = Promise.resolve(null);
-  window.MANICULE_IPAD = { api, engine, marks, worker: null, exports: exported };
+  window.MANICULE_IPAD = { api, engine, marks, worker: null, exports: exported, device };
   forgetDeadPages();
   const first = firstVisit();
   await startStudio();
@@ -280,6 +287,11 @@ async function main() {
   ready = serviceWorker();
   window.MANICULE_IPAD.worker = ready;
   installReady();
+  if ('launchQueue' in window) window.launchQueue.setConsumer((params) => device.launched(params));
+  if (new URLSearchParams(location.search).has('shared')) {
+    history.replaceState(null, '', location.pathname);
+    await device.shared();
+  }
   straightIn(first);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden' && typeof window.saveOnLeave === 'function') window.saveOnLeave();
