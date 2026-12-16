@@ -9,7 +9,8 @@
 .frow,
 .menu .menu-list .list-row {
   gap: 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   font-size: 13.5px;
   font-weight: 450;
   line-height: 1.3;
@@ -176,13 +177,15 @@
   height: 16px;
   border: 1.6px solid currentColor;
   border-radius: 50%;
+  corner-shape: round;
   font-size: 10.5px;
   font-weight: 800;
   line-height: 1;
 }
 
 .fpop-item {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .fpop-name {

@@ -3,7 +3,7 @@
   --fv-line: var(--calm-line, #dde1f4);
   --fv-accent: var(--calm-accent, #5866c4);
   --fv-ink-2: var(--calm-ink-2, var(--muted));
-  --fv-radius: var(--calm-radius-field, 10px);
+  --fv-radius: var(--corner-l);
 }
 
 :root:is([data-theme='dark'], [data-theme='ink']) .fp-sheet {
@@ -70,7 +70,8 @@ html.kbd .fp-sheet .fp-glow {
   left: 0;
   top: 0;
   z-index: 4;
-  border-radius: 4px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
   background: color-mix(in srgb, var(--fv-accent) 9%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fv-accent) 55%, transparent);
   pointer-events: none;
@@ -89,7 +90,8 @@ html.kbd .fp-sheet .fp-glow {
   min-width: 0;
   margin: -4px -6px -3px;
   padding: 0 7px 0 0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fv-accent) 70%, transparent), 0 4px 14px -8px color-mix(in srgb, var(--fv-accent) 60%, transparent);
   animation: fv-field-in 200ms var(--ease-out, ease-out) backwards;
@@ -107,7 +109,8 @@ html.kbd .fp-sheet .fp-glow {
   margin: 0;
   padding: 0 6px 0 7px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: transparent;
   box-shadow: none;
   color: var(--text);
@@ -195,7 +198,8 @@ html.kbd .fp-sheet .fp-glow {
   min-width: 260px;
   max-width: calc(100% - 40px);
   padding: 18px 18px 14px;
-  border-radius: 12px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--fv-line), 0 22px 44px -24px rgb(var(--shadow) / 0.55);
 }
@@ -232,7 +236,8 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   margin-left: 4px;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--fv-radius);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--fv-field);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fv-accent) 70%, transparent);
   color: var(--text);
@@ -257,7 +262,8 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   display: none;
   max-width: calc(100% - 24px);
   padding: 4px;
-  border-radius: var(--fv-radius);
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--fv-line), 0 14px 32px -18px rgb(var(--shadow) / 0.45);
 }
@@ -273,7 +279,8 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   min-width: 0;
   height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   color: var(--text);
   font-size: 13px;
   cursor: default;
@@ -312,7 +319,8 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   gap: 2px;
   max-width: calc(100% - 24px);
   padding: 4px;
-  border-radius: 12px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--fv-line), 0 16px 34px -20px rgb(var(--shadow) / 0.5);
   opacity: 0;
@@ -358,7 +366,8 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   height: 34px;
   padding: 0 11px 0 9px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -419,6 +428,7 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   width: 22px;
   height: 22px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--fv-accent, #5866c4);
   color: #ffffff;
   box-shadow: 0 2px 8px -2px rgb(var(--shadow) / 0.4);

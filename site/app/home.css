@@ -394,7 +394,8 @@ html.gallery-open #start .hero {
   max-width: 580px;
   margin: 22px 0 0;
   padding: 14px 20px;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: color-mix(in srgb, var(--on-mat) 8%, transparent);
 }
 
@@ -458,7 +459,8 @@ html.gallery-open #start .hero {
 
 .home-go kbd {
   padding: 4px 7px;
-  border-radius: 5px;
+  border-radius: var(--corner-xs);
+  corner-shape: var(--corner-shape);
   color: var(--cta-ink);
   background: rgb(29 36 82 / 0.12);
   font-family: var(--f-ui);

@@ -28,6 +28,7 @@
 
 .cvb-ellipse {
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .cvb-line {
@@ -85,6 +86,7 @@
   height: 10px;
   margin: -5px 0 0 -5px;
   border-radius: 50%;
+  corner-shape: round;
   background: #fff;
   border: 2px solid var(--green);
   pointer-events: auto;
@@ -164,7 +166,8 @@
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
@@ -195,6 +198,7 @@
   height: 14px;
   margin-left: -7px;
   border-radius: 50%;
+  corner-shape: round;
   background: #fff;
   border: 2px solid var(--green);
   pointer-events: auto;
@@ -274,6 +278,7 @@
   translate: -50% 0;
   padding: 3px 9px;
   border-radius: 999px;
+  corner-shape: round;
   background: #1f1f1f;
   color: #fff;
   font: 600 11px/1.3 var(--f-ui);
@@ -346,7 +351,8 @@
 .cvguide.cvgap span {
   position: absolute;
   padding: 1px 5px;
-  border-radius: 6px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
   background: #e0457b;
   color: #fff;
   font: 600 10px/1.4 var(--f-ui);

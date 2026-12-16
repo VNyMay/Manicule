@@ -81,13 +81,15 @@
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 13px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
 }
 
 #think .spill.vert .mode-thumb {
   top: 0;
   bottom: auto;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   transition:
     transform 320ms var(--ease-swing),
     width 320ms var(--ease-out),
@@ -104,7 +106,8 @@
 #think .spill.vert .tk-tool.on {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: transparent;
   box-shadow: none;
   color: var(--muted);

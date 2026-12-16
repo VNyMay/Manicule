@@ -17,7 +17,8 @@ html.flow-mode #palette.ins-vis {
   flex-direction: column;
   overflow: hidden;
   padding: 12px 12px 0;
-  border-radius: 14px;
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: var(--lift-shadow);
 }
@@ -409,6 +410,7 @@ html.flow-mode #palette.ins-vis {
   padding: 0 12px 0 10px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   color: var(--b-ink);
   font-size: 13px;
   animation: none;
@@ -532,7 +534,8 @@ html.flow-mode #palette.ins-vis {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 7px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--accent-rgb));
   color: #ffffff;
   opacity: 0;
@@ -692,7 +695,8 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.v-gallery .iv-mark {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--accent-rgb) / 0.12);
 }
 
@@ -870,7 +874,8 @@ html.phone #palette.ins-vis .iv-scroll .iv-card {
   width: auto;
   padding: 8px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   box-shadow: var(--float-shadow);
   transform-origin: top right;
 }
@@ -888,7 +893,8 @@ html.phone #palette.ins-vis .iv-scroll .iv-card {
   width: auto;
   height: auto;
   padding: 7px;
-  border-radius: 10px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
 }
 
 .iv-mini.round.square:focus-visible {
@@ -902,7 +908,8 @@ html.phone #palette.ins-vis .iv-scroll .iv-card {
   width: 96px;
   aspect-ratio: var(--board, 16 / 10);
   overflow: hidden;
-  border-radius: 5px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: #ffffff;
   box-shadow: 0 0 0 1px var(--line-strong);
   transition:
@@ -943,7 +950,8 @@ html.phone #palette.ins-vis .iv-scroll .iv-card {
 
 .iv-block {
   position: absolute;
-  border-radius: 3px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--accent-rgb) / 0.88);
 }
 
@@ -1024,7 +1032,8 @@ html:not(.home) body.iv-dragging :is(#statusPill, #dock) * {
 
 ::view-transition-group(iv-pal) {
   overflow: clip;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: var(--lift-shadow);
   animation-duration: 300ms;

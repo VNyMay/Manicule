@@ -15,6 +15,17 @@
   --calm-radius-group: 14px;
   --calm-radius-field: 10px;
   --calm-radius-cell: 8px;
+  --corner-shape: squircle;
+  --corner-2xs: 6px;
+  --corner-xs: 9px;
+  --corner-s: 11px;
+  --corner-m: 14px;
+  --corner-l: 17px;
+  --corner-xl: 20px;
+  --corner-2xl: 24px;
+  --corner-3xl: 30px;
+  --corner-4xl: 36px;
+  --corner-max: 40px;
   --calm-label-w: 86px;
   --calm-gap: 14px;
   --calm-field-h: 38px;
@@ -182,7 +193,8 @@ html.lite {
 .fmenu:not(.fpalette, .swatches, .finput, .fsym, .tab-emoji),
 .chip-pop {
   border: 0;
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
   background-color: var(--calm-surface);
   background-image: none;
   color: var(--calm-ink);
@@ -198,7 +210,8 @@ html.lite {
 .fmenu .frow,
 .ctx-menu .list-row {
   gap: 11px;
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink);
   font-size: 14px;
   font-weight: 450;
@@ -346,14 +359,16 @@ html.lite {
 .cpop,
 .fpop {
   border: 0;
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--calm-surface);
   color: var(--calm-ink);
   box-shadow: var(--calm-pop);
 }
 
 .fpop-item {
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .fpop-item:hover {
@@ -374,7 +389,8 @@ html.lite {
 .recent-search,
 .check-own-input {
   border: 0;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background-color: var(--calm-field);
   color: var(--calm-ink);
   box-shadow: inset 0 0 0 1px var(--calm-line);
@@ -460,7 +476,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .fpop-preview {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--calm-code);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -468,14 +485,16 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments {
   gap: 2px;
   padding: 3px;
-  border-radius: 11px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
 
 :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments button {
   height: 32px;
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink-3);
   font-size: 14px;
   font-weight: 600;
@@ -496,7 +515,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments .seg-thumb {
   top: 3px;
   bottom: 3px;
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field-focus);
   box-shadow: var(--calm-lift);
 }
@@ -556,7 +576,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 #appearance,
 #checkSheet {
   border: 0;
-  border-radius: var(--calm-radius-box);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background-color: var(--calm-surface);
   background-image: none;
   color: var(--calm-ink);
@@ -588,6 +609,7 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   width: 34px;
   height: 34px;
   border-radius: 50%;
+  corner-shape: round;
   box-shadow: var(--calm-knob);
 }
 
@@ -625,7 +647,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 .set-tab.list-row {
   gap: 11px;
   padding: 0 12px;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink-2);
   font-size: 14px;
   font-weight: 550;
@@ -691,6 +714,7 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 .set-wrap:not(.set-two) .set-tab.list-row {
   padding: 0 14px;
   border-radius: 999px;
+  corner-shape: round;
   background-color: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -710,7 +734,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   gap: 14px;
   padding: 14px;
   border: 0;
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -734,7 +759,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   gap: 7px;
   padding: 6.5px 5px;
   border: 0;
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
   color: var(--calm-ink-2);
@@ -755,7 +781,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .theme .scene {
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .check-body {
@@ -802,7 +829,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 .check-rule {
   border: 0;
-  border-radius: 6px;
+  border-radius: 999px;
+  corner-shape: round;
   background:
     repeating-linear-gradient(90deg, var(--calm-line-2) 0 1px, transparent 1px 10%) 0 100% / 100% 6px no-repeat,
     var(--calm-field);
@@ -810,7 +838,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .check-fill {
-  border-radius: 6px 0 0 6px;
+  border-radius: var(--corner-s) 0 0 var(--corner-s);
+  corner-shape: var(--corner-shape);
   background: color-mix(in srgb, var(--calm-accent) 26%, transparent);
   border-right-color: var(--calm-accent);
 }
@@ -839,7 +868,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 .check-row,
 .check-tick {
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink);
 }
 
@@ -852,7 +882,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   width: 18px;
   height: 18px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1.5px var(--calm-line-2);
   transition: background-color 0.25s var(--calm-ease), box-shadow 0.25s var(--calm-ease), color 0.25s var(--calm-ease);
@@ -892,7 +923,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   --b-line: var(--calm-line);
   height: 34px;
   padding: 0 14px 0 12px;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .hv-actions .pill:not(:disabled):hover {
@@ -916,7 +948,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .hv-row {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .hv-row:hover:not(.on) {
@@ -924,7 +957,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .hv-mark {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -943,7 +977,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 #outline {
   border: 0;
-  border-radius: var(--calm-radius-box);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background-color: var(--calm-surface);
   background-image: none;
   color: var(--calm-ink);
@@ -987,7 +1022,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 #outline .tab-row {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink-2);
 }
 
@@ -1064,7 +1100,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 #palette.ins-vis {
   --iv-bed: var(--calm-surface);
   border: 0;
-  border-radius: var(--calm-radius-box);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background-color: var(--calm-surface);
   background-image: none;
   color: var(--calm-ink);
@@ -1103,6 +1140,7 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   padding: 0;
   gap: 0;
   border-radius: 50%;
+  corner-shape: round;
   box-shadow: var(--calm-knob);
 }
 
@@ -1140,7 +1178,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 #palette.v-gallery .iv-fam.list-row {
   padding: 0 12px;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink-2);
   font-size: 14px;
   font-weight: 550;
@@ -1157,7 +1196,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 #palette.v-gallery .iv-mark {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .iv-famwrap {
@@ -1202,7 +1242,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .iv-sheet {
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
   box-shadow: 0 0 0 1px var(--calm-line), 0 2px 6px -4px rgb(var(--calm-shadow) / 0.3);
   transition: translate calc(0.5s * var(--pace)) var(--calm-spring), scale var(--fast) var(--calm-ease), box-shadow 0.3s var(--calm-ease);
 }
@@ -1238,7 +1279,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   height: 34px;
   padding: 0 13px 0 11px;
   gap: 7px;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   font-size: 14px;
   font-weight: 500;
 }
@@ -1264,7 +1306,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .iv-look {
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -1282,7 +1325,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 #palette .iv-snap.fpop {
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   box-shadow: var(--calm-pop);
 }
 
@@ -1299,7 +1343,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   max-height: min(70vh, calc((100dvh - 16px - 13vh * var(--ui)) / (var(--ui) * var(--ui))));
   padding: 10px;
   border: 0;
-  border-radius: var(--calm-radius-box);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background-color: var(--calm-surface);
   color: var(--calm-ink);
   box-shadow: var(--calm-big);
@@ -1309,7 +1354,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   flex: none;
   gap: 10px;
   padding: 0 14px;
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink-3);
 }
 
@@ -1324,7 +1370,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .cmd-row {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink);
 }
 
@@ -1333,7 +1380,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .cmd-list .glide-hl {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .cmd-icon,
@@ -1351,7 +1399,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .fp-sheet {
-  border-radius: var(--calm-radius-box);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background: var(--calm-surface);
   color: var(--calm-ink);
   box-shadow: var(--calm-big);
@@ -1373,7 +1422,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .fp-place.list-row {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink-2);
   font-size: 14px;
 }
@@ -1396,7 +1446,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .fp-place-glow {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .fp-bar {
@@ -1421,7 +1472,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .fp-card {
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
 }
 
 .fp-card:hover {
@@ -1433,7 +1485,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .fp-glow {
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--calm-hover);
 }
 
@@ -1443,7 +1496,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .fp-thumb {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-4xl);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
 }
 
@@ -1468,7 +1522,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   --b-ink: var(--calm-ink-2);
   --b-ink-hover: var(--calm-ink);
   --b-bg-hover: var(--calm-hover);
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .fp-crumb.here.pill {
@@ -1489,6 +1544,7 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   padding: 10px 18px 10px 14px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--calm-surface);
   color: var(--calm-ink);
   font-size: 13.5px;
@@ -1527,7 +1583,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 #tip {
   padding: 6px 11px;
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--calm-ink);
   color: var(--calm-surface);
   font-size: 12.5px;
@@ -1537,7 +1594,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 .keys-card {
   border: 0;
-  border-radius: var(--calm-radius-box);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background: var(--calm-surface);
   color: var(--calm-ink);
   box-shadow: var(--calm-big);
@@ -1573,7 +1631,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .keys-k kbd {
-  border-radius: 6px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
   color: var(--calm-ink);
@@ -1591,7 +1650,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 .welcome-choice.list-row,
 .storage-option.list-row {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .welcome-choice.list-row:not(:disabled, .on):hover,
@@ -1616,7 +1676,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .updating-card {
-  border-radius: var(--calm-radius-box);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background: var(--calm-surface);
   color: var(--calm-ink);
   box-shadow: var(--calm-big);
@@ -1629,7 +1690,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .help-act.list-row {
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   font-size: 14px;
 }
 
@@ -1650,12 +1712,14 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 
 .help-q {
   border-bottom: 0;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .help-q summary {
   padding: 10px 12px;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--calm-ink);
   font-weight: 550;
 }
@@ -1675,7 +1739,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 .note-card {
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--calm-surface);
   color: var(--calm-ink);
   box-shadow: var(--calm-pop);
@@ -1701,7 +1766,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 .note-card.on .note-reply-field {
   padding: 8px 10px;
   border-top: 0;
-  border-radius: var(--calm-radius-field);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -1712,7 +1778,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 #fbar[data-floating] {
-  border-radius: var(--calm-radius-group);
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
   background-color: var(--calm-surface);
   background-image: none;
   box-shadow: var(--calm-pop);
@@ -1726,7 +1793,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
   --b-ink-hover: var(--calm-ink);
   --b-line: var(--calm-line);
   margin: 0 2px;
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 #fbar[data-floating] :is(.fpick.style, .fpick.font).pill:hover,
@@ -1737,7 +1805,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 #fbar[data-floating] .fpick.size {
   margin: 0 2px;
   border: 0;
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -1764,7 +1833,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 #fbar[data-floating] .fglide {
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field);
   box-shadow: inset 0 0 0 1px var(--calm-line);
 }
@@ -1779,7 +1849,8 @@ html:not(.kbd) .cmd-head:focus-within:has(> .cmd-input:placeholder-shown) {
 }
 
 #fbar[data-floating] .fbtn.round {
-  border-radius: var(--calm-radius-cell);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 [data-theme='contrast'] :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments,

@@ -26,7 +26,8 @@
   height: 36px;
   padding: 3px;
   border: 1px solid var(--edge);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--nf-face);
   box-shadow: var(--nf-sunk);
   vertical-align: middle;
@@ -160,7 +161,8 @@
   width: 100%;
   height: 32px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .nf-num.compact .nf-well > input.nf-in,
@@ -193,7 +195,8 @@ html.nf-drag-x * {
   height: 36px;
   padding: 0 11px 0 13px;
   border: 1px solid var(--edge);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--nf-face);
   box-shadow: var(--nf-sunk);
   color: var(--text);
@@ -287,7 +290,8 @@ html.nf-drag-x * {
   z-index: 130;
   width: 300px;
   padding: 14px 14px 12px;
-  border-radius: 14px;
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
   background-color: var(--surface);
   box-shadow: var(--float-shadow, var(--lift-shadow));
   color: var(--text);
@@ -311,7 +315,8 @@ html.nf-drag-x * {
   align-items: center;
   justify-items: start;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--text);
   text-align: left;
   transition:
@@ -419,7 +424,8 @@ html.nf-drag-x * {
   isolation: isolate;
   display: grid;
   place-items: center;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   font-size: 14px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -450,7 +456,8 @@ html.nf-drag-x * {
   height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 11px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   font-size: 13.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -468,6 +475,7 @@ html.nf-drag-x * {
   inset: 0;
   z-index: -2;
   border-radius: inherit;
+  corner-shape: inherit;
   background: radial-gradient(circle 40px at var(--x, 50%) var(--y, 50%), rgb(var(--accent-rgb) / 0.22), rgb(var(--accent-rgb) / 0.07) 55%, transparent 90%);
   opacity: 0;
   transition: opacity 220ms ease;
@@ -511,6 +519,7 @@ html.nf-drag-x * {
   height: 4px;
   margin-left: -2px;
   border-radius: 50%;
+  corner-shape: round;
   background: currentColor;
 }
 
@@ -634,6 +643,7 @@ html.nf-drag-x * {
   height: 6px;
   margin-top: -3px;
   border-radius: 999px;
+  corner-shape: round;
   overflow: hidden;
   background: color-mix(in srgb, var(--text) 11%, transparent);
   box-shadow: inset 0 1px 1px rgb(var(--shadow) / 0.12);
@@ -646,6 +656,7 @@ html.nf-drag-x * {
   bottom: 0;
   width: calc(var(--p) * (100% - var(--t)) + var(--t) / 2);
   border-radius: inherit;
+  corner-shape: inherit;
   background: linear-gradient(90deg, var(--bright), var(--green));
 }
 
@@ -664,6 +675,7 @@ html.nf-drag-x * {
   content: '';
   position: absolute;
   border-radius: 50%;
+  corner-shape: round;
   transition: scale 300ms var(--ease-spring), box-shadow 220ms var(--ease), inset 220ms var(--ease);
 }
 
@@ -724,7 +736,8 @@ html.nf-drag-x * {
   left: 50%;
   bottom: calc(100% + 10px);
   padding: 5px 8px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--text);
   color: var(--surface);
   font-size: 11.5px;
@@ -793,7 +806,8 @@ html.kbd .nf-range:has(input:focus-visible) .nf-thumb::before {
   display: grid;
   place-items: center;
   border: 1.5px solid var(--line-strong);
-  border-radius: 5px;
+  border-radius: var(--corner-xs);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--on-accent);
   transition:
@@ -881,6 +895,7 @@ input.nf-search::-webkit-search-cancel-button {
   height: 18px;
   margin: 0 -4px 0 6px;
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--muted) 72%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round'%3E%3Cpath d='M7 7l10 10M17 7 7 17'/%3E%3C/svg%3E") center / 10px no-repeat;
   cursor: pointer;
   animation: nf-clear-in 220ms var(--ease-spring);
@@ -930,7 +945,8 @@ textarea.nf-ta {
 
 textarea.nf-ta.nf-boxed {
   border: 1px solid var(--edge);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: linear-gradient(180deg, var(--surface), color-mix(in srgb, var(--surface) 90%, var(--panel)));
   box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.07), 0 1px 0 var(--hi-line, rgb(255 255 255 / 0.9));
 }
@@ -1012,6 +1028,7 @@ textarea.nf-rich::selection {
   height: 0.38em;
   margin-top: -0.2em;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--green);
 }
 

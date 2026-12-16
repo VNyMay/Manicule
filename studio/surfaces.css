@@ -645,7 +645,8 @@ html:not(.home):not(.focus-mode) body #scroll {
 html:not(.home) body :is(#statusPill, #dock) {
   bottom: calc(12px + var(--kb, 0px) / var(--ui)) !important;
   height: 40px !important;
-  border-radius: 14px !important;
+  border-radius: var(--corner-xl) !important;
+  corner-shape: var(--corner-shape) !important;
   background-color: var(--surface) !important;
   translate: 0 0 !important;
   transition:
@@ -719,7 +720,8 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
   left: 0;
   top: 0;
   z-index: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--accent-rgb) / 0.1);
   pointer-events: none;
   transition:
@@ -757,7 +759,8 @@ html:is(.think-mode, .shape-open, .proof-open):not(.home) body :is(#statusPill, 
 #outline .flow-outline .ol.l3 {
   margin-left: 14px;
   box-shadow: inset 1px 0 0 var(--line);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--corner-m) var(--corner-m) 0;
+  corner-shape: var(--corner-shape);
 }
 
 #outline .flow-outline .ol.l3 {
@@ -886,7 +889,8 @@ html.side-sheet:not(.phone) body #panel:not([hidden]) {
   max-height: min(52dvh, calc((100dvh - var(--kb, 0px)) / var(--ui) - 160px));
   margin-inline: auto;
   padding-bottom: calc(env(safe-area-inset-bottom) / var(--ui));
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--corner-max) var(--corner-max) 0 0;
+  corner-shape: var(--corner-shape);
   box-shadow: 0 -1px 0 var(--edge), 0 -12px 40px rgb(10 14 30 / 0.22);
   z-index: 60;
   animation: side-sheet-in var(--slow) var(--ease);

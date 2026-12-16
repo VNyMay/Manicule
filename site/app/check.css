@@ -16,7 +16,8 @@
   max-height: calc((100dvh - var(--kb, 0px) - 150px) / var(--ui));
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   z-index: 26;
   overflow: hidden;
   color: var(--text);
@@ -222,7 +223,8 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   width: 100%;
   text-align: left;
   padding: 7px 8px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   font-size: 13.5px;
   line-height: 1.35;
   color: var(--text);
@@ -242,6 +244,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   height: 18px;
   margin-top: 0;
   border-radius: 50%;
+  corner-shape: round;
   display: grid;
   place-items: center;
 }
@@ -256,6 +259,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   width: 9px;
   height: 9px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--gold, #f1a001);
 }
 
@@ -351,7 +355,8 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   align-items: flex-start;
   gap: 10px;
   padding: 5px 8px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   font-size: 13px;
   line-height: 1.35;
   cursor: pointer;
@@ -374,7 +379,8 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   width: 17px;
   height: 17px;
   margin-top: 0;
-  border-radius: 5px;
+  border-radius: var(--corner-xs);
+  corner-shape: var(--corner-shape);
   border: 1.5px solid var(--line-strong);
   background: var(--surface);
   display: grid;
@@ -422,7 +428,8 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   margin-top: 8px;
   padding: 0 11px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--text);
   font-family: inherit;

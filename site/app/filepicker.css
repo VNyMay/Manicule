@@ -19,7 +19,8 @@ html.fp-open #tip {
   grid-template-columns: 216px minmax(0, 1fr) 292px;
   width: min(1240px, calc(100vw / var(--ui) - 56px));
   height: min(780px, calc((100dvh - var(--kb, 0px)) / var(--ui) - 56px));
-  border-radius: 14px;
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--text);
   font-family: var(--f-ui);
@@ -91,7 +92,8 @@ html.fp-open #tip {
   right: 0;
   top: 0;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--accent-rgb) / 0.11);
   opacity: 0;
   pointer-events: none;
@@ -184,7 +186,8 @@ html.fp-open #tip {
   min-width: 96px;
   height: 32px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--text);
@@ -432,7 +435,8 @@ html.fp-open #tip {
   flex-direction: column;
   min-width: 0;
   padding: 8px 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   cursor: default;
   user-select: none;
   outline: none;
@@ -484,7 +488,8 @@ html.fp-open #tip {
   left: 0;
   top: 0;
   z-index: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--accent-rgb) / 0.07);
   opacity: 0;
   pointer-events: none;
@@ -512,7 +517,8 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   display: grid;
   place-items: center;
   aspect-ratio: 4 / 3;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--panel);
   overflow: hidden;
   color: var(--muted);
@@ -717,12 +723,14 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   align-items: center;
   gap: 12px;
   padding: 5px 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   contain-intrinsic-block-size: auto 40px;
 }
 
 .fp-grid.list .fp-glow {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .fp-grid.list .fp-thumb {
@@ -863,7 +871,8 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   z-index: 6;
   max-width: calc(100% - 40px);
   padding: 8px 14px;
-  border-radius: 8px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--tool-ink, var(--text));
   color: #ffffff;
   font-size: 13px;
@@ -912,7 +921,8 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   min-width: 0;
   height: 34px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   border: 1px solid var(--line);
   background: var(--surface);
   cursor: text;
@@ -1056,7 +1066,8 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   place-content: center;
   justify-items: center;
   gap: 10px;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   border: 2px solid rgb(var(--accent-rgb) / 0.6);
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   color: var(--accent-ink, var(--green));

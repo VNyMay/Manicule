@@ -144,19 +144,23 @@ html[data-theme='classic'] :is(.pill, .round) {
 }
 
 html[data-theme='classic'] .pill {
-  border-radius: 6px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] .round {
-  border-radius: 6px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] .split > .pill:first-child {
-  border-radius: 6px 2px 2px 6px;
+  border-radius: var(--corner-s) 2px 2px var(--corner-s);
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] .split > .pill:last-child {
-  border-radius: 2px 6px 6px 2px;
+  border-radius: 2px var(--corner-s) var(--corner-s) 2px;
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] .pill:is(.solid, .cta, .danger):not(:disabled, .busy, .soft, .ghost):hover,
@@ -240,11 +244,13 @@ html[data-theme='classic']:not(.home) body :is(#statusPill, #dock) {
 }
 
 html[data-theme='classic'] body :is(#modeSwitch, .spill, .segments, .view-switch, #statusPill, #dock, #fbar[data-floating]) {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] body :is(#modeSwitch, .spill, .segments, .view-switch) :is(button, .seg-thumb, .mode-thumb, .view-thumb, .spill-thumb, .tk-mode, .view-opt) {
-  border-radius: 6px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] body #fbar[data-floating] {
@@ -252,21 +258,25 @@ html[data-theme='classic'] body #fbar[data-floating] {
 }
 
 html[data-theme='classic'] :is(#panel, #palette, #appearance, #checkSheet, #outline) {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   box-shadow: var(--float-shadow);
 }
 
 html[data-theme='classic'] :is(.menu, .fmenu) {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   box-shadow: var(--float-shadow);
 }
 
 html[data-theme='classic'] :is(.menu, .fmenu) :is(.frow, .menu-item, button) {
-  border-radius: 4px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] .theme {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 html[data-theme='classic'] .theme:hover {
@@ -365,7 +375,8 @@ html[data-theme='classic'] #start.home-all #recentBox .recent-title {
 }
 
 html[data-theme='classic'] #start.home-all .recent-search {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .ch-band {
@@ -505,7 +516,8 @@ html[data-theme='classic'] #start.home-all .recent-search {
   min-width: 0;
   overflow: hidden;
   border: 1px solid #dadce0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: #ffffff;
   cursor: pointer;
   transition:

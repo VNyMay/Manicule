@@ -15,7 +15,8 @@
   gap: 7px;
   padding: 10px 10px 8px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
@@ -83,7 +84,8 @@
   width: 38px;
   height: 30px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   padding: 0 4px;
   background: var(--surface);
   color: inherit;
@@ -124,13 +126,15 @@
   padding: 0;
   border: 1.5px solid var(--line-strong);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--surface);
   cursor: pointer;
   transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
 }
 
 .qz-on.many {
-  border-radius: 5px;
+  border-radius: var(--corner-xs);
+  corner-shape: var(--corner-shape);
 }
 
 .qz-on::after {
@@ -138,6 +142,7 @@
   position: absolute;
   inset: 3px;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--green);
   transform: scale(0);
   transition: transform 180ms var(--ease-pop);
@@ -180,7 +185,8 @@
   min-width: 0;
   height: 30px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   padding: 0 8px;
   background: rgb(var(--accent-rgb) / 0.045);
   color: inherit;
@@ -205,7 +211,8 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -276,7 +283,8 @@
   align-self: flex-start;
   margin-left: 22px;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .qz-more:hover {
@@ -294,7 +302,8 @@
   justify-content: center;
   height: 32px;
   border: 1px dashed var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 .qz-add:hover {

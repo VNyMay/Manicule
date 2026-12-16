@@ -360,6 +360,7 @@
   height: 14px;
   flex: none;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--tone);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 16%, transparent);
 }
@@ -376,7 +377,8 @@
   gap: 6px;
   padding: 8px 2px 7px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: transparent;
   color: var(--muted);
   font: 500 11.5px/1 var(--f-ui);
@@ -387,6 +389,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--tone);
   box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone) 22%, transparent);
   transition: box-shadow var(--mid) var(--ease), scale var(--fast) var(--ease);

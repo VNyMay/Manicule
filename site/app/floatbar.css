@@ -17,7 +17,8 @@ html.flow-mode:not(.focus-mode) #scroll {
   container-type: normal;
   overflow: hidden;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
   background-color: var(--surface);
   background-image: linear-gradient(180deg, var(--surface-hi), transparent 46px);
   box-shadow:
@@ -89,7 +90,8 @@ html.flow-mode:not(.focus-mode) #scroll {
   left: 0;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--accent-rgb) / 0.13);
   opacity: 0;
   scale: 0.6;
@@ -224,6 +226,7 @@ html.flow-mode:not(.focus-mode) #scroll {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--dot, var(--surface));
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
   cursor: pointer;

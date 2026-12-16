@@ -15,6 +15,7 @@
   min-height: 34px;
   padding-right: 4px;
   border-radius: 999px;
+  corner-shape: round;
   color: var(--text);
   cursor: pointer;
   user-select: none;
@@ -72,7 +73,8 @@
   height: 20px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -172,7 +174,8 @@
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--green);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -195,7 +198,8 @@
   width: 34px;
   height: 34px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: none;
   font-size: 19px;
   line-height: 1;
@@ -249,6 +253,7 @@
   padding: 5px 11px;
   border: 0;
   border-radius: 999px;
+  corner-shape: round;
   background: #f1f1ee;
   color: #6a6a63;
   font: 600 11.5px/1 system-ui, sans-serif;

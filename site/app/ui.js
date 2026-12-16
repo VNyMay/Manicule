@@ -544,6 +544,7 @@ function glideMark(box, target, kind, before = null) {
     mark.style.width = `${at.w}px`;
     mark.style.height = `${at.h}px`;
     mark.style.borderRadius = getComputedStyle(target).borderRadius;
+    mark.style.cornerShape = getComputedStyle(target).cornerShape || '';
     mark.style.transform = `translate(${at.x}px, ${at.y}px)`;
   };
   const fresh = !mark;

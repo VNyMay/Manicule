@@ -50,6 +50,7 @@ function menuMotion(node, pick = '.frow', list = false) {
     hl.style.width = `${row.offsetWidth}px`;
     hl.style.height = `${row.offsetHeight}px`;
     hl.style.borderRadius = getComputedStyle(row).borderRadius;
+    hl.style.cornerShape = getComputedStyle(row).cornerShape || '';
     hl.style.transform = `translate(${x}px, ${y}px)`;
     if (!hl.classList.contains('on')) {
       hl.classList.add('snap', 'on');

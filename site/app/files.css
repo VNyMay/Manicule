@@ -84,7 +84,8 @@ html:is(.bar-out, .bar-hold).home #bar .right > #filesBtn {
   margin: -3px 0 -2px -5px;
   padding: 0 5px;
   border: 1px solid rgb(var(--accent-rgb) / 0.55);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
@@ -166,7 +167,8 @@ html.fv-dragging * {
   flex-direction: column;
   gap: 4px;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: var(--lift-shadow);
   pointer-events: none;
@@ -179,7 +181,8 @@ html.fv-dragging * {
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: var(--lift-shadow);
 }

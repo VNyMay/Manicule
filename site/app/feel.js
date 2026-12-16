@@ -299,6 +299,7 @@ function feelPlace(light, fresh = false) {
   const style = light.el.style;
   if (fresh) {
     style.borderRadius = feelRadius(target, scale);
+    style.cornerShape = getComputedStyle(target).cornerShape || '';
     style.setProperty('--size', `${Math.max(46, Math.min(260, Math.max(rect.width, rect.height) * 0.95))}px`);
   }
   style.transform = `translate(${rect.left}px, ${rect.top}px)`;

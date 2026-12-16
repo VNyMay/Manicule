@@ -43,7 +43,8 @@ html:not(.home) #dock {
   --b-bg-press: color-mix(in srgb, currentColor 18%, transparent);
   height: 32px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   font-family: var(--f-ui);
   font-size: 12.5px;
   font-weight: 500;
@@ -195,7 +196,8 @@ html.flow-mode:not(.home) #outline {
   min-height: 64px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: #fff;
   color: #141414;
   font-size: 22px;

@@ -18,7 +18,8 @@
   font-family: Consolas, monospace;
   font-size: 0.9em;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
   background: var(--panel);
 }
 
@@ -32,6 +33,7 @@
   padding: 0 7px;
   margin: 0 1px;
   border-radius: 999px;
+  corner-shape: round;
   line-height: 1.5;
   cursor: pointer;
   user-select: all;
@@ -50,7 +52,8 @@
 
 .editor.rich .chip.math {
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .editor.rich .chip.math:hover,
@@ -70,7 +73,8 @@
   padding: 10px;
   background: var(--surface);
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
   box-shadow: var(--lift-shadow);
 }
 
@@ -79,7 +83,8 @@
   min-height: 34px;
   padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   font-family: Consolas, monospace;
 }
@@ -142,7 +147,8 @@
 .editor.rich.inplace {
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
   background: #fff;
   color: #141414;
   min-height: 0;
@@ -155,7 +161,8 @@
 .editor.rich.inplace .chip {
   padding: 0 1px;
   margin: 0;
-  border-radius: 3px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
   line-height: inherit;
 }
 

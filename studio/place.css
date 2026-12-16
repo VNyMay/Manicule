@@ -30,6 +30,7 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--green);
   color: var(--on-accent);
   display: inline-flex;
@@ -62,7 +63,8 @@
   z-index: 8;
   width: 24px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   cursor: grab;
   display: flex;
   align-items: center;

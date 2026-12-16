@@ -47,6 +47,7 @@
   height: 34px;
   padding: 0 16px;
   border-radius: 999px;
+  corner-shape: round;
   font-weight: 600;
   letter-spacing: 0.005em;
   white-space: nowrap;
@@ -68,6 +69,7 @@
   height: 34px;
   padding: 0;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 :is(.pill, .round) svg {
@@ -119,7 +121,8 @@
 }
 
 .round.square {
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
 }
 
 .round.large {
@@ -334,6 +337,7 @@
   height: 16px;
   margin: -8px 0 0 -8px;
   border-radius: 50%;
+  corner-shape: round;
   border: 2px solid var(--b-ink);
   border-right-color: transparent;
   animation: b-turn 700ms linear infinite;
@@ -353,12 +357,14 @@
 
 .split > .pill:first-child {
   padding-right: 14px;
-  border-radius: 999px 5px 5px 999px;
+  border-radius: 999px var(--corner-xs) var(--corner-xs) 999px;
+  corner-shape: round var(--corner-shape) var(--corner-shape) round;
 }
 
 .split > .pill:last-child {
   padding: 0 9px;
-  border-radius: 5px 999px 999px 5px;
+  border-radius: var(--corner-xs) 999px 999px var(--corner-xs);
+  corner-shape: var(--corner-shape) round round var(--corner-shape);
 }
 
 :is(#bar, .on-mat) :is(.pill, .round) {
@@ -411,7 +417,8 @@
   min-height: 36px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   color: var(--text);
   background-color: transparent;
   font-weight: 500;

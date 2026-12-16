@@ -130,7 +130,8 @@
   min-height: 32px;
   height: 32px;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   font-size: 13.5px;
 }
 
@@ -159,7 +160,8 @@
   min-height: 32px;
   height: 32px;
   padding: 0 6px 0 10px;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   font-size: 13px;
   gap: 4px;
 }
@@ -216,6 +218,7 @@
   height: 6px;
   margin: 0 2px 0 3px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--line-strong);
 }
 
@@ -272,6 +275,7 @@
   padding: 1px;
   border: 1px solid var(--line);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--surface);
 }
 
@@ -307,7 +311,8 @@
 .rw-lifted {
   position: relative;
   z-index: 3;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: var(--lift-shadow);
   scale: 1.01;
@@ -333,7 +338,8 @@
 .rw-inline .rw-row {
   padding: 0 2px 0 0;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
 }
 
@@ -379,7 +385,8 @@
   height: 36px;
   padding: 2px 10px 2px 2px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   color: var(--text);
   font-size: 12.5px;
@@ -405,7 +412,8 @@
   width: 30px;
   height: 30px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--panel);
   color: var(--muted);
 }
@@ -712,6 +720,7 @@ div.sheet:not(.below) .sheet-scroll {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--sheet-paper);
   color: var(--sheet-accent);
   box-shadow: 0 0 0 calc(1 * var(--sheet-ui)) var(--sheet-line), 0 calc(2 * var(--sheet-ui)) calc(6 * var(--sheet-ui)) calc(-3 * var(--sheet-ui)) rgb(var(--sheet-shadow) / 0.4);
@@ -728,6 +737,7 @@ div.sheet:not(.below) .sheet-scroll {
   position: absolute;
   inset: calc(-6 * var(--sheet-ui));
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .sheet-plus svg {
@@ -863,7 +873,8 @@ div.sheet:not(.below) .sheet-scroll {
   align-items: center;
   gap: 2px;
   padding: 4px;
-  border-radius: calc(var(--calm-radius-field, 10px) + 4px);
+  border-radius: calc(var(--corner-m) + 4px);
+  corner-shape: var(--corner-shape);
   background: var(--calm-surface, #ffffff);
   box-shadow: 0 0 0 1px rgb(var(--sheet-shadow) / 0.08), 0 2px 4px rgb(var(--sheet-shadow) / 0.05), 0 18px 40px -20px rgb(var(--sheet-shadow) / 0.45);
   transform: translate(-50%, 10px) scale(calc(var(--ui, 1) / var(--doc-zoom, 1)));
@@ -889,7 +900,8 @@ div.sheet:not(.below) .sheet-scroll {
   height: 30px;
   padding: 0;
   border: 0;
-  border-radius: var(--calm-radius-cell, 8px);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: transparent;
   color: var(--sheet-ink-2);
   cursor: pointer;

@@ -95,7 +95,8 @@
 }
 
 .pb-mark {
-  border-radius: 3px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
   padding: 0.07em 0;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -164,7 +165,8 @@
   margin: calc(6 * var(--u, 1.2px)) 0 calc(14 * var(--u, 1.2px));
   padding: 9px 14px;
   border: 1px solid #e2e2dc;
-  border-radius: 8px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background-color: #f7f7f4;
   color: #6a6a65;
   font: 400 12.5px/1.2 var(--f-ui);
@@ -253,7 +255,8 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px 18px 10px 14px;
-  border-radius: var(--calm-radius-box, 24px);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background-color: var(--pf-surface);
   box-shadow: var(--pf-box);
 }
@@ -329,7 +332,8 @@
   display: inline-flex;
   margin-left: 10px;
   padding: 3px;
-  border-radius: 11px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--pf-field);
   box-shadow: inset 0 0 0 1px var(--pf-line);
   isolation: isolate;
@@ -341,7 +345,8 @@
   bottom: 3px;
   left: 0;
   z-index: -1;
-  border-radius: var(--calm-radius-cell, 8px);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--calm-field-focus, var(--surface));
   box-shadow:
     0 0 0 1px rgb(var(--pf-shade) / 0.06),
@@ -362,7 +367,8 @@
   height: 30px;
   padding: 0 11px;
   border: 0;
-  border-radius: var(--calm-radius-cell, 8px);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background-color: transparent;
   color: var(--pf-ink-3);
   font-family: var(--f-ui);
@@ -543,6 +549,7 @@
   box-sizing: border-box;
   border: 3.5px solid var(--pf-accent);
   border-radius: 50%;
+  corner-shape: round;
   background: var(--pf-surface);
   box-shadow: 0 1px 3px rgb(var(--pf-shade) / 0.3);
   transition:
@@ -615,7 +622,8 @@
 
 .pb-list > .pf-none {
   padding: 18px 12px;
-  border-radius: var(--calm-radius-group, 14px);
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: var(--pf-field);
   box-shadow: inset 0 0 0 1px var(--pf-line);
   color: var(--pf-ink-3);
@@ -632,7 +640,8 @@
   gap: 5px;
   padding: 10px 12px 10px 18px;
   min-height: 0;
-  border-radius: var(--calm-radius-field, 10px);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--pf-ink);
   font-weight: 400;
   animation: pb-moment-in calc(420ms * var(--pace)) var(--calm-ease, var(--ease-out)) backwards;

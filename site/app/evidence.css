@@ -20,6 +20,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--ev-off);
   cursor: pointer;
 }
@@ -50,7 +51,8 @@
   max-height: 64px;
   overflow: hidden;
   border: 0;
-  border-radius: var(--calm-radius-cell, 8px);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--tk-field);
   box-shadow: inset 0 0 0 1px var(--tk-line);
   cursor: pointer;
@@ -102,7 +104,8 @@
   min-width: 0;
   padding: 7px 10px;
   border: 0;
-  border-radius: var(--calm-radius-cell, 8px);
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: var(--tk-field);
   box-shadow: inset 0 0 0 1px var(--tk-line);
   color: var(--tk-ink);
@@ -162,7 +165,8 @@
   max-height: calc(100% - 32px);
   margin: 16px 16px 16px 0;
   overflow: hidden;
-  border-radius: var(--calm-radius-box, 24px);
+  border-radius: var(--corner-max);
+  corner-shape: var(--corner-shape);
   background-color: var(--tk-card);
   color: var(--tk-ink);
   box-shadow: var(--tk-box);
@@ -240,7 +244,8 @@
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  border-radius: var(--calm-radius-field, 10px);
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--tk-field);
   box-shadow: inset 0 0 0 1px var(--tk-line);
   animation: pop-up 420ms 120ms var(--tk-spring) backwards;
@@ -299,7 +304,8 @@
 .ev-missing,
 .ev-extra {
   padding: 1px 6px;
-  border-radius: var(--r0);
+  border-radius: var(--corner-s);
+  corner-shape: var(--corner-shape);
 }
 
 .ev-missing {

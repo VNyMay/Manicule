@@ -106,7 +106,8 @@ html.phone body #bar #export {
   height: 40px;
   padding: 0;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
 }
 
 html.phone body #bar #export span {
@@ -155,7 +156,8 @@ html.phone:not(.home) body #dock {
   padding: 3px !important;
   transform: none !important;
   translate: none !important;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
 }
 
 html.phone:not(.home) body #dock > :not(.view-switch) {
@@ -179,7 +181,8 @@ html.phone:not(.home) body #statusPill {
   padding: 3px !important;
   transform: none !important;
   translate: none !important;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   overflow: hidden;
 }
 
@@ -302,7 +305,8 @@ html.phone :is(#phoneSheet, #checkSheet, #outline, #panel, #appearance, #palette
   padding-top: 20px !important;
   padding-bottom: calc(env(safe-area-inset-bottom) / var(--ui)) !important;
   border: 0 !important;
-  border-radius: 20px 20px 0 0 !important;
+  border-radius: var(--corner-max) var(--corner-max) 0 0 !important;
+  corner-shape: var(--corner-shape) !important;
   box-shadow: 0 -12px 40px rgb(10 14 30 / 0.22) !important;
   transform: none !important;
   scale: none !important;
@@ -320,7 +324,8 @@ html.phone :is(#phoneSheet, #checkSheet, #outline, #panel, #appearance, #palette
   left: 50%;
   width: 38px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
   background: currentColor;
   opacity: 0.22;
   translate: -50% 0;
@@ -401,7 +406,8 @@ html.phone #phoneSheet .ps-modes {
   gap: 4px;
   margin: 0 14px 10px;
   padding: 4px;
-  border-radius: 14px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
 
@@ -415,7 +421,8 @@ html.phone #phoneSheet .ps-mode {
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: transparent;
   color: inherit;
   font: 500 12px var(--f-ui);
@@ -443,7 +450,8 @@ html.phone #phoneSheet .ps-row {
   min-height: 50px;
   padding: 0 14px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
   background: transparent;
   color: inherit;
   font: 500 16px var(--f-ui);
@@ -1065,7 +1073,8 @@ html.phone.flow-mode body #scroll .note-rail > .note-card {
   padding: 20px 6px calc(10px + env(safe-area-inset-bottom) / var(--ui));
   overflow-x: hidden;
   overflow-y: auto;
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--corner-3xl) var(--corner-3xl) 0 0;
+  corner-shape: var(--corner-shape);
   box-shadow: 0 -1px 0 var(--line), 0 -12px 40px rgb(10 14 30 / 0.22);
   transform: none;
   translate: 0 100%;
@@ -1102,7 +1111,8 @@ html.phone.flow-mode body #scroll .note-rail > .note-card::after {
   left: 50%;
   width: 38px;
   height: 5px;
-  border-radius: 3px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
   background: currentColor;
   opacity: 0.22;
   translate: -50% 0;
@@ -1207,6 +1217,7 @@ html.phone.flow-mode body #scroll .note-rail .note-dot::after {
   position: absolute;
   inset: -11px;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 html.phone.flow-mode body #scroll .note-rail :is(.note-quote, .note-when) {
@@ -1230,6 +1241,7 @@ html.phone body .cover-toggle::after {
   position: absolute;
   inset: -8px -4px;
   border-radius: 999px;
+  corner-shape: round;
 }
 
 html.phone body #pages .page::before {
@@ -1264,7 +1276,8 @@ html.phone body .tour > .tour-note.phone {
   width: 100%;
   max-width: none;
   padding: 22px max(20px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--corner-max) var(--corner-max) 0 0;
+  corner-shape: var(--corner-shape);
   box-shadow: 0 -12px 40px rgb(10 14 30 / 0.22);
   rotate: none;
 }
@@ -1272,7 +1285,8 @@ html.phone body .tour > .tour-note.phone {
 html.phone body .tour > .tour-note.phone.dock-top {
   padding-top: calc(16px + env(safe-area-inset-top));
   padding-bottom: 16px;
-  border-radius: 0 0 20px 20px;
+  border-radius: 0 0 var(--corner-max) var(--corner-max);
+  corner-shape: var(--corner-shape);
   box-shadow: 0 12px 40px rgb(10 14 30 / 0.22);
 }
 
@@ -1415,6 +1429,7 @@ html.phone.flow-mode body #flow .sheet-table td {
     min-width: 40px;
     height: 40px;
     border-radius: 50%;
+    corner-shape: round;
   }
 
   html.phone:not(.home) body #dock .view-opt:not(.on) {
@@ -1505,7 +1520,8 @@ html.phone.phone-edit body #fbar[data-floating] .fpick.addmenu {
   height: 44px;
   padding: 0 12px;
   border: 5px solid transparent !important;
-  border-radius: 22px;
+  border-radius: var(--corner-4xl);
+  corner-shape: var(--corner-shape);
   background-clip: padding-box;
   font-size: 15px;
   box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.16) !important;

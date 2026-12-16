@@ -8,6 +8,7 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 999px;
+  corner-shape: round;
   box-shadow: 0 8px 26px rgb(var(--shadow) / 0.26);
   white-space: nowrap;
   font-size: 13px;
@@ -19,6 +20,7 @@
   height: 32px;
   padding: 0 8px;
   border-radius: 999px;
+  corner-shape: round;
   color: var(--text);
   display: inline-flex;
   align-items: center;
@@ -63,6 +65,7 @@
   min-height: 32px;
   padding: 2px 8px 2px 12px;
   border-radius: 999px;
+  corner-shape: round;
   border-color: transparent;
 }
 
@@ -107,13 +110,15 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
+  corner-shape: round;
   border: 1px solid var(--line-strong);
 }
 
 .swatch-reset {
   width: 100%;
   padding: 6px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   color: var(--muted);
 }
 
@@ -131,7 +136,8 @@
 
 .mathpal button {
   height: 36px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   font-size: 15px;
 }
 

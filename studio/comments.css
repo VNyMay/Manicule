@@ -58,7 +58,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   width: 100%;
   box-sizing: border-box;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--slip, #fff);
   color: var(--text);
   box-shadow: var(--lift-shadow);
@@ -132,6 +133,7 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: rgb(var(--nc));
   box-shadow: 0 0 0 2px var(--slip, #fff), 0 0 0 3px rgb(var(--nc) / 0.25);
   cursor: pointer;
@@ -310,7 +312,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   gap: 7px;
   margin: 7px 0 4px;
   padding: 8px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--edge);
   transform-origin: 6px 0;
@@ -344,7 +347,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
 .note-chip-name {
   min-width: 2ch;
   outline: none;
-  border-radius: 5px;
+  border-radius: var(--corner-xs);
+  corner-shape: var(--corner-shape);
   user-select: text;
   cursor: text;
   white-space: nowrap;
@@ -382,7 +386,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   gap: 5px;
   height: 26px;
   padding: 0 4px 0 7px;
-  border-radius: 13px;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
   background: var(--slip, #fff);
   box-shadow: 0 0 0 1px var(--edge);
   font: 500 12px/1 var(--f-ui);
@@ -415,6 +420,7 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: rgb(var(--nc));
   cursor: pointer;
   transition: transform 220ms var(--ease-spring);
@@ -438,7 +444,8 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
   height: 18px;
   padding: 0 5px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
   background: rgb(var(--nc) / 0.16);
   color: var(--text);
   font: 600 11px/18px var(--f-ui);
@@ -500,6 +507,7 @@ html:not(.flow-mode) .note-count-sep {
   height: 9px;
   margin-top: 5px;
   border-radius: 50%;
+  corner-shape: round;
   background: rgb(var(--nc));
 }
 
@@ -628,7 +636,8 @@ html.notes-float:not(.phone) #noteFloat .note-card {
   max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - 200px);
   margin-inline: auto;
   overflow-y: auto;
-  border-radius: 16px;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
   translate: none;
   transform-origin: 50% 100%;
   pointer-events: auto;

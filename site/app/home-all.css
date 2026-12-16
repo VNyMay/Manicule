@@ -251,7 +251,8 @@
   align-items: center;
   gap: 14px;
   padding: 7px 60px 7px 12px;
-  border-radius: 10px;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
 }
 
 #start.home-all #recent.as-list button.sheet.stacked .home-stack {
