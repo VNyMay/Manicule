@@ -1258,7 +1258,7 @@ def studio_regions(pdf, margin=0):
             if moved != edge:
                 before["y1"] = moved
                 after["y0"] = moved
-    return sizes, regions
+    return sizes, regions, notes_at
 
 
 def source_labels(compiler):
@@ -1345,7 +1345,7 @@ def studio_build(essay, source, output):
                 raw, output, first, font_file, title, numbered, continuous, has_cover,
                 cfg, section_list(src, pages), True, rules=numbering_rules(pages), marks=pages,
             )
-            sizes, regions = studio_regions(output, margin_of(cfg))
+            sizes, regions, notes = studio_regions(output, margin_of(cfg))
             bare = getattr(compiler, "bare_lines", set())
             sided = getattr(compiler, "side_lines", set())
             caption_edges(output, regions, [item["id"] for item in compiler.ranges if item["kind"] == "table" and item["id"] not in bare | sided])
@@ -1355,7 +1355,7 @@ def studio_build(essay, source, output):
         finally:
             shutil.rmtree(work, ignore_errors=True)
         overlays = {key: number - 1 for key, number in pages.items() if key.startswith("ov-")}
-        result.update({"pdf": str(output), "pages": count, "words": words, "sizes": sizes, "regions": regions, "overlays": overlays})
+        result.update({"pdf": str(output), "pages": count, "words": words, "sizes": sizes, "regions": regions, "notes": notes, "overlays": overlays})
         return result
     except Exception:
         if report.errors:

@@ -823,6 +823,9 @@ class State:
             self.make_thumb(output)
             result["dpi"] = dpi
             self.kept = (self.kept + [names])[-3:]
+            for page, note in zip(pages, result.pop("notes", None) or []):
+                if note is not None:
+                    page["notes"] = round(note, 2)
             result["pages"] = pages
             fonts = re.sub(
                 r'url\("file:///([^"]+)"\)',
