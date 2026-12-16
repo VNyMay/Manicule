@@ -1,0 +1,136 @@
+title: To what extent was the Berlin Airlift a victory for the West?
+subtitle: The Berlin Blockade and Airlift, June 1948 to September 1949
+author: Tomas Lindqvist
+date: November 2025
+cover-style: formal
+contents: no
+section-breaks: no
+citations: chicago
+---
+
+# Introduction
+
+On 24 June 1948 the Soviet Union closed every road, railway and canal into the western sectors of Berlin. About two million people, about 160 kilometres inside the Soviet zone of Germany, were left with a few weeks of food and coal. Instead of forcing their way through or withdrawing, the United States and Britain chose to supply the city from the air. For almost a year, transport aircraft landed in Berlin around the clock, until Stalin lifted the blockade in May 1949.
+
+The airlift is often remembered as a clear Western triumph. This essay argues that it was a decisive victory in its immediate aim, keeping West Berlin alive and free, but that its wider results were more mixed: it hardened the division of Germany and of Europe that the blockade had been meant to prevent.
+
+# The causes of the blockade
+
+After 1945 Germany and Berlin were each divided into four zones of occupation. By 1948 the Western powers had decided to merge their zones into a single economy and, eventually, a West German state. On 20 June they introduced a new currency, the Deutsche Mark, in their zones, and soon extended it to West Berlin. For Stalin this threatened Soviet influence over the whole of Germany, and the blockade was an attempt to make the West choose between Berlin and its plans for a separate West German state [@gaddis2005].
+
+The American military governor, General Lucius D. Clay, saw the stakes in wider terms. In a message to Washington in April 1948 he warned:
+
+> When Berlin falls, western Germany will be next. If we mean that we are to hold Europe against Communism, we must not budge.
+
+Clay's view, that Berlin was a test of Western credibility, explains why withdrawal was never seriously chosen, even though in June 1948 few officials believed the city could be supplied by air through a winter [@harrington2012].
+
+# The airlift
+
+The only routes the Soviet Union could not close without shooting were the three air corridors agreed in 1945, from Hamburg, Hanover and Frankfurt (@fig:corridors). Each was just 20 miles wide.
+
+:::map
+focus: Germany
+point: Berlin | Berlin | shape=star
+point: Hamburg | Hamburg
+point: 52.3745, 9.7386 | Hanover
+point: 50.1106, 8.6821 | Frankfurt
+route: Hamburg -> Berlin | Northern corridor
+route: 52.3745, 9.7386 -> Berlin | Central corridor
+route: 50.1106, 8.6821 -> Berlin | Southern corridor
+label: 51.6, 12.6 | Soviet zone | italic=yes
+scale: yes
+north: yes
+width: 82%
+caption: The three air corridors used by the airlift to reach West Berlin, drawn on modern borders.
+id: corridors
+:::
+
+The first American flights landed at Tempelhof on 26 June 1948, and the RAF joined two days later. The main stages of the crisis are set out in @fig:events. At first the operation was improvised, with small twin-engined C-47s, known to the RAF as Dakotas, flown by crews who had expected a short emergency. It changed when Major General William H. Tunner took command of the combined operation in October 1948. Tunner, who had run the wartime supply route over the Himalayas, treated the airlift as a conveyor belt: aircraft flew at fixed heights and intervals, and a pilot who missed a landing returned to base rather than trying again [@tunner1964].^[Planners estimated that the western sectors needed roughly 4,500 tons of supplies a day to survive. Coal, not food, made up the largest share of the cargo.]
+
+:::timeline
+caption: Key events of the Berlin Blockade and Airlift.
+id: events
+---
+Jun 1948: Deutsche Mark introduced in the western zones (20 June)
+Jun 1948: Soviet forces cut all land and water routes to West Berlin (24 June)
+Jun 1948: First American supply flights land at Tempelhof (26 June)
+Sep 1948: Ernst Reuter addresses a vast crowd at the Reichstag (9 September)
+Nov 1948: First aircraft lands at the new Tegel airfield (5 November)
+Apr 1949: North Atlantic Treaty signed in Washington (4 April)
+May 1949: Soviet Union lifts the blockade (12 May)
+Sep 1949: Last airlift flight (30 September)
+:::
+
+By the spring of 1949 the airlift was delivering more than the city had received by rail before the blockade. Over Easter 1949 it carried nearly 13,000 tons in a single day. In all, about 2.3 million tons were flown in on more than 270,000 flights [@parrish1998].
+
+# Morale and propaganda
+
+The airlift was also a contest for German opinion. In September 1948 Ernst Reuter, whose election as mayor had been blocked by the Soviet authorities, spoke to a crowd of around 300,000 in front of the ruined Reichstag:
+
+:::extract
+label: Source A
+from: Ernst Reuter, speech in front of the Reichstag, Berlin
+date: 9 September 1948
+---
+You peoples of the world, you people in America, in England, in France, in Italy! Look upon this city, and recognise that you should not and cannot abandon this city and this people!
+:::
+
+Reuter's appeal turned Berliners from defeated enemies into partners. Three years after the war, American and British pilots were risking their lives to feed the former capital of the Reich, and around seventy American and British airmen died in accidents during the operation.^[Estimates of the total death toll vary between sources, partly because German civilian workers killed on the ground are not always counted.] The image of the "candy bombers" dropping sweets to children became one of the most powerful pieces of Western propaganda of the early Cold War.
+
+:::keypeople
+title: Key people
+---
+Lucius D. Clay (1898-1978): American military governor in Germany, who pressed Washington to stand firm in Berlin.
+William H. Tunner (1906-1983): United States Air Force general who organised the airlift into a continuous system.
+Ernst Reuter (1889-1953): Social Democrat politician, mayor of West Berlin from December 1948.
+Joseph Stalin (1878-1953): Soviet leader whose decision to impose the blockade began the crisis.
+:::
+
+# Evaluation: a victory for whom?
+
+In its immediate aim the airlift was an unqualified success. West Berlin survived, the Western powers stayed, and Stalin lifted the blockade without gaining any of his demands. Gaddis argues that the blockade was one of Stalin's worst miscalculations, because it handed the West a moral victory and pushed West Germans firmly into the Western camp [@gaddis2005].
+
+The wider outcome is less straightforward. The crisis speeded up exactly the developments it was meant to stop. The North Atlantic Treaty was signed while the blockade was still in force, and the Federal Republic of Germany was founded in May 1949, less than two weeks after it ended. The Soviet zone became the German Democratic Republic that October. Harrington shows that Western leaders were far less confident and united during the crisis than later memory suggests [@harrington2012]. The airlift's success also depended on Soviet restraint, since Stalin never tried to shoot down the aircraft. The result was not a Western conquest but a stable, armed division that would last for forty years.
+
+# Conclusion
+
+The Berlin Airlift was a victory for the West in the sense that mattered most in 1948: it kept two million people fed and free without a shot being fired, and it showed that the United States would defend its commitments in Europe. It was not a victory over the division of Germany, which it confirmed rather than reversed. Its real achievement was to set the terms of the Cold War in Europe: firmness without war, and a frontier that both sides would accept until 1989.
+
+# References
+
+:::bibliography
+:::
+
+:::sources
+@gaddis2005
+type: book
+author: Gaddis, John Lewis
+year: 2005
+title: The Cold War: A New History
+publisher: Penguin Press
+city: New York
+
+@harrington2012
+type: book
+author: Harrington, Daniel F.
+year: 2012
+title: Berlin on the Brink: The Blockade, the Airlift, and the Early Cold War
+publisher: University Press of Kentucky
+city: Lexington
+
+@parrish1998
+type: book
+author: Parrish, Thomas
+year: 1998
+title: Berlin in the Balance, 1945-1949: The Blockade, the Airlift, the First Major Battle of the Cold War
+publisher: Addison-Wesley
+city: Reading, MA
+
+@tunner1964
+type: book
+author: Tunner, William H.
+year: 1964
+title: Over the Hump
+publisher: Duell, Sloan and Pearce
+city: New York
+:::

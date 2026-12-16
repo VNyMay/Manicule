@@ -9524,6 +9524,124 @@ def test_long_footnote_at_a_page_break_lines_up_with_the_export(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+FOOT_BODY = """(() => {
+  const sheets = [...document.querySelectorAll('.pg-sheet:not(.spare)')].map((el) => ({ page: Number(el.dataset.page), box: el.getBoundingClientRect() }));
+  const out = [];
+  const add = (rect, what) => {
+    if (!rect.width || !rect.height) return;
+    const mid = (rect.top + rect.bottom) / 2;
+    const sheet = sheets.find((item) => mid > item.box.top && mid < item.box.bottom);
+    if (!sheet) return;
+    const page = S.pages[sheet.page];
+    const k = sheet.box.width / page.w;
+    out.push([sheet.page, (rect.left - sheet.box.left) / k, (rect.top - sheet.box.top) / k, (rect.right - sheet.box.left) / k, (rect.bottom - sheet.box.top) / k, what]);
+  };
+  const walker = document.createTreeWalker(document.querySelector('.flow-doc'), NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!node.textContent.trim() || node.parentElement.closest('[contenteditable=false]')) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) add(rect, node.textContent.trim().slice(0, 30));
+  }
+  document.querySelectorAll('.flow-doc .fb-view > .fb-crop').forEach((crop) => add(crop.getBoundingClientRect(), 'block'));
+  return { pages: S.pages.length, boxes: out };
+})()"""
+
+
+def footnote_zones(pdf):
+    import pymupdf
+
+    from build import margin_of, scan_page
+
+    zones, straddle = {}, []
+    with pymupdf.open(pdf) as doc:
+        for index, page in enumerate(doc):
+            rule = scan_page(page)[3]
+            if rule is None:
+                continue
+            floor = page.rect.height - margin_of({}) + 2
+            words = page.get_text("words")
+            notes = [word for word in words if word[1] >= rule - 1 and word[1] < floor]
+            check(notes, f"page {index + 1} has a footnote rule but no footnote text")
+            zones[index] = (min(word[0] for word in notes) - 1, rule - 1, max(word[2] for word in notes) + 1, max(word[3] for word in notes))
+            body = [(word[1], word[3], word[4]) for word in words if word[1] < rule - 1]
+            body += [(info["bbox"][1], info["bbox"][3], "image") for info in page.get_image_info() if info["bbox"][1] < rule - 1]
+            straddle += [(index + 1, round(top, 1), round(bottom, 1), round(rule, 1), what) for top, bottom, what in body if bottom > rule - 0.5]
+    return zones, straddle
+
+
+def footnote_crowd_essay():
+    words = BREAK_WORDS
+    long_note = " ".join(words[n % len(words)] for n in range(70)).capitalize() + "."
+    parts = ["title: Notes at the foot", "cover: no", "contents: no", "section-breaks: no", "citations: chicago", "---", ""]
+    for k in range(9):
+        filler = " ".join(words[(k * 7 + n) % len(words)] for n in range(70 + 23 * (k % 4))).capitalize()
+        parts += [f"# Part {chr(65 + k)}", ""]
+        parts += [f"{filler}.^[Short note {k} on the first point.] {filler} and this ends here.^[Second note {k}, a little longer, to sit beside the first one at the foot.]", ""]
+        if k % 3 == 1:
+            parts += [":::table", f"id: t{k}", f"caption: Figures for part {chr(65 + k)}.", "---", "| Year | Coal | Cotton |", "|---|---|---|", *[f"| {1800 + 10 * r} | {r * 3} | {r * 5} |" for r in range(6)], ":::", ""]
+        if k % 3 == 2:
+            parts += [":::timeline", f"caption: Dates for part {chr(65 + k)}.", f"id: d{k}", "---", *[f"{1780 + 15 * r}: {' '.join(words[r:r + 6])}" for r in range(5)], ":::", ""]
+        parts += [f"{filler} closing the part.^[{long_note}]", ""]
+    return "\n".join(parts)
+
+
+def footnote_hits(shown, zones):
+    hits = []
+    for page, x0, y0, x1, y1, what in shown["boxes"]:
+        zone = zones.get(page)
+        if zone and min(x1, zone[2]) - max(x0, zone[0]) > 1 and min(y1, zone[3]) - max(y0, zone[1]) > 0.5:
+            hits.append((page + 1, round(y0, 1), round(y1, 1), round(zone[1], 1), what))
+    return hits
+
+
+def check_footnotes_clear(app, label):
+    shown = app.js(FOOT_BODY)
+    target = app.temp / f"foot-{label}.pdf"
+    answer = app.js("api('/api/export')")
+    check(answer and answer.get("name"), f"export should work: {answer}")
+    app.js(f"api('/api/copy_export', {{ name: {json.dumps(answer['name'])}, path: {json.dumps(str(target))} }})")
+    zones, straddle = footnote_zones(target)
+    check(zones, f"{label}: the test document should put footnotes at the foot of some pages")
+    check(not straddle, f"{label}: in the PDF and Preview, body text or images run into the footnotes: {straddle[:6]}")
+    check(shown["pages"] >= max(zones) + 1, f"{label}: Write view shows {shown['pages']} pages but footnotes sit on PDF page {max(zones) + 1}")
+    hits = footnote_hits(shown, zones)
+    check(not hits, f"{label}: in Write view, body lines sit on top of the footnotes (page, line top, line bottom, footnote top, text): {hits[:6]}")
+    return zones
+
+
+def test_footnotes_never_cover_body_text(app):
+    cases = [("history", (Path(__file__).resolve().parent / "footnote_history.txt").read_text(encoding="utf-8"), "Tunner, who had run"), ("crowd", footnote_crowd_essay(), "Part I")]
+    for label, text, probe in cases:
+        app.fresh()
+        app.essay.write_text(text, encoding="utf-8")
+        app.js("openPath(" + json.dumps(str(app.essay)) + ")")
+        app.wait(f"typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes({json.dumps(probe)})", 30, f"the {label} essay")
+        app.settled(240)
+        zones = check_footnotes_clear(app, label)
+        if label != "history":
+            continue
+        pending = app.js(
+            """(async () => {
+  let at = null;
+  FLOW.editor.state.doc.forEach((node, offset) => {
+    if (at === null && node.type.name === 'paragraph' && node.textContent.includes('Tunner, who had run')) at = offset + 1;
+  });
+  if (at === null) return null;
+  FLOW.editor.commands.insertContentAt(at, 'Crews flew in all weathers, by day and by night, through the first hard winter of the airlift, and every landing was timed to the minute. ');
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 80))));
+  return S.lastSent !== S.source;
+})()"""
+        )
+        check(pending is not None, "the history essay should have the paragraph that ends at the footnote")
+        hits = footnote_hits(app.js(FOOT_BODY), zones)
+        check(not hits, f"while typing (redraw pending: {pending}), body lines run over the footnotes: {hits[:6]}")
+        app.settled(240)
+        check_footnotes_clear(app, "history-typed")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
 APP_TESTS = [
     test_opens_in_write_view,
     test_tabs_keep_notes_out_and_pages_right,
@@ -10109,7 +10227,7 @@ ENGINE_TESTS += [
     test_source_gaps_join_and_skip_uncited,
     test_long_footnote_at_a_page_break_stays_with_its_mark,
 ]
-APP_TESTS += [test_incomplete_source_is_marked_and_filled_in_place, test_long_footnote_at_a_page_break_lines_up_with_the_export]
+APP_TESTS += [test_incomplete_source_is_marked_and_filled_in_place, test_long_footnote_at_a_page_break_lines_up_with_the_export, test_footnotes_never_cover_body_text]
 
 
 def work_folders(app):
