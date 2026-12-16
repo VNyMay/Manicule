@@ -133,6 +133,11 @@ class Note:
             self.canvas.itemconfig(self.item, text=text)
 
 
+def fade(start, end, amount):
+    amount = max(0.0, min(1.0, amount))
+    return "#" + "".join(f"{round(a + (b - a) * amount):02x}" for a, b in zip(start, end))
+
+
 def splash():
     if sys.platform == "win32":
         try:
@@ -150,33 +155,42 @@ def splash():
     root.overrideredirect(True)
     root.attributes("-topmost", True)
     scale = max(1.0, root.winfo_fpixels("1i") / 96)
-    width, height = round(380 * scale), round(240 * scale)
+    width, height = round(560 * scale), round(340 * scale)
     x = (root.winfo_screenwidth() - width) // 2
     y = (root.winfo_screenheight() - height) // 2
     root.geometry(f"{width}x{height}+{x}+{y}")
-    canvas = tk.Canvas(root, width=width, height=height, highlightthickness=0, bd=0, bg="#6271bb")
+    canvas = tk.Canvas(root, width=width, height=height, highlightthickness=0, bd=0, bg="#1f2660")
     canvas.pack()
-    film = {"shown": -1}
+    film = {"shown": None, "sky": (0x2B, 0x35, 0x82)}
     try:
         from PIL import Image, ImageTk
+        from reel import Reel
 
-        film["reel"] = Image.open(STUDIO / "launch.webp")
-        film["count"] = getattr(film["reel"], "n_frames", 1)
+        film["intro"] = Reel(STUDIO / "launch.webp")
+        film["loop"] = Reel(STUDIO / "launch-loop.webp")
         film["item"] = canvas.create_image(0, 0, anchor="nw")
 
-        def show(index):
-            if index == film["shown"]:
+        def show(reel, index, frame):
+            if film["shown"] == (reel, index):
                 return
-            film["reel"].seek(index)
-            frame = film["reel"].convert("RGB")
-            if frame.size != (width, height):
-                frame = frame.resize((width, height), Image.LANCZOS)
+            if frame.size == (width * 2, height * 2):
+                frame = frame.reduce(2)
+            elif frame.size != (width, height):
+                frame = frame.resize((width, height), Image.LANCZOS, reducing_gap=2.0)
+            film["sky"] = frame.getpixel((width // 2, round(268 * scale)))
             film["photo"] = ImageTk.PhotoImage(frame)
             canvas.itemconfig(film["item"], image=film["photo"])
-            film["shown"] = index
+            film["shown"] = (reel, index)
 
-        film["show"] = show
-        show(0)
+        def play(elapsed):
+            intro = film["intro"]
+            if not intro.done(elapsed * 1000):
+                show("intro", *intro.at(elapsed * 1000))
+                return
+            show("loop", *film["loop"].at((elapsed * 1000 - intro.length), loop=True))
+
+        film["play"] = play
+        play(0)
     except Exception:
         canvas.create_text(width // 2, round(150 * scale), text="Manicule", font=("Segoe UI", 18, "bold"), fill="white")
     if sys.platform == "win32":
@@ -186,40 +200,26 @@ def splash():
             root.update_idletasks()
             frame = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
             ctypes.windll.dwmapi.DwmSetWindowAttribute(frame, 33, ctypes.byref(ctypes.c_int(2)), 4)
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(frame, 34, ctypes.byref(ctypes.c_int(0xA85D4F)), 4)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(frame, 34, ctypes.byref(ctypes.c_int(0x4C1F19)), 4)
         except Exception:
             pass
-    left, right, line = round(160 * scale), round(220 * scale), round(204 * scale)
-    thick = max(3, round(3 * scale))
-    track = canvas.create_line(left, line, right, line, width=thick, capstyle="round", fill="#7f8bc9", state="hidden")
-    moving = canvas.create_line(left, line, left, line, width=thick, capstyle="round", fill="#ffffff", state="hidden")
-    note = canvas.create_text(width // 2, round(222 * scale), text="", font=("Segoe UI", 9), fill="#dfe3f5")
+    note = canvas.create_text(width // 2, round(268 * scale), text="", font=("Segoe UI", 9), fill="#c3c8e6")
     started = time.time()
-    root.film_done = lambda: time.time() - started >= film.get("count", 0) / 60 + 0.1
-    reach = right - left
-    block = reach * 0.34
+    root.film_done = lambda: "intro" not in film or film["intro"].done((time.time() - started) * 1000)
     period = 1 / refresh_rate()
     shown = {"beat": -1}
 
     def tick():
-        beat = int((time.time() - started) / period)
+        elapsed = time.time() - started
+        beat = int(elapsed / period)
         if beat == shown["beat"]:
             root.after(1, tick)
             return
         shown["beat"] = beat
-        if "show" in film:
-            film["show"](min(film["count"] - 1, int((time.time() - started) * 60)))
-        if not root.film_done():
-            root.after(1, tick)
-            return
-        canvas.itemconfig(track, state="normal")
-        canvas.itemconfig(note, text=Note.text)
-        phase = ((time.time() - started) * 0.85) % 1.0
-        eased = phase * phase * (3 - 2 * phase)
-        head = left + (reach + block) * eased
-        tail = head - block
-        canvas.coords(moving, max(left, tail), line, min(right, head), line)
-        canvas.itemconfig(moving, state="normal" if head > left and tail < right else "hidden")
+        if "play" in film:
+            film["play"](elapsed)
+        if elapsed >= 1.25:
+            canvas.itemconfig(note, text=Note.text, fill=fade(film["sky"][:3], (0xC3, 0xC8, 0xE6), 1 - (1 - (elapsed - 1.25) / 0.35) ** 3))
         root.after(1, tick)
 
     tick()

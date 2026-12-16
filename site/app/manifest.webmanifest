@@ -15,8 +15,8 @@
   "productivity",
   "education"
  ],
- "background_color": "#444e98",
- "theme_color": "#444e98",
+ "background_color": "#1f2660",
+ "theme_color": "#1f2660",
  "launch_handler": {
   "client_mode": "focus-existing"
  },
