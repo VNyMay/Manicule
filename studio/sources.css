@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   background: var(--surface);
-  background-image: linear-gradient(180deg, var(--surface-hi), transparent 60px), var(--grain-faint);
+  background-image: linear-gradient(180deg, var(--surface-hi), transparent 60px);
   border-radius: 14px;
   box-shadow: var(--float-shadow, var(--lift-shadow));
   overflow: hidden;
@@ -1201,4 +1201,15 @@
 .panel-body:has(.srcs-form-foot),
 .sview-side-in:has(.srcs-form-foot) {
   scroll-padding-bottom: 68px;
+}
+
+
+.rowsview.srcs-view .line.stack {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+}
+
+.rowsview.srcs-view .line.stack > label {
+  padding-top: 0;
 }

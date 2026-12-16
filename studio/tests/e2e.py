@@ -2431,11 +2431,56 @@ def test_add_source_is_always_in_the_top_bar(app):
         box = app.js("(() => { const b = document.getElementById('sourcesBtn'); const bar = document.getElementById('bar').getBoundingClientRect(); if (!b || !b.getClientRects().length) return null; const r = b.getBoundingClientRect(); const others = [...document.querySelectorAll('#bar .right > *')].filter((el) => el !== b && el.getClientRects().length).map((el) => el.getBoundingClientRect()); return { inside: r.top >= bar.top - 1 && r.bottom <= bar.bottom + 1 && r.right <= bar.right + 1, clash: others.some((o) => o.left < r.right - 1 && o.right > r.left + 1 && o.top < r.bottom - 1 && o.bottom > r.top + 1), w: r.width }; })()")
         check(box and box["inside"] and not box["clash"] and box["w"] >= 28, f"Add source must sit in the top bar without touching its neighbours at {metrics['width']}px: {box}")
         app.js("document.getElementById('sourcesBtn').click(); 0")
-        app.wait("!!document.querySelector('.src-box input[data-name=title]')", 5, "the Add source dialog from the top bar")
+        app.wait("!!S.panel && S.panel.range.kind === 'sources' && document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the top bar Sources button to show the sources")
+        app.js("document.querySelector('#panel .srcs-add').click(); 0")
+        app.wait("!!document.querySelector('.src-box input[data-name=title]')", 5, "the Add source dialog from the sources list")
         app.browser.key("Escape")
         app.wait("!document.querySelector('.src-box')", 5, "the dialog to close")
+        app.js("closePanel(); 0")
     app.browser.send("Emulation.clearDeviceMetricsOverride", {})
     check(app.errors() == "[]", app.errors())
+
+
+def test_reference_list_shows_the_sources(app):
+    app.fresh()
+    want = app.js("Object.keys(srcEntries()).length")
+    check(want > 0, "the demo should have sources")
+    open_block(app, "bibliography")
+    app.wait("document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the sources in the reference list panel")
+    shown = app.js("document.querySelectorAll('#panel .srcs-card').length")
+    check(shown == want, f"the reference list panel should list every source: {shown} of {want}")
+    check(app.js("!!document.querySelector('#panel .srcs-add')"), "the reference list panel should still offer Add source")
+    check(app.js("[...document.querySelectorAll('#panel .line, #panel label')].some((el) => /List every source/.test(el.textContent))"), "the reference list options should stay")
+    order = "(() => { const at = (el) => el ? el.getBoundingClientRect().top : null; const style = [...document.querySelectorAll('#panel *')].find((el) => !el.childElementCount && el.textContent.trim() === 'Citation style'); return [at(style), at(document.querySelector('#panel .srcs-card'))]; })()"
+    style_at, list_at = app.js(order)
+    check(style_at is not None and list_at is not None and style_at < list_at, f"the settings should sit above the sources: {style_at} {list_at}")
+    shape = "[document.querySelector('#panel > .panel-head > span').textContent, ...[...document.querySelectorAll('#panel .panel-body :is(.line, .stack-line) > :first-child, #panel .srcs-count')].map((el) => el.textContent.trim())].join('|')"
+    from_list = app.js(shape)
+    app.js("closePanel(); 0")
+    app.js("document.getElementById('sourcesBtn').click(); 0")
+    app.wait("!!S.panel && S.panel.range.kind === 'sources' && document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the Sources panel from the top bar")
+    from_top = app.js(shape)
+    check(from_list == from_top, f"the top bar and the reference list should open the same panel: {from_list} vs {from_top}")
+    app.js("[...document.querySelectorAll('#panel .panel-body .line')].find((el) => /List every source/.test(el.textContent)).querySelector('input').click(); 0")
+    app.wait("/:::bibliography\\nall: yes/.test(S.source)", 5, "List every source to reach the reference list from the Sources panel")
+    app.js("[...document.querySelectorAll('#panel .panel-body .line')].find((el) => /List every source/.test(el.textContent)).querySelector('input').click(); 0")
+    app.wait("!/:::bibliography\\nall: yes/.test(S.source)", 5, "List every source to switch back off")
+    app.js("closePanel(); FLOW.editor.commands.setTextSelection(1); 0")
+    open_block(app, "bibliography")
+    app.wait("document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the reference list panel again")
+    key = app.js("document.querySelector('#panel .srcs-card').dataset.key")
+    app.js("document.querySelector('#panel .srcs-card .srcs-cut').click(); 0")
+    app.wait(f"!srcEntries()[{key!r}]", 5, "the deleted source to leave the document")
+    app.wait(f"![...document.querySelectorAll('#panel .srcs-card:not(.leaving)')].some((c) => c.dataset.key === {key!r})", 5, "the deleted source to leave the panel")
+    check(bibliography_panel_open(app), "the reference list panel should stay on the reference list")
+    app.js("[...document.querySelectorAll('#toast .toast-act')].find((b) => b.textContent === 'Undo').click(); 0")
+    app.wait(f"!!srcEntries()[{key!r}]", 5, "undo to bring the source back")
+    app.wait(f"[...document.querySelectorAll('#panel .srcs-card')].some((c) => c.dataset.key === {key!r})", 5, "the restored source to come back into the panel")
+    check(app.errors() == "[]", app.errors())
+
+
+def bibliography_panel_open(app):
+    return app.js("!!S.panel && S.panel.range.kind === 'bibliography'")
 
 
 MULTI_ROW_CHOICES = """(() => {
@@ -3363,7 +3408,7 @@ def test_name_in_sentence_keeps_the_caret_after_it(app):
     app.browser.click(r[0], r[1])
     time.sleep(0.8)
     check(app.js("!!document.querySelector('.fcite')"), "clicking a citation should open its card")
-    app.js("[...document.querySelectorAll('.fcite-form')].find((b) => b.textContent.startsWith('Name in my sentence')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))")
+    app.js("document.querySelector('.fcite-form[data-form=sentence]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))")
     time.sleep(0.4)
     app.browser.key("Escape")
     time.sleep(0.4)
@@ -4094,6 +4139,7 @@ def test_no_user_text_says_essay_for_a_document():
     shown = re.compile(r">([^<>]+)<")
     kept = (
         "Essay Builder",
+        "essay builder",
         "Extended Essay",
         "TOK Essay",
         "English Essay",
@@ -5875,7 +5921,8 @@ def test_selection_highlight_spans_pages_figures_and_arabic(app):
         """(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.textContent.startsWith('كانت')) p = pos; });
         ed.commands.setTextSelection({ from: p + 1, to: p + 20 }); ed.commands.focus(); })()"""
     )
-    app.js("document.fonts.ready.then(() => 0)")
+    app.wait("[...document.fonts].some((face) => face.family.replace(/[\"']/g, '') === 'EB Arabic' && face.status === 'loaded') && document.fonts.status === 'loaded'", 15, "the Arabic font to arrive")
+    time.sleep(0.4)
     state = swipe_state(app, 0.6)
     check(state["on"] and swipe_covers(state, 8), f"Arabic text should get the same highlight: {state['shape']} {state['text']}")
     for a, b in ((0, 19), (30, 70)):
@@ -9536,6 +9583,7 @@ APP_TESTS = [
     test_typing_while_opening_or_on_home_is_safe,
     test_sources_panel_survives_adding_a_source,
     test_add_source_is_always_in_the_top_bar,
+    test_reference_list_shows_the_sources,
     test_multi_row_choices_are_separate_tiles,
     test_sources_add_by_form,
     test_sources_add_by_paste,

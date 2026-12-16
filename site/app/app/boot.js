@@ -207,6 +207,7 @@ async function straightIn(first) {
     return;
   }
   if (again && (await reopen(again))) return;
+  if (!first) return;
   let touched = false;
   const mark = (event) => {
     if (!(event.target instanceof Element) || !event.target.closest('#welcomeSheet')) touched = true;
@@ -219,21 +220,12 @@ async function straightIn(first) {
       return found && (found.dataset.path || found.dataset.first) ? found : null;
     }, 15000);
     if (!hero || !root.classList.contains('home') || touched || busy()) return;
-    if (first) {
-      await until(() => document.getElementById('welcomeSheet'), 2500);
-      const done = await until(() => !document.getElementById('welcomeSheet'), 600000);
-      if (!done) return;
-      await new Promise((resolve) => setTimeout(resolve, 260));
-      if (!root.classList.contains('home') || touched || typeof S === 'undefined' || S.name) return;
-      if (document.querySelector('#homeHero.first:not([hidden])') && typeof homeBlank === 'function') homeBlank();
-      else if (typeof homeContinue === 'function') homeContinue();
-      return;
-    }
-    if (hero.dataset.first || typeof homeContinue !== 'function' || typeof S === 'undefined' || S.name) return;
-    const api = window.MANICULE_IPAD && window.MANICULE_IPAD.api;
-    if (api && api.reachable && !(await api.reachable(hero.dataset.path))) return;
-    if (!root.classList.contains('home') || touched || S.name || busy()) return;
-    homeContinue();
+    await until(() => document.getElementById('welcomeSheet'), 2500);
+    const done = await until(() => !document.getElementById('welcomeSheet'), 600000);
+    if (!done) return;
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    if (!root.classList.contains('home') || touched || typeof S === 'undefined' || S.name) return;
+    if (document.querySelector('#homeHero.first:not([hidden])') && typeof homeBlank === 'function') homeBlank();
   } finally {
     removeEventListener('pointerdown', mark, true);
     removeEventListener('keydown', mark, true);

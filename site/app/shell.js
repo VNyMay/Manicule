@@ -182,8 +182,8 @@ function shellToggled(anchor) {
 function shellSources() {
   const check = document.getElementById('checkBtn');
   if (!check || document.getElementById('sourcesBtn') || typeof openSourceLookup !== 'function') return;
-  const button = h('button', { id: 'sourcesBtn', class: 'pill soft', type: 'button', title: 'Add source', html: `${icon('quote', 17)}<span>Add source</span>` });
-  button.addEventListener('click', () => openSourceLookup());
+  const button = h('button', { id: 'sourcesBtn', class: 'pill soft', type: 'button', title: 'Sources', html: `${icon('quote', 17)}<span>Sources</span>` });
+  button.addEventListener('click', () => (typeof openSourcesPanel === 'function' ? openSourcesPanel() : openSourceLookup()));
   check.before(button);
 }
 

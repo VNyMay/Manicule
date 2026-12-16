@@ -1,38 +1,34 @@
 {
-  "version": "4.1.3",
+  "version": "4.1.4",
   "name": "Fleuron",
   "items": [
     [
-      "A real file explorer",
-      "Select, rename, move and delete, type a path, and get anything back from Recently deleted for 30 days."
+      "Sources in one place",
+      "The Sources button and the reference list open the same panel, with style and settings on top."
     ],
     [
-      "Sources and citations",
-      "Add source sits in the top bar. Cite in the text, a caption, a footnote or a picture credit."
+      "Word files come in whole",
+      "Tables keep their colours, so header text stays readable."
     ],
     [
-      "Tables on the page",
-      "Edit cells right on the page, drag rows and columns, and pull an edge to resize."
+      "Drop to open",
+      "Drop a Word file or a document anywhere on the window to open it."
     ],
     [
-      "Equations as you type",
-      "Type ^ or / and the cursor moves into the power or the fraction."
+      "Pages ready at once",
+      "Documents open already laid out, with no text across a page gap."
     ],
     [
-      "Captions your way",
-      "Above, below or beside, with or without the Figure label."
+      "A smoother Insert",
+      "The Insert menu opens in one clean motion."
     ],
     [
-      "Files that travel",
-      "A .manicule file carries every picture and file it uses."
+      "Covers for everyone",
+      "A new cover only shows the fields you fill in."
     ],
     [
-      "Home and Classic",
-      "Recent documents as stacks of real pages, and a Classic look."
-    ],
-    [
-      "Calmer and smoother",
-      "Less text, clearer choices, sharper pictures and smoother typing."
+      "On the web and iPad",
+      "Back up to iCloud, OneDrive or Google Drive, open Word files and save where you choose."
     ]
   ]
 }

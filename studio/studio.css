@@ -527,11 +527,17 @@ button {
   left: 50%;
   bottom: calc(90px + var(--kb, 0px) / var(--ui));
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw / var(--ui, 1) - 32px);
   background: var(--text);
   color: var(--surface);
   padding: 9px 18px;
   border-radius: 999px;
   z-index: 60;
+}
+
+#toast .toast-act {
+  flex: none;
 }
 
 #toast.bad {

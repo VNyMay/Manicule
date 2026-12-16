@@ -79,6 +79,7 @@ COVER_ITEMS = (
     ("author", "Author"), ("candidate", "Candidate number"), ("school", "School"), ("supervisor", "Supervisor"),
     ("session", "Session"), ("course", "Course"), ("date", "Date"),
 )
+COVER_HINTS = {"author", "school", "course", "date"}
 COLOR = re.compile(r"^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)$")
 FILL_TOKEN = re.compile(r"(?:^|\s)fill=(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)(?=\s|$)")
 
@@ -752,8 +753,6 @@ class Compiler(*KITS):
                     f'<div class="ib-label">Research question</div>'
                     f'<p class="ib-question">{render_inline(asked, self)}</p>'
                 )
-            elif self.studio and not asked:
-                question_block = f'<div class="ib-label">Research question</div><p class="ib-question">{hint("Your research question")}</p>'
             main = title or render_inline(asked, self) or hint("Title of your document")
             scale = max(0.72, self.title_scale(self.cfg.get("title", "").strip() or asked))
             self.emit(
@@ -779,7 +778,7 @@ class Compiler(*KITS):
         items = "".join(
             f'<div class="cv-item"><b>{label}</b><span>{render_inline(self.cfg[key], self) if self.cfg.get(key, "").strip() else hint(label)}</span></div>'
             for key, label in COVER_ITEMS
-            if self.cfg.get(key, "").strip() or self.studio
+            if self.cfg.get(key, "").strip() or (self.studio and key in COVER_HINTS)
         )
         if number:
             items += f'<div class="cv-item"><b>{escape(self.cfg["word-count-label"])}</b><span>{number}</span></div>'

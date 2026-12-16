@@ -1780,20 +1780,21 @@ function fvBandPaint() {
 
 function fvBandScroll() {
   const band = FV.band;
-  if (!band || !band.live || band.frame) return;
-  const pane = FV.ui.pane.getBoundingClientRect();
-  const edge = 36;
-  const speed = band.cy < pane.top + edge ? -Math.ceil((pane.top + edge - band.cy) / 3) : band.cy > pane.bottom - edge ? Math.ceil((band.cy - (pane.bottom - edge)) / 3) : 0;
-  if (!speed) return;
-  band.frame = requestAnimationFrame(() => {
+  if (!band || !band.live || band.frame || !edgeStep(FV.ui.pane, band.cy, 48, 16)) return;
+  let last = performance.now();
+  const tick = (now) => {
     band.frame = 0;
     if (FV.band !== band || !FV.node) return;
-    const before = FV.ui.pane.scrollTop;
-    FV.ui.pane.scrollTop += speed;
-    if (FV.ui.pane.scrollTop === before) return;
+    const pane = FV.ui.pane;
+    const step = edgeStep(pane, band.cy, 48, Math.max(1, Math.min(32, now - last)));
+    last = now;
+    const room = step < 0 ? pane.scrollTop > 0 : pane.scrollTop < pane.scrollHeight - pane.clientHeight - 0.5;
+    if (!step || !room) return;
+    scrollNudge(pane, step);
     fvBandPaint();
-    fvBandScroll();
-  });
+    band.frame = requestAnimationFrame(tick);
+  };
+  band.frame = requestAnimationFrame(tick);
 }
 
 function fvBandEnd() {

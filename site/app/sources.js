@@ -252,6 +252,10 @@ function addSource(fields, extra) {
 }
 
 function srcPanelSync() {
+  if (S.panel && S.panel.range && S.panel.range.kind === 'bibliography') {
+    renderPanel();
+    return;
+  }
   if (!S.panel || !S.panel.range || S.panel.range.kind !== 'sources' || typeof parseBlock !== 'function') return;
   const all = lines();
   const range = S.panel.range;
@@ -845,8 +849,8 @@ function srcPanelFor(model) {
   });
   const add = h('button', { type: 'button', class: 'pill small srcs-add', html: `${icon('plus', 15)}<span>Add source</span>` });
   add.addEventListener('click', () => openSourceLookup());
-  holder.append(h('div', { class: 'rw-head' }, h('div', { class: 'group-title' }, count), add, toggle));
-  if (SRC_LIST.text) {
+  holder.append(h('div', { class: 'rw-head' }, h('div', { class: 'group-title' }, count), add, model.live ? '' : toggle));
+  if (SRC_LIST.text && !model.live) {
     holder.append(bodyArea(model, { label: '', placeholder: '', mono: true, rows: 14 }));
     return holder;
   }
@@ -1079,8 +1083,11 @@ function srcDelete(model, key, card, list) {
   let to = entry.to;
   if (to < model.body.length && !model.body[to].trim()) to += 1;
   else if (from > 0 && !model.body[from - 1].trim()) from -= 1;
-  model.body.splice(from, to - from);
-  commitPanel(150);
+  if (model.live) srcRemoveEntry(key);
+  else {
+    model.body.splice(from, to - from);
+    commitPanel(150);
+  }
   if (typeof commitHistory === 'function') commitHistory();
   const height = card.offsetHeight;
   card.style.pointerEvents = 'none';
@@ -1142,6 +1149,9 @@ function srcRestore(key, kept, slot) {
   S.source = all.join('\n');
   srcShift(block.open + 1 + at, count);
   if (typeof commitHistory === 'function') commitHistory();
+  SRC_LIST.fresh = key;
+  SRC_LIST.grow = true;
+  srcPanelSync();
   schedule(150);
 }
 
@@ -1299,6 +1309,46 @@ function openSourceLookup(options = {}) {
   mount(start, false);
   if (options.query) paste.run(options.query);
   paste.input.focus({ preventScroll: true });
+}
+
+function srcLiveModel() {
+  const all = lines();
+  const body = [];
+  srcBlocks().filter((one) => !one.file).forEach((block) => {
+    const part = all.slice(block.open + 1, block.close);
+    if (body.length && part.some((text) => text.trim())) body.push('');
+    body.push(...part);
+  });
+  return { body, rows: [], live: true };
+}
+
+function srcRemoveEntry(key) {
+  const found = srcFind(key);
+  if (!found) return;
+  const { block, body, item } = found;
+  let from = item.from;
+  let to = item.to;
+  if (to < body.length && !body[to].trim()) to += 1;
+  else if (from > 0 && !body[from - 1].trim()) from -= 1;
+  const all = lines();
+  const at = block.open + 1 + from;
+  all.splice(at, to - from);
+  S.source = all.join('\n');
+  srcShift(at, -(to - from));
+  schedule(150);
+}
+
+function openSourcesPanel() {
+  const entry = typeof FLOW !== 'undefined' && FLOW.on && Array.isArray(FLOW.map) ? FLOW.map.find((item) => item && item.kind === 'sources' && !/^\s*(file|src)\s*:/im.test(linesOf(flowRangeFor(item)).slice(1, -1).find((text) => text.trim()) || '')) : null;
+  if (!entry) {
+    openSourceLookup();
+    return;
+  }
+  if (S.panel && S.panel.range && S.panel.range.uid === entry.uid) {
+    closePanel();
+    return;
+  }
+  openPanel(flowRangeFor(entry));
 }
 
 function srcFind(key) {
@@ -1902,32 +1952,52 @@ document.addEventListener(
 ['sources', 'bibliography'].forEach((kind) => {
   const base = typeof PANELS !== 'undefined' && PANELS[kind];
   if (!base) return;
-  if (kind === 'bibliography') {
-    PANELS[kind] = (model, body, range) => {
-      body.append(section(null, h('button', { type: 'button', class: 'pill src-panel-add', html: `${icon('plus', 16)}<span>Add source</span>`, onclick: () => openSourceLookup() })));
-      base(model, body, range);
-    };
-    return;
-  }
   PANELS[kind] = (model, body, range) => {
-    if (SRC_LIST.rid !== range.id) {
-      SRC_LIST.rid = range.id;
-      SRC_LIST.open = null;
+    if (kind === 'sources') {
+      if (SRC_LIST.rid !== range.id) {
+        SRC_LIST.rid = range.id;
+        SRC_LIST.open = null;
+      }
+      if (model.rows.some((row) => ['file', 'src', 'path'].includes(row.key))) {
+        base(model, body, range);
+        return;
+      }
     }
-    const file = model.rows.some((row) => ['file', 'src', 'path'].includes(row.key));
-    if (file) {
-      base(model, body, range);
-      return;
-    }
+    const title = document.querySelector('#panel > .panel-head > span');
+    if (title) title.textContent = 'Sources';
     body.classList.add('rowsview', 'srcs-view');
-    body.append(srcPanelFor(model));
-    body.append(section(null, line('Citation style', cards(
-      [['apa', 'APA'], ['mla', 'MLA'], ['harvard', 'Harvard'], ['chicago', 'Chicago'], ['chicago-notes', 'Chicago notes'], ['ieee', 'IEEE']].map(([value, label]) => ({ value, label })),
-      srcStyle(),
-      (value) => setCitationStyle(value),
-      2,
-    ))));
+    body.append(srcSettings(kind === 'bibliography' ? { model, commit: () => commitPanel(0) } : srcListBlock()));
+    body.append(srcPanelFor(kind === 'bibliography' ? srcLiveModel() : model));
   };
 });
 
+function srcListBlock() {
+  if (typeof FLOW === 'undefined' || !FLOW.on || !Array.isArray(FLOW.map)) return null;
+  const entry = FLOW.map.find((item) => item && item.kind === 'bibliography');
+  if (!entry) return null;
+  const range = flowRangeFor(entry);
+  const model = parseBlock('bibliography', linesOf(range));
+  return {
+    model,
+    commit: () => {
+      setRangeLines(range, serializeBlock(model));
+      schedule(150);
+    },
+  };
+}
+
+function srcSettings(list) {
+  const styles = [['apa', 'APA'], ['mla', 'MLA'], ['harvard', 'Harvard'], ['chicago', 'Chicago'], ['chicago-notes', 'Chicago notes'], ['ieee', 'IEEE']].map(([value, label]) => ({ value, label }));
+  const kids = [stackLine('Citation style', cards(styles, srcStyle(), (value) => setCitationStyle(value), 3))];
+  if (list) {
+    const on = ['yes', 'true', 'on', '1'].includes(String(rowGet(list.model, 'all')).toLowerCase());
+    kids.push(line('List every source', switchField(on, (checked) => {
+      rowSet(list.model, 'all', checked ? 'yes' : '');
+      list.commit();
+    })));
+  }
+  return section(null, ...kids);
+}
+
 window.openSourceLookup = openSourceLookup;
+window.openSourcesPanel = openSourcesPanel;
