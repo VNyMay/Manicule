@@ -24,8 +24,11 @@ SAME = {
     "studio/launch.webp": "launch/launch.webp",
     "studio/launch-loop.webp": "launch/launch-loop.webp",
     "site/favicon.svg": "favicon.svg",
-    "site/img/icon-32.png": "png/icon-32.png",
-    "site/img/icon-180.png": "png/apple-touch-icon.png",
+    "site/favicon-32.png": "png/favicon-32.png",
+    "site/apple-touch-icon.png": "png/apple-touch-icon.png",
+    "site/img/brand/icon.svg": "icon.svg",
+    "site/img/brand/lockup.svg": "lockup.svg",
+    "site/img/brand/lockup-white.svg": "lockup-white.svg",
     "site/app/brand-mark.svg": "icon.svg",
     "site/app/brand-mark.png": "png/brand-mark.png",
     "site/app/logo.svg": "icon.svg",
@@ -67,8 +70,9 @@ def test_icons_match_the_masters():
         return
     wrong = [name for name, master in SAME.items() if (ROOT / name).read_bytes() != (MASTERS / master).read_bytes()]
     check(not wrong, f"these files differ from the final2 masters: {wrong}")
-    hand = Image.open(SITE / "img" / "hand.webp").convert("RGBA")
-    check(not ImageChops.difference(hand, Image.open(MASTERS / "png" / "hand-white.png").convert("RGBA")).getbbox(), "the site hand should be the traced white hand")
+    page = (SITE / "index.html").read_text(encoding="utf-8")
+    check(all(name in page for name in ("img/brand/lockup.svg", "img/brand/lockup-white.svg", "favicon-32.png")), "the site should show the new lockups and favicon")
+    check(not (SITE / "img" / "hand.webp").exists(), "the old textured hand should be gone from the site")
 
 
 def test_icons_are_the_new_mark():

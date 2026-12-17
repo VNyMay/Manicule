@@ -1,34 +1,22 @@
 {
-  "version": "4.1.4",
-  "name": "Fleuron",
+  "version": "5.0.0",
+  "name": "Asterism",
   "items": [
     [
-      "Sources in one place",
-      "The Sources button and the reference list open the same panel, with style and settings on top."
+      "A new mark",
+      "The Manicule hand, redrawn clean, and a new launch that writes itself in."
     ],
     [
-      "Word files come in whole",
-      "Tables keep their colours, so header text stays readable."
+      "Softer corners",
+      "Every button, tile, panel and menu has smooth, continuous corners."
     ],
     [
-      "Drop to open",
-      "Drop a Word file or a document anywhere on the window to open it."
+      "Footnotes stay clear",
+      "Text never runs under the footnotes at the bottom of a page."
     ],
     [
-      "Pages ready at once",
-      "Documents open already laid out, with no text across a page gap."
-    ],
-    [
-      "A smoother Insert",
-      "The Insert menu opens in one clean motion."
-    ],
-    [
-      "Covers for everyone",
-      "A new cover only shows the fields you fill in."
-    ],
-    [
-      "On the web and iPad",
-      "Back up to iCloud, OneDrive or Google Drive, open Word files and save where you choose."
+      "A new website",
+      "A short film shows everything Manicule does, in under a minute and a half."
     ]
   ]
 }

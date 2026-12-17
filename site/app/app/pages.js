@@ -274,7 +274,7 @@ function regionsOf(doc, sizes) {
     }
     regions[String(ident)] = spans.filter((span) => span.y1 - span.y0 > 4);
   });
-  return regions;
+  return [regions, notes];
 }
 
 function wrapperAttrs(doc) {
@@ -405,7 +405,7 @@ export async function layoutPages(html, { paginator, images = true, reuse = imag
   const out = { frame, book, sizes, ms, owned };
   if (!images) return out;
   generation += 1;
-  const regions = regionsOf(doc, sizes);
+  const [regions, notes] = regionsOf(doc, sizes);
   const t1 = performance.now();
   const faces = [...loadedFaces(doc)].sort().join(';');
   let css;
@@ -427,7 +427,7 @@ export async function layoutPages(html, { paginator, images = true, reuse = imag
   }));
   if (owned) kept.shots = { stamp, keys: new Map(htmls.map((text, index) => [text, svgs[index].key])) };
   ms.redrawn = svgs.filter((svg) => svg.parts).length;
-  out.pages = svgs.map((svg, index) => ({ url: keepShot(svg.key, svg.parts), w: sizes[index][0], h: sizes[index][1] }));
+  out.pages = svgs.map((svg, index) => ({ url: keepShot(svg.key, svg.parts), w: sizes[index][0], h: sizes[index][1], ...(notes[index] !== null && notes[index] !== undefined ? { notes: Math.round(notes[index] * 100) / 100 } : {}) }));
   out.regions = regions;
   ms.regions = Math.round(t1 - laid);
   ms.css = Math.round(t2 - t1);

@@ -1,5 +1,6 @@
 const FLOW_SPILL_TOL = 2;
 const FLOW_SPILL_TEXT = 'p,h1,h2,h3,h4,h5,h6';
+const FLOW_NOTE_GAP = 3;
 let FLOW_SPILL_ID = 0;
 
 function flowSpillPager() {
@@ -20,7 +21,8 @@ function flowSpillPager() {
     const margin = marginPt();
     const real = p <= info.last;
     const head = real && p in info.tops ? Math.min(margin, info.tops[p]) : margin;
-    const foot = real && p in info.ends ? Math.max(page.h - margin, info.ends[p]) : page.h - margin;
+    const open = real && p in info.ends ? Math.max(page.h - margin, info.ends[p]) : page.h - margin;
+    const foot = real && page.notes ? Math.min(open, page.notes - FLOW_NOTE_GAP) : open;
     return { top: top(p) + head * k, bottom: top(p) + foot * k, start: top(p) + margin * k, end: top(p) + page.h * k };
   };
   return { top, at, box };
