@@ -587,6 +587,10 @@ h3 {
   overflow: hidden;
 }
 
+#wkTiles {
+  z-index: 1;
+}
+
 .tile {
   position: absolute;
   left: 0;
@@ -2045,9 +2049,9 @@ h3 {
 
 .strike svg {
   position: absolute;
-  left: -8%;
+  left: -6%;
   top: 54%;
-  width: 116%;
+  width: 122%;
   height: 14px;
   margin-top: -7px;
   overflow: visible;
@@ -2057,10 +2061,12 @@ h3 {
   stroke-linecap: round;
 }
 
+.strike svg {
+  clip-path: inset(-60% calc((1 - var(--k, 0)) * 100%) -60% 0);
+}
+
 .strike path {
   vector-effect: non-scaling-stroke;
-  stroke-dasharray: 1;
-  stroke-dashoffset: calc(1 - var(--k, 0));
 }
 
 .vow h3 {
@@ -2803,11 +2809,20 @@ body {
   background: #141a44;
 }
 
-.film-sound {
+.film-controls {
   position: absolute;
   right: clamp(12px, 1.1vw, 22px);
   bottom: clamp(12px, 1.1vw, 22px);
   z-index: 3;
+  display: flex;
+  gap: 10px;
+}
+
+.film-frame video {
+  cursor: pointer;
+}
+
+.film-sound {
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -2826,6 +2841,11 @@ body {
 .film-sound:hover {
   background: rgb(14 18 52 / 0.9);
   transform: translateY(-1px);
+}
+
+.film-restart.ended {
+  background: var(--mark);
+  color: var(--ink);
 }
 
 .film-sound[aria-pressed="true"] {
@@ -2992,7 +3012,7 @@ body {
   left: 0;
   right: 0;
   bottom: clamp(24px, 5.5vh, 80px);
-  z-index: 4;
+  z-index: 8;
   margin: 0;
   color: #fff;
   text-align: center;

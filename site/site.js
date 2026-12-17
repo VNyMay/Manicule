@@ -88,6 +88,7 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
   const audio = { on: false, ctx: null };
   const soundBtns = [$("#sound"), $("#filmSound")];
   const filmVideo = $("#filmVideo");
+  let filmHeld = false;
   function setSound(on) {
     audio.on = on;
     if (on && !audio.ctx) {
@@ -103,7 +104,10 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
       if (b.id === "filmSound") $("span", b).textContent = on ? "Sound on" : "Sound off";
     });
     filmVideo.muted = !on;
-    if (on && filmVideo.paused) filmVideo.play().catch(() => {});
+    if (on && filmVideo.paused) {
+      filmHeld = false;
+      filmVideo.play().catch(() => {});
+    }
     if (on) sfx("tick");
   }
   soundBtns.forEach((b) => b.addEventListener("click", () => setSound(!audio.on)));
@@ -1026,24 +1030,96 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
     else addEventListener("load", watchLive, { once: true });
   }
 
-  const quality = LITE ? "lite" : "hq";
   const apple = /Apple/.test(navigator.vendor || "");
   const canWebm = !apple && filmVideo.canPlayType('video/webm; codecs="vp9, opus"') === "probably";
-  filmVideo.innerHTML = (canWebm ? `<source src="media/film-${quality}.webm" type='video/webm; codecs="vp9, opus"'>` : "") + `<source src="media/film-${quality}.mp4" type="video/mp4">`;
+  let savedQuality = null;
+  try {
+    savedQuality = localStorage.getItem("manicule.film.quality");
+  } catch (err) {
+    savedQuality = null;
+  }
+  let quality = savedQuality === "hq" || savedQuality === "lite" ? savedQuality : LITE ? "lite" : "hq";
+  const filmQuality = $("#filmQuality");
+  const filmSources = (q) => (canWebm ? `<source src="media/film-${q}.webm" type='video/webm; codecs="vp9, opus"'>` : "") + `<source src="media/film-${q}.mp4" type="video/mp4">`;
+  const showQuality = () => {
+    $("span", filmQuality).textContent = quality === "hq" ? "HD" : "Lite";
+    filmQuality.setAttribute("aria-pressed", String(quality === "hq"));
+    filmQuality.setAttribute("aria-label", quality === "hq" ? "High quality, switch to lite" : "Lite quality, switch to high");
+  };
+  filmVideo.innerHTML = filmSources(quality);
+  showQuality();
+  filmQuality.addEventListener("click", () => {
+    const at = filmVideo.currentTime;
+    const playing = !filmVideo.paused;
+    quality = quality === "hq" ? "lite" : "hq";
+    try {
+      localStorage.setItem("manicule.film.quality", quality);
+    } catch (err) {}
+    showQuality();
+    filmVideo.innerHTML = filmSources(quality);
+    filmVideo.load();
+    filmVideo.addEventListener("loadedmetadata", () => {
+      filmVideo.currentTime = Math.min(at, Math.max(0, filmVideo.duration - 0.1));
+      if (playing) filmVideo.play().catch(() => {});
+    }, { once: true });
+  });
   if (calm) {
     filmVideo.preload = "none";
     filmVideo.load();
   } else {
     filmVideo.preload = "auto";
     filmVideo.load();
-    const vio = new IntersectionObserver((es) =>
-      es.forEach((e) => {
-        if (e.isIntersecting) filmVideo.play().catch(() => {});
-        else filmVideo.pause();
-      })
-    );
-    vio.observe(filmVideo);
   }
+  const filmRestart = $("#filmRestart");
+  function filmInView() {
+    const r = filmVideo.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const seenW = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+    const seenH = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+    const seen = (seenW * seenH) / (r.width * r.height);
+    const centred = Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < innerHeight * 0.22;
+    const big = r.width >= innerWidth * 0.62 || r.height >= innerHeight * 0.62;
+    return seen >= 0.8 && centred && big;
+  }
+  function filmCheck() {
+    const on = filmInView();
+    if (on && !calm && !filmHeld && filmVideo.paused && !filmVideo.ended) filmVideo.play().catch(() => {});
+    if (!on && !filmVideo.paused) filmVideo.pause();
+  }
+  let filmFrame = 0;
+  const filmSoon = () => {
+    if (filmFrame) return;
+    filmFrame = requestAnimationFrame(() => {
+      filmFrame = 0;
+      filmCheck();
+    });
+  };
+  addEventListener("scroll", filmSoon, { passive: true });
+  addEventListener("resize", filmSoon);
+  setInterval(filmCheck, 400);
+  filmVideo.addEventListener("click", () => {
+    if (filmVideo.paused) {
+      filmHeld = false;
+      if (filmVideo.ended) filmVideo.currentTime = 0;
+      filmVideo.play().catch(() => {});
+    } else {
+      filmHeld = true;
+      filmVideo.pause();
+    }
+  });
+  filmRestart.addEventListener("click", () => {
+    filmHeld = false;
+    filmVideo.currentTime = 0;
+    filmVideo.play().catch(() => {});
+  });
+  filmVideo.addEventListener("ended", () => {
+    filmRestart.classList.add("ended");
+    $("span", filmRestart).textContent = "Watch again";
+  });
+  filmVideo.addEventListener("play", () => {
+    filmRestart.classList.remove("ended");
+    $("span", filmRestart).textContent = "From the start";
+  });
 
   $$(".q").forEach((d) => {
     const s = $("summary", d);
