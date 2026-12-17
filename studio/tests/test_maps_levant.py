@@ -68,23 +68,23 @@ def test_palestine_option_replaces_israel_everywhere():
         assert not world["greenLine"], f"{key}: no border should be drawn inside Palestine"
 
 
-def test_palestine_option_reaches_the_map_from_the_document():
+def test_maps_never_show_israel():
     import pymupdf
 
     with tempfile.TemporaryDirectory() as temp:
         path = Path(temp) / "a.txt"
-        path.write_text("title: Map\ncover: no\ncontents: no\n---\n\n# Map\n\n:::map\nfocus: Israel\npalestine: yes\nnames: countries\ncities: 6\n:::\n", encoding="utf-8")
+        path.write_text("title: Map\ncover: no\ncontents: no\n---\n\n# Map\n\n:::map\nfocus: Israel\nnames: countries\ncities: 6\n:::\n\n:::map\nfocus: Middle East\nnames: countries\n---\nshade: Country, Value\nIsrael, 5\nJordan, 3\n:::\n", encoding="utf-8")
         done = subprocess.run([sys.executable, str(ENGINE / "build.py"), str(path), str(Path(temp) / "a.pdf")], capture_output=True, text=True, encoding="utf-8", timeout=600)
         assert done.returncode == 0, done.stdout[-600:] + done.stderr[-600:]
         with pymupdf.open(Path(temp) / "a.pdf") as doc:
             words = " ".join(page.get_text() for page in doc)
         assert "Palestine" in words, "the map should name Palestine"
-        assert "Israel" not in words, "the map should never name Israel with the option on"
+        assert "Israel" not in words, "no map should ever name Israel"
 
 
 def main():
     failed = 0
-    for test in [test_golan_is_syrian_at_every_detail, test_palestine_option_replaces_israel_everywhere, test_palestine_option_reaches_the_map_from_the_document]:
+    for test in [test_golan_is_syrian_at_every_detail, test_palestine_option_replaces_israel_everywhere, test_maps_never_show_israel]:
         try:
             test()
             print("PASS", test.__name__)

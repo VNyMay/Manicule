@@ -205,7 +205,7 @@ function joinFeatures(ctx, layer, features, nameOf, isWorld) {
   }
   const resolve = (cell) => {
     if (isWorld) {
-      const entry = findCountry(cell);
+      const entry = palestineEntries([findCountry(cell)], true)[0];
       return entry ? index.get(entry.name) : null;
     }
     const key = normalize(cell);
@@ -367,7 +367,7 @@ export async function renderMap(spec) {
   }
   const vector = spec.basemap === 'world';
   const focusNames = spec.focus || [];
-  const palestine = spec.palestine === true;
+  const palestine = true;
   const entries = palestineEntries(await focusEntries(ctx, focusNames), palestine);
   const globeRequested = ['orthographic', 'globe'].includes(spec.projection) && !spec.zoom;
   const detail = spec.detail || (entries.length && !globeRequested ? '50m' : '110m');

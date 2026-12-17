@@ -5,6 +5,7 @@ const SCROLLERS = {
 };
 
 const SCROLLERS_BARE = '#scroll, #pages, .ProseMirror, .flow-doc, .tk-canvas, .sh-strip, textarea, input';
+const SCROLLERS_DRAWN = '#scroll, #start';
 
 function scrollersAxes(el) {
   const style = getComputedStyle(el);
@@ -27,7 +28,7 @@ function scrollersEdges(el) {
 }
 
 function scrollersFade(el) {
-  if (!el.classList.contains('sc-on') || el.matches(':hover')) return;
+  if (el.matches(SCROLLERS_DRAWN) || !el.classList.contains('sc-on') || el.matches(':hover')) return;
   const from = getComputedStyle(el).scrollbarColor;
   el.classList.remove('sc-on');
   if (SCROLLERS.calm.matches || !el.animate) return;
@@ -35,6 +36,7 @@ function scrollersFade(el) {
 }
 
 function scrollersShow(el) {
+  if (el.matches(SCROLLERS_DRAWN)) return;
   el.getAnimations().forEach((animation) => {
     if (animation.effect && animation.effect.getKeyframes().some((frame) => 'scrollbarColor' in frame)) animation.cancel();
   });
