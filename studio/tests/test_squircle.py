@@ -76,13 +76,13 @@ def expand(pieces):
 
 
 def test_tokens_follow_the_approved_squircle_scale():
-    text = (STUDIO / "calm.css").read_text(encoding="utf-8")
+    text = (STUDIO / "studio.css").read_text(encoding="utf-8")
     root = re.search(r":root\s*\{([^}]*)\}", text).group(1)
-    assert re.search(r"--corner-shape:\s*squircle;", root), "calm.css :root should set --corner-shape: squircle"
+    assert re.search(r"--corner-shape:\s*squircle;", root), "studio.css :root should set --corner-shape: squircle"
     sizes = []
     for name in SCALE:
         m = re.search(rf"--corner-{re.escape(name)}:\s*([\d.]+)px;", root)
-        assert m, f"--corner-{name} is missing from calm.css :root"
+        assert m, f"--corner-{name} is missing from studio.css :root"
         sizes.append(float(m.group(1)))
     assert sizes == sorted(sizes) and len(set(sizes)) == len(sizes), f"the corner scale should grow step by step: {sizes}"
     assert sizes[-1] == 40, "large surfaces cap at 40px"

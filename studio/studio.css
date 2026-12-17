@@ -1,5 +1,16 @@
 :root {
   --ui: 1.12;
+  --corner-shape: squircle;
+  --corner-2xs: 6px;
+  --corner-xs: 9px;
+  --corner-s: 11px;
+  --corner-m: 14px;
+  --corner-l: 17px;
+  --corner-xl: 20px;
+  --corner-2xl: 24px;
+  --corner-3xl: 30px;
+  --corner-4xl: 36px;
+  --corner-max: 40px;
   --green: #027554;
   --bright: #00946e;
   --deep: #00523f;
