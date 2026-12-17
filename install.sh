@@ -43,7 +43,10 @@ else
   say "Downloading Manicule"
   TEMP="$(mktemp -d)"
   trap 'rm -rf "$TEMP"' EXIT
-  get "https://github.com/$REPO/archive/refs/heads/main.tar.gz" | tar -xz -C "$TEMP"
+  if ! get "https://github.com/$REPO/releases/latest/download/Manicule-source.tar.gz" | tar -xz -C "$TEMP" 2>/dev/null; then
+    rm -rf "${TEMP:?}"/*
+    get "https://github.com/$REPO/archive/refs/heads/main.tar.gz" | tar -xz -C "$TEMP"
+  fi
   SOURCE=""
 fi
 

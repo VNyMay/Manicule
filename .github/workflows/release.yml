@@ -64,3 +64,12 @@ jobs:
           } else {
             Write-Host "Keeping the installer already attached to the release"
           }
+      - name: Attach the Mac and Linux source
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.event.release.tag_name }}"
+          git archive --format=tar.gz --prefix=Manicule/ -o Manicule-source.tar.gz HEAD -- . ':(exclude)site'
+          gh release upload $tag Manicule-source.tar.gz --clobber
