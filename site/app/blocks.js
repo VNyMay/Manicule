@@ -89,7 +89,7 @@ const BLOCKS = {
       focus: 't', basemap: ['', 'world', 'none', 'osm', 'topo', 'light'], projection: PROJECTIONS, level: ['', '0', '1', '2', 'states', 'counties'],
       names: ['', 'auto', 'countries', 'none'], cities: 'n', capitals: 'y', center: 't', span: 't', zoom: 'n', bbox: 't',
       rotate: 't', detail: ['', '110m', '50m', 'high'], mainland: 'y', ocean: 't', land: 't', borders: 'y',
-      graticule: 't', scale: 'y', north: 'y', inset: 'y', units: ['', 'km', 'mi'], legend: 't', numbered: 'y', online: 'y',
+      graticule: 't', scale: 'y', north: 'y', inset: 'y', units: ['', 'km', 'mi'], legend: 't', numbered: 'y', online: 'y', palestine: 'y',
       width: 't', ratio: 't', caption: 't', id: 't', source: 't', alt: 't', ...PLACE,
       shade: 'f', points: 'f', flows: 'f', point: 't', route: 't', line: 't', area: 't', circle: 't', geojson: 'f',
       highlight: 't', label: 't',

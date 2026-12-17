@@ -1282,6 +1282,7 @@ function mapPanel(model, body, range) {
     yesNoLine('Scale bar', model, 'scale', { defaultOn: true }),
     yesNoLine('North arrow', model, 'north', { defaultOn: true }),
     yesNoLine('Locator map', model, 'inset'),
+    yesNoLine('Palestine', model, 'palestine'),
     yesNoLine('Grid lines', model, 'graticule'),
     yesNoLine('Numbered markers', model, 'numbered'),
     yesNoLine('Key', model, 'legend', { defaultOn: true }),
@@ -1314,7 +1315,7 @@ function mapPanel(model, body, range) {
     })),
     layoutSection(model, 'map', range),
   );
-  const shown = ['focus', 'center', 'span', 'basemap', 'level', 'projection', 'cities', 'capitals', 'names', 'scale', 'north', 'inset', 'graticule', 'numbered', 'legend', 'ratio', 'width', 'align', 'wrap', 'caption', 'source', ...LAYER_KEYS];
+  const shown = ['focus', 'center', 'span', 'basemap', 'level', 'projection', 'cities', 'capitals', 'names', 'scale', 'north', 'inset', 'palestine', 'graticule', 'numbered', 'legend', 'ratio', 'width', 'align', 'wrap', 'caption', 'source', ...LAYER_KEYS];
   moreSection(body, model, 'map', shown);
 }
 

@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { feature, mesh } from 'topojson-client';
-import { countryByName } from './places.mjs';
+import { feature } from 'topojson-client';
+import { buildWorld } from './world.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -17,18 +17,11 @@ function readJson(file) {
   return JSON.parse(readFileSync(require.resolve(file), 'utf8'));
 }
 
-export function loadWorld(detail) {
-  if (worlds.has(detail)) return worlds.get(detail);
-  const topology = readJson(`world-atlas/countries-${detail}.json`);
-  const collection = feature(topology, topology.objects.countries);
-  const countries = collection.features.map((item) => {
-    const entry = countryByName(item.properties.name);
-    return Object.assign(item, { entry, name: entry ? entry.label : item.properties.name });
-  });
-  const borders = mesh(topology, topology.objects.countries, (a, b) => a !== b);
-  const coast = mesh(topology, topology.objects.countries, (a, b) => a === b);
-  const world = { countries, borders, coast };
-  worlds.set(detail, world);
+export function loadWorld(detail, palestine = false) {
+  const key = `${detail}${palestine ? ':ps' : ''}`;
+  if (worlds.has(key)) return worlds.get(key);
+  const world = buildWorld(readJson(`world-atlas/countries-${detail}.json`), detail, palestine);
+  worlds.set(key, world);
   return world;
 }
 

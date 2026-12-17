@@ -12,7 +12,7 @@ DATA_KINDS = {"shade", "points", "flows"}
 OPTION_KEYS = {
     "basemap", "focus", "bbox", "center", "span", "zoom", "projection", "rotate", "detail", "level", "mainland",
     "ocean", "land", "borders", "graticule", "scale", "north", "inset", "names", "cities", "capitals", "units",
-    "legend", "numbered", "online", "sharp", "width", "ratio", "caption", "id", "source", "alt", "align", "wrap",
+    "legend", "numbered", "online", "palestine", "sharp", "width", "ratio", "caption", "id", "source", "alt", "align", "wrap",
 }
 MAP_KEYS = OPTION_KEYS | set(LAYER_KINDS)
 PAIR = re.compile(r"([A-Za-z][\w-]*)=(\"[^\"]*\"|'[^']*'|[^\s\"']+)")
@@ -117,7 +117,7 @@ def build_spec(doc, opts, rest, line):
         spec["rotate"] = turn
     if opts.get("level"):
         spec["level"] = opts.get("level").strip().lower()
-    for key in ("mainland", "borders", "scale", "north", "inset", "capitals", "numbered", "online"):
+    for key in ("mainland", "borders", "scale", "north", "inset", "capitals", "numbered", "online", "palestine"):
         if opts.get(key) is not None:
             spec[key] = opts.flag(key)
     if opts.get("graticule") is not None:

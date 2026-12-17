@@ -298,7 +298,7 @@ figure.science svg { margin: 0 auto; }
 figure.map svg text { font-family: inherit; }
 
 figure.fig.science:not(.wrap):not(.al-left):not(.al-right), figure.fig.map:not(.wrap):not(.al-left):not(.al-right) { margin-left: auto; margin-right: auto; }
-.mk { position: absolute; left: 0; font-size: 3pt; line-height: 1; color: transparent; text-indent: 0; white-space: nowrap; }
+.mk { position: absolute; left: 0; align-self: start; justify-self: start; font-size: 3pt; line-height: 1; color: transparent; text-indent: 0; white-space: nowrap; }
 
 figure.tbl.wrap { margin-top: 2pt; margin-bottom: 8pt; }
 figure.tbl.wrap-right { float: right; margin-left: 16pt; margin-right: 0; }

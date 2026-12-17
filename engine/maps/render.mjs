@@ -166,6 +166,12 @@ function autoHeight(projection, extent, width, pad, name) {
   return Math.round(Math.max(limits[0], Math.min(limits[1], raw)));
 }
 
+function palestineEntries(entries, palestine) {
+  if (!palestine) return entries;
+  const home = findCountry('Palestine');
+  return [...new Set(entries.map((entry) => (entry && entry.a2 === 'IL' && home ? home : entry)))];
+}
+
 async function focusEntries(ctx, names) {
   const entries = [];
   for (const name of names) {
@@ -361,15 +367,16 @@ export async function renderMap(spec) {
   }
   const vector = spec.basemap === 'world';
   const focusNames = spec.focus || [];
-  const entries = await focusEntries(ctx, focusNames);
+  const palestine = spec.palestine === true;
+  const entries = palestineEntries(await focusEntries(ctx, focusNames), palestine);
   const globeRequested = ['orthographic', 'globe'].includes(spec.projection) && !spec.zoom;
   const detail = spec.detail || (entries.length && !globeRequested ? '50m' : '110m');
   let world = null;
   const getWorld = (level = detail) => {
-    world = world || loadWorld(level);
+    world = world || loadWorld(level, palestine);
     return world;
   };
-  ctx.countryFeature = (entry) => loadWorld('110m').countries.find((f) => f.entry === entry);
+  ctx.countryFeature = (entry) => loadWorld('110m', palestine).countries.find((f) => f.entry === palestineEntries([entry], palestine)[0]);
   if (vector || entries.length) getWorld();
 
   const blankTable = (l) => l.rows && l.rows.length > 1 && l.rows.slice(1).every((row) => row.every((cell) => !String(cell ?? '').trim()));
@@ -788,7 +795,7 @@ export async function renderMap(spec) {
     const ih = 56;
     const insetProjection = geoNaturalEarth1().fitExtent([[4, 4], [iw - 4, ih - 4]], { type: 'Sphere' });
     const insetPath = geoPath(insetProjection);
-    const { countries } = loadWorld('110m');
+    const { countries } = loadWorld('110m', palestine);
     const lands = countries.map((f) => `<path d="${insetPath(f)}" fill="#e2dfd5" stroke="#fff" stroke-width="0.3"/>`).join('');
     const mark = info ? `<path d="${insetPath(extent)}" fill="#c0392b" fill-opacity="0.35" stroke="#c0392b" stroke-width="1.1"/>` : '';
     const [ix, iy] = [8, 8];
@@ -835,9 +842,24 @@ export async function renderMap(spec) {
       if (placer.placeCentered(item.text, item.x, item.y, 11)) labels.push(haloText(item.text, item.x, item.y + 4, { size: 11, anchor: 'middle', weight: 600 }));
     }
   }
+  const placeNames = (items, focus) => {
+    for (const item of items || []) {
+      if (Boolean(item.focus) !== focus) continue;
+      if (!placer.placeCentered(item.text, item.x, item.y, item.size)) continue;
+      labels.push(haloText(item.text, item.x, item.y + item.size * 0.35, {
+        size: item.size,
+        anchor: 'middle',
+        fill: item.focus ? INK : '#7d7b72',
+        italic: !item.focus,
+        spacing: item.focus ? 0.08 : 0.03,
+        halo: 2.5,
+      }));
+    }
+  };
+  placeNames(ctx.names, true);
   if (spec.cities || spec.capitals) {
     const limit = Number(spec.cities || 0);
-    const countrySet = new Set(entries.map((e) => e.a2));
+    const countrySet = new Set(entries.flatMap((e) => (palestine && e.a2 === 'PS' ? ['PS', 'IL'] : [e.a2])));
     const pool = allCities()
       .filter((c) => (spec.capitals ? c.capital : true) && (countrySet.size ? countrySet.has(c.country) : true))
       .map((c) => ({ c, p: projection([c.lon, c.lat]) }))
@@ -856,19 +878,7 @@ export async function renderMap(spec) {
       taken.push(p);
     }
   }
-  if (ctx.names) {
-    for (const item of ctx.names) {
-      if (!placer.placeCentered(item.text, item.x, item.y, item.size)) continue;
-      labels.push(haloText(item.text, item.x, item.y + item.size * 0.35, {
-        size: item.size,
-        anchor: 'middle',
-        fill: item.focus ? INK : '#7d7b72',
-        italic: !item.focus,
-        spacing: item.focus ? 0.08 : 0.03,
-        halo: 2.5,
-      }));
-    }
-  }
+  placeNames(ctx.names, false);
 
   if (shadeInfo && vector) {
     legends.unshift(legendShade(shadeScale, shadeColors, shadeInfo.title, nodataSeen));
