@@ -255,8 +255,6 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
       const center = this.film.offsetTop + fh / 2;
       const copyBottom = this.copy.offsetTop + this.copy.offsetHeight;
       this.s0 = small() ? 0.94 : 0.64;
-      this.snapY = Math.round(0.27 * ($("#top").offsetHeight - vh));
-      $("#snapFilm").style.top = `${this.snapY}px`;
       const want = copyBottom + (small() ? 26 : 40);
       this.ty0 = want - (center - (fh * this.s0) / 2);
     },
@@ -899,13 +897,18 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
     const [f1, c1] = FIELD[i + 1];
     const k = clamp((f - f0) / (f1 - f0));
     const LIGHT = [122, 136, 238];
-    return `rgb(${c0.map((v, n) => Math.round((v + (c1[n] - v) * k) * 0.9 + LIGHT[n] * 0.1)).join(" ")})`;
+    return `rgb(${c0.map((v, n) => Math.round(((v + (c1[n] - v) * k) * 0.9 + LIGHT[n] * 0.1) / 3) * 3).join(" ")})`;
   }
   let lastProg = -1;
   let docMax = 0;
   const progressEl = $("#progress");
   let lastNav = null;
-  function frame() {
+  let lastFrameT = 0;
+  let lastFilmCheck = 0;
+  function frame(now) {
+    const dt = lastFrameT ? Math.min(0.1, (now - lastFrameT) / 1000) : 1 / 60;
+    lastFrameT = now;
+    const ease = 1 - Math.exp(-dt / 0.045);
     const dmx = (mouse.tx - mouse.x) * 0.075;
     const dmy = (mouse.ty - mouse.y) * 0.075;
     mouse.x += dmx;
@@ -920,6 +923,10 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
         target = inside ? clamp((jumpDest - s.top) / Math.max(1, s.h - vh)) : 1;
       }
       const visible = y + vh > s.top - vh * 0.15 && y < s.top + s.h + vh * 0.15;
+      if (visible !== s.on) {
+        s.on = visible;
+        s.el.classList.toggle("off", !visible);
+      }
       if (MONO[s.name] && !still) {
         if (!visible && s.reached > 0 && s.reached < 1) {
           s.reached = 1;
@@ -929,7 +936,7 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
         target = s.reached;
       }
       if (s.p < 0) s.p = target;
-      s.p += (target - s.p) * (still || jumping() ? 1 : 0.14);
+      s.p += (target - s.p) * (still || jumping() ? 1 : ease);
       if (Math.abs(target - s.p) < 0.0003) s.p = target;
       if (!visible) return;
       if (s.p !== s.drawn || mouseMoving || LIVE_ALL) {
@@ -958,17 +965,23 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
         const g = fieldAt(clamp((mid - sec.top) / Math.max(1, sec.bottom - sec.top)));
         if (g !== lastGutter) {
           lastGutter = g;
-          root.style.setProperty("--gutter", g);
+          root.style.backgroundColor = g;
         }
       }
     } else if (lastGutter) {
       lastGutter = "";
-      root.style.removeProperty("--gutter");
+      root.style.removeProperty("background-color");
     }
     const prog = docMax > 0 ? clamp(y / docMax) : 0;
     if (Math.abs(prog - lastProg) > 0.0002) {
       lastProg = prog;
       progressEl.style.transform = `scaleX(${prog.toFixed(4)})`;
+    }
+    if (now - lastFilmCheck > 120) {
+      lastFilmCheck = now;
+      const heroScene = scenes[0];
+      if (y < heroScene.top + heroScene.h) filmCheck();
+      else if (!filmVideo.paused) filmVideo.pause();
     }
     let cur = null;
     for (const n of navTops) if (n.top < y + vh * 0.5) cur = n.a;
@@ -1094,9 +1107,7 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
       filmCheck();
     });
   };
-  addEventListener("scroll", filmSoon, { passive: true });
   addEventListener("resize", filmSoon);
-  setInterval(filmCheck, 400);
   filmVideo.addEventListener("click", () => {
     if (filmVideo.paused) {
       filmHeld = false;
@@ -1219,53 +1230,6 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
     })
   );
 
-  const brake = { armed: true, until: 0, idle: 0, auto: false };
-  addEventListener(
-    "wheel",
-    (e) => {
-      if (still || jumping()) return;
-      const now = performance.now();
-      const dy = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? vh : 1);
-      if (now < brake.until && dy > 0) {
-        e.preventDefault();
-        return;
-      }
-      const y = scrollY;
-      const stop = hero.snapY;
-      if (brake.armed && dy > 0 && y < stop - 4 && y + dy * 3 >= stop - 4) {
-        e.preventDefault();
-        brake.armed = false;
-        brake.until = now + 1100;
-        brake.auto = true;
-        scrollTo({ top: stop, behavior: "smooth" });
-      }
-    },
-    { passive: false }
-  );
-  addEventListener(
-    "scroll",
-    () => {
-      if (still || jumping()) return;
-      const ys = scrollY;
-      const stopS = hero.snapY;
-      if (ys < stopS * 0.5) brake.armed = true;
-      if (brake.armed && ys >= stopS - 6 && ys < stopS + vh * 0.9) {
-        brake.armed = false;
-        brake.until = performance.now() + 1000;
-        brake.auto = true;
-        if (ys > stopS + 6) scrollTo({ top: stopS, behavior: "smooth" });
-      }
-      clearTimeout(brake.idle);
-      brake.idle = setTimeout(() => {
-        const y = scrollY;
-        const stop = hero.snapY;
-        if (!brake.auto && y > stop * 0.4 && y < stop - 4) scrollTo({ top: stop, behavior: "smooth" });
-        brake.auto = false;
-      }, 260);
-    },
-    { passive: true }
-  );
-
   ["wheel", "touchstart", "keydown"].forEach((type) =>
     addEventListener(
       type,
@@ -1278,6 +1242,12 @@ window.ICON_SET = {"table":"<path d=\"M3 9h18\" /> <path d=\"M9 3v18\" /> <rect 
       { passive: true }
     )
   );
+
+  const smartArt = $(".smart-art");
+  if (smartArt && "IntersectionObserver" in window) {
+    smartArt.classList.add("off");
+    new IntersectionObserver((es) => es.forEach((e) => smartArt.classList.toggle("off", !e.isIntersecting))).observe(smartArt);
+  }
 
   let rz = 0;
   addEventListener("resize", () => {

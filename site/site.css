@@ -2728,6 +2728,7 @@ body {
   border-radius: calc(var(--s) * 0.254);
   background: var(--bg);
   box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 calc(var(--s) * 0.2) calc(var(--s) * 0.34) calc(var(--s) * -0.19) rgb(5 8 30 / 0.65);
+  rotate: var(--r);
   animation: rtbob var(--t, 9s) var(--ease-io) var(--dl, 0s) infinite alternate;
 }
 
@@ -2748,10 +2749,10 @@ body {
 
 @keyframes rtbob {
   from {
-    transform: translateY(calc(var(--s) * -0.05)) rotate(var(--r));
+    transform: translateY(-5%);
   }
   to {
-    transform: translateY(calc(var(--s) * 0.05)) rotate(calc(var(--r) + 3deg));
+    transform: translateY(5%) rotate(3deg);
   }
 }
 
@@ -3782,27 +3783,6 @@ body {
   }
 }
 
-@media (pointer: coarse) {
-  html:not(.static) {
-    scroll-snap-type: y proximity;
-  }
-}
-
-.snap-film {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
-  pointer-events: none;
-}
-
-.static .snap-film {
-  display: none;
-}
-
 /* systems in the hero */
 
 .sys-line {
@@ -4221,45 +4201,28 @@ body {
   filter: drop-shadow(0 22px 30px rgb(5 8 30 / 0.5));
 }
 
-@property --sb {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: rgb(255 255 255 / 0.28);
-}
-
-@property --gutter {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #222a68;
-}
-
 html {
-  --sb: rgb(255 255 255 / 0.28);
-  --sb-hover: rgb(255 255 255 / 0.46);
-  --sb-active: rgb(255 255 255 / 0.6);
-  --gutter: #222a68;
-  background-color: var(--gutter);
-  transition: --sb 0.45s var(--ease-io), --gutter 0.45s var(--ease-io);
+  background-color: #222a68;
+  transition: background-color 0.45s var(--ease-io);
 }
 
 html.sb-light {
-  --sb: rgb(27 33 80 / 0.28);
-  --sb-hover: rgb(27 33 80 / 0.46);
-  --sb-active: rgb(27 33 80 / 0.6);
-  --gutter: #ffffff;
+  background-color: #ffffff;
 }
 
 html.sb-mist {
-  --sb: rgb(27 33 80 / 0.28);
-  --sb-hover: rgb(27 33 80 / 0.46);
-  --sb-active: rgb(27 33 80 / 0.6);
-  --gutter: #f3f4fa;
+  background-color: #f3f4fa;
 }
 
 @supports not selector(::-webkit-scrollbar) {
   html {
     scrollbar-width: thin;
-    scrollbar-color: var(--sb) transparent;
+    scrollbar-color: rgb(255 255 255 / 0.28) transparent;
+  }
+
+  html.sb-light,
+  html.sb-mist {
+    scrollbar-color: rgb(27 33 80 / 0.28) transparent;
   }
 }
 
@@ -4285,18 +4248,33 @@ html::-webkit-scrollbar-thumb {
   min-height: 56px;
   border: 3px solid transparent;
   border-radius: 11px;
-  background-color: var(--sb);
+  background-color: rgb(255 255 255 / 0.28);
   background-clip: padding-box;
 }
 
 html::-webkit-scrollbar-thumb:hover {
   border-width: 2px;
-  background-color: var(--sb-hover);
+  background-color: rgb(255 255 255 / 0.46);
 }
 
 html::-webkit-scrollbar-thumb:active {
   border-width: 2px;
-  background-color: var(--sb-active);
+  background-color: rgb(255 255 255 / 0.6);
+}
+
+html.sb-light::-webkit-scrollbar-thumb,
+html.sb-mist::-webkit-scrollbar-thumb {
+  background-color: rgb(27 33 80 / 0.28);
+}
+
+html.sb-light::-webkit-scrollbar-thumb:hover,
+html.sb-mist::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(27 33 80 / 0.46);
+}
+
+html.sb-light::-webkit-scrollbar-thumb:active,
+html.sb-mist::-webkit-scrollbar-thumb:active {
+  background-color: rgb(27 33 80 / 0.6);
 }
 
 .progress {
@@ -5315,4 +5293,13 @@ em {
 
 .foot .g.sym {
   font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols", serif;
+}
+
+.scene.off .rt-sq,
+.scene.off .sky::before,
+.smart-art.off .ss,
+.smart-art.off .ss-cur,
+.smart-art.off .ss-mark::after,
+.smart-art.off .ss-run::after {
+  animation-play-state: paused;
 }
