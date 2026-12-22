@@ -177,7 +177,7 @@ def table_tile(app):
     app.wait("Boolean(learnFind('insertTable'))", 8, "Table in Insert")
     app.js("learnFind('insertTable').el.scrollIntoView({ block: 'nearest' }); 0")
     time.sleep(0.5)
-    app.browser.click(*app.js("(() => { const b = learnBox(learnFind('insertTable')); return [b.left + b.width / 2, b.top + Math.min(50, b.height / 2)]; })()"))
+    app.browser.click(*app.js("(() => { const b = learnFind('insertTable').el.getBoundingClientRect(); return [b.left + b.width / 2, b.top + Math.min(50, b.height / 2)]; })()"))
 
 
 def type_in_cell(app):
@@ -864,6 +864,33 @@ def test_help_answers_can_show_me(app):
     press(app, "#helpSheet .help-q[open] .help-show")
     at(app, "cite.source", 25)
     check(not app.js("!!document.querySelector('#helpSheet:not(.leaving)')"), "Help should close when a lesson starts")
+
+
+FOLLOW = """(() => { window.SEEN = []; const look = () => { if (!window.SEEN) return; const aim = LEARN.aim; const ring = document.querySelector('.learn-ring'); const card = document.querySelector('.learn-card');
+  if (aim && aim.target && ring && ring.classList.contains('on') && +getComputedStyle(ring).opacity > 0.3) { const a = ring.getBoundingClientRect(); const b = learnBox(aim.target); const c = card.getBoundingClientRect();
+    SEEN.push([aim.name, Math.round(b ? Math.max(Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2), Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2)) : 999), Math.round(c.left) >= 0 && c.right <= innerWidth && c.top >= 0 && c.bottom <= innerHeight, Boolean(aim.target.el.closest('.iv-sec') && aim.target.el.closest('.iv-sec') !== document.querySelector('#palette .iv-sec'))]); }
+  requestAnimationFrame(look); }; look(); return 1; })()"""
+
+
+def test_the_outline_stays_on_the_tile_while_the_pointer_moves(app):
+    practice(app, "insert")
+    at(app, "insert.block")
+    app.js("localStorage.setItem('studio.insert.recent', JSON.stringify(['timeline', 'quote', 'map', 'definition', 'checklist'])); 0")
+    app.js(FOLLOW)
+    press(app, "#fbar .fpick.addmenu")
+    app.wait("Boolean(LEARN.aim && LEARN.aim.name === 'insertTable' && document.querySelector('.learn-ring.on'))", 8, "the outline on Table and Image")
+    tile = app.js("(() => { const r = learnFind('insertTable').el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    for step in range(12):
+        app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tile[0] + step * 24, "y": tile[1] + step * 4})
+        time.sleep(0.12)
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tile[0], "y": tile[1]})
+    time.sleep(1.5)
+    seen = app.js("(() => { const all = SEEN; window.SEEN = null; return all; })()")
+    tiles = [row for row in seen if row[0] == "insertTable"]
+    assert tiles and tiles == [row for row in seen[seen.index(tiles[0]):]], f"the lesson should keep pointing at Table and Image: {sorted(set(row[0] for row in seen))}"
+    assert max(row[1] for row in tiles) <= 3, f"the outline should sit on the tiles in every frame: {max(row[1] for row in tiles)} px away"
+    assert all(row[2] for row in seen), "the card should never leave the window"
+    assert not any(row[3] for row in tiles), "the outline should be on the first suggestions, not further down the list"
 
 
 TESTS = [value for name, value in list(globals().items()) if name.startswith("test_")]

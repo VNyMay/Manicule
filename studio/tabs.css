@@ -285,6 +285,8 @@
   flex: none;
   display: grid;
   place-items: center;
+  width: 28px;
+  height: 28px;
   color: var(--calm-ink-3);
 }
 

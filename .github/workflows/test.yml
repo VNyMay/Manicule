@@ -12,7 +12,11 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     env:
       PYTHONIOENCODING: utf-8
     steps:
@@ -41,12 +45,23 @@ jobs:
           Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty CurrentHorizontalResolution
           (Get-Item (python -c "import sys; sys.path.insert(0, 'engine'); from lib import setup; print(setup.browser())")).VersionInfo.ProductVersion
       - name: Temp folder sweep
+        if: matrix.part == 1
         run: python studio/tests/test_temps.py
       - name: Block formats
+        if: matrix.part == 1
         run: python studio/tests/test_rows.py
+      - name: Tabs in print
+        if: matrix.part == 1
+        run: python studio/tests/test_tab_pages.py
       - name: App tests
+        env:
+          E2E_PART: ${{ matrix.part }}/3
         run: python studio/tests/e2e.py
+      - name: Pressing things twice
+        if: matrix.part == 2
+        run: python studio/tests/test_press_again.py
       - name: Page tests with reduced motion
+        if: matrix.part == 3
         env:
           E2E_MOTION: reduce
         run: python studio/tests/e2e.py pages typing tabs panel_controls
@@ -54,6 +69,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: failed-test-screenshots
+          name: failed-test-screenshots-${{ matrix.part }}
           path: studio/tests/out/
           if-no-files-found: ignore

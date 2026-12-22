@@ -69,6 +69,11 @@
   scale: 1;
 }
 
+.learn-card.going,
+.learn-card.going * {
+  pointer-events: none;
+}
+
 .learn-card.away,
 .learn-ring.away {
   opacity: 0;
@@ -487,4 +492,9 @@
 #statusPill.learn-pin.ducked {
   opacity: 1;
   pointer-events: auto;
+}
+
+.learning .page-switches {
+  opacity: 0 !important;
+  pointer-events: none;
 }

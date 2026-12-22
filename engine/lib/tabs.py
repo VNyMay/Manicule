@@ -17,20 +17,29 @@ def printed(opts):
     return opts.get("print", "yes").lower() not in OFF
 
 
+def fresh(opts):
+    return opts.get("page", "").lower() == "new"
+
+
 def printed_lines(raw):
     if not any(TAB_LINE.match(line) for line in raw):
         return raw
     out = []
     keep = True
     sources = False
+    inside = False
+    written = False
     for line in raw:
         match = TAB_LINE.match(line)
         if match:
-            keep = printed(options(match.group(2)))
+            found = options(match.group(2))
+            keep = printed(found)
             sources = False
-            out.append(line)
+            inside = True
+            out.append((":::tabstart new" if fresh(found) else ":::tabstart") if keep and written else line)
             continue
         if keep:
+            written = written or (inside and bool(line.strip()))
             out.append(line)
             continue
         if sources:

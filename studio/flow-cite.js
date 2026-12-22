@@ -598,20 +598,32 @@ function flowCiteMergeAt(pos) {
   if (!node || node.type.name !== 'chip' || node.attrs.kind !== 'cite') return pos;
   const mine = flowCiteParse(node.attrs.src);
   if (!mine || mine.sentence || mine.kind || mine.hideName) return pos;
-  let gap = 0;
-  let before = state.doc.resolve(pos).nodeBefore;
-  if (before && before.isText && before.text === ' ') {
-    gap = 1;
-    before = state.doc.resolve(pos - 1).nodeBefore;
-  }
-  if (!before || before.type.name !== 'chip' || before.attrs.kind !== 'cite') return pos;
-  const theirs = flowCiteParse(before.attrs.src);
-  if (!theirs || theirs.sentence || theirs.kind || theirs.unlisted !== mine.unlisted) return pos;
-  const at = pos - gap - 1;
-  const keys = new Set(theirs.items.map((item) => item.key));
-  const parts = { items: [...theirs.items, ...mine.items.filter((item) => !keys.has(item.key))], sentence: false, hideName: false, kind: '', unlisted: theirs.unlisted, prefix: null, link: false };
+  const beside = (step) => {
+    const side = (at) => (step < 0 ? state.doc.resolve(at).nodeBefore : state.doc.resolve(at).nodeAfter);
+    const edge = step < 0 ? pos : pos + 1;
+    let gap = 0;
+    let kid = side(edge);
+    if (kid && kid.isText && kid.text === ' ') {
+      gap = 1;
+      kid = side(edge + step);
+    }
+    if (!kid || kid.type.name !== 'chip' || kid.attrs.kind !== 'cite') return null;
+    const theirs = flowCiteParse(kid.attrs.src);
+    if (!theirs || theirs.sentence || theirs.kind || theirs.unlisted !== mine.unlisted) return null;
+    const keys = new Set(theirs.items.map((item) => item.key));
+    return { kid, gap, step, theirs, fresh: mine.items.filter((item) => !keys.has(item.key)) };
+  };
+  const near = [beside(-1), beside(1)].filter(Boolean);
+  const pick = near.find((one) => !one.fresh.length) || near[0];
+  if (!pick) return pos;
+  const { kid, gap, step, theirs, fresh } = pick;
+  const at = step < 0 ? pos - gap - 1 : pos;
+  const parts = { items: step < 0 ? [...theirs.items, ...fresh] : [...fresh, ...theirs.items], sentence: false, hideName: false, kind: '', unlisted: theirs.unlisted, prefix: null, link: false };
   const src = flowCiteSource(parts);
-  const tr = state.tr.delete(at + 1, pos + 1).setNodeMarkup(at, null, { ...before.attrs, src, label: flowCiteLabel(src, parts) });
+  const next = state.doc.resolve(pos + 1).nodeAfter;
+  const keep = step < 0 && gap && next && !(next.isText && /^[\s.,;:!?)\]]/.test(next.text)) ? 1 : 0;
+  const cut = step < 0 ? state.tr.delete(at + 1 + keep, pos + 1) : state.tr.delete(pos, pos + gap + 1);
+  const tr = cut.setNodeMarkup(at, null, { ...kid.attrs, src, label: flowCiteLabel(src, parts) });
   FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, at + 1)));
   return at;
 }

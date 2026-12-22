@@ -249,7 +249,7 @@ const LEARN_PLACES = {
   sourceSave: { find: ['.src-box .solid[data-save]', '.src-box [data-save]', '#panel [data-save]'], sides: ['left', 'below', 'above'], from: 'sourceNew' },
   citeRow: { find: [() => learnCiteRow()], sides: ['right', 'left'], mode: 'write', page: true },
   insert: { find: ['#fbar .fpick.addmenu', '#insertBtn'], named: ['Insert'], sides: ['below'], bar: true, mode: 'write', page: true },
-  insertTable: { find: ['#palette .iv-card[title="Table"]', '#palette [data-kind="table"]'], named: ['Table'], inside: '#palette', sides: ['below', 'right', 'left'], from: 'insert' },
+  insertTable: { find: [() => learnTile()], named: ['Table'], inside: '#palette', sides: ['right', 'below', 'left'], from: 'insert' },
   cell: { find: ['.sheet-table td[data-r="0"][data-c="0"]', () => learnTableTarget()], sides: ['left', 'right', 'above'], mode: 'write', page: true },
   export: { find: ['#export'], named: ['Export'], sides: ['below'] },
   exportKinds: { find: ['.xp-sheet .xp-kinds'], sides: ['left', 'right'], from: 'export' },
@@ -288,6 +288,50 @@ function learnTableTarget() {
   return { el: el.querySelector('td, th') || el };
 }
 
+function learnTile() {
+  const tiles = [...document.querySelectorAll('#palette .iv-card[data-key="table"]')].filter((el) => !el.hidden && learnSeen(el));
+  const now = LEARN.aim && LEARN.aim.target ? LEARN.aim.target.el : null;
+  const el = (tiles.includes(now) && learnInView(now) && now) || tiles.find((one) => learnInView(one)) || (tiles.includes(now) && now) || tiles[0];
+  if (!el) return null;
+  const next = el.nextElementSibling;
+  const pair = next && next.dataset.key === 'image' && !next.hidden ? next : null;
+  return {
+    el,
+    shape: true,
+    box: () => {
+      const a = el.getBoundingClientRect();
+      const b = pair && pair.isConnected ? pair.getBoundingClientRect() : a;
+      if (Math.abs(a.top - b.top) > 2) return a;
+      return { left: a.left, top: a.top, right: b.right, bottom: Math.max(a.bottom, b.bottom), width: b.right - a.left, height: Math.max(a.bottom, b.bottom) - a.top };
+    },
+  };
+}
+
+function learnLeads() {
+  const { run } = LEARN;
+  return run && run.lesson.id === 'insert' && !run.reached.has('insert.block') ? ['table', 'image'] : [];
+}
+
+function learnFrame(el) {
+  const frame = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(up).overflowY)) continue;
+    const box = up.getBoundingClientRect();
+    frame.left = Math.max(frame.left, box.left);
+    frame.top = Math.max(frame.top, box.top);
+    frame.right = Math.min(frame.right, box.right);
+    frame.bottom = Math.min(frame.bottom, box.bottom);
+  }
+  return frame;
+}
+
+function learnInView(el, box = el.getBoundingClientRect()) {
+  const frame = learnFrame(el);
+  const x = (box.left + box.right) / 2;
+  const y = (box.top + Math.min(box.bottom, box.top + 120)) / 2;
+  return x > frame.left && x < frame.right && y > frame.top && y < frame.bottom;
+}
+
 function learnCiteRow() {
   const list = learnFirst('.fmenu.fslash');
   if (!list || typeof FLOW === 'undefined' || !FLOW.slash || FLOW.slash.mode !== 'at') return null;
@@ -303,7 +347,7 @@ function learnNamed(names, inside) {
   for (const root of roots) {
     const all = [...root.querySelectorAll('button, [role="button"], [role="menuitem"], [role="option"], [role="tab"], a[href]')].filter((el) => !el.closest(LEARN_OURS));
     for (const name of names) {
-      const el = all.find((one) => learnSeen(one) && [one.querySelector('.frow-main') ? one.querySelector('.frow-main').textContent : one.textContent, one.title, one.getAttribute('aria-label')].some((text) => clean(text) === name));
+      const el = all.find((one) => learnSeen(one) && [one.querySelector('.frow-main') ? one.querySelector('.frow-main').textContent : one.textContent, one.title, one.dataset.tip, one.getAttribute('aria-label')].some((text) => clean(text) === name));
       if (el) return el;
     }
   }
@@ -337,7 +381,7 @@ function learnOver(target) {
 function learnCloser(node) {
   const sheet = node.closest(LEARN_SHEETS);
   if (!sheet) return null;
-  const el = [...sheet.querySelectorAll('[title="Close"], [aria-label="Close"], [title^="Close ("]')].find(learnSeen);
+  const el = [...sheet.querySelectorAll('[title="Close"], [aria-label="Close"], [data-tip="Close"], [title^="Close ("], [data-tip^="Close ("]')].find(learnSeen);
   return el ? { el } : { el: sheet, escape: true };
 }
 
@@ -507,13 +551,17 @@ const LEARN_LESSONS = [
           }
           await hand.point('sourceTitle', 'Type the title');
           await hand.fill('sourceTitle', LEARN_SAMPLE.source.title);
-          if (learnFind('sourceAuthor')) await hand.fill('sourceAuthor', LEARN_SAMPLE.source.author);
+          if (learnFind('sourceAuthor')) {
+            await hand.point('sourceAuthor', 'Type who wrote it');
+            await hand.fill('sourceAuthor', LEARN_SAMPLE.source.author);
+          }
           if (small) return hand.press('sourceSave');
           await hand.point('sourceSave', `Press ${learnLabel(learnFind('sourceSave'), 'Add source')}`);
           Mani.tap();
-          await hand.rest(260);
+          await hand.rest(320);
           addSource(LEARN_SAMPLE.source);
           srcHomeShow('list');
+          await hand.rest(700);
         },
       },
       {
@@ -920,6 +968,31 @@ function learnLayout(aim) {
       tries.push({ where, gap, n, hand, card: box, cost: i * 3 + g * 3 + n * 1.5 + (cover && learnHits(box, cover) ? 5 : 0) + (cover && hand && learnHits(hand.box, cover) ? 1 : 0) - (same ? 12 : 0) + texts.reduce((sum, one) => sum + (learnHits(box, one, 2) ? 40 : 0) + (hand && learnHits(hand.box, one) ? 40 : 0), 0) });
     });
   }));
+  if (cover && sheet.matches('#panel, #aiHub, .src-box')) {
+    const bar = document.getElementById('fbar');
+    const under = learnSeen(bar) ? bar.getBoundingClientRect().bottom + 8 : edge;
+    const top = Math.max(edge, Math.min(Math.max((area.top + area.bottom - height) / 2, cover.top, under), innerHeight - height - edge));
+    [cover.left - width - 14, cover.right + 14].forEach((left, n) => {
+      const box = { left, top, right: left + width, bottom: top + height };
+      if (!inView(box) || keep.some((one) => learnHits(box, one, 4)) || lines.some((one) => learnHits(box, one, 2)) || texts.some((one) => learnHits(box, one, 2))) return;
+      sides.forEach((where, i) => {
+        const hand = mani ? maniStand(area, where, 10) : null;
+        if (hand && (!inView(hand.box) || learnHits(hand.box, area, 1) || learnHits(hand.box, box, 1) || keep.some((one) => learnHits(hand.box, one, 1)))) return;
+        tries.push({ where, gap: 10, n: 6 + n, hand, card: box, cost: i * 3 + n * 2 - (old && old.where === where && old.n === 6 + n ? 12 : 0) });
+      });
+    });
+  }
+  const peek = sheet && sheet.id === 'palette' ? sheet.querySelector('.iv-peek') : null;
+  const side = peek && learnSeen(peek) ? peek.getBoundingClientRect() : null;
+  if (side && side.width > width * 0.8 && side.height > height + 120) {
+    const left = Math.max(edge, Math.min((side.left + side.right - width) / 2, innerWidth - width - edge));
+    const box = { left, top: side.top + 14, right: left + width, bottom: side.top + 14 + height };
+    sides.forEach((where, i) => {
+      const hand = mani ? maniStand(area, where, 10) : null;
+      if (learnHits(box, area, 8) || (hand && (!inView(hand.box) || learnHits(hand.box, area, 1) || learnHits(hand.box, box, 1)))) return;
+      tries.push({ where, gap: 10, n: 8, hand, card: box, cost: i * 7 - 8 });
+    });
+  }
   const ring = wide ? null : real;
   if (!tries.length) {
     const [x, y] = learnSpot(area, width, height, [area, ...keep, ...texts]);
@@ -942,12 +1015,21 @@ function learnLayout(aim) {
   return covers(free) ? { ...best, ring } : { ...base, card: free, n: 9, ring };
 }
 
+function learnPassing() {
+  const { card } = LEARN;
+  if (!card || (card.matches(':hover') && !card.classList.contains('going'))) return;
+  card.classList.add('going');
+  clearTimeout(LEARN.going);
+  LEARN.going = setTimeout(() => card.classList.remove('going'), 240);
+}
+
 function learnPut(plan, follow = false) {
   const { card, ring } = LEARN;
   if (!card) return;
   const zoom = learnZoom(card);
   const first = !card.classList.contains('on');
   card.classList.toggle('still', follow || first);
+  if (!follow && !first) learnPassing();
   card.style.transform = `translate(${(plan.card.left / zoom).toFixed(1)}px, ${(plan.card.top / zoom).toFixed(1)}px)`;
   if (first) {
     void card.offsetWidth;
@@ -957,8 +1039,8 @@ function learnPut(plan, follow = false) {
     if (!plan.ring || LEARN.ring !== ring || !LEARN.aim || !LEARN.aim.target) return ring.classList.remove('on');
     const { target } = LEARN.aim;
     const box = target.word ? target.word() : learnBox(target);
-    if (!box) return ring.classList.remove('on');
-    const el = LEARN.aim.target.box ? null : LEARN.aim.target.el;
+    if (!box || !learnInView(target.el, box)) return ring.classList.remove('on');
+    const el = target.box && !target.shape ? null : target.el;
     const round = el && !el.closest('.ProseMirror') ? Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 8, 40) * learnZoom(el) : 7;
     const pad = target.word ? 2 : 4;
     ring.classList.toggle('thin', Boolean(target.word));
@@ -975,7 +1057,7 @@ function learnPut(plan, follow = false) {
   } else {
     clearTimeout(LEARN.ringing);
     ring.classList.remove('on');
-    if (plan.ring) LEARN.ringing = setTimeout(draw, motionCalm() ? 20 : first ? 160 : 300);
+    if (plan.ring) LEARN.ringing = setTimeout(draw, motionCalm() ? 20 : first ? 160 : 260);
   }
   const mani = learnMani();
   if (!mani) return;
@@ -992,24 +1074,72 @@ function learnArrange() {
   const box = learnBox(LEARN.aim.target);
   const was = LEARN.spot;
   LEARN.spot = { ...plan, name: LEARN.aim.name, el: LEARN.aim.target ? LEARN.aim.target.el : null, box };
-  const near = !run.cheered && was && was.hand && plan.hand && was.name === LEARN.spot.name && was.where === plan.where && Math.hypot(was.hand.x - plan.hand.x, was.hand.y - plan.hand.y) < 1.5 && Math.hypot(was.card.left - plan.card.left, was.card.top - plan.card.top) < 1.5;
+  const near = !run.cheered && was && !was.lost && was.hand && plan.hand && was.name === LEARN.spot.name && was.where === plan.where && Math.hypot(was.hand.x - plan.hand.x, was.hand.y - plan.hand.y) < 1.5 && Math.hypot(was.card.left - plan.card.left, was.card.top - plan.card.top) < 1.5;
   run.cheered = false;
   if (!near || !LEARN.card.classList.contains('on')) learnPut(plan);
-  learnChase(700);
+  learnChase(20000);
+}
+
+function learnGone() {
+  const { ring, spot } = LEARN;
+  clearTimeout(LEARN.ringing);
+  if (ring) ring.classList.remove('on');
+  if (spot) spot.lost = true;
+  if (typeof MANI !== 'undefined' && MANI.shown && MANI.layer) MANI.layer.classList.add('away');
+}
+
+function learnWhenStill(then) {
+  cancelAnimationFrame(LEARN.stilling);
+  const began = performance.now();
+  let last = null;
+  let calm = 0;
+  LEARN.waiting = true;
+  const step = () => {
+    const { run, aim } = LEARN;
+    if (!run || run.phase !== 'step' || !aim) {
+      LEARN.waiting = false;
+      return;
+    }
+    const box = learnBox(aim.target);
+    const same = !box || (last && ['left', 'top', 'right', 'bottom'].every((side) => Math.abs(box[side] - last[side]) < 0.5));
+    calm = same ? calm + 1 : 0;
+    last = box;
+    if (calm < 3 && performance.now() - began < 1800) {
+      LEARN.stilling = requestAnimationFrame(step);
+      return;
+    }
+    LEARN.waiting = false;
+    then();
+  };
+  LEARN.stilling = requestAnimationFrame(step);
 }
 
 function learnShift() {
   const spot = LEARN.spot;
   if (!spot || !spot.box || !LEARN.aim || !LEARN.aim.target) return false;
   const box = learnBox(LEARN.aim.target);
-  if (!box) return false;
+  if (!box) {
+    if (!spot.lost) learnGone();
+    return false;
+  }
+  if (!learnInView(LEARN.aim.target.el, box)) {
+    if (!spot.lost) learnGone();
+    return false;
+  }
+  if (spot.lost) {
+    LEARN.spot = null;
+    learnWhenStill(learnArrange);
+    return false;
+  }
   const dx = spot.where === 'right' ? box.right - spot.box.right : spot.where === 'left' || box.width > 180 ? box.left - spot.box.left : (box.left + box.right - spot.box.left - spot.box.right) / 2;
   const dy = spot.where === 'below' ? box.bottom - spot.box.bottom : spot.where === 'above' ? box.top - spot.box.top : box.top + Math.min(box.height / 2, 60) - spot.box.top - Math.min(spot.box.height / 2, 60);
   const grew = Math.abs(box.width - spot.box.width) > 1 || Math.abs(box.height - spot.box.height) > 1;
   if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && !grew) return false;
   spot.box = box;
   if (spot.hand) spot.hand = { ...spot.hand, x: spot.hand.x + dx, y: spot.hand.y + dy };
-  spot.card = { ...spot.card, left: spot.card.left + dx, top: spot.card.top + dy };
+  const zoom = learnZoom(LEARN.card);
+  const within = (at, size, room) => Math.max(10, Math.min(at, room - size * zoom - 10));
+  if (spot.n !== 8) spot.card = { ...spot.card, left: within(spot.card.left + dx, LEARN.card.offsetWidth, innerWidth), top: within(spot.card.top + dy, LEARN.card.offsetHeight, innerHeight) };
   learnPut({ ...spot, ring: spot.ring ? box : null }, true);
   return true;
 }
@@ -1017,25 +1147,27 @@ function learnShift() {
 function learnChase(ms) {
   LEARN.chaseEnd = Math.max(LEARN.chaseEnd || 0, performance.now() + ms);
   if (LEARN.chasing) return;
-  let moved = false;
+  let moved = 0;
   const step = () => {
     LEARN.chasing = 0;
     if (!LEARN.run || LEARN.run.held) return;
-    if (learnShift()) {
-      moved = true;
-      LEARN.chaseEnd = Math.max(LEARN.chaseEnd, performance.now() + 120);
+    const now = performance.now();
+    if (!LEARN.waiting && learnShift()) moved = now;
+    else if (moved && now - moved > 120) {
+      moved = 0;
+      learnSettle();
     }
-    if (performance.now() < LEARN.chaseEnd) LEARN.chasing = requestAnimationFrame(step);
-    else if (moved) learnSettle();
+    if (moved || now < LEARN.chaseEnd) LEARN.chasing = requestAnimationFrame(step);
   };
   LEARN.chasing = requestAnimationFrame(step);
 }
 
 function learnSettle() {
   const run = LEARN.run;
-  if (!run || !LEARN.aim || run.phase === 'cheer' || run.phase === 'end') return;
-  const plan = learnLayout(LEARN.aim);
+  if (!run || !LEARN.aim || LEARN.waiting || run.phase === 'cheer' || run.phase === 'end') return;
   const spot = LEARN.spot;
+  if (spot && spot.lost) return;
+  const plan = learnLayout(LEARN.aim);
   if (spot && plan.where === spot.where && Math.hypot(plan.card.left - spot.card.left, plan.card.top - spot.card.top) < 2) return;
   LEARN.spot = { ...plan, name: LEARN.aim.name, el: LEARN.aim.target ? LEARN.aim.target.el : null, box: learnBox(LEARN.aim.target) };
   learnPut(plan);
@@ -1072,15 +1204,26 @@ function learnFocus(aim) {
 }
 
 function learnPoint(aim) {
+  const was = LEARN.aim && LEARN.aim.target ? LEARN.aim.target.el : null;
   LEARN.aim = aim;
+  if (LEARN.ring && (!aim.target || aim.target.el !== was)) {
+    clearTimeout(LEARN.ringing);
+    LEARN.ring.classList.remove('on');
+  }
   LEARN.movedAt = performance.now();
   if (LEARN.run) LEARN.run.level = 0;
   learnPin(aim.target ? aim.target.el.closest('#dock, #statusPill') : null);
   learnPaint();
   clearTimeout(LEARN.arranging);
   learnFocus(aim);
-  if (aim.target && learnReveal(aim.target)) LEARN.arranging = setTimeout(learnArrange, motionCalm() ? 40 : 380);
-  else learnArrange();
+  if (aim.target) {
+    if (learnReveal(aim.target) && LEARN.spot) learnGone();
+    learnWhenStill(learnArrange);
+  } else {
+    cancelAnimationFrame(LEARN.stilling);
+    LEARN.waiting = false;
+    learnArrange();
+  }
   learnClock();
 }
 
@@ -1151,7 +1294,7 @@ function learnNudge(most) {
     learnSoon(0);
   }
   learnPaint();
-  if (aim.target && learnReveal(aim.target)) setTimeout(learnArrange, motionCalm() ? 40 : 380);
+  if (aim.target && !aim.target.el.closest('#palette') && learnReveal(aim.target)) learnWhenStill(learnArrange);
   else learnSettle();
   if (learnMani()) Mani.tap(2);
   if (LEARN.ring && !motionCalm()) {
@@ -1308,7 +1451,8 @@ function learnCheer() {
   run.phase = 'cheer';
   run.cheered = true;
   run.said = said;
-  run.until = performance.now() + (motionCalm() ? 700 : 950);
+  run.until = performance.now() + (run.shownIt ? 1700 : motionCalm() ? 700 : 950);
+  run.shownIt = false;
   clearTimeout(LEARN.clock);
   if (LEARN.ring) LEARN.ring.classList.remove('on');
   clearTimeout(LEARN.ringing);
@@ -1445,7 +1589,12 @@ function learnReady(run) {
     const lines = [schema.nodes.heading.create({ level: 1 }, schema.text(LEARN_SAMPLE.title)), schema.nodes.paragraph.create(null, schema.text(LEARN_SAMPLE.sentence))];
     learnRecord(LEARN_SAMPLE.title.length + LEARN_SAMPLE.sentence.length, () => learnPutIn((tr) => tr.replaceWith(0, doc.content.size, lines)));
   }
-  if (run.lesson.id === 'insert' && !learnFind('insertTable')) learnCaretTo(learnFacts().sentence);
+  if (run.lesson.id !== 'insert') return;
+  if (!learnFind('insertTable')) learnCaretTo(learnFacts().sentence);
+  if (typeof insertWarm === 'function') {
+    INSERT_PAL.warmed = '';
+    insertWarm();
+  }
 }
 
 function learnCaretTo(line, before = false) {
@@ -1490,6 +1639,7 @@ async function learnShow() {
     failed = !show.off;
   }
   run.show = null;
+  run.shownIt = !show.off && !failed;
   if (LEARN.run !== run) return;
   LEARN.typedAt = 0;
   LEARN.movedAt = performance.now();
@@ -1518,15 +1668,16 @@ function learnHands(show) {
   };
   const to = async (aim) => {
     learnPoint(aim);
-    await rest(motionCalm() ? 420 : 720);
+    while (LEARN.waiting) await rest(40);
+    await rest(motionCalm() ? 600 : 950);
   };
   const press = async (aim) => {
     await to(aim);
     if (learnMani()) Mani.tap();
-    await rest(160);
+    await rest(220);
     if (aim.target.escape) (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
     else learnPress(aim.target.el);
-    await rest(340);
+    await rest(450);
   };
   const reach = async (name, text = '') => {
     for (let tries = 0; tries < 14; tries += 1) {
@@ -1557,21 +1708,20 @@ function learnHands(show) {
       await learnRecord(text.trim().length > 1 ? text.length : 0, async () => {
         for (const word of text.match(/\s*\S+/g) || []) {
           learnPutIn((tr) => tr.insertText(word));
-          await rest(130);
+          await rest(200);
         }
       });
     },
     fill: async (name, text) => {
       const { el } = (await reach(name)).target;
       el.focus({ preventScroll: true });
-      for (let at = el.value.length ? 0 : 1; at <= text.length + 2; at += 3) {
-        el.value = text.slice(0, at);
+      const words = text.match(/\s*\S+/g) || [text];
+      for (let at = 1; at <= words.length; at += 1) {
+        el.value = words.slice(0, at).join('');
         el.dispatchEvent(new Event('input', { bubbles: true }));
-        await rest(45);
+        await rest(230);
       }
-      el.value = text;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      await rest(200);
+      await rest(500);
     },
     nextLine: async () => {
       const facts = learnFacts();
@@ -1599,10 +1749,10 @@ function learnHands(show) {
           for (let c = 0; c < rows[r].length; c += 1) {
             const more = r >= SHEET.grid.rows.length;
             moveTo(r, c);
-            await rest(more ? 380 : 80);
+            await rest(more ? 420 : 160);
             learnPlaced();
             document.execCommand('insertText', false, rows[r][c]);
-            await rest(170);
+            await rest(330);
           }
         }
         sheetFlush();
@@ -1674,7 +1824,9 @@ function learnWatch() {
   addEventListener('resize', resize);
   seen.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'disabled', 'data-mode', 'aria-expanded'] });
   seen.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-mode'] });
+  document.documentElement.classList.add('learning');
   LEARN.unwatch = () => {
+    document.documentElement.classList.remove('learning');
     document.removeEventListener('input', typed, true);
     document.removeEventListener('keydown', stop, true);
     document.removeEventListener('pointerdown', stop, true);
@@ -1694,6 +1846,8 @@ function learnStop() {
     LEARN[name] = 0;
   });
   cancelAnimationFrame(LEARN.chasing);
+  cancelAnimationFrame(LEARN.stilling);
+  LEARN.waiting = false;
   if (run && run.show) run.show.off = true;
   learnPin(null);
   if (LEARN.unwatch) LEARN.unwatch();

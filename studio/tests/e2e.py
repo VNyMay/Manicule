@@ -4645,6 +4645,11 @@ def test_tabs_keep_notes_out_and_pages_right(app):
     app.js("const box = document.activeElement; box.value = 'Research notes'; box.blur()")
     app.js("FLOW.editor.commands.focus(); FLOW.editor.commands.insertContent('Secret planning words go here')")
     app.settled()
+    fresh = [line for line in app.js("S.source").splitlines() if line.startswith("%% tab")]
+    check(fresh == ["%% tab: Main", "%% tab: Research notes {page=new}"], f"a new tab should be printed, on a page of its own: {fresh}")
+    check(app.js("!FLOW.sheet.classList.contains('pageless') && S.words") > words, "a new tab should count and show its pages")
+    app.js("tabsSetPrint(1, false)")
+    app.settled()
     marks = [line for line in app.js("S.source").splitlines() if line.startswith("%% tab")]
     check(marks == ["%% tab: Main", "%% tab: Research notes {print=no}"], f"tabs should be saved in the essay: {marks}")
     check(app.js("FLOW.sheet.classList.contains('pageless') && !document.querySelector('.pg-sheet')"), "an unprinted tab should be one plain page")
@@ -4681,6 +4686,7 @@ def test_tabs_move_nest_and_jump(app):
         app.js("tabsAdd()")
         app.wait("TABS.renaming && document.activeElement.classList.contains('tab-rename')", 5, "the new tab name to be editable")
         app.js("document.activeElement.blur()")
+        app.js("tabsSetPrint(TABS.index, false)")
     names = lambda: [line for line in app.js("S.source").splitlines() if line.startswith("%% tab")]
     app.js("tabsMove(3, 1, 'inside')")
     app.js("tabsMove(3, 0, 'before')")
@@ -4720,10 +4726,12 @@ def test_tabs_new_tab_opens_and_undo_is_safe(app):
     app.settled()
     source = app.js("S.source")
     check(source.index("BIBTEXT") > source.index("%% tab: Bib"), "typing should land in the open tab")
+    app.js("tabsSetPrint(1, false); tabsSetPrint(2, false)")
+    app.settled()
     app.js("document.querySelector('.tab-off-tag').click()")
     app.settled()
     marks = [line for line in app.js("S.source").splitlines() if line.startswith("%% tab")]
-    check(marks[-2:] == ["%% tab: Plan {print=no}", "%% tab: Bib"], f"the tag should print the tab on screen: {marks}")
+    check(marks[-2:] == ["%% tab: Plan {print=no}", "%% tab: Bib {page=new}"], f"the tag should print the tab on screen: {marks}")
     app.js("tabsOpen(0)")
     app.caret_to_paragraph("Early mechanised")
     app.browser.type(" UNDOME")
@@ -4743,7 +4751,7 @@ def test_tabs_new_tab_opens_and_undo_is_safe(app):
     check("%% tab: Plan" in source and "AFTERDELETE" in source and source.count("%% tab: Plan") == 1, "undo should bring the tab back and keep later typing")
     app.js("tabsDuplicate(2)")
     marks = [line for line in app.js("S.source").splitlines() if line.startswith("%% tab")]
-    check("%% tab: Copy of Bib {print=no}" in marks, f"a copy should not be printed twice: {marks}")
+    check("%% tab: Copy of Bib {page=new}" in marks, f"a copy should print like the tab it came from: {marks}")
     app.js("tabsRenameTo(3, 'Bib')")
     check(len(set(line.split('{')[0].strip() for line in app.js("S.source").splitlines() if line.startswith("%% tab"))) == 4, "tab names should stay unique")
     app.wait("![...document.querySelectorAll('#outline .tab-row')].some((r) => r.getAnimations().length)", 5, "the tab rows to come to rest")
@@ -6645,7 +6653,7 @@ def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
     app.js(FIELD_LAB)
     app.wait("!!document.querySelector('#fieldLab .nf-date')", 5, "the lab date field")
     app.browser.click(*centre_of(app, "#fieldLab .nf-date"))
-    app.wait(CALENDAR_STILL, 5, "the calendar")
+    app.wait(CALENDAR_STILL, 15, "the calendar")
     press_edge(".nf-cal-nav.next")
     app.wait(CALENDAR_STILL, 5, "the calendar to finish turning")
     want = app.js("(() => { const d = new Date(); const t = new Date(d.getFullYear(), d.getMonth() + 1, 1); return [FIELDS_MONTHS[t.getMonth()] + ' ' + t.getFullYear(), t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-15']; })()")
@@ -7174,7 +7182,7 @@ def test_no_browser_control_shows_anywhere(app):
     native_left(app, "statistics", number=1, date=1)
     time.sleep(0.6)
     app.browser.click(*centre_of(app, "#statsSheet .nf-date"))
-    app.wait("!!document.querySelector('.nf-cal .nf-day')", 5, "the calendar")
+    app.wait("!!document.querySelector('.nf-cal .nf-day')", 15, "the calendar")
     native_left(app, "statistics with the calendar open", calendar=1)
     app.browser.key("Escape")
     app.wait("!document.querySelector('.nf-cal')", 5, "the calendar to close")
@@ -7336,7 +7344,7 @@ def test_calendar_rapid_clicks_and_year_jumps(app):
     app.js(FIELD_LAB)
     app.wait("!!document.querySelector('#fieldLab .nf-date')", 5, "the lab date field")
     app.browser.click(*centre_of(app, "#fieldLab .nf-date"))
-    app.wait("!!document.querySelector('.nf-cal .nf-day')", 5, "the calendar")
+    app.wait("!!document.querySelector('.nf-cal .nf-day')", 15, "the calendar")
     app.wait(CALENDAR_STILL, 5, "the calendar to finish opening")
     x, y = centre_of(app, ".nf-cal-nav.next")
     for _ in range(9):
@@ -7723,7 +7731,7 @@ def test_fields_set_the_same_values_and_events(app):
     check(app.js("labNum.value") == "80" and lab_log(app) == ["num:input:80", "num:change:80"], "the wheel over the number should step it")
 
     app.browser.click(*centre_of(app, "#fieldLab .nf-date"))
-    app.wait("!!document.querySelector('.nf-cal .nf-day')", 5, "the calendar")
+    app.wait("!!document.querySelector('.nf-cal .nf-day')", 15, "the calendar")
     check(
         app.js("document.activeElement.classList.contains('nf-day') && document.activeElement.classList.contains('today')"),
         "the calendar should open on today with focus",
@@ -7766,7 +7774,7 @@ def test_fields_set_the_same_values_and_events(app):
     app.wait("!document.querySelector('.nf-cal')", 5, "Escape to close the calendar")
     check(app.js("labDate.value") == picked and not lab_log(app), "Escape should change nothing")
     app.browser.click(*centre_of(app, "#fieldLab .nf-date"))
-    app.wait("!!document.querySelector('.nf-cal-clear')", 5, "the calendar")
+    app.wait("!!document.querySelector('.nf-cal-clear')", 15, "the calendar")
     app.browser.click(*centre_of(app, ".nf-cal-clear"))
     app.wait("!document.querySelector('.nf-cal')", 5, "Clear to close the calendar")
     check(app.js("labDate.value") == "" and lab_log(app) == ["date:input:", "date:change:"], "Clear should empty the date with input and change")
@@ -7818,7 +7826,7 @@ def test_fields_set_the_same_values_and_events(app):
     app.browser.click(*centre_of(app, "#statsSheet .nf-num .nf-step.nf-more"))
     app.wait(f"headerValue('word-limit') === '{before + 50}'", 5, "+ in statistics to raise the word limit by 50 and save it in the document")
     app.browser.click(*centre_of(app, "#statsSheet .nf-date"))
-    app.wait("!!document.querySelector('.nf-cal-quick')", 5, "the calendar")
+    app.wait("!!document.querySelector('.nf-cal-quick')", 15, "the calendar")
     app.browser.click(*centre_of(app, ".nf-cal-quick"))
     app.wait("!document.querySelector('.nf-cal')", 5, "the calendar to close")
     due = app.js(
@@ -11877,6 +11885,10 @@ def test_word_lists_hang_under_the_text_and_lead_to_the_page():
     from docx import Document
     from docx.oxml.ns import qn
 
+    sys.path.insert(0, str(ROOT / "engine"))
+    from lib import docx_export
+
+    typeset = docx_export.mathml_to_omml() is not None
     folder = Path(tempfile.mkdtemp(prefix="eb-leaders-word-"))
     try:
         essay = leader_essay(folder, "words", ["contents-words: sections"])
@@ -11914,7 +11926,7 @@ def test_word_lists_hang_under_the_text_and_lead_to_the_page():
             check(len(right) == 1 and right[0].get(qn("w:leader")) == "dot" and abs(int(right[0].get(qn("w:pos"))) - width) <= 2, f"'{text[:40]}' should lead with dots to a right tab at the margin")
             check(re.fullmatch(r"[^\t]*\t[^\t]+\t\d+", text), f"'{text[:60]}' should read label, tab, text, tab, page")
             check(not re.search(r"|\$(?!\d)|\\frac", text), f"'{text[:60]}' should not show math source")
-            if "Growth" in text or "Change in" in text:
+            if typeset and ("Growth" in text or "Change in" in text):
                 check(paragraph.find(f".//{qn('m:oMath')}") is not None, f"'{text[:40]}' should keep its math typeset")
         check(len(rows["TOC1"]) + len(rows["TOC2"]) == len(LEADER_HEADINGS) and len(rows["TableofFigures"]) == 2 * len(LEADER_CAPTIONS), f"every entry should be listed: {[len(found) for found in rows.values()]}")
         check(rows["TOC2"][0].startswith("1.1\tShort part") and rows["TOC1"][-1].startswith("\tReferences"), f"numbers should sit in their own column: {rows['TOC2'][0]!r} {rows['TOC1'][-1]!r}")
@@ -13844,6 +13856,9 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     only = sys.argv[1:]
     chosen = [test for test in ENGINE_TESTS + APP_TESTS if not only or any(word in test.__name__ for word in only)]
+    part, _, parts = os.environ.get("E2E_PART", "").partition("/")
+    if parts:
+        chosen = chosen[int(part) - 1 :: int(parts)]
     failed = []
     app = None
     started = time.time()

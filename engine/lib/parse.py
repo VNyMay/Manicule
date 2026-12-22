@@ -140,7 +140,7 @@ STARTER_KEYS = {"caption", "id", "width", "align", "wrap", "source", "type", "x"
 REFERENCE_LOOK = re.compile(r"\b(?:1[5-9]\d\d|20\d\d)[a-z]?\b|\bn\.\s?d\.", re.I)
 EMPTY_NAMES = {"swot": "SWOT", "pest": "PEST", "pestle": "PESTLE", "bmc": "Business model canvas", "leancanvas": "Lean canvas", "lean-canvas": "Lean canvas", "fsm": "State machine", "seq": "Sequence diagram"}
 EMPTY_HIDDEN = {"table", "chart", "landscape", "glossary", "checklist", "steps", "columns", "abstract", "swot", "timeline", "fsm", "seq", "pseudocode", "code", "figures"}
-NO_BODY = {"pagebreak", "blank", "numbering", "spacer", "wc-start", "wc-end", "list-of-figures", "list-of-tables", "contents", "landscape-start", "landscape-end"}
+NO_BODY = {"pagebreak", "tabstart", "blank", "numbering", "spacer", "wc-start", "wc-end", "list-of-figures", "list-of-tables", "contents", "landscape-start", "landscape-end"}
 DIRECTIVES = (
     {"figure", "figures", "table", "code", "run", "eq-pair", "box", "question", "note", "proof", "text", "chart",
      "diagram", "flow", "mindmap", "tree", "timeline", "grid", "swot", "references", "map", "music", "molecule", "design", "overlay"}
@@ -947,9 +947,9 @@ class Compiler(*KITS):
         for k, block in enumerate(blocks):
             start = len(self.out)
             getattr(self, f"do_{block.kind}")(block)
-            if self.pending_numbers and not (block.kind == "dir" and block.data.get("name") in {"numbering", "pagebreak"}):
+            if self.pending_numbers and not (block.kind == "dir" and block.data.get("name") in {"numbering", "pagebreak", "tabstart"}):
                 self.attach_numbers(start)
-            if self.studio and block.line.file == self.path:
+            if self.studio and block.line.file == self.path and not (block.kind == "dir" and block.data.get("name") == "tabstart"):
                 self.mark_block(blocks, k, start)
             self.band_notes(block, start)
 
@@ -1316,6 +1316,13 @@ class Compiler(*KITS):
     def dir_pagebreak(self, args, body, line):
         self.ensure_section(line)
         self.emit('<div class="pb"></div>')
+
+    def dir_tabstart(self, args, body, line):
+        if args == "new":
+            self.dir_pagebreak("", body, line)
+        if self.wc_started and (self.wc_ended or self.wc_paused) and not self.manual_wc:
+            self.emit("<!--WC-START-->")
+            self.wc_ended = self.wc_paused = False
 
     def dir_numbering(self, args, body, line):
         words = []
