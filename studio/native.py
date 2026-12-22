@@ -42,7 +42,15 @@ WM_NCCALCSIZE = 0x0083
 WM_SYSCOMMAND, SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0x0112, 0xF020, 0xF030, 0xF120
 SM_CXSIZEFRAME, SM_CXPADDEDBORDER = 32, 92
 MIN_WIDTH, MIN_HEIGHT = 980, 640
+LEAVE = "typeof nativeLeave === 'function' ? (nativeLeave(), typeof PING_ID === 'string' ? PING_ID : 1) : 0"
 
+
+
+MENU_KEEP = {"cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "undo", "redo", "emoji", "copyLinkLocation", "copyImage", "spellCheck"}
+
+
+def menu_kept(name, editable):
+    return name in MENU_KEEP or (editable and name == "other")
 
 
 class NcParams(ctypes.Structure):
@@ -79,6 +87,8 @@ class Api:
         self._keep = None
         self._leaving = False
         self._gone = False
+        self._menus = False
+        self._client = ""
 
     def _closing(self):
         if self._leaving or self._gone:
@@ -88,10 +98,14 @@ class Api:
         return False
 
     def _ask(self):
-        try:
-            asked = self._window.evaluate_js("typeof nativeLeave === 'function' ? (nativeLeave(), 1) : 0")
-        except Exception:
-            asked = 0
+        asked = 0
+        if self._window.events.loaded.is_set():
+            try:
+                asked = self._window.evaluate_js(LEAVE)
+            except Exception:
+                asked = 0
+        if isinstance(asked, str):
+            self._client = asked
         if not asked and not self._gone:
             self._window.destroy()
 
@@ -171,10 +185,42 @@ class Api:
                     control.ZoomFactor = 1.0
                 except Exception:
                     pass
+                if not self._menus:
+                    self._menus = True
+                    try:
+                        core.ContextMenuRequested += self._menu
+                        core.Settings.AreDefaultContextMenusEnabled = True
+                        note = "menus on"
+                    except Exception as error:
+                        note = f"menus failed: {error!r}"
+                    if os.environ.get("ESSAY_BUILDER_NATIVE_LOG"):
+                        with open(os.environ["ESSAY_BUILDER_NATIVE_LOG"], "a") as log:
+                            log.write(f"{note}\n")
 
             self._window.native.Invoke(Action(apply))
         except Exception:
             pass
+
+    def _menu(self, sender, args):
+        try:
+            items = args.MenuItems
+            editable = bool(args.ContextMenuTarget.IsEditable)
+            names = [(str(items[index].Name), str(items[index].Kind)) for index in range(items.Count)]
+            if os.environ.get("ESSAY_BUILDER_NATIVE_LOG"):
+                with open(os.environ["ESSAY_BUILDER_NATIVE_LOG"], "a") as log:
+                    log.write(f"menu editable={editable} items={names}\n")
+            for index in range(items.Count - 1, -1, -1):
+                name, kind = names[index]
+                if kind != "Separator" and not menu_kept(name, editable):
+                    items.RemoveAt(index)
+            for index in range(items.Count - 1, -1, -1):
+                lone = str(items[index].Kind) == "Separator"
+                if lone and (index in (0, items.Count - 1) or str(items[index - 1].Kind) == "Separator"):
+                    items.RemoveAt(index)
+            if not any(str(items[index].Kind) != "Separator" for index in range(items.Count)):
+                args.Handled = True
+        except Exception:
+            args.Handled = True
 
     def start_drag(self):
         handle = self._hwnd()
@@ -280,7 +326,7 @@ class Api:
 
     def choose_save(self, name, directory="", kind="pdf"):
         folder = directory if directory and Path(directory).is_dir() else ""
-        types = {"docx": ("Word document (*.docx)",), "manicule": ("Manicule file (*.manicule)",)}.get(kind, ("PDF (*.pdf)",))
+        types = {"docx": ("Word document (*.docx)",), "manicule": ("Manicule file (*.manicule)",), "png": ("PNG image (*.png)",), "svg": ("SVG image (*.svg)",)}.get(kind, ("PDF (*.pdf)",))
         picked = self._window.create_file_dialog(webview.SAVE_DIALOG, directory=folder, save_filename=name, file_types=types)
         if not picked:
             return None
@@ -327,6 +373,20 @@ def main():
     window.events.closing += api._closing
     window.events.closed += lambda: setattr(api, "_gone", True)
     webview.start(private_mode=False, storage_path=None)
+    farewell(url, api._client)
+
+
+def farewell(url, client):
+    if not client:
+        return
+    from urllib.parse import quote, urlparse
+    from urllib.request import Request, urlopen
+
+    root = urlparse(url)
+    try:
+        urlopen(Request(f"{root.scheme}://{root.netloc}/api/bye?c={quote(client)}", data=b"{}", headers={"Content-Type": "application/json"}), timeout=2).read()
+    except OSError:
+        pass
 
 
 if __name__ == "__main__":

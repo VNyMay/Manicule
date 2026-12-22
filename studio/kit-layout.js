@@ -20,7 +20,7 @@ registerKit({
       kind: 'landscape',
       layout: false,
       caption: false,
-      label: 'Landscape page',
+      label: 'Sideways page',
       icon: 'landscape',
       bodyTitle: 'Content',
       hint: 'A sideways page. Type a wide table here, one row per line, with | between columns, or any text.',

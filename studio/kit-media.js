@@ -14,7 +14,7 @@ registerKit({
     {
       kind: 'crop',
       keys: { src: 'f', alt: 't' },
-      label: 'Cropped picture',
+      label: 'Cropped image',
       iconPath: 'M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2',
       words: 'crop trim square circle round ratio frame',
       hasBody: false,
@@ -30,7 +30,7 @@ registerKit({
     {
       kind: 'banner',
       keys: { src: 'f', alt: 't', border: 'y' },
-      label: 'Banner picture',
+      label: 'Banner image',
       iconPath: 'M2 7h20v10H2zM2 14l5-3 4 3 4-2 7 4',
       words: 'banner header wide panorama strip hero',
       hasBody: false,
@@ -43,7 +43,7 @@ registerKit({
     {
       kind: 'fullpage',
       keys: { src: 'f', alt: 't' },
-      label: 'Full-page picture',
+      label: 'Full-page image',
       iconPath: 'M6 2h12v20H6zM6 15l4-4 3 3 2-2 3 3',
       words: 'full page bleed edge plate poster whole',
       hasBody: false,
@@ -54,14 +54,14 @@ registerKit({
     {
       kind: 'sidecap',
       keys: { src: 'f', alt: 't', ratio: 't', focus: 't' },
-      label: 'Picture with side caption',
+      label: 'Image with side caption',
       iconPath: 'M3 5h11v14H3zM17 9h4M17 13h4M17 17h3',
       words: 'caption beside side margin note',
       hasBody: false,
       layout: false,
       options: [
         { key: 'side', label: 'Caption', type: 'choice', choices: [['', 'Right'], ['left', 'Left']] },
-        { key: 'width', label: 'Picture width', type: 'choice', choices: [['', '60%'], ['40%', '40%'], ['50%', '50%'], ['70%', '70%']] },
+        { key: 'width', label: 'Image width', type: 'choice', choices: [['', '60%'], ['40%', '40%'], ['50%', '50%'], ['70%', '70%']] },
         { key: 'border', label: 'Thin frame', type: 'switch' },
       ],
       template: [':::sidecap', 'src: photo.jpg', 'caption: The caption sits beside the picture.', ':::'],
@@ -69,7 +69,7 @@ registerKit({
     {
       kind: 'labelled',
       keys: { src: 'f', alt: 't', border: 'y' },
-      label: 'Labelled picture',
+      label: 'Labelled image',
       iconPath: 'M3 5h13v14H3zM9 11h.01M9 11l12-4M12 15h.01M12 15l9 0',
       words: 'annotated label labels markers parts diagram numbered legend callout',
       bodyTitle: 'Labels',
@@ -96,10 +96,10 @@ registerKit({
     {
       kind: 'photogrid',
       keys: { gap: 't', focus: 't' },
-      label: 'Photo grid',
+      label: 'Image grid',
       iconPath: 'M3 3h10v10H3zM15 3h6v4h-6zM15 9h6v4h-6zM3 15h6v6H3zM11 15h10v6H11z',
       words: 'grid gallery collage mosaic contact sheet photos',
-      bodyTitle: 'Pictures',
+      bodyTitle: 'Images',
       options: [
         { key: 'layout', label: 'Layout', type: 'choice', choices: [['', 'Even'], ['feature', 'One large']] },
         { key: 'ratio', label: 'Shape', type: 'choice', choices: [['', '4:3'], ['1:1', 'Square'], ['3:2', '3:2'], ['16:9', '16:9'], ['3:4', '3:4']] },
@@ -121,9 +121,9 @@ registerKit({
         { key: 'name', label: 'Name', type: 'text' },
         { key: 'role', label: 'Role', type: 'text' },
         { key: 'quote', label: 'Quotation marks', type: 'switch' },
-        { key: 'shape', label: 'Photo', type: 'choice', choices: [['', 'Round'], ['square', 'Square']] },
+        { key: 'shape', label: 'Image shape', type: 'choice', choices: [['', 'Round'], ['square', 'Square']] },
         { key: 'size', label: 'Size', type: 'choice', choices: MEDIA_SIZES },
-        { key: 'side', label: 'Photo side', type: 'choice', choices: [['', 'Left'], ['right', 'Right']] },
+        { key: 'side', label: 'Image side', type: 'choice', choices: [['', 'Left'], ['right', 'Right']] },
       ],
       template: [':::portrait', 'src: person.jpg', 'name: Ada Lovelace', 'role: Mathematician', 'quote: yes', '---', 'The Analytical Engine weaves algebraic patterns.', ':::'],
     },
@@ -323,7 +323,7 @@ registerKit({
       options: [
         { key: 'layout', label: 'Layout', type: 'choice', choices: [['', 'Row'], ['list', 'List']] },
         { key: 'size', label: 'Size', type: 'choice', choices: MEDIA_SIZES },
-        { key: 'colour', label: 'Colour', type: 'choice', choices: [['', 'Ink'], ['accent', 'Accent']] },
+        { key: 'colour', label: 'Colour', type: 'choice', choices: [['', 'Ink'], ['accent', 'Colour']] },
       ],
       template: [':::icons', 'truck | Free delivery', 'shield-check | Two-year warranty', 'leaf | Recycled packaging', ':::'],
     },
@@ -359,7 +359,7 @@ function mediaPicker(model, key) {
   const find = h('button', {
     type: 'button',
     class: 'pill ghost small km-find',
-    html: `${icon('search', 15)}<span>Free pictures</span>`,
+    html: `${icon('search', 15)}<span>Free images</span>`,
     onclick: () => mediaSearchOpen({
       onPick: (found) => {
         mediaCredit(model, found);
@@ -367,19 +367,19 @@ function mediaPicker(model, key) {
       },
     }),
   });
-  return h('div', { class: 'km-pick' }, fileChooser({ value: rowGet(model, key), accept: 'image/*', onPick: pick, label: 'Choose picture' }), find);
+  return h('div', { class: 'km-pick' }, fileChooser({ value: rowGet(model, key), accept: 'image/*', onPick: pick, label: 'Choose image' }), find);
 }
 
 function mediaPictures(model) {
   const keys = MEDIA_PICTURE[model.name] || ['src'];
-  const names = { before: 'Before', after: 'After', image: 'Picture', cover: 'Cover', src: 'Picture' };
-  return keys.map((key) => section(keys.length > 1 || key !== 'src' ? names[key] : 'Picture', mediaPicker(model, key)));
+  const names = { before: 'Before', after: 'After', image: 'Image', cover: 'Cover', src: 'Image' };
+  return keys.map((key) => section(keys.length > 1 || key !== 'src' ? names[key] : 'Image', mediaPicker(model, key)));
 }
 
 function mediaBoard(model) {
   const url = fileUrl(rowGet(model, 'src'));
   if (!url) return null;
-  const board = h('div', { class: 'km-board', title: 'Click the picture to add a label there' });
+  const board = h('div', { class: 'km-board', title: 'Click the image to add a label there' });
   const picture = h('img', { src: url, alt: '', draggable: 'false' });
   board.append(picture);
   const items = (typeof rowItems === 'function' && rowItems('labelled', model.body)) || [];
@@ -395,7 +395,7 @@ function mediaBoard(model) {
     commitPanel(150);
     renderPanel();
     requestAnimationFrame(() => {
-      const inputs = [...document.querySelectorAll('#panel input[data-k="text"]')];
+      const inputs = [...document.querySelectorAll('#panel .rw-in[data-k="text"]')];
       if (inputs.length) inputs[inputs.length - 1].focus();
     });
   });
@@ -445,11 +445,12 @@ function mediaFill(model) {
 function mediaGlyphs(model, kind) {
   const holder = h('div', { class: 'km-glyphs' });
   const input = h('input', { type: 'text', spellcheck: 'false', placeholder: kind === 'icons' ? 'Search icons' : 'Search countries' });
-  const grid = h('div', { class: 'km-glyph-grid' });
+  const grid = h('div', { class: 'km-glyph-grid', hidden: true });
   let timer = 0;
   let seq = 0;
   const add = (line) => {
     model.body = [...model.body.filter((text) => text.trim()), line];
+    MEDIA.again = kind;
     commitPanel(150);
     renderPanel();
   };
@@ -462,14 +463,18 @@ function mediaGlyphs(model, kind) {
       found = null;
     }
     if (mine !== seq || !found || !found.items) return;
-    grid.replaceChildren(...found.items.map((item, index) => {
+    grid.replaceChildren(...found.items.slice(0, input.value.trim() ? 24 : 12).map((item, index) => {
       const art = kind === 'icons'
         ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${item.svg}</svg>`
         : `<img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.svg)}">`;
       const tile = h('button', { type: 'button', class: `km-glyph-tile km-${kind}-tile`, title: kind === 'icons' ? item.name : item.name, html: art, style: `--i:${Math.min(index, 24)}` });
+      tile.addEventListener('mousedown', (event) => event.preventDefault());
       tile.addEventListener('click', () => add(kind === 'icons' ? `${item.name} | ` : item.name));
       return tile;
     }));
+    if (!grid.hidden || !grid.childElementCount) return;
+    grid.hidden = false;
+    if (!rowsCalm()) growIn(grid);
   };
   input.addEventListener('input', () => {
     clearTimeout(timer);
@@ -482,8 +487,10 @@ function mediaGlyphs(model, kind) {
       if (first) first.click();
     }
   });
+  input.addEventListener('focus', show);
   holder.append(h('div', { class: 'field' }, input), grid);
-  show();
+  if (MEDIA.again === kind) requestAnimationFrame(() => input.focus({ preventScroll: true }));
+  MEDIA.again = '';
   return section(kind === 'icons' ? 'Add an icon' : 'Add a flag', holder);
 }
 
@@ -514,8 +521,10 @@ function mediaPanels() {
     const base = PANELS[kind];
     if (!base) return;
     PANELS[kind] = (model, body, range) => {
-      body.append(mediaGlyphs(model, kind));
       base(model, body, range);
+      const data = body.querySelector(':scope > .data-sec');
+      if (data) data.after(mediaGlyphs(model, kind));
+      else body.prepend(mediaGlyphs(model, kind));
     };
   });
   ['figure', 'image'].forEach((kind) => {
@@ -528,7 +537,7 @@ function mediaPanels() {
       const find = h('button', {
         type: 'button',
         class: 'pill ghost small km-find',
-        html: `${icon('search', 15)}<span>Free pictures</span>`,
+        html: `${icon('search', 15)}<span>Free images</span>`,
         onclick: () => mediaSearchOpen({
           onPick: (found) => {
             rowSet(model, 'src', found.path);
@@ -566,7 +575,7 @@ function mediaSearchClose() {
 function mediaSearchOpen({ onPick } = {}) {
   if (MEDIA.root) MEDIA.root.remove();
   const state = { source: localStorage.getItem('studio.media.source') || 'commons', page: 0, query: '', items: [], picked: null, seq: 0 };
-  const input = h('input', { type: 'text', spellcheck: 'false', placeholder: 'Search free pictures', 'aria-label': 'Search free pictures' });
+  const input = h('input', { type: 'text', spellcheck: 'false', placeholder: 'Search free images', 'aria-label': 'Search free images' });
   const status = h('div', { class: 'km-status', role: 'status' });
   const grid = h('div', { class: 'km-results' });
   const more = h('button', { type: 'button', class: 'pill ghost small km-more', text: 'More' });
@@ -636,7 +645,7 @@ function mediaSearchOpen({ onPick } = {}) {
   const take = async () => {
     if (!state.picked || insert.classList.contains('busy')) return;
     insert.classList.add('busy');
-    say('Saving the picture in your document folder');
+    say('Saving the image in your document folder');
     let found = null;
     try {
       found = await api('/api/kit/media/picture', { item: state.picked });
@@ -659,8 +668,8 @@ function mediaSearchOpen({ onPick } = {}) {
   insert.addEventListener('click', take);
   const box = h(
     'div',
-    { class: 'src-box km-box', role: 'dialog', 'aria-label': 'Free pictures' },
-    h('div', { class: 'src-head' }, h('div', { class: 'src-title', text: 'Free pictures' }), h('button', { type: 'button', class: 'round small src-close', title: 'Close', html: icon('close', 16), onclick: () => mediaSearchClose() })),
+    { class: 'src-box km-box', role: 'dialog', 'aria-label': 'Free images' },
+    h('div', { class: 'src-head' }, h('div', { class: 'src-title', text: 'Free images' }), h('button', { type: 'button', class: 'round small src-close', title: 'Close', html: icon('close', 16), onclick: () => mediaSearchClose() })),
     h('div', { class: 'km-search' }, h('div', { class: 'field' }, input)),
     h('div', { class: 'km-sources' }, sources),
     status,
@@ -695,16 +704,16 @@ function mediaInsertFree() {
 
 if (typeof document !== 'undefined' && typeof HELP !== 'undefined') {
   Object.assign(HELP, {
-    crop: ['A picture cropped to a square, a circle or any shape.', 'Choose the picture, then the shape and which part to keep.'],
-    banner: ['A wide strip of picture across the page.', 'Choose a picture and which part of it to keep.'],
-    fullpage: ['A picture that fills a whole page, edge to edge.', 'Choose a large picture. It gets a page to itself.'],
-    sidecap: ['A picture with its caption beside it instead of below.', 'Choose the picture and type the caption.'],
-    labelled: ['A picture with numbered markers or labels on lines.', 'Choose the picture, then click it in the panel to add each label.'],
-    beforeafter: ['Two pictures of the same thing, before and after.', 'Choose both pictures. They are cropped to the same shape.'],
-    photogrid: ['Several pictures in a tidy grid with one caption.', 'Add the pictures in the panel and pick the layout.'],
+    crop: ['An image cropped to a square, a circle or any shape.', 'Choose the image, then the shape and which part to keep.'],
+    banner: ['A wide image across the page.', 'Choose an image and which part of it to keep.'],
+    fullpage: ['An image that fills a whole page, edge to edge.', 'Choose a large image. It gets a page to itself.'],
+    sidecap: ['An image with its caption beside it instead of below.', 'Choose the image and type the caption.'],
+    labelled: ['An image with numbered markers or labels on lines.', 'Choose the image, then click it in the panel to add each label.'],
+    beforeafter: ['Two images of the same thing, before and after.', 'Choose both images. They are cropped to the same shape.'],
+    photogrid: ['Several images in a tidy grid with one caption.', 'Add the images in the panel and pick the layout.'],
     portrait: ['A round photo of a person beside their words or biography.', 'Choose the photo, then add the name, role and text.'],
     screenshot: ['A screenshot in a plain browser, window or phone frame.', 'Choose the screenshot and type the address shown at the top.'],
-    linkcard: ['A web page as a card with its title, picture, address and a QR code.', 'Paste the address and press Fill in.'],
+    linkcard: ['A web page as a card with its title, image, address and a QR code.', 'Paste the address and press Fill in.'],
     videocard: ['A video as a card with its thumbnail, title, channel and a QR code.', 'Paste the video address and press Fill in.'],
     readinglist: ['A list of web pages to read next, each with a QR code.', 'Paste one address per line, then press Fill in titles.'],
     bookcard: ['A book with its cover, author and ISBN barcode.', 'Type the ISBN and press Fill in.'],
@@ -715,12 +724,12 @@ if (typeof document !== 'undefined' && typeof HELP !== 'undefined') {
     eventqr: ['A QR code that adds an event to a calendar.', 'Type the event, when it starts and where.'],
     icons: ['Clean line icons with labels, in a row or a list.', 'Search for an icon in the panel and click it to add it.'],
     flags: ['Country flags with their names.', 'Type one country per line, or search in the panel.'],
-    freepicture: ['A free picture from Wikimedia Commons or Openverse, with its credit filled in.', 'Search, pick a picture and press Insert. It is saved in your document folder.'],
+    freepicture: ['A free picture from Wikimedia Commons or Openverse, with its credit filled in.', 'Search, pick an image and press Insert. It is saved in your document folder.'],
   });
 }
 
 if (typeof document !== 'undefined' && typeof TEMPLATES !== 'undefined' && !TEMPLATES.some((item) => item.id === 'freepicture')) {
-  TEMPLATES.push({ group: 'Media', id: 'freepicture', label: 'Free picture', icon: 'image', kind: 'figure', words: 'free picture photo image search stock wikimedia commons openverse creative commons', action: () => mediaInsertFree() });
+  TEMPLATES.push({ group: 'Media', id: 'freepicture', label: 'Free image', icon: 'image', kind: 'figure', words: 'free picture photo image search stock wikimedia commons openverse creative commons', action: () => mediaInsertFree() });
 }
 
 mediaPanels();

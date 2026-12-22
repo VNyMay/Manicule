@@ -167,7 +167,7 @@ def build_metrics(job, args):
 def cells_of_pipes(job):
     rows = []
     for ln in job.lines:
-        cells = split_row(ln.text) if "|" in ln.text else [c.strip() for c in ln.text.split(",")]
+        cells = split_row(ln.text) if "|" in ln.text else [c.strip() for c in ln.text.replace("\u060c", ",").split(",")]
         if cells and all(re.fullmatch(r":?-+:?", c.replace(" ", "")) for c in cells if c) and any(cells):
             continue
         rows.append(cells)

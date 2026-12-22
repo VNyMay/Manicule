@@ -17,7 +17,7 @@ sys.path.insert(0, str(HERE))
 
 from lib.parse import compile_text  # noqa: E402
 
-SHOTS = Path(r"C:\Users\radwa\Documents\IB Diploma\Tools\Manicule iPad\app\shots\413-cap")
+SHOTS = Path(tempfile.gettempdir()) / "manicule-shots"
 PICTURE = HERE / "demo" / "Demo Essay" / "images" / "watt-engine.jpg"
 SIDES = ("above", "below", "left", "right")
 HEAD = "title: Sides\ncover: no\ncontents: no\n---\n\n# One\n\nSome text before the blocks.\n\n"

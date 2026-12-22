@@ -152,8 +152,8 @@
 
 .cvnum > span {
   flex: none;
-  width: 14px;
-  text-align: center;
+  width: 48px;
+  text-align: start;
 }
 
 .cvnum > .nf-num {
@@ -376,4 +376,39 @@
   .cvrot {
     transition: none;
   }
+}
+
+.cv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.cv-row.even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cv-face > :is(.colours, .segments, .dropdown) {
+  width: 100%;
+}
+
+.cv-panel .colours {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.cv-panel .cv-actions {
+  justify-content: space-between;
+}
+
+.cv-panel .cv-delete {
+  --b-ink: var(--danger);
+  --b-ink-hover: var(--danger);
+}
+
+.cv-panel .cvnum .nf-step {
+  display: none;
 }

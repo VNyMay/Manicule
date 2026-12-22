@@ -40,7 +40,7 @@ ARTICLE_TYPES = {"scholarlyarticle", "newsarticle", "article", "blogposting", "r
 VIDEO_HOSTS = ("youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "ted.com")
 SUFFIXES = {"jr", "jr.", "sr", "sr.", "ii", "iii", "iv"}
 MONTHS = [m[:3].lower() for m in citations.MONTHS]
-FIELDS = ("type", "author", "editor", "date", "title", "container", "publisher", "city", "edition", "volume", "issue", "pages", "url", "doi", "accessed")
+FIELDS = ("type", "author", "editor", "date", "title", "container", "publisher", "city", "edition", "volume", "issue", "pages", "school", "degree", "url", "doi", "accessed")
 
 
 class NotFound(Exception):
@@ -423,21 +423,70 @@ def decode(body, charset):
         return body.decode("utf-8", errors="replace")
 
 
-def oembed_author(url):
+def video_host(url):
+    host = host_name(url)
+    return any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS)
+
+
+def video_link(url):
+    parts = urlparse(url)
+    host = host_name(url)
+    if host == "youtu.be" and parts.path.strip("/"):
+        return f"https://www.youtube.com/watch?v={parts.path.strip('/').split('/')[0]}"
+    if host.endswith("youtube.com"):
+        found = re.search(r"(?:^|&)v=([\w-]{6,})", parts.query)
+        if found:
+            return f"https://www.youtube.com/watch?v={found.group(1)}"
+        short = re.match(r"^/(?:shorts|live|embed)/([\w-]{6,})", parts.path)
+        if short:
+            return f"https://www.youtube.com/watch?v={short.group(1)}"
+    if host.endswith("vimeo.com"):
+        return f"https://vimeo.com{parts.path}"
+    return url
+
+
+def oembed(url):
     host = host_name(url)
     if host.endswith("youtube.com") or host == "youtu.be":
         endpoint = "https://www.youtube.com/oembed?format=json&url="
     elif host.endswith("vimeo.com"):
         endpoint = "https://vimeo.com/api/oembed.json?url="
     else:
-        return ""
+        return {}
     try:
-        return tidy(fetch_json(endpoint + quote(url, safe="")).get("author_name", ""))
-    except (NotFound, AttributeError):
-        return ""
+        found = fetch_json(endpoint + quote(url, safe=""))
+    except NotFound:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def oembed_author(url):
+    return tidy(oembed(url).get("author_name", ""))
 
 
 def web_lookup(url):
+    if urlparse(url).scheme not in {"http", "https"} or not video_host(url):
+        return page_lookup(url)
+    link = video_link(url)
+    embed = oembed(link)
+    try:
+        found = page_lookup(link)
+    except NotFound:
+        if not tidy(embed.get("title", "")):
+            raise
+        found = {"type": "video", "author": "", "date": "", "title": "", "container": "", "url": link, "accessed": date.today().isoformat()}
+    title, channel, platform = tidy(embed.get("title", "")), tidy(embed.get("author_name", "")), tidy(embed.get("provider_name", ""))
+    found.update(type="video", url=link)
+    if title:
+        found["title"] = title
+    if channel:
+        found["author"] = org(channel)
+    if platform:
+        found["container"] = platform
+    return found
+
+
+def page_lookup(url):
     if urlparse(url).scheme not in {"http", "https"}:
         raise NotFound("Paste a DOI, ISBN or link")
     body, final, charset, content = fetch(url, "text/html,application/xhtml+xml")
@@ -488,7 +537,11 @@ def web_lookup(url):
     stamp = stamp or tidy(node.get("datePublished") or node.get("uploadDate") or "")
     stamp = stamp or page.first("article:published_time", "og:published_time", "datepublished", "date", "pubdate", "publishdate", "dcterms.date", "dcterms.created", "parsely-pub-date", "uploaddate")
     og_type = page.first("og:type").lower()
-    if journal:
+    school = page.first("citation_dissertation_institution", "dc.contributor.institution", "dc.publisher.institution")
+    thesis = bool(school) or bool(re.search(r"\b(thesis|dissertation)\b", page.first("dc.type", "citation_type", "prism.genre"), re.I))
+    if thesis:
+        source_type = "thesis"
+    elif journal:
         source_type = "article"
     elif video or og_type.startswith("video") or any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS):
         source_type = "video"
@@ -515,6 +568,8 @@ def web_lookup(url):
         "url": link,
         "accessed": date.today().isoformat(),
     }
+    if source_type == "thesis":
+        found.update(school=school or page.first("citation_publisher", "dc.publisher"), degree=page.first("citation_dissertation_degree", "dc.type.degree", "eprints.thesis_type"), container="")
     if source_type == "article":
         found.update(
             volume=page.first("citation_volume", "prism.volume"),

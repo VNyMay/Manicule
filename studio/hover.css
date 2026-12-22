@@ -1,0 +1,76 @@
+@media (hover: hover) {
+  :where(button, [role='button'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='tab'], [role='option'], summary, a[href]):where(:not(:disabled, [aria-disabled='true'])) {
+    transition:
+      background-color 140ms var(--calm-ease),
+      color 140ms var(--calm-ease),
+      border-color 140ms var(--calm-ease),
+      box-shadow 160ms var(--calm-ease);
+  }
+
+  :where(:is(button, [role='button'], [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='tab'], [role='option'], summary):not(:disabled, [aria-disabled='true']):hover) {
+    background-color: var(--calm-hover);
+    color: var(--calm-ink);
+  }
+
+  :where(a[href]:hover) {
+    text-decoration-line: underline;
+  }
+}
+
+@media (hover: hover) {
+  .segments button {
+    transition:
+      background-color 0.12s,
+      color 0.12s,
+      border-color 0.12s,
+      box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.12s,
+      transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+      translate 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+      filter 160ms var(--calm-ease);
+  }
+
+  .rowsview .cards > .card {
+    transition:
+      background-color 140ms var(--calm-ease),
+      color 140ms var(--calm-ease),
+      border-color 140ms var(--calm-ease),
+      box-shadow 160ms var(--calm-ease),
+      filter 160ms var(--calm-ease);
+  }
+
+  :is(#dock .view-opt, .segments button, .rowsview .cards > .card):is(.on, .active, [aria-pressed='true'], [aria-selected='true'], [aria-checked='true']):not(:disabled):hover {
+    filter: brightness(0.95) saturate(1.06);
+  }
+
+  [data-theme='dark'] :is(#dock .view-opt, .segments button, .rowsview .cards > .card):is(.on, .active, [aria-pressed='true'], [aria-selected='true'], [aria-checked='true']):not(:disabled):hover {
+    filter: brightness(1.12);
+  }
+}
+
+@media (hover: hover) {
+  .pill.ghost:not(:disabled, .on):hover {
+    background-color: var(--calm-hover);
+    color: var(--calm-ink);
+  }
+
+  .has-glide:has(> .on:hover) > .glide-hl,
+  :is(.flow-outline, .hv-list):has(> :is(.ol, .tab-row, .hv-row):is(.now, .on):hover) > :is(.ol-mark, .hv-mark) {
+    filter: brightness(0.96) saturate(1.08);
+  }
+
+  .fb.on:hover::before,
+  .fb.ProseMirror-selectednode:hover::before {
+    box-shadow: 0 0 0 2px var(--paper-accent, var(--calm-accent)), 0 12px 28px -16px var(--paper-glow, rgb(var(--calm-shadow) / 0.4));
+  }
+
+  .pb-speeds button.on:hover {
+    color: var(--pf-accent, var(--calm-accent));
+  }
+
+  [data-theme='contrast'] #proof .pb-speeds button.on:hover {
+    color: var(--calm-surface, #ffffff);
+    text-decoration-line: underline;
+  }
+}

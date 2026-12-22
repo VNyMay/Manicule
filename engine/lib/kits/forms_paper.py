@@ -2,6 +2,7 @@ import math
 import re
 
 from .forms import choose, fields_html, length, mm, num, page_box, quiet, read, size_of, used, whole
+from .script import doc_writing, term
 
 PAPER_KEYS = {"height", "fields"}
 MINOR = "#c3c3bc"
@@ -238,7 +239,8 @@ class Kit:
         keys = {"fields", "spacing", "summary"}
         opts, _ = read(self, body, line, keys)
         if opts.get("fields") is None:
-            opts.pairs.append(["fields", "Topic *3, Date"])
+            how = doc_writing(self)
+            opts.pairs.append(["fields", f"{term(how, 'Topic')} *3, {term(how, 'Date')}"])
         given = (opts.get("fields") or "").strip().lower()
         if given in {"no", "none"}:
             opts.pairs = [pair for pair in opts.pairs if pair[0] != "fields"]
@@ -246,6 +248,7 @@ class Kit:
         summary = length(self, opts, "summary", 55.0, 20, 120, line)
         top = fields_html(self, opts, line)
         opts.finish(keys)
+        how = doc_writing(self)
         total = page_box(self)[1] - (13 if top else 0) - 4
         notes = total - summary
         count = int((notes - 9) // step)
@@ -253,9 +256,9 @@ class Kit:
         quiet(
             self,
             f'<div class="fm fm-cn page" style="--gap:{mm(self, step)}">{top}'
-            f'<div class="fm-cn-main" style="height:{mm(self, notes)}"><div class="fm-cn-cue"><span>Cues</span></div>'
-            f'<div class="fm-cn-notes"><span>Notes</span>{"<i></i>" * count}</div></div>'
-            f'<div class="fm-cn-sum" style="height:{mm(self, summary)}"><span>Summary</span>{"<i></i>" * tail}</div></div>',
+            f'<div class="fm-cn-main" style="height:{mm(self, notes)}"><div class="fm-cn-cue"><span>{term(how, "Cues")}</span></div>'
+            f'<div class="fm-cn-notes"><span>{term(how, "Notes")}</span>{"<i></i>" * count}</div></div>'
+            f'<div class="fm-cn-sum" style="height:{mm(self, summary)}"><span>{term(how, "Summary")}</span>{"<i></i>" * tail}</div></div>',
         )
 
     def dir_storyboard(self, args, body, line):

@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -202,7 +203,12 @@ def catalogue():
             for f in data
         }
         HOME.mkdir(parents=True, exist_ok=True)
-        CATALOGUE.write_text(json.dumps(slim), encoding="utf-8")
+        fresh = CATALOGUE.with_name(f"catalogue.{os.getpid()}.tmp")
+        fresh.write_text(json.dumps(slim), encoding="utf-8")
+        try:
+            fresh.replace(CATALOGUE)
+        except OSError:
+            fresh.unlink(missing_ok=True)
         return slim
     except Exception:
         try:
@@ -215,18 +221,46 @@ def downloaded(ident):
     return (PACKAGES / ident / "package.json").is_file()
 
 
+def hold(handle):
+    handle.seek(0)
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@contextmanager
+def one_at_a_time(wait=300):
+    with (HOME / "install.lock").open("a+b") as handle:
+        until = time.monotonic() + wait
+        while time.monotonic() < until:
+            try:
+                hold(handle)
+                break
+            except OSError:
+                time.sleep(0.1)
+        yield
+
+
 def install(ident):
     npm = shutil.which("npm")
     if not npm:
         return False
-    HOME.mkdir(parents=True, exist_ok=True)
-    if not (HOME / "package.json").is_file():
-        (HOME / "package.json").write_text('{"private": true}\n', encoding="utf-8")
     try:
-        subprocess.run(
-            [npm, "install", f"@fontsource/{ident}", "--prefix", str(HOME), "--no-audit", "--no-fund", "--loglevel=error"],
-            check=True, capture_output=True, timeout=300,
-        )
+        HOME.mkdir(parents=True, exist_ok=True)
+        with one_at_a_time():
+            if downloaded(ident):
+                return True
+            if not (HOME / "package.json").is_file():
+                (HOME / "package.json").write_text('{"private": true}\n', encoding="utf-8")
+            subprocess.run(
+                [npm, "install", f"@fontsource/{ident}", "--prefix", str(HOME), "--no-audit", "--no-fund", "--loglevel=error"],
+                check=True, capture_output=True, timeout=300,
+            )
     except (subprocess.SubprocessError, OSError):
         return False
     return downloaded(ident)

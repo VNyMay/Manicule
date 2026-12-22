@@ -530,7 +530,32 @@ def test_files_dropped_from_the_desktop_land_here(app):
 
 
 UNIT = [test_listing_sorts_before_it_cuts, test_folder_read_errors_are_plain_words, test_previews_read_only_the_head_of_a_zip, test_drives_have_labels_and_letters]
+def test_files_shows_the_newest_documents_and_picks_nothing(app):
+    app.fresh()
+    shelf = app.essays / "Shelf of three"
+    shelf.mkdir(exist_ok=True)
+    try:
+        for index, name in enumerate(["Oldest page", "Middle page", "Newest page", "Second newest page"]):
+            path = shelf / f"{name}.txt"
+            path.write_text(f"title: {name}\n---\n\n# One\n\nWords.\n", encoding="utf-8")
+            stamp = time.time() - {0: 9000, 1: 6000, 2: 30, 3: 3000}[index]
+            os.utime(path, (stamp, stamp))
+        files_open(app)
+        files_go(app, shelf)
+        app.wait("document.querySelectorAll('.fv-late-row').length === 3", 8, "the newest documents")
+        seen = app.js("({ names: [...document.querySelectorAll('.fv-late-row')].map((row) => row.textContent), picked: FV.picked.size, bar: [...document.querySelectorAll('.fv-back .fv-close')].length })")
+        assert [next(name for name in ("Newest page", "Second newest page", "Middle page") if text.startswith(name)) for text in seen["names"]] == ["Newest page", "Second newest page", "Middle page"], f"the three newest should be listed, newest first: {seen}"
+        assert seen["picked"] == 0, f"Files should never pick something by itself: {seen}"
+        files_go(app, app.essays)
+        seen = app.js("[FV.picked.size, FV.focus >= 0 && FV.cards[FV.focus].querySelector('.fp-name').textContent]")
+        assert seen == [0, "Shelf of three"], f"going up should mark the folder you came from without picking it: {seen}"
+        files_close(app)
+    finally:
+        shutil.rmtree(shelf, ignore_errors=True)
+
+
 LIVE = [
+    test_files_shows_the_newest_documents_and_picks_nothing,
     test_save_keeps_the_suggested_name_and_enter_saves,
     test_sort_dropdown_opens_from_the_keyboard,
     test_copy_never_follows_links,

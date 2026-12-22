@@ -56,8 +56,9 @@ function pairKind({ left, right, sep = ':', join = ': ', add, sample, extraTypes
   };
 }
 
-function listKind({ placeholder, add, sample, mono = false, numbered = false }) {
+function listKind({ placeholder, add, sample, mono = false, numbered = false, mark = null }) {
   return {
+    mark,
     types: { item: { fields: [{ key: 'text', placeholder, mono, grow: 1 }] } },
     add,
     sample,
@@ -168,7 +169,7 @@ function boxKind({ titles = null, inline = false, titlePlaceholder = 'Title', po
   return {
     lead: 'box',
     types: {
-      box: { cls: 'box', group: true, child: 'point', childLabel: valuePoint ? 'Item' : 'Point', enter: 'point', fields: [titleField] },
+      box: { cls: 'box', group: true, child: 'point', childLabel: valuePoint ? 'Item' : pointPlaceholder, enter: 'point', fields: [titleField] },
       point: { cls: 'point', depth: 1, fields: pointFields },
     },
     add: [{ type: 'box', label: addBox }],
@@ -519,7 +520,7 @@ const ROW_KINDS = {
   graph: regexKind({
     fields: [
       { key: 'from', placeholder: 'A', grow: 2 },
-      { key: 'way', kind: 'choice', choices: [['-', '─'], ['->', '→']], size: 'xs' },
+      { key: 'way', kind: 'choice', choices: [['-', '–'], ['->', '→']], size: 'xs' },
       { key: 'to', placeholder: 'B', grow: 2, optional: true },
       { key: 'weight', placeholder: 'weight', grow: 1, optional: true },
     ],
@@ -932,7 +933,7 @@ const ROW_HEADS = {
   bcg: ['Product', 'Share', 'Growth %', 'Size'],
   stakeholder: ['Stakeholder', 'Power', 'Interest'],
   ppc: ['Point', 'x', 'y'],
-  lorenz: ['Name', 'Income shares, poorest first'],
+  lorenz: ['Name', 'Income shares'],
   boxplot: ['Group', 'Values'],
   stemleaf: ['Group', 'Numbers'],
   triangle: ['Part', 'Value'],

@@ -1,6 +1,6 @@
 {
  "abbreviations": {
-  "controls": 9,
+  "controls": 8,
   "labels": [
    "Find in text"
   ]
@@ -35,7 +35,7 @@
   ]
  },
  "agenda": {
-  "controls": 30,
+  "controls": 29,
   "labels": [
    "Date",
    "Place",
@@ -124,7 +124,7 @@
   ]
  },
  "arithmetic": {
-  "controls": 11,
+  "controls": 15,
   "labels": [
    "Across",
    "Layout",
@@ -132,8 +132,8 @@
    "Negative answers",
    "Numbers",
    "Operations",
+   "Order",
    "Questions",
-   "Seed",
    "Show answers",
    "Title"
   ]
@@ -202,7 +202,7 @@
   ]
  },
  "barcode": {
-  "controls": 10,
+  "controls": 9,
   "labels": [
    "Numbers under it",
    "Size",
@@ -244,13 +244,6 @@
    "Wrap text on"
   ]
  },
- "bibliography": {
-  "controls": 8,
-  "labels": [
-   "Citation style",
-   "List every source"
-  ]
- },
  "bigo": {
   "controls": 30,
   "labels": [
@@ -287,12 +280,12 @@
   ]
  },
  "bingo": {
-  "controls": 9,
+  "controls": 30,
   "labels": [
    "Cards",
    "Free middle",
    "Grid",
-   "Seed",
+   "Order",
    "Title"
   ]
  },
@@ -326,8 +319,8 @@
  "bio": {
   "controls": 4,
   "labels": [
+   "Image",
    "Name",
-   "Photo",
    "Title"
   ]
  },
@@ -484,7 +477,7 @@
   ]
  },
  "calendar": {
-  "controls": 17,
+  "controls": 16,
   "labels": [
    "Month",
    "Week starts"
@@ -517,7 +510,7 @@
   ]
  },
  "cards": {
-  "controls": 11,
+  "controls": 10,
   "labels": [
    "Across",
    "Copies",
@@ -528,10 +521,9 @@
   ]
  },
  "cashflow": {
-  "controls": 22,
+  "controls": 44,
   "labels": [
    "Caption",
-   "Months",
    "Opening balance",
    "Source"
   ]
@@ -571,11 +563,11 @@
   ]
  },
  "changelog": {
-  "controls": 19,
+  "controls": 18,
   "labels": []
  },
  "chapter": {
-  "controls": 9,
+  "controls": 5,
   "labels": [
    "Number",
    "Numbers",
@@ -585,11 +577,11 @@
   ]
  },
  "charboxes": {
-  "controls": 11,
+  "controls": 10,
   "labels": []
  },
  "chart": {
-  "controls": 46,
+  "controls": 50,
   "labels": [
    "Align",
    "Best-fit line",
@@ -601,7 +593,6 @@
    "Log scale on Y",
    "Sideways error bars",
    "Source",
-   "Values",
    "Width",
    "Wrap text on",
    "X axis",
@@ -614,7 +605,7 @@
   ]
  },
  "checklist": {
-  "controls": 8,
+  "controls": 7,
   "labels": []
  },
  "chisquare": {
@@ -632,10 +623,9 @@
   ]
  },
  "chitest": {
-  "controls": 15,
+  "controls": 29,
   "labels": [
    "Caption",
-   "Column names",
    "Expected (one row)",
    "Significance level",
    "Source",
@@ -732,7 +722,7 @@
    "Extra words",
    "Gaps",
    "Number the gaps",
-   "Seed",
+   "Order",
    "Show answers",
    "Title",
    "Word bank"
@@ -750,13 +740,11 @@
   ]
  },
  "codecompare": {
-  "controls": 19,
+  "controls": 25,
   "labels": [
    "Align",
    "Caption",
    "Language",
-   "Left title",
-   "Right title",
    "Source",
    "Width",
    "Wrap text on"
@@ -834,10 +822,9 @@
   ]
  },
  "comparison": {
-  "controls": 39,
+  "controls": 43,
   "labels": [
    "Caption",
-   "Columns",
    "Highlight",
    "Source"
   ]
@@ -881,7 +868,7 @@
    "Align",
    "Axis label",
    "Caption",
-   "Known \u03c3 (use z)",
+   "Known σ (use z)",
    "Level (%)",
    "Reference value",
    "Source",
@@ -986,7 +973,7 @@
   ]
  },
  "copyright": {
-  "controls": 5,
+  "controls": 3,
   "labels": [
    "Page number",
    "Place"
@@ -1016,10 +1003,10 @@
   ]
  },
  "crossword": {
-  "controls": 22,
+  "controls": 21,
   "labels": [
    "Letter counts",
-   "Seed",
+   "Order",
    "Show answers",
    "Square size (mm)",
    "Title"
@@ -1030,7 +1017,7 @@
   "labels": [
    "Key table",
    "Letters given",
-   "Seed",
+   "Order",
    "Show answers",
    "Title"
   ]
@@ -1097,10 +1084,9 @@
   ]
  },
  "decisionmatrix": {
-  "controls": 34,
+  "controls": 41,
   "labels": [
    "Caption",
-   "Options",
    "Scores out of",
    "Source"
   ]
@@ -1125,10 +1111,9 @@
   ]
  },
  "declension": {
-  "controls": 18,
+  "controls": 36,
   "labels": [
    "Caption",
-   "Columns",
    "Source"
   ]
  },
@@ -1184,7 +1169,7 @@
   ]
  },
  "divider": {
-  "controls": 3,
+  "controls": 1,
   "labels": [
    "Look"
   ]
@@ -1215,12 +1200,10 @@
   ]
  },
  "dptable": {
-  "controls": 24,
+  "controls": 26,
   "labels": [
    "Align",
    "Caption",
-   "Coin amount",
-   "Knapsack capacity",
    "Problem",
    "Source",
    "Width",
@@ -1259,7 +1242,7 @@
   ]
  },
  "education": {
-  "controls": 11,
+  "controls": 10,
   "labels": []
  },
  "eisenhower": {
@@ -1402,7 +1385,7 @@
   ]
  },
  "expenses": {
-  "controls": 25,
+  "controls": 24,
   "labels": [
    "Advance paid",
    "Claimant",
@@ -1414,7 +1397,7 @@
   ]
  },
  "experience": {
-  "controls": 15,
+  "controls": 14,
   "labels": []
  },
  "externality": {
@@ -1448,7 +1431,7 @@
   ]
  },
  "facts": {
-  "controls": 12,
+  "controls": 11,
   "labels": [
    "Title"
   ]
@@ -1524,9 +1507,8 @@
   ]
  },
  "filltable": {
-  "controls": 12,
+  "controls": 21,
   "labels": [
-   "Columns",
    "Empty rows",
    "Fields on top",
    "Number the rows",
@@ -1546,7 +1528,7 @@
   ]
  },
  "flags": {
-  "controls": 18,
+  "controls": 17,
   "labels": [
    "Layout",
    "Names",
@@ -1554,7 +1536,7 @@
   ]
  },
  "flashcards": {
-  "controls": 11,
+  "controls": 10,
   "labels": [
    "Across",
    "Backs page",
@@ -1605,11 +1587,11 @@
   ]
  },
  "form": {
-  "controls": 17,
+  "controls": 16,
   "labels": []
  },
  "formulas": {
-  "controls": 13,
+  "controls": 12,
   "labels": [
    "Columns"
   ]
@@ -1910,8 +1892,8 @@
    "Caption",
    "Conclusion",
    "Degrees of freedom",
-   "H\u2080",
-   "H\u2081",
+   "H₀",
+   "H₁",
    "Significance level",
    "Source",
    "Test",
@@ -1920,7 +1902,7 @@
   ]
  },
  "icons": {
-  "controls": 22,
+  "controls": 21,
   "labels": [
    "Colour",
    "Layout",
@@ -1959,7 +1941,7 @@
   ]
  },
  "index": {
-  "controls": 18,
+  "controls": 17,
   "labels": [
    "Columns",
    "Letter headings"
@@ -1976,7 +1958,7 @@
   "labels": []
  },
  "interview": {
-  "controls": 27,
+  "controls": 26,
   "labels": [
    "Candidate",
    "Date",
@@ -2031,7 +2013,7 @@
   ]
  },
  "jobdesc": {
-  "controls": 25,
+  "controls": 24,
   "labels": [
    "Closing date",
    "Contract",
@@ -2043,12 +2025,11 @@
   ]
  },
  "journeymap": {
-  "controls": 33,
+  "controls": 67,
   "labels": [
    "Align",
    "Caption",
    "Source",
-   "Stages",
    "Width",
    "Wrap text on"
   ]
@@ -2072,24 +2053,23 @@
   ]
  },
  "keypeople": {
-  "controls": 16,
+  "controls": 15,
   "labels": [
    "Title"
   ]
  },
  "keypoints": {
-  "controls": 7,
+  "controls": 6,
   "labels": [
    "Title"
   ]
  },
  "kite": {
-  "controls": 31,
+  "controls": 82,
   "labels": [
    "Across",
    "Align",
    "Caption",
-   "Sample points",
    "Source",
    "Width",
    "Wrap text on"
@@ -2108,7 +2088,7 @@
   ]
  },
  "kpi": {
-  "controls": 24,
+  "controls": 23,
   "labels": [
    "Compared with",
    "Title"
@@ -2170,7 +2150,7 @@
   ]
  },
  "letter": {
-  "controls": 24,
+  "controls": 23,
   "labels": [
    "Date",
    "Layout"
@@ -2365,7 +2345,7 @@
   ]
  },
  "markgrid": {
-  "controls": 19,
+  "controls": 18,
   "labels": [
    "Layout",
    "Questions",
@@ -2383,17 +2363,17 @@
   ]
  },
  "matching": {
-  "controls": 19,
+  "controls": 18,
   "labels": [
    "Answer by",
    "Extra choices",
-   "Seed",
+   "Order",
    "Show answers",
    "Title"
   ]
  },
  "math": {
-  "controls": 3,
+  "controls": 2,
   "labels": [
    "Number as",
    "Numbered"
@@ -2409,7 +2389,7 @@
   "controls": 5,
   "labels": [
    "Height",
-   "Seed",
+   "Order",
    "Show answers",
    "Start and finish",
    "Width"
@@ -2574,16 +2554,13 @@
   ]
  },
  "net": {
-  "controls": 23,
+  "controls": 25,
   "labels": [
    "Align",
-   "Base",
    "Caption",
    "Depth",
    "Height",
    "Length",
-   "Radius",
-   "Side",
    "Solid",
    "Source",
    "Units",
@@ -2675,9 +2652,9 @@
   ]
  },
  "ordering": {
-  "controls": 13,
+  "controls": 12,
   "labels": [
-   "Seed",
+   "Order",
    "Show answers",
    "Title"
   ]
@@ -2731,11 +2708,8 @@
   ]
  },
  "parallel": {
-  "controls": 3,
-  "labels": [
-   "Left heading",
-   "Right heading"
-  ]
+  "controls": 4,
+  "labels": []
  },
  "parametric": {
   "controls": 22,
@@ -2826,12 +2800,12 @@
   ]
  },
  "persona": {
-  "controls": 32,
+  "controls": 31,
   "labels": [
    "Age",
+   "Image",
    "Lives in",
    "Name",
-   "Photo",
    "Quote",
    "Role"
   ]
@@ -2988,7 +2962,7 @@
    "Source",
    "Width",
    "Wrap text on",
-   "\u03b8 from"
+   "θ from"
   ]
  },
  "popgrowth": {
@@ -3032,9 +3006,9 @@
  "portrait": {
   "controls": 13,
   "labels": [
+   "Image shape",
+   "Image side",
    "Name",
-   "Photo",
-   "Photo side",
    "Quotation marks",
    "Role",
    "Size"
@@ -3060,7 +3034,7 @@
   ]
  },
  "pricelist": {
-  "controls": 28,
+  "controls": 27,
   "labels": [
    "Columns",
    "Currency",
@@ -3069,12 +3043,11 @@
   ]
  },
  "pricing": {
-  "controls": 47,
+  "controls": 44,
   "labels": [
    "Currency",
    "Highlight",
    "Number style",
-   "Plans",
    "Price per"
   ]
  },
@@ -3138,7 +3111,7 @@
   ]
  },
  "proscons": {
-  "controls": 19,
+  "controls": 18,
   "labels": [
    "Question"
   ]
@@ -3276,10 +3249,9 @@
   ]
  },
  "raci": {
-  "controls": 38,
+  "controls": 48,
   "labels": [
    "Caption",
-   "Roles",
    "Source"
   ]
  },
@@ -3352,7 +3324,7 @@
   ]
  },
  "readinglist": {
-  "controls": 13,
+  "controls": 12,
   "labels": [
    "Numbered",
    "QR codes"
@@ -3463,11 +3435,10 @@
   ]
  },
  "results": {
-  "controls": 31,
+  "controls": 49,
   "labels": [
    "Align",
    "Caption",
-   "Changed",
    "Half range",
    "Mean",
    "Measured",
@@ -3534,10 +3505,9 @@
   ]
  },
  "rubric": {
-  "controls": 11,
+  "controls": 24,
   "labels": [
    "Heading",
-   "Levels",
    "Score column"
   ]
  },
@@ -3598,9 +3568,9 @@
   ]
  },
  "scramble": {
-  "controls": 14,
+  "controls": 13,
   "labels": [
-   "Seed",
+   "Order",
    "Show answers",
    "Title"
   ]
@@ -3635,7 +3605,7 @@
   ]
  },
  "selfcheck": {
-  "controls": 11,
+  "controls": 10,
   "labels": [
    "Columns",
    "Heading",
@@ -3694,24 +3664,23 @@
   ]
  },
  "sidecap": {
-  "controls": 9,
+  "controls": 14,
   "labels": [
    "Caption",
-   "Picture width",
+   "Image width",
    "Source",
    "Thin frame"
   ]
  },
  "signature": {
-  "controls": 9,
+  "controls": 8,
   "labels": [
    "Date line"
   ]
  },
  "signin": {
-  "controls": 8,
+  "controls": 23,
   "labels": [
-   "Columns",
    "Empty rows",
    "Fields on top",
    "Number the rows",
@@ -3720,7 +3689,7 @@
   ]
  },
  "simultaneous": {
-  "controls": 8,
+  "controls": 7,
   "labels": [
    "Brace",
    "Solve"
@@ -3739,7 +3708,7 @@
   ]
  },
  "skills": {
-  "controls": 8,
+  "controls": 7,
   "labels": []
  },
  "slope": {
@@ -3781,16 +3750,12 @@
   ]
  },
  "solid": {
-  "controls": 24,
+  "controls": 26,
   "labels": [
    "Align",
-   "Base",
    "Caption",
-   "Depth",
    "Height",
-   "Length",
    "Radius",
-   "Side",
    "Solid",
    "Source",
    "Units",
@@ -3816,12 +3781,6 @@
   "labels": [
    "Caption",
    "Source"
-  ]
- },
- "sources": {
-  "controls": 9,
-  "labels": [
-   "Citation style"
   ]
  },
  "spacer": {
@@ -3978,7 +3937,7 @@
   ]
  },
  "steps": {
-  "controls": 9,
+  "controls": 8,
   "labels": [
    "Title"
   ]
@@ -3994,7 +3953,7 @@
   ]
  },
  "storyboard": {
-  "controls": 9,
+  "controls": 8,
   "labels": [
    "Across",
    "Down",
@@ -4019,8 +3978,8 @@
   "labels": [
    "Grid",
    "Level",
+   "Order",
    "Puzzles",
-   "Seed",
    "Show answers"
   ]
  },
@@ -4051,7 +4010,7 @@
   ]
  },
  "surveyscale": {
-  "controls": 13,
+  "controls": 12,
   "labels": [
    "Heading",
    "Marks",
@@ -4137,7 +4096,7 @@
   ]
  },
  "team": {
-  "controls": 25,
+  "controls": 24,
   "labels": [
    "Columns"
   ]
@@ -4197,7 +4156,7 @@
   ]
  },
  "timetable": {
-  "controls": 44,
+  "controls": 43,
   "labels": [
    "Clock",
    "Columns",
@@ -4268,7 +4227,7 @@
   ]
  },
  "transcript": {
-  "controls": 12,
+  "controls": 11,
   "labels": [
    "Style"
   ]
@@ -4370,7 +4329,7 @@
   ]
  },
  "truefalse": {
-  "controls": 16,
+  "controls": 15,
   "labels": [
    "Answers",
    "Marks",
@@ -4391,10 +4350,9 @@
   ]
  },
  "twoway": {
-  "controls": 14,
+  "controls": 28,
   "labels": [
    "Caption",
-   "Column names",
    "Show as",
    "Source",
    "Totals"
@@ -4531,7 +4489,7 @@
   ]
  },
  "versions": {
-  "controls": 13,
+  "controls": 12,
   "labels": [
    "Title"
   ]
@@ -4622,13 +4580,12 @@
   ]
  },
  "windrose": {
-  "controls": 43,
+  "controls": 79,
   "labels": [
    "Align",
    "Calm",
    "Caption",
    "Source",
-   "Speed bands",
    "Width",
    "Wrap text on"
   ]
@@ -4644,7 +4601,7 @@
   ]
  },
  "wordsearch": {
-  "controls": 20,
+  "controls": 31,
   "labels": [
    "Across",
    "Backwards",
@@ -4655,7 +4612,7 @@
    "Down",
    "Grid size",
    "Hidden message",
-   "Seed",
+   "Order",
    "Shape",
    "Show answers",
    "Title",
@@ -4665,7 +4622,7 @@
   ]
  },
  "working": {
-  "controls": 12,
+  "controls": 11,
   "labels": [
    "Number the steps"
   ]

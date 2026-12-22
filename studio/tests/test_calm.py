@@ -35,7 +35,7 @@ RATIO = """((a, b) => {
     paint.fillStyle = '#000';
     paint.fillStyle = colour;
     const hex = paint.fillStyle;
-    const parts = hex.startsWith('#') ? [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) : hex.match(/[\\d.]+/g).slice(0, 3).map(Number);
+    const parts = hex.startsWith('#') ? [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) : hex.startsWith('color(') ? hex.match(/[\\d.]+/g).slice(0, 3).map((v) => Number(v) * 255) : hex.match(/[\\d.]+/g).slice(0, 3).map(Number);
     const [r, g, b] = parts.map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
@@ -177,13 +177,13 @@ def test_high_contrast_highlights_keep_labels_readable(app):
         check(keyed["on"] and ratio(app, keyed["label"], keyed["hl"]) >= 4.5, f"a row reached with the keyboard should keep a readable label: {keyed}")
         app.js("flowPopClose(); 0")
         time.sleep(0.5)
-        app.js("openColours(document.getElementById('designBtn')); 0")
+        app.js("openColours(); 0")
         time.sleep(1)
-        cards = app.js("[...document.querySelectorAll('#appearance .theme')].map((t) => [t.classList.contains('on'), getComputedStyle(t).boxShadow])")
+        cards = app.js("[...document.querySelectorAll('#panel .theme')].map((t) => [t.classList.contains('on'), getComputedStyle(t).boxShadow])")
         picked = {look for on, look in cards if on}
         others = {look for on, look in cards if not on}
         check(picked and not picked & others, f"the chosen colours should stand out from the others: {cards}")
-        app.js("conceal(document.getElementById('appearance')); 0")
+        app.js("closeSettings(); 0")
         time.sleep(0.6)
         app.js("openHistory(); 0")
         app.wait("!!document.querySelector('#history .hv-row.on')", 15, "the chosen version")

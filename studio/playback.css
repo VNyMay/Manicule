@@ -1,15 +1,9 @@
-.pf-ch-side {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
 .pb {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 0 0 28px;
+  padding: 0 var(--pf-gap) var(--pf-gap);
 }
 
 .pb-view {
@@ -41,6 +35,15 @@
   will-change: transform;
 }
 
+html.phone .pb {
+  padding: 0;
+}
+
+html.phone .pb-view {
+  flex: none;
+  height: 42dvh;
+}
+
 .pb-doc.flow-doc {
   min-height: 0;
   cursor: default;
@@ -52,15 +55,16 @@
 
 .pb-note {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 32%;
-  text-align: center;
+  left: var(--pad, 96px);
+  right: var(--pad, 96px);
+  top: calc(var(--pad, 96px) * 0.62 - 4px);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
   font-family: var(--f-ui);
-  font-size: 16px;
-  font-weight: 500;
+  font-size: var(--type-text);
   line-height: 1.3;
-  color: #8a8a86;
+  color: #77736c;
   opacity: 0;
   translate: 0 6px;
   pointer-events: none;
@@ -69,9 +73,55 @@
     translate 380ms var(--ease-out);
 }
 
+.pb-note b {
+  padding: 3px 10px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--pf-accent, #4b55c8) 12%, #fff);
+  color: color-mix(in srgb, var(--pf-accent, #4b55c8) 82%, #000);
+  font-weight: 600;
+}
+
 .pb-unknown .pb-note {
   opacity: 1;
   translate: 0 0;
+}
+
+.pb-lines {
+  display: none;
+  padding-top: 46px;
+}
+
+.pb-unknown .pb-lines {
+  display: block;
+}
+
+.pb-lines i {
+  display: block;
+  width: calc(var(--w, 1) * 100%);
+  height: 8px;
+  margin-top: 15px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
+  background: rgb(20 20 20 / 0.075);
+  transform-origin: left center;
+  transition: width 320ms var(--ease-out);
+  animation: pb-line-in 360ms var(--ease-out) backwards;
+}
+
+.pb-lines i:first-child {
+  margin-top: 0;
+}
+
+.pb-lines i.gap {
+  margin-top: 30px;
+}
+
+@keyframes pb-line-in {
+  from {
+    opacity: 0;
+    scale: 0 1;
+  }
 }
 
 .pb-block.pb-in {
@@ -112,7 +162,7 @@
 
 .pb-mark.pb-c,
 .pb-all.pb-c {
-  --pb-ink: color-mix(in srgb, var(--marker) 58%, transparent);
+  --pb-ink: rgb(199 119 0 / 0.26);
 }
 
 .pb-all.pb-c {
@@ -121,8 +171,8 @@
 
 .pb-mark.pb-p,
 .pb-all.pb-p {
-  --pb-ink: color-mix(in srgb, var(--marker) 24%, transparent);
-  text-decoration: underline dashed color-mix(in srgb, var(--marker) 62%, #5c4700);
+  --pb-ink: rgb(199 119 0 / 0.1);
+  text-decoration: underline dashed #c77700;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.24em;
 }
@@ -133,8 +183,8 @@
 
 .pb-mark.pb-x,
 .pb-all.pb-x {
-  --pb-ink: color-mix(in srgb, var(--danger) 10%, transparent);
-  text-decoration: underline dotted color-mix(in srgb, var(--danger) 80%, transparent);
+  --pb-ink: rgb(125 131 151 / 0.16);
+  text-decoration: underline dotted #6f7589;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.24em;
 }
@@ -282,11 +332,6 @@
 }
 
 #proof .pb-play {
-  --b-bg: var(--pf-solid);
-  --b-bg-hover: color-mix(in srgb, var(--pf-solid) 90%, #ffffff);
-  --b-bg-press: color-mix(in srgb, var(--pf-solid) 88%, #000000);
-  --b-ink: var(--on-accent, #ffffff);
-  --b-ink-hover: var(--on-accent, #ffffff);
   margin-right: 2px;
   display: grid;
   place-items: center;
@@ -372,7 +417,7 @@
   background-color: transparent;
   color: var(--pf-ink-3);
   font-family: var(--f-ui);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -417,7 +462,7 @@
   align-items: flex-end;
   gap: 1px;
   color: var(--pf-ink-3);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   line-height: 1.2;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -425,7 +470,7 @@
 
 .pb-when small {
   color: var(--pf-ink);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-weight: 600;
 }
 
@@ -434,7 +479,7 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin-left: 10px;
+  margin: 0 8px 0 10px;
   padding-left: 16px;
   box-shadow: inset 1px 0 0 var(--pf-line);
 }
@@ -442,7 +487,7 @@
 .pb-count b {
   min-width: 2.4ch;
   text-align: right;
-  font-size: 22px;
+  font-size: var(--type-head);
   line-height: 1.1;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -451,7 +496,7 @@
 
 .pb-count span {
   color: var(--pf-ink-3);
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 .pb-track {
@@ -514,7 +559,9 @@
 }
 
 .pb-dot.x {
-  stroke: var(--danger);
+  fill: var(--pf-out);
+  stroke: var(--pf-surface);
+  stroke-width: 1.5;
 }
 
 .pb-playhead,
@@ -604,7 +651,7 @@
 .pb-total {
   color: var(--pf-ink-3);
   font-family: var(--f-ui);
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -627,7 +674,7 @@
   background: var(--pf-field);
   box-shadow: inset 0 0 0 1px var(--pf-line);
   color: var(--pf-ink-3);
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 600;
   text-align: center;
   animation: pb-moment-in calc(420ms * var(--pace)) var(--calm-ease, var(--ease-out)) 200ms backwards;
@@ -669,29 +716,49 @@
   left: 6px;
   top: 12px;
   bottom: 12px;
-  width: 3px;
+  width: 4px;
   border-radius: 2px;
   background: var(--pf-line-2);
 }
 
 .list-row.pb-moment.pb-c::before {
-  background: var(--marker);
+  background: var(--pf-paste);
 }
 
 .list-row.pb-moment.pb-p::before {
-  background: color-mix(in srgb, var(--marker) 55%, transparent);
+  background: var(--pf-surface);
+  box-shadow: inset 0 0 0 1.5px var(--pf-paste);
 }
 
 .list-row.pb-moment.pb-x::before {
-  background: var(--danger);
+  background: var(--pf-out);
+}
+
+.list-row.pb-moment.pb-a::before,
+.list-row.pb-moment.pb-u::before {
+  background: var(--pf-ai, #8a4fe0);
+}
+
+.pb-moment.pb-a .pb-row b,
+.pb-moment.pb-u .pb-row b {
+  color: color-mix(in srgb, var(--pf-ai, #8a4fe0) 82%, var(--pf-ink, #1e2550));
 }
 
 .list-row.pb-moment.next {
   color: var(--pf-ink-3);
 }
 
-.list-row.pb-moment.on {
-  background-color: color-mix(in srgb, var(--pf-accent) 9%, var(--pf-surface));
+#proof .list-row.pb-moment.on {
+  background-color: color-mix(in srgb, var(--pf-accent) 12%, var(--pf-surface));
+  color: var(--pf-ink);
+}
+
+#proof .list-row.pb-moment.on:hover {
+  background-color: color-mix(in srgb, var(--pf-accent) 18%, var(--pf-surface));
+}
+
+#proof .list-row.pb-moment.on .pb-row b {
+  color: var(--pf-ink);
 }
 
 .pb-row {
@@ -702,18 +769,14 @@
 }
 
 .pb-row b {
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 650;
   white-space: nowrap;
 }
 
-.pb-moment.pb-x .pb-row b {
-  color: var(--danger);
-}
-
 .pb-row small {
   color: var(--pf-ink-3);
-  font-size: 12px;
+  font-size: var(--type-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -729,7 +792,7 @@
 
 .pb-moment em {
   color: var(--pf-ink-3);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-style: normal;
 }
 
@@ -801,8 +864,56 @@
   #proof .pb-side,
   .list-row.pb-moment,
   .pb-block.pb-in,
+  .pb-lines i,
   .pb-flash,
   .pb-caret.on.still {
     animation: none;
   }
+
+  .pb-lines i {
+    transition: none;
+  }
 }
+
+.pb-mark.pb-r,
+.pb-all.pb-r {
+  --pb-ink: color-mix(in srgb, var(--calm-accent, rgb(var(--accent-rgb))) 14%, transparent);
+  text-decoration: underline solid color-mix(in srgb, var(--calm-accent, rgb(var(--accent-rgb))) 70%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+
+.pb-all.pb-r {
+  background-color: var(--pb-ink);
+}
+
+.pb-mark.pb-a,
+.pb-all.pb-a,
+.pb-mark.pb-u,
+.pb-all.pb-u {
+  --pb-ink: color-mix(in srgb, var(--pf-ai, #8a4fe0) 14%, transparent);
+  text-decoration: underline wavy color-mix(in srgb, var(--pf-ai, #8a4fe0) 75%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.24em;
+}
+
+.pb-all.pb-a,
+.pb-all.pb-u {
+  background-color: var(--pb-ink);
+}
+
+.pf-paste.ai {
+  fill: var(--pf-ai, #8a4fe0);
+  stroke: var(--pf-surface, #fff);
+}
+
+.pf-paste.restored {
+  fill: color-mix(in srgb, var(--calm-accent, rgb(var(--accent-rgb))) 30%, transparent);
+  stroke: var(--calm-accent, rgb(var(--accent-rgb)));
+}
+
+.pb-restore {
+  flex: none;
+  height: 40px;
+}
+

@@ -115,7 +115,7 @@ html.kbd .fp-sheet .fp-glow {
   box-shadow: none;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 550;
   outline: none;
   animation: none;
@@ -124,7 +124,7 @@ html.kbd .fp-sheet .fp-glow {
 .fv-rename-ext {
   flex: none;
   color: var(--fv-ink-2);
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 500;
   pointer-events: none;
 }
@@ -206,7 +206,7 @@ html.kbd .fp-sheet .fp-glow {
 
 .fv-ask-text {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 
@@ -242,7 +242,7 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fv-accent) 70%, transparent);
   color: var(--text);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   outline: none;
 }
 
@@ -282,7 +282,7 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-text);
   cursor: default;
 }
 
@@ -344,7 +344,7 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   padding: 0 10px 0 10px;
   text-overflow: ellipsis;
   color: var(--fv-ink-2);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -371,7 +371,7 @@ html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 550;
   cursor: default;
   transition: background-color 90ms ease-out, color 90ms ease-out;
@@ -442,7 +442,7 @@ html.fv-open .fp-back:not(.fv-back) {
   z-index: 2600;
 }
 
-html.fv-open:has(.fv-selbar.shown) #toast {
+html.fv-open.with-fv-picked #toast {
   bottom: calc(152px + var(--kb, 0px) / var(--ui, 1));
 }
 

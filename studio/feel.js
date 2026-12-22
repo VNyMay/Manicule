@@ -45,11 +45,6 @@ const FEEL_ITEMS = [
   '#think .tk-zoom-btn',
   '#think .tk-go',
   '.ev-btn',
-  '#shape .sh-sq',
-  '#shape .sh-thumb',
-  '#shape .sh-format',
-  '#shape .sh-go',
-  '#shape .sh-seg button',
   '#proof .pill',
   '#proof .round',
   '#proof .pf-row',
@@ -58,14 +53,14 @@ const FEEL_ITEMS = [
   '.fp-sheet :is(.fp-place, .fp-crumb, .fp-nav, .pill)',
   '.stat-tile',
   '.stat-chip',
-  '.news-item',
+  '.news-row.live',
   '.hv-chip',
   '#panel .card',
   '.page-tool',
   '.page-add',
 ].join(', ');
 
-const FEEL_PANELS = ['#statusPill', '#fbar[data-floating]', '.fmenu', '.menu', '#think .tk-rail', '#think .tk-inbox', '#shape .sh-formats', '#shape .sh-options', '#proof .pf-share', '.ev-panel', '#statusbar', '#dock'].join(', ');
+const FEEL_PANELS = ['#statusPill', '#fbar[data-floating]', '.fmenu', '.menu', '#think .tk-rail', '#think .tk-inbox', '#proof .pf-share', '.ev-panel', '#statusbar', '#dock'].join(', ');
 
 const FEEL_LISTS = '.fmenu, .menu-list, .fpop-list, .cmd-list, .fpick-rows, .outline-list, .tk-list';
 
@@ -433,7 +428,7 @@ function feelWatch(records) {
   records.forEach((record) =>
     record.addedNodes.forEach((node) => {
       if (node.nodeType !== 1) return;
-      if (node.matches('.menu, #appearance, .chip-pop') && !node.style.transformOrigin) feelOrigin(node);
+      if (node.matches('.menu, .chip-pop') && !node.style.transformOrigin) feelOrigin(node);
       if (node.matches('.menu, .fmenu, .fpop, .cmd-back')) requestAnimationFrame(() => feelFades(node));
     }),
   );
@@ -632,13 +627,20 @@ function feelGrow(from) {
   const anchorY = lined ? caret : Math.max(page.top, box.top);
   const landY = lined ? from.line : from.top;
   const origin = `${page.left - box.left}px ${anchorY - box.top}px`;
+  const ox = page.left - box.left;
+  const oy = anchorY - box.top;
+  const tx = from.left - page.left;
+  const ty = landY - anchorY;
+  const localX = (x) => ox + (x - box.left - tx - ox) / scale;
+  const localY = (y) => oy + (y - box.top - ty - oy) / scale;
+  const bottom = from.height ? from.top + from.height : from.top + from.width * (page.height ? page.height / page.width : 1.414);
+  const shut = `inset(${Math.max(0, localY(from.top))}px ${Math.max(0, box.width - localX(from.left + from.width))}px ${Math.max(0, box.height - localY(bottom))}px ${Math.max(0, localX(from.left))}px)`;
   return scroll.animate(
     [
-      { transformOrigin: origin, transform: `translate(${from.left - page.left}px, ${landY - anchorY}px) scale(${scale})`, opacity: 0 },
-      { transformOrigin: origin, opacity: 1, offset: 0.1 },
-      { transformOrigin: origin, transform: 'none', opacity: 1 },
+      { transformOrigin: origin, transform: `translate(${tx}px, ${ty}px) scale(${scale})`, clipPath: shut },
+      { transformOrigin: origin, transform: 'none', clipPath: 'inset(0px)' },
     ],
-    { duration: tierPace(600, 520), easing: FEEL_EASE },
+    { duration: tierPace(600, 520), delay: 70, easing: FEEL_EASE, fill: 'backwards' },
   );
 }
 
@@ -678,7 +680,7 @@ function feelBarItems() {
 }
 
 function feelBarMarks() {
-  return new Map(['#helpBtn', '#homeBtn .logo'].map((selector) => document.querySelector(selector)).filter((el) => el && el.getClientRects().length).map((el) => [el, el.getBoundingClientRect().left]));
+  return new Map(['#searchBtn', '#homeBtn .logo'].map((selector) => document.querySelector(selector)).filter((el) => el && el.getClientRects().length).map((el) => [el, el.getBoundingClientRect().left]));
 }
 
 function feelBarFlip(before) {
@@ -746,14 +748,13 @@ function feelOpen(from) {
       feelBarIn();
     };
     scroll.classList.add('feel-flying');
-    const fades = [...start.children].map((child) => child.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: 'ease-out', fill: 'forwards' }));
+    const fades = [...start.children].map((child) => child.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 70, easing: 'ease-in', fill: 'forwards' }));
     if (fades.length) fades[fades.length - 1].finished.then(barIn, barIn);
     else barIn();
     const now = from.paper && from.paper.isConnected ? from.paper.getBoundingClientRect() : null;
     const grow = feelGrow(now && now.width ? { ...from, left: now.left, top: now.top, width: now.width, height: now.height } : from);
     if (from.paper) {
-      [...from.paper.children].forEach((child) => (child.style.visibility = 'hidden'));
-      from.paper.animate([{ opacity: 1 }, { opacity: 0, offset: 0.1 }, { opacity: 0 }], { duration: tierPace(600, 520), easing: FEEL_EASE, fill: 'forwards' });
+      from.paper.animate([{ opacity: 0 }, { opacity: 0 }], { duration: tierPace(600, 520), fill: 'forwards' });
     }
     drop();
     const finish = () => {
@@ -791,6 +792,7 @@ function feelPage() {
   const sheet = feelSheet(scroll);
   if (!sheet) return null;
   const rect = sheet.getBoundingClientRect();
+  if (sheet.classList.contains('flow-page-sheet')) return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, clip: Math.max(0, view.top - rect.top), under: Math.max(0, rect.bottom - view.bottom) };
   const top = Math.max(rect.top, view.top);
   return { left: rect.left, top, width: rect.width, height: Math.min(rect.bottom, view.bottom) - top };
 }
@@ -803,6 +805,9 @@ function feelPaper(rect) {
     page.style.clipPath = `inset(${rect.clip}px 0 0 0)`;
     page.dataset.clip = rect.clip;
     page.dataset.index = rect.index;
+  } else if (rect.clip !== undefined) {
+    page.style.clipPath = `inset(${rect.clip}px 0 ${rect.under || 0}px 0)`;
+    page.style.animation = 'none';
   }
   document.body.append(page);
   return page;
@@ -874,15 +879,28 @@ function feelClose(page, path) {
   }
   const scale = to.width / from.width;
   const height = (to.height / scale / from.height).toFixed(3);
-  page.animate(
+  const art = card.matches('img') ? card : card.querySelector(':scope > img');
+  const look = art && art.currentSrc ? h('img', { class: 'feel-page-art', src: art.currentSrc, alt: '', draggable: 'false' }) : card.matches('.home-sheet.text') ? card.cloneNode(true) : null;
+  if (look) {
+    look.classList.add('feel-page-art');
+    look.style.cssText += ';position:absolute;inset:0;width:100%;height:100%;margin:0;object-fit:fill;border-radius:inherit;';
+    page.append(look);
+    look.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 40, easing: 'ease-out', fill: 'backwards' });
+  }
+  const done = () => {
+    page.remove();
+    hold.cancel();
+  };
+  const hold = card.animate([{ opacity: 0 }, { opacity: 0 }], { duration: 10000 });
+  const flight = page.animate(
     [
-      { transformOrigin: '0 0', transform: 'none', opacity: 1 },
-      { transformOrigin: '0 0', opacity: 1, offset: 0.7 },
-      { transformOrigin: '0 0', transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scale}, ${scale * height})`, opacity: 0 },
+      { transformOrigin: '0 0', transform: 'none', clipPath: page.style.clipPath || 'inset(0px)', boxShadow: '0 20px 60px -20px rgb(10 14 50 / 0.5)' },
+      { transformOrigin: '0 0', transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${scale}, ${scale * height})`, clipPath: 'inset(0px)', boxShadow: '0 6px 14px -8px rgb(10 14 50 / 0.4)' },
     ],
-    { duration: 460, easing: FEEL_EASE },
-  ).onfinish = () => page.remove();
-  card.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 0, offset: 0.55 }, { opacity: 1, transform: 'none' }], { duration: 520, easing: FEEL_EASE });
+    { duration: 460, easing: FEEL_EASE, fill: 'forwards' },
+  );
+  flight.onfinish = done;
+  flight.oncancel = done;
 }
 
 function feelUnId(copy) {
@@ -1012,7 +1030,93 @@ function feelScrolled(event) {
   feelReclip();
 }
 
+const HAS_IDS = new Set(['outline', 'panel', 'checkSheet', 'aiHub']);
+const HAS_PARTS = '.flow-sheet, .fv-selbar, .fb, .sheet, .set-wrap, .panel-body, #outline, #panel, #checkSheet, #aiHub';
+const HAS_LIVE = { notes: document.getElementsByClassName('has-notes'), picked: document.getElementsByClassName('fv-selbar'), sheets: document.getElementsByClassName('sheet') };
+
+function hasShown(id, live = false) {
+  const node = document.getElementById(id);
+  return !!node && !node.hidden && !(live && node.classList.contains('leaving'));
+}
+
+function hasMirror() {
+  const root = document.documentElement;
+  const panel = document.getElementById('panel');
+  const two = hasShown('panel') && !!panel.querySelector(':scope > .panel-body > .set-wrap.set-two');
+  const states = {
+    'with-outline': hasShown('outline'),
+    'with-outline-on': hasShown('outline', true),
+    'with-panel': hasShown('panel'),
+    'with-panel-on': hasShown('panel', true),
+    'with-check': hasShown('checkSheet'),
+    'with-check-on': hasShown('checkSheet', true),
+    'with-set-two': two,
+    'with-set-two-on': two && !panel.classList.contains('leaving'),
+    'with-notes': [...HAS_LIVE.notes].some((node) => node.classList.contains('flow-sheet')),
+    'with-ai-on': hasShown('aiHub', true),
+    'with-fv-picked': [...HAS_LIVE.picked].some((node) => node.classList.contains('shown')),
+    'with-fb-sheet': [...HAS_LIVE.sheets].some((node) => node.parentElement && node.parentElement.classList.contains('fb')),
+  };
+  for (const name in states) if (root.classList.contains(name) !== states[name]) root.classList.toggle(name, states[name]);
+  if (typeof flowRoom === 'function') flowRoom(true);
+  hasLit(panel);
+}
+
+function hasLit(panel) {
+  const open = hasShown('panel', true);
+  const design = open && panel.classList.contains('design-doc') && !!panel.querySelector(':scope > .panel-body > .set-wrap');
+  const lit = { designBtn: design, sourcesBtn: open && !!panel.querySelector(':scope > .srcs-view') };
+  for (const id in lit) {
+    const button = document.getElementById(id);
+    if (button) button.classList.toggle('on', lit[id]);
+  }
+}
+
+const HAS_KEYS = /\b(has-notes|flow-sheet|fv-selbar|shown|set-wrap|set-two)\b/g;
+const HAS_ADDED = '.has-notes, .fv-selbar, .sheet, .set-wrap, .panel-body, #outline, #panel, #checkSheet, #aiHub';
+const HAS_FRAME = { id: 0 };
+
+function hasTouches(node) {
+  if (node.nodeType !== 1) return false;
+  if (HAS_IDS.has(node.id) || node.matches(HAS_ADDED)) return true;
+  return node.firstElementChild ? !!node.querySelector(HAS_ADDED) : false;
+}
+
+function hasMatters(record) {
+  const target = record.target;
+  if (record.type === 'attributes') {
+    if (HAS_IDS.has(target.id)) return true;
+    if (record.attributeName !== 'class') return false;
+    const now = String(target.className).match(HAS_KEYS);
+    const was = String(record.oldValue || '').match(HAS_KEYS);
+    if (!now && !was) return false;
+    return String(now) !== String(was);
+  }
+  for (const node of record.addedNodes) if (hasTouches(node)) return true;
+  for (const node of record.removedNodes) if (hasTouches(node)) return true;
+  return false;
+}
+
+function hasWatch(records) {
+  if (HAS_FRAME.id) return;
+  for (const record of records) {
+    if (hasMatters(record)) {
+      HAS_FRAME.id = requestAnimationFrame(() => {
+        HAS_FRAME.id = 0;
+        hasMirror();
+      });
+      return;
+    }
+  }
+}
+
+function hasInit() {
+  new MutationObserver(hasWatch).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'], attributeOldValue: true });
+  hasMirror();
+}
+
 function feelInit() {
+  hasInit();
   stillInit();
   feelPlaces();
   document.addEventListener('motionlevel', () => {

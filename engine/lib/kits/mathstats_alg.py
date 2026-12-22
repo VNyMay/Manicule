@@ -42,7 +42,7 @@ DEF = re.compile(r"^(?P<name>[A-Z])\s*=\s*(?P<body>.*)$")
 
 def parse_cells(text):
     text = text.strip().strip("[]()").strip()
-    rows = [r for r in re.split(r"\s*;\s*", text) if r.strip()]
+    rows = [r for r in re.split(r"\s*[;\u061b]\s*", text) if r.strip()]
     out = []
     for row in rows:
         cells = [c for c in (re.split(r"\s*,\s*", row) if "," in row else row.split()) if c]

@@ -473,6 +473,10 @@ export async function renderMap(spec) {
   const path = geoPath(projection).pointRadius(3);
   const placer = new Placer(width, height);
   const spherePath = sphereMode ? path({ type: 'Sphere' }) : null;
+  if (sphereMode) {
+    const [[x0, y0], [x1, y1]] = path.bounds({ type: 'Sphere' });
+    placer.within((x0 + x1) / 2, (y0 + y1) / 2, Math.min(x1 - x0, y1 - y0) / 2);
+  }
 
   const base = [];
   const over = [];
@@ -839,13 +843,13 @@ export async function renderMap(spec) {
   }
   for (const layer of resolved) {
     for (const item of layer.pending || []) {
-      if (placer.placeCentered(item.text, item.x, item.y, 11)) labels.push(haloText(item.text, item.x, item.y + 4, { size: 11, anchor: 'middle', weight: 600 }));
+      if (placer.placeCentered(item.text, item.x, item.y, 11, 0, 600)) labels.push(haloText(item.text, item.x, item.y + 4, { size: 11, anchor: 'middle', weight: 600 }));
     }
   }
   const placeNames = (items, focus) => {
     for (const item of items || []) {
       if (Boolean(item.focus) !== focus) continue;
-      if (!placer.placeCentered(item.text, item.x, item.y, item.size)) continue;
+      if (!placer.placeCentered(item.text, item.x, item.y, item.size, item.focus ? 0.08 : 0.03)) continue;
       labels.push(haloText(item.text, item.x, item.y + item.size * 0.35, {
         size: item.size,
         anchor: 'middle',
@@ -890,8 +894,22 @@ export async function renderMap(spec) {
   const arrows = [...defs.values()].map((d) => d.svg).join('');
   const frame = sphereMode ? `<path d="${spherePath}" fill="none" stroke="${THEME.frame}" stroke-width="1"/>` : `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" fill="none" stroke="${THEME.frame}" stroke-width="1"/>`;
   const total = height + (layout.height ? layout.height + 8 : 0);
-  const svg = `<svg viewBox="0 0 ${width} ${r2(total)}" width="${width}" height="${r2(total)}" role="img" style="width:100%;height:auto;display:block;font-size:12px;font-family:inherit"><title>${esc(spec.alt || 'Map')}</title><defs>${clip}${arrows}</defs><g${sphereMode ? '' : ` clip-path="url(#${tag}-clip)"`}>${base.join('')}${over.join('')}${top.join('')}${labels.join('')}${furniture.join('')}</g>${frame}<g transform="translate(0 ${height + 8})">${layout.svg}</g></svg>`;
+  const svg = `<svg viewBox="0 0 ${width} ${r2(total)}" width="${width}" height="${r2(total)}" role="img" data-geo="${geoGrid(projection, width, height)}" style="width:100%;height:auto;display:block;font-size:12px;font-family:inherit"><title>${esc(spec.alt || 'Map')}</title><defs>${clip}${arrows}</defs><g${sphereMode ? '' : ` clip-path="url(#${tag}-clip)"`}>${base.join('')}${over.join('')}${top.join('')}${labels.join('')}${furniture.join('')}</g>${frame}<g transform="translate(0 ${height + 8})">${layout.svg}</g></svg>`;
   return { svg, warnings: ctx.warnings };
+}
+
+function geoGrid(projection, width, height, cols = 16, rows = 12) {
+  if (!projection.invert) return '';
+  const spots = [];
+  for (let r = 0; r <= rows; r += 1) {
+    for (let c = 0; c <= cols; c += 1) {
+      const spot = projection.invert([(width * c) / cols, (height * r) / rows]);
+      const back = spot && spot.every(Number.isFinite) && Math.abs(spot[1]) <= 90 ? projection(spot) : null;
+      const near = back && Math.hypot(back[0] - (width * c) / cols, back[1] - (height * r) / rows) < 1;
+      spots.push(near ? `${Number(spot[0].toFixed(4))},${Number(spot[1].toFixed(4))}` : '');
+    }
+  }
+  return `${cols},${rows},${width},${height}:${spots.join(';')}`;
 }
 
 function shorten(from, to, amount) {

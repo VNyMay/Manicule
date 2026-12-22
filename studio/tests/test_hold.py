@@ -67,17 +67,17 @@ def test_long_press_on_a_misspelled_word_offers_fixes(app):
     app.wait("typeof SPELL !== 'undefined' && SPELL.known.size > 50 && !spellBusy()", 30, "the document to be checked")
     app.caret_to_paragraph("Newcomen")
     app.browser.key("Enter")
-    app.browser.type("We recieve the report ")
-    app.wait("!spellBusy() && [...document.querySelectorAll('.flow-doc .sp-miss')].some((el) => el.textContent === 'recieve')", 20, "recieve to be marked")
+    app.browser.type("We study the langauge here ")
+    app.wait("!spellBusy() && [...document.querySelectorAll('.flow-doc .sp-miss')].some((el) => el.textContent === 'langauge')", 20, "langauge to be marked")
     time.sleep(0.5)
-    x, y = app.js("(() => { const el = [...document.querySelectorAll('.flow-doc .sp-miss')].find((node) => node.textContent === 'recieve'); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    x, y = app.js("(() => { const el = [...document.querySelectorAll('.flow-doc .sp-miss')].find((node) => node.textContent === 'langauge'); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     time.sleep(0.3)
     hold(app, x, y)
     labels = opened(app, "a misspelled word", x, y)
-    check(labels[0] == "receive" and "Add to dictionary" in labels, f"the spelling menu should lead with the fix: {labels}")
-    app.js("[...document.querySelectorAll('.menu.ctx-menu .list-row')].find((row) => row.querySelector('.menu-label').textContent === 'receive').click(); 0")
+    check(labels[0] == "language" and "Add to dictionary" in labels, f"the spelling menu should lead with the fix: {labels}")
+    app.js("[...document.querySelectorAll('.menu.ctx-menu .list-row')].find((row) => row.querySelector('.menu-label').textContent === 'language').click(); 0")
     time.sleep(0.6)
-    check("We receive the report" in app.js("FLOW.editor.state.doc.textContent"), "tapping the fix should replace the word")
+    check("We study the language here" in app.js("FLOW.editor.state.doc.textContent"), "tapping the fix should replace the word")
     app.js("window.__menus = 0")
     x, y = app.js("(() => { const ed = FLOW.editor; let at = null; ed.state.doc.descendants((n, p) => { if (at === null && n.type.name === 'paragraph' && n.textContent.startsWith('Newcomen')) at = p + 3; }); const c = ed.view.coordsAtPos(at); return [c.left + 1, (c.top + c.bottom) / 2]; })()")
     hold(app, x, y)
@@ -95,7 +95,7 @@ def test_long_press_on_a_recent_essay_offers_its_actions(app):
     x, y = centre(app, "#recent button.sheet[data-path]")
     hold(app, x, y)
     labels = opened(app, "a recent essay", x, y)
-    check(labels == ["Open", "Rename", "Duplicate", "Show in folder", "Remove from list", "Delete"], f"the card menu should offer the card actions: {labels}")
+    check(labels == ["Open", "Rename", "Make a copy", "Show in folder", "Remove from list", "Delete"], f"the card menu should offer the card actions: {labels}")
     check(app.js("document.documentElement.classList.contains('home')"), "lifting the finger after the menu opens must not open the essay")
     check(app.js("getComputedStyle(document.querySelector('#recent button.sheet[data-path]')).userSelect") == "none", "a long press on the card should not select its text")
     shut(app)
@@ -128,9 +128,9 @@ def test_long_press_in_files_offers_file_actions(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
-def test_long_press_on_think_and_shape_cards(app):
+def test_long_press_on_think_cards(app):
     fresh(app)
-    for where, selector, first in (("think", "#think .tk-card", "Edit"), ("shape", "#shape .sh-thumb", "View")):
+    for where, selector, first in (("think", "#think .tk-card", "Edit"),):
         open_place(app, where)
         app.js("window.__menus = 0")
         x, y = centre(app, selector)
@@ -227,7 +227,7 @@ TESTS = [
     test_long_press_on_a_misspelled_word_offers_fixes,
     test_long_press_on_a_recent_essay_offers_its_actions,
     test_long_press_in_files_offers_file_actions,
-    test_long_press_on_think_and_shape_cards,
+    test_long_press_on_think_cards,
     test_long_press_on_an_insert_card_opens_it_bigger,
     test_mouse_hold_does_not_open_a_menu,
 ]

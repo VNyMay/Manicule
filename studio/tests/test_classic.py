@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e import ROOT, App, check, home_open, press
+from e2e import ROOT, App, check, files_close, files_open, home_open, press
 
 sys.path.insert(0, str(ROOT / "engine"))
 
@@ -87,6 +87,11 @@ PLACED = """(() => {
 
 CONTRAST = r"""(() => {
   const parse = (value) => {
+    const fine = String(value).match(/^color\(srgb ([^)]+)\)/);
+    if (fine) {
+      const [r, g, b, a = 1] = fine[1].split(/[ /]+/).map(Number);
+      return { r: r * 255, g: g * 255, b: b * 255, a };
+    }
     const m = String(value).match(/rgba?\(([^)]+)\)/);
     if (!m) return null;
     const parts = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
@@ -100,7 +105,8 @@ CONTRAST = r"""(() => {
   const background = (el) => {
     const layers = [];
     for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
-      const c = parse(getComputedStyle(node).backgroundColor);
+      const thumb = node.matches('.has-thumb > .on') && node.parentElement.querySelector(':scope > .seg-thumb');
+      const c = parse(getComputedStyle(thumb || node).backgroundColor);
       if (c && c.a > 0) layers.push(c);
       if (c && c.a >= 1) break;
     }
@@ -450,46 +456,42 @@ def test_classic_design_matches_in_write_view_and_pdf(app):
     check(result["settings"]["font"] == "Calibri" and result["settings"]["line-spacing"] == "1.25", f"the Classic settings: {result['settings']}")
 
 
-def design_menu(app):
-    time.sleep(0.5)
-    app.js("document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); 0")
-    app.wait("!!document.querySelector('.fmenu .frow')", 5, "the Design menu")
-    return app.js("[...document.querySelectorAll('.fmenu .frow')].map((b) => [b.textContent.trim(), b.getAttribute('role')])")
+def design_looks(app):
+    app.js("if (S.settingsOpen) closeSettings(); openSettings('page'); 0")
+    app.wait("document.querySelectorAll('#panel .set-page:not([hidden]) .set-pics[aria-label=Look] .set-pic').length === 4", 5, "the document looks")
+    time.sleep(0.4)
+    return app.js("[...document.querySelectorAll('#panel .set-pics[aria-label=Look] .set-pic')].map((b) => [b.querySelector('.set-pic-name').textContent, b.getAttribute('aria-checked')])")
 
 
-def design_pick(app, label):
-    app.js(
-        f"[...document.querySelectorAll('.fmenu .frow')].find((b) => b.textContent.trim() === {json.dumps(label)}).dispatchEvent(new MouseEvent('mousedown', {{ bubbles: true, cancelable: true }})); 0"
-    )
+def design_pick(app, value):
+    press(app, f'#panel .set-pics[aria-label=Look] .set-pic[data-value="{value}"]')
 
 
-def test_classic_design_is_a_choice_in_the_design_menu(app):
+def test_classic_design_is_a_choice_in_design(app):
     app.fresh()
     app.js("commitHistory(); setHeader('look', 'compact'); commitHistory(); 0")
     app.settled(60)
-    rows = design_menu(app)
-    check(["Classic design", "menuitem"] in rows, f"the Design menu should offer the Classic design as a plain choice: {rows}")
-    design_pick(app, "Classic design")
-    app.wait("/^look:\\s*classic\\s*$/m.test(S.source)", 5, "the Classic design to be picked")
+    names = ["Standard", "Document", "Compact", "Classic look"]
+    looks = design_looks(app)
+    check([name for name, _ in looks] == names and dict(looks)["Compact"] == "true", f"Design should show every look by name, with the current one chosen: {looks}")
+    design_pick(app, "classic")
+    app.wait("/^look:\\s*classic\\s*$/m.test(S.source)", 5, "the Classic look to be picked")
     source = app.js("S.source")
-    check("font: Cambria" not in source and "section-breaks:" not in source, f"Classic design should take over the document's own type settings: {source[:400]}")
-    check("cover-line: Candidate number" in source and "list-of-figures: yes" in source, f"Classic design must leave the document's content settings alone: {source[:400]}")
+    check("font: Cambria" not in source and "section-breaks:" not in source, f"the Classic look should take over the document's own type settings: {source[:400]}")
+    check("cover-line: Candidate number" in source and "list-of-figures: yes" in source, f"the Classic look must leave the document's content settings alone: {source[:400]}")
     app.settled(60)
     check(app.js("S.settings.font") == "Calibri", f"the whole document should turn Classic, not half of it: {app.js('S.settings')}")
-    check("look: classic" in app.essay.read_text(encoding="utf-8"), "the Classic design should be saved")
+    app.wait("document.querySelector('#panel .set-page:not([hidden]) .drop, #panel .set-page:not([hidden]) .fpick')?.closest('.set-row').textContent.includes('Calibri')", 10, "the open panel to show the new font")
+    check("look: classic" in app.essay.read_text(encoding="utf-8"), "the Classic look should be saved")
     app.browser.go(app.url)
     app.wait("document.readyState === 'complete' && typeof flowLoad === 'function'", 20, "the app to reload")
     open_doc(app, app.essay)
-    rows = design_menu(app)
-    check(["Compact design", "menuitem"] in rows and ["Classic design", "menuitem"] not in rows, f"after a reload the menu should still offer the document's own design back: {rows}")
-    design_pick(app, "Compact design")
-    app.wait("/^look:\\s*compact\\s*$/m.test(S.source)", 5, "the Compact design to come back")
+    looks = design_looks(app)
+    check([name for name, _ in looks] == names and dict(looks)["Classic look"] == "true", f"after a reload no row renames itself and Classic look stays chosen: {looks}")
+    design_pick(app, "compact")
+    app.wait("/^look:\\s*compact\\s*$/m.test(S.source)", 5, "the Compact look to come back")
     source = app.js("S.source")
-    check("font: Cambria" in source and "section-breaks: no" in source, f"turning Classic off should bring back the document's own settings: {source[:400]}")
-    app.js("openSettings('page'); 0")
-    app.wait("!!document.querySelector('#panel .set-page:not([hidden]) .set-row')", 5, "the Design page")
-    labels = app.js("[...document.querySelectorAll('#panel .set-page:not([hidden]) .set-row > label')].map((l) => l.textContent)")
-    check("Design" in labels, f"the Page section should offer the document design: {labels}")
+    check("font: Cambria" in source and "section-breaks: no" in source, f"leaving Classic should bring back the document's own settings: {source[:400]}")
     app.js("closeSettings(); 0")
 
 
@@ -510,6 +512,36 @@ def test_classic_text_meets_contrast(app):
         weak["home"] = app.js(CONTRAST)
         weak = {where: found for where, found in weak.items() if found}
         check(not weak, f"Classic text should meet WCAG AA: {weak}")
+    finally:
+        theme(app, "periwinkle")
+
+
+PICKED_SEGMENT = """(() => {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const lum = (color) => {
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, 1, 1);
+    const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  return [...document.querySelectorAll('.fv-back .segments')].map((box) => {
+    const on = box.querySelector('button.on');
+    const thumb = box.querySelector('.seg-thumb');
+    const pair = [lum(getComputedStyle(on).color), lum(getComputedStyle(thumb && thumb.getClientRects().length ? thumb : on).backgroundColor)].sort((a, b) => b - a);
+    return [on.textContent.trim() || on.title, Math.round(((pair[0] + 0.05) / (pair[1] + 0.05)) * 100) / 100];
+  });
+})()"""
+
+
+def test_a_picked_segment_reads_clearly_in_classic(app):
+    app.fresh()
+    try:
+        theme(app, "classic")
+        time.sleep(0.6)
+        files_open(app)
+        seen = app.js(PICKED_SEGMENT)
+        check(seen and all(ratio >= 4.5 for _, ratio in seen), f"the picked segment should be readable in Classic: {seen}")
+        files_close(app)
     finally:
         theme(app, "periwinkle")
 
@@ -609,8 +641,9 @@ TESTS = [
     test_classic_new_documents_start_classic_and_old_ones_stay,
     test_classic_design_matches_in_write_view_and_pdf,
     test_classic_title_and_text_share_page_one_in_the_write_view,
-    test_classic_design_is_a_choice_in_the_design_menu,
+    test_classic_design_is_a_choice_in_design,
     test_classic_text_meets_contrast,
+    test_a_picked_segment_reads_clearly_in_classic,
 ]
 ENGINE = [test_bundled_classic_face_serves_the_pdf_without_calibri, test_classic_word_export_matches, test_classic_title_shares_its_page_with_the_text]
 

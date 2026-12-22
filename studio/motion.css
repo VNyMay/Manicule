@@ -238,7 +238,6 @@ button,
 
 #recent button.sheet[data-path]:not(.renaming),
 .tk-card:not(.tk-editing),
-.sh-thumb,
 .fv-back .fp-card:not(.renaming),
 #palette .iv-card {
   -webkit-touch-callout: none;
@@ -246,7 +245,8 @@ button,
   user-select: none;
 }
 
-.ProseMirror .sp-miss {
+.ProseMirror .sp-miss,
+.ProseMirror .gr-miss {
   -webkit-touch-callout: none;
 }
 
@@ -272,7 +272,6 @@ button,
   animation: slide-right var(--slow) var(--ease);
 }
 
-#appearance:not([hidden]),
 .chip-pop {
   animation: pop-in var(--mid) var(--ease);
 }
@@ -312,15 +311,14 @@ button,
   pointer-events: none;
 }
 
-html.theming,
-html.theming *,
-html.theming *::before {
-  transition:
-    background-color 300ms ease,
-    color 300ms ease,
-    border-color 300ms ease,
-    fill 300ms ease,
-    stroke 300ms ease !important;
+html.theme-turning::view-transition-image-pair(root) {
+  isolation: auto;
+}
+
+html.theme-turning::view-transition-old(root),
+html.theme-turning::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {

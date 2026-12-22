@@ -1,7 +1,13 @@
+import base64
+import json
 import posixpath
 import re
+import shutil
 import zipfile
+import zlib
 from collections import Counter
+from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -73,9 +79,125 @@ LABEL_END = (".", ":", "-", "\u2013", "\u2014", "*")
 TYPED_NUMBER = re.compile(r"^\d{1,2}(?:\.\d{1,2})*[.)]?\s+\S")
 WHOLE_EMPHASIS = re.compile(r"^(\*{1,3})([^*]+)\1$")
 MONO = re.compile(r"mono|courier|consol|code|menlo|typewriter", re.I)
-EQUATION = re.compile(r"\$[^$]+\$")
+EQUATION = re.compile(r"\$\$[^$]+\$\$|\$[^$]+\$")
 EQUATION_LABEL = re.compile(r"\(\d+(?:\.\d+)*\)")
+MAP_NS = "urn:manicule:source"
+QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " ", "\u2061": None, "\u2062": None, "\u2063": None})
+SKIPPED = {"txbxContent", "del", "moveFrom", "delText", "footnoteReference", "endnoteReference", "commentReference"}
+SEQ_KINDS = {"figure": "fig", "fig": "fig", "table": "tbl", "equation": "eq", "eq": "eq"}
+AUTHOR_COLOURS = ("#0ea5e9", "#d946ef", "#14b8a6", "#f43f5e", "#84cc16", "#6366f1", "#f59e0b", "#06b6d4")
 CARD = re.compile(r"(?:●\s*){3}(\S+)\s+(\S.*?) · .*")
+
+
+def word_text(elements):
+    words, fields = [], []
+
+    def walk(nodes):
+        for part in nodes:
+            tag = part.tag
+            if not isinstance(tag, str):
+                continue
+            name = tag.rpartition("}")[2]
+            space = tag[1 : tag.find("}")] if tag.startswith("{") else ""
+            if space == W and name == "fldChar":
+                kind = part.get(f"{{{W}}}fldCharType")
+                if kind == "begin":
+                    fields.append({"code": "", "hide": False})
+                elif kind == "separate" and fields:
+                    fields[-1]["hide"] = not fields[-1]["code"].strip().upper().startswith("HYPERLINK")
+                elif kind == "end" and fields:
+                    fields.pop()
+                continue
+            if space == W and name == "instrText":
+                if fields:
+                    fields[-1]["code"] += part.text or ""
+                continue
+            if space == W and name == "fldSimple":
+                if (part.get(f"{{{W}}}instr") or "").strip().upper().startswith("HYPERLINK"):
+                    walk(part)
+                continue
+            if space == W and name in SKIPPED:
+                continue
+            if name == "t" and space in (W, M):
+                if not any(field["hide"] for field in fields):
+                    words.append(part.text or "")
+            elif space == W and name in {"tab", "br", "cr"}:
+                words.append(" ")
+            else:
+                walk(part)
+                if space == W and name in {"p", "tc"}:
+                    words.append(" ")
+
+    walk(elements)
+    return " ".join("".join(words).translate(QUOTES).split())
+
+
+def own_end(lines, start):
+    first = lines[start].strip() if start < len(lines) else ""
+    if first.startswith(":::") and len(first) > 3:
+        depth = 0
+        for index in range(start, len(lines)):
+            line = lines[index].strip()
+            if re.match(r"^:::[\w-]", line):
+                depth += 1
+            elif line == ":::":
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+        return len(lines)
+    if first.startswith(("```", "~~~")):
+        fence = first[:3]
+        for index in range(start + 1, len(lines)):
+            if lines[index].strip().startswith(fence):
+                return index + 1
+        return len(lines)
+    if first.startswith("$$") and (first == "$$" or not first.rstrip().split("{#")[0].rstrip().endswith("$$") or len(first.split("{#")[0].strip()) < 4):
+        for index in range(start + 1, len(lines)):
+            if lines[index].strip().startswith("$$"):
+                return index + 1
+        return len(lines)
+    index = start
+    while index < len(lines) and lines[index].strip():
+        index += 1
+    return index
+
+
+def splice(source, old, new):
+    olds, news = old.split(), new.split()
+    text = source.translate(QUOTES)
+    spans, cursor = [], 0
+    for token in olds:
+        at = text.find(token, cursor, cursor + 240 + len(token))
+        if at < 0:
+            spans.append(None)
+            continue
+        spans.append((at, at + len(token)))
+        cursor = at + len(token)
+    out = source
+    for tag, i1, i2, j1, j2 in reversed(SequenceMatcher(None, olds, news, autojunk=False).get_opcodes()):
+        if tag == "equal":
+            continue
+        words = " ".join(news[j1:j2])
+        if i1 < i2:
+            if any(spans[k] is None for k in range(i1, i2)):
+                return None
+            start, end = spans[i1][0], spans[i2 - 1][1]
+            if not words:
+                if start > 0 and out[start - 1] == " ":
+                    start -= 1
+                elif end < len(out) and out[end] == " ":
+                    end += 1
+            out = out[:start] + words + out[end:]
+        else:
+            before = spans[i1 - 1] if i1 > 0 else None
+            after = spans[i1] if i1 < len(spans) else None
+            if before is not None:
+                out = out[: before[1]] + " " + words + out[before[1] :]
+            elif after is not None:
+                out = out[: after[0]] + words + " " + out[after[0] :]
+            else:
+                return None
+    return out
 
 
 def w(tag):
@@ -377,6 +499,14 @@ class Converter:
         self.fields = []
         self.inside = 0
         self.counters = {}
+        self.refs = {}
+        self.anchors = {}
+        self.boxless = False
+        self.assets = ("", [])
+        self.anchor_id = None
+        self.tracked = set()
+        self.comments = []
+        self.comment_names = {}
         self.started = set()
         self.headings = []
         self.numbered = 0
@@ -561,7 +691,8 @@ class Converter:
                     self.scan(pick, state, extent)
                 continue
             if child.tag == w("txbxContent"):
-                state["boxes"].append(child)
+                if not self.boxless:
+                    state["boxes"].append(child)
                 continue
             width = extent
             if child.tag == w("drawing"):
@@ -638,6 +769,12 @@ class Converter:
             self.settings[key] = "yes"
         elif state["mode"] == "running" and name in {"PAGE", "NUMPAGES", "SECTIONPAGES"}:
             return "{page}" if name == "PAGE" else "{pages}"
+        elif name == "REF" and state["mode"] != "running":
+            parts = code.split()
+            target = self.refs.get(parts[1]) if len(parts) > 1 else None
+            if target:
+                field["skip"] = True
+                return f"@{target}"
         return ""
 
     def in_toc(self):
@@ -678,7 +815,7 @@ class Converter:
                     if self.fields and self.fields[-1]["open"]:
                         self.fields[-1]["code"] += part.text or ""
                     continue
-                if self.in_toc() or props.get("hidden"):
+                if self.in_toc() or props.get("hidden") or (self.fields and self.fields[-1].get("skip")):
                     continue
                 if mode == "running" and self.fields and self.fields[-1]["kind"] in {"PAGE", "NUMPAGES", "SECTIONPAGES"}:
                     continue
@@ -718,7 +855,7 @@ class Converter:
                         add(token, PLAIN, None, "mark")
                     elif field["kind"] != "TOC":
                         walk(child, field["link"] or link)
-                elif tag in {w("smartTag"), w("ins"), w("moveTo"), w("sdt"), w("sdtContent"), w("customXml"), w("dir"), w("bdo")}:
+                elif tag in {w("smartTag"), w("sdt"), w("sdtContent"), w("customXml"), w("dir"), w("bdo")}:
                     walk(child, link)
                 elif tag == f"{{{MC}}}AlternateContent":
                     pick = child.find(f"{{{MC}}}Choice")
@@ -726,13 +863,20 @@ class Converter:
                     if pick is not None:
                         walk(pick, link)
                 elif tag in {m("oMath"), m("oMathPara")} and mode != "running" and not self.in_toc():
+                    shown = tag == m("oMathPara")
                     for formula in [child] if tag == m("oMath") else child.findall(m("oMath")):
                         text = latex(formula)
                         if text:
                             self.math += 1
-                            if pieces and pieces[-1][3] == "math":
+                            if pieces and pieces[-1][3] in {"math", "display"}:
                                 add("\n\n", PLAIN, None, "gap")
-                            add(f"${text}$", PLAIN, None, "math")
+                            text = text[11:] if shown and text.startswith("\\textstyle ") else text
+                            add(f"$${text}$$" if shown else f"${text}$", PLAIN, None, "display" if shown else "math")
+                elif tag in {w("del"), w("moveFrom")}:
+                    self.tracked.add(child.get(w("id")))
+                elif tag in {w("ins"), w("moveTo")}:
+                    self.tracked.add(child.get(w("id")))
+                    walk(child, link)
 
         walk(container)
         state["pieces"] = pieces
@@ -847,7 +991,7 @@ class Converter:
     def push(self, block, kind="block"):
         held, self.caption = self.caption, None
         if held and kind == held["kind"]:
-            block = {**block, "caption": held["text"]}
+            block = {**block, "caption": held["text"], **({"id": held["id"]} if held.get("id") else {})}
         elif held:
             self.blocks.append(("block", held["raw"]))
             self.trail = []
@@ -933,10 +1077,191 @@ class Converter:
         head = [":::text", "align: center", f"style: {look}"] + ([f"size: {size}"] if size else [])
         self.push("\n".join(head + ["---", guarded(text), ":::"]))
 
+    def index_refs(self, body):
+        wanted = set()
+        for code in [field.get(w("instr")) or "" for field in body.iter(w("fldSimple"))] + [part.text or "" for part in body.iter(w("instrText"))]:
+            found = re.match(r"\s*REF\s+(\S+)", code)
+            if found:
+                wanted.add(found.group(1))
+        counts, taken = Counter(), set()
+        for paragraph in body.iter(w("p")):
+            names = {mark.get(w("name")) for mark in paragraph.iter(w("bookmarkStart"))} & wanted
+            codes = [field.get(w("instr")) or "" for field in paragraph.iter(w("fldSimple"))]
+            codes.append(" ".join(part.text or "" for part in paragraph.iter(w("instrText"))))
+            seq = next((SEQ_KINDS[found.group(1).lower()] for code in codes for found in [re.search(r"\bSEQ\s+(\w+)", code, re.I)] if found and found.group(1).lower() in SEQ_KINDS), None)
+            if seq:
+                counts[seq] += 1
+                kind, ident = seq, f"{seq}{counts[seq]}"
+            elif names and self.kind_of(self.style_of(paragraph)) in HEADINGS:
+                words = re.findall(r"[a-z0-9]+", "".join(part.text or "" for part in paragraph.iter(w("t"))).lower())
+                kind, ident = "sec", "-".join(words)[:32].strip("-") or "section"
+                while ident in taken:
+                    ident += "-x"
+            else:
+                continue
+            if not names:
+                continue
+            taken.add(ident)
+            self.anchors[paragraph] = ident
+            for name in names:
+                self.refs[name] = f"{kind}:{ident}"
+
+    def read_comments(self, body):
+        root = self.xml("word/comments.xml")
+        if root is None:
+            return
+        found, order = {}, []
+        for comment in root.findall(w("comment")):
+            ident = comment.get(w("id"))
+            texts = ["".join(part.text or "" for part in paragraph.iter(w("t"))).strip() for paragraph in comment.findall(w("p"))]
+            stamp = comment.get(w("date")) or ""
+            try:
+                made = int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() * 1000)
+            except ValueError:
+                made = 0
+            last = comment.findall(w("p"))
+            para_id = last[-1].get("{http://schemas.microsoft.com/office/word/2010/wordml}paraId") if last else None
+            found[ident] = {"author": (comment.get(w("author")) or "").strip(), "text": "\n".join(text for text in texts if text), "made": made, "para": para_id, "quote": "", "prefix": "", "suffix": ""}
+            order.append(ident)
+        extended = self.xml("word/commentsExtended.xml")
+        parents, done = {}, set()
+        if extended is not None:
+            for entry in extended:
+                para = entry.get("{http://schemas.microsoft.com/office/word/2012/wordml}paraId")
+                parent = entry.get("{http://schemas.microsoft.com/office/word/2012/wordml}paraIdParent")
+                if parent:
+                    parents[para] = parent
+                if entry.get("{http://schemas.microsoft.com/office/word/2012/wordml}done") == "1":
+                    done.add(para)
+        for paragraph in body.iter(w("p")):
+            text, open_at, spans = "", {}, {}
+            for part in paragraph.iter():
+                if part.tag == w("commentRangeStart"):
+                    open_at[part.get(w("id"))] = len(text)
+                elif part.tag in {w("commentRangeEnd"), w("commentReference")}:
+                    ident = part.get(w("id"))
+                    start = open_at.pop(ident, None)
+                    if start is None and part.tag == w("commentReference") and ident not in spans:
+                        kept = text.rstrip()
+                        start = len(kept) - len(kept.split(" ")[-1]) if kept else 0
+                    if start is not None and ident not in spans:
+                        spans[ident] = (start, len(text))
+                elif part.tag == w("t") and part.text:
+                    text += part.text
+                elif part.tag == w("tab"):
+                    text += " "
+            for ident, start in open_at.items():
+                spans.setdefault(ident, (start, len(text)))
+            for ident, (start, end) in spans.items():
+                note = found.get(ident)
+                if note is None or note["quote"]:
+                    continue
+                while start < end and text[start] == " ":
+                    start += 1
+                while end > start and text[end - 1] == " ":
+                    end -= 1
+                note["quote"] = text[start:end]
+                note["prefix"] = text[max(0, start - 24) : start]
+                note["suffix"] = text[end : end + 24]
+        by_para = {note["para"]: ident for ident, note in found.items() if note["para"]}
+        for ident in order:
+            note = found[ident]
+            parent = by_para.get(parents.get(note["para"]))
+            if parent is not None and parent != ident:
+                found[parent].setdefault("replies", []).append({"t": note["text"], "m": note["made"]})
+                note["reply"] = True
+        for index, ident in enumerate(order):
+            note = found[ident]
+            if note.get("reply") or not note["quote"]:
+                continue
+            raw = {"id": f"n{note['made'] // 1000:x}{index:x}w", "q": note["quote"]}
+            if note["prefix"]:
+                raw["p"] = note["prefix"]
+            if note["suffix"]:
+                raw["s"] = note["suffix"]
+            raw["t"] = note["text"]
+            if note["made"]:
+                raw["m"] = note["made"]
+            if note["author"]:
+                colour = next((hex for hex, name in self.comment_names.items() if name == note["author"]), None)
+                if colour is None:
+                    colour = AUTHOR_COLOURS[len(self.comment_names) % len(AUTHOR_COLOURS)]
+                    self.comment_names[colour] = note["author"]
+                raw["c"] = colour
+            if note.get("replies"):
+                raw["r"] = note["replies"]
+            if note["para"] in done:
+                raw["d"] = note["made"] or 1
+            self.comments.append(raw)
+
+    def rejoin_comments(self, head, sent, body):
+        pattern = re.compile(r"^%%\s*comment(-colours)?\s*:\s*(\{.*\})\s*$", re.I)
+        old, names, kept = [], {}, []
+        for line in head:
+            found = pattern.match(line)
+            if not found:
+                kept.append(line)
+                continue
+            try:
+                value = json.loads(found.group(2))
+            except ValueError:
+                kept.append(line)
+                continue
+            if found.group(1):
+                if isinstance(value, dict):
+                    names.update({str(key).lower(): str(name) for key, name in value.items()})
+            elif isinstance(value, dict):
+                old.append(value)
+        self.comment_names = dict(names)
+        self.read_comments(body)
+        fold = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " "})
+
+        def same(a, b):
+            return " ".join((a or "").translate(fold).split()) == " ".join((b or "").translate(fold).split())
+
+        exported = {item.get("id"): item for item in sent if isinstance(item, dict)}
+        waiting = [note for note in old if note.get("id") in exported]
+        joined, fresh = {}, []
+        for note in self.comments:
+            match = next((item for item in waiting if same(item.get("t"), note.get("t")) and same(item.get("q"), note.get("q"))), None)
+            if match is None:
+                match = next((item for item in waiting if same(item.get("t"), note.get("t"))), None)
+            if match is None:
+                match = next((item for item in waiting if item.get("m") and note.get("m") and abs(item["m"] - note["m"]) < 1500), None)
+            if match is None:
+                fresh.append(note)
+                continue
+            waiting.remove(match)
+            merged = dict(match)
+            if not same(match.get("q"), note.get("q")):
+                for key in ("q", "p", "s"):
+                    if note.get(key):
+                        merged[key] = note[key]
+                    else:
+                        merged.pop(key, None)
+            if not same(match.get("t"), note.get("t")):
+                merged["t"] = note.get("t") or ""
+            if note.get("r"):
+                before = [item for item in match.get("r") or [] if isinstance(item, dict)]
+                merged["r"] = [next((item for item in before if same(item.get("t"), reply.get("t"))), reply) for reply in note["r"]]
+            else:
+                merged.pop("r", None)
+            if note.get("d"):
+                merged["d"] = match.get("d") or note["d"]
+            else:
+                merged.pop("d", None)
+            joined[id(match)] = merged
+        out = [joined.get(id(note), note) for note in old if note.get("id") not in exported or id(note) in joined] + fresh
+        used = {str(note.get("c") or "").lower() for note in out}
+        self.comment_names = {hex: name for hex, name in self.comment_names.items() if hex in names or hex in used}
+        self.comments = out
+        return kept
+
     def paragraph(self, paragraph):
         props = paragraph.find(w("pPr"))
         style_id = self.style_of(paragraph)
         kind = self.kind_of(style_id)
+        self.anchor_id = self.anchors.get(paragraph)
         breaks = flag(props, "pageBreakBefore")
         if (self.inherited(style_id, "break") if breaks is None else breaks) and self.blocks and not self.inside:
             self.push(":::pagebreak")
@@ -965,9 +1290,11 @@ class Converter:
                 listed = self.listing(paragraph, style_id)
                 self.numbered += 1 if listed and listed["kind"] in {"number", "label"} else 0
                 self.headings.append(text)
-                self.push(f"{'#' * int(kind[1])} {text}")
+                self.push(f"{'#' * int(kind[1])} {text}" + (f" {{#{self.anchor_id}}}" if self.anchor_id else ""))
         elif kind == "caption" and text:
             self.captioned(text, True)
+        elif text and self.display(text):
+            pass
         elif text:
             listed = self.listing(paragraph, style_id)
             code = code_of(state["pieces"]) if kind == "p" and not listed else None
@@ -996,6 +1323,17 @@ class Converter:
         if (state["page_break"] or (section is not None and value(section, "type") != "continuous")) and not self.inside:
             self.push(":::pagebreak")
 
+    def display(self, text):
+        shown = re.fullmatch(r"\s*(?:\$\$([\s\S]+?)\$\$|\$([^$]+)\$)\s*(?:#?\(\d+(?:\.\d+)*\))?\s*", text.replace(BREAK, " "))
+        if not shown or self.inside:
+            return False
+        formula = shown.group(1) or shown.group(2)
+        lone = shown.group(1) is not None or self.anchor_id or re.search(r"\(\d+(?:\.\d+)*\)\s*$", text)
+        if not lone and shown.group(2) is not None and len(formula) < 12:
+            return False
+        self.push(f"$${formula.strip()}$$" + (f" {{#{self.anchor_id}}}" if self.anchor_id else ""))
+        return True
+
     def captioned(self, text, styled):
         bare = unwrapped(text)
         figure, table = FIGURE_CAPTION.match(bare), TABLE_CAPTION.match(bare)
@@ -1006,14 +1344,15 @@ class Converter:
         last = self.blocks[-1] if self.blocks and not self.caption else None
         after = last is not None and last[0] == "figure" and "caption" not in last[1]
         raw = guarded(text) if not styled or WHOLE_EMPHASIS.match(text) else f"*{text}*"
+        ident = {"id": self.anchor_id} if self.anchor_id else {}
         if table and len(bare) > table.end():
             self.flush_caption()
-            self.caption = {"kind": "table", "text": bare[table.end() :], "raw": raw}
+            self.caption = {"kind": "table", "text": bare[table.end() :], "raw": raw, **ident}
         elif after and (styled or figure):
-            self.blocks[-1] = ("figure", {**last[1], "caption": FIGURE_CAPTION.sub("", bare)})
+            self.blocks[-1] = ("figure", {**last[1], "caption": FIGURE_CAPTION.sub("", bare), **ident})
         elif figure and len(bare) > figure.end() and styled:
             self.flush_caption()
-            self.caption = {"kind": "figure", "text": bare[figure.end() :], "raw": raw}
+            self.caption = {"kind": "figure", "text": bare[figure.end() :], "raw": raw, **ident}
         elif styled:
             self.push(raw)
         else:
@@ -1054,7 +1393,10 @@ class Converter:
 
     def card(self, lone):
         top = lone[0][0].findall(w("p")) if len(lone) == 2 else []
-        found = CARD.fullmatch(bare(flat(self.inline(top[0], "plain", self.fresh("plain"))[0]))) if len(top) == 1 else None
+        line = bare(flat(self.inline(top[0], "plain", self.fresh("plain"))[0])) if len(top) == 1 else ""
+        found = CARD.fullmatch(line) if line else None
+        if found is None and line and shading(lone[0][0].find(w("tcPr"))) == "efefe9":
+            found = CARD.fullmatch(f"●●● {line}")
         if found:
             name, language = found.group(1), found.group(2).lower()
             language = language if re.fullmatch(r"[a-z0-9+#.-]+", language) and language != "text" else ""
@@ -1123,7 +1465,7 @@ class Converter:
         marks = {"^^", "<<", ""}
         filled = [text.replace("\\|", "|") for text in grid[0] if text.strip()] if len(grid) == 1 else []
         if 0 < len(filled) < 3 and EQUATION.fullmatch(filled[0]) and all(EQUATION_LABEL.fullmatch(text) for text in filled[1:]):
-            formula = filled[0][1:-1]
+            formula = filled[0].strip("$")
             formula = formula[11:] if formula.startswith("\\textstyle ") else formula
             self.push(f"$${formula}$$ {{#eq-{filled[1][1:-1].replace('.', '-')}}}" if filled[1:] else filled[0])
             return
@@ -1149,9 +1491,11 @@ class Converter:
         lines = [f"| {' | '.join(text or ' ' for text in line)} |" for line in block["rows"]]
         lines.insert(1, f"|{'|'.join(block['rule'])}|")
         caption = block.get("caption")
-        if block["heads"] > 1 and not self.inside:
-            return "\n".join([":::table"] + ([f"caption: {caption}"] if caption else []) + [f"header-rows: {block['heads']}", "---"] + lines + [":::"])
-        return "\n".join(([f"Table: {caption}{GUARD if caption.endswith('}') else ''}", ""] if caption else []) + lines)
+        ident = block.get("id")
+        if (block["heads"] > 1 or (ident and not caption)) and not self.inside:
+            return "\n".join([":::table"] + ([f"caption: {caption}"] if caption else []) + ([f"id: {ident}"] if ident else []) + [f"header-rows: {block['heads']}", "---"] + lines + [":::"])
+        label = f"{caption}{GUARD if caption and caption.endswith('}') else ''}" + (f" {{#{ident}}}" if ident and caption else "")
+        return "\n".join(([f"Table: {label}", ""] if caption else []) + lines)
 
     def walk_body(self, node):
         for child in node:
@@ -1219,12 +1563,148 @@ class Converter:
         if "{page}" in self.settings.get("header", "") and "footer" not in self.settings:
             self.settings["page-numbers"] = "no"
 
+    def source_map(self):
+        for name in self.zip.namelist():
+            if re.fullmatch(r"customXml/item\d+\.xml", name):
+                root = self.xml(name)
+                if root is not None and root.tag == f"{{{MAP_NS}}}manicule":
+                    data = root.find(f"{{{MAP_NS}}}data")
+                    try:
+                        return json.loads(zlib.decompress(base64.b64decode((data.text or "").strip())).decode("utf-8"))
+                    except (ValueError, zlib.error, AttributeError):
+                        return None
+        return None
+
+    def segment(self, elements):
+        held = self.blocks, self.caption, self.trail, self.hint
+        self.blocks, self.caption, self.trail, self.hint = [], None, [], ""
+        self.boxless = True
+        try:
+            for element in elements:
+                if element.tag == w("p"):
+                    self.paragraph(element)
+                elif element.tag == w("tbl"):
+                    self.table(element)
+            self.flush_caption()
+            return self.join(self.blocks)
+        finally:
+            self.boxless = False
+            self.blocks, self.caption, self.trail, self.hint = held
+
+    def merge(self, body, data):
+        source = (data.get("source") or "").replace("\r\n", "\n").replace("\r", "\n")
+        lines = source.split("\n")
+        self.refs.update(data.get("refs") or {})
+        self.assets = (data.get("folder") or "", data.get("assets") or [])
+        names, order, groups, current = {}, [], {}, None
+        for child in body:
+            if child.tag == w("sectPr"):
+                continue
+            marks = [child] if child.tag in {w("bookmarkStart"), w("bookmarkEnd")} else list(child.iter(w("bookmarkStart"))) + list(child.iter(w("bookmarkEnd")))
+            starts = []
+            for mark in marks:
+                if mark.tag == w("bookmarkStart"):
+                    label = mark.get(w("name")) or ""
+                    found = re.fullmatch(r"_mb(\d+)", label)
+                    if found:
+                        names[mark.get(w("id"))] = int(found.group(1))
+                        starts.append(int(found.group(1)))
+                    elif label.startswith("_mskip"):
+                        names[mark.get(w("id"))] = "skip"
+                        starts.append("skip")
+            if starts and starts[0] != current:
+                current = starts[0]
+            for gone in starts[1:]:
+                groups.setdefault(gone, [])
+            if child.tag not in {w("bookmarkStart"), w("bookmarkEnd")} and current != "skip":
+                key = current if current is not None else ("new", order[-1] if order else None)
+                if key not in groups:
+                    groups[key] = []
+                    order.append(key)
+                groups[key].append(child)
+            ended = {names.get(mark.get(w("id"))) for mark in marks if mark.tag == w("bookmarkEnd")}
+            if current in ended:
+                current = None
+        cut = next((index for index, line in enumerate(lines[:200]) if line.strip() == "---"), -1)
+        if cut >= 0 and not all(re.match(r"^\s*$|^%%|^[\w@-]+\s*:", line) for line in lines[:cut]):
+            cut = -1
+        head = lines[: cut + 1] if cut >= 0 else []
+        if isinstance(data.get("comments"), list):
+            head = self.rejoin_comments(head, data["comments"], body)
+        else:
+            self.read_comments(body)
+        if self.comments:
+            fresh = []
+            if not any(re.match(r"^comments\s*:", line) for line in head):
+                fresh.append("comments: on")
+            if self.comment_names:
+                fresh.append(f"%% comment-colours: {json.dumps(self.comment_names, ensure_ascii=False)}")
+            fresh += [f"%% comment: {json.dumps(note, ensure_ascii=False)}" for note in self.comments]
+            head = (head[:-1] + fresh + head[-1:]) if head else fresh + ["---", ""]
+        shown = [block for block in data.get("blocks") or [] if block.get("line")]
+        starts = sorted(block["line"] - 1 for block in shown)
+        body_start = cut + 1
+        out = list(lines[body_start : starts[0]]) if starts else list(lines[body_start:])
+        plain = 0
+        inserted = {}
+        for key in order:
+            if isinstance(key, tuple):
+                inserted.setdefault(key[1], []).append(key)
+        for block in sorted(shown, key=lambda item: item["line"]):
+            start = block["line"] - 1
+            after = next((line for line in starts if line > start), len(lines))
+            mine = own_end(lines, start)
+            mine = min(max(mine, start + 1), after)
+            own, rest = lines[start:mine], lines[mine:after]
+            line = block["line"]
+            if not block.get("shown") or line not in groups and line not in names.values():
+                kept = own if not block.get("shown") else []
+            elif not groups.get(line):
+                kept = []
+            else:
+                elements = groups[line]
+                now = word_text(elements)
+                if now == block.get("text"):
+                    kept = own
+                else:
+                    text = "\n".join(own)
+                    fenced = text.lstrip().startswith((":::", "```", "~~~", "$$", "|", "Table:", "!["))
+                    merged = None if fenced else splice(text, block.get("text") or "", now)
+                    if merged is None or not merged.strip():
+                        merged = self.segment(elements)
+                        plain += 1
+                    kept = merged.split("\n") if merged.strip() else []
+            out += kept + rest
+            for key in inserted.get(line, []):
+                markdown = self.segment(groups[key])
+                if markdown.strip():
+                    if out and out[-1].strip():
+                        out.append("")
+                    out += markdown.split("\n") + [""]
+        for key in inserted.get(None, []):
+            markdown = self.segment(groups[key])
+            if markdown.strip():
+                out = markdown.split("\n") + [""] + out
+        self.tracked.discard(None)
+        if self.tracked:
+            self.warnings.append(f"{len(self.tracked)} tracked change(s) were accepted")
+        if plain:
+            self.warnings.append(f"{plain} edited block(s) came back as plain text; check their formatting")
+        text = "\n".join(head + out)
+        return text if text.endswith("\n") else text + "\n"
+
     def convert(self, fallback_title):
         root = self.xml("word/document.xml")
         if root is None:
             raise ValueError("This file is not a Word document")
         body = root.find(w("body"))
+        data = self.source_map()
+        if data and data.get("source"):
+            self.usual(body)
+            return self.merge(body, data)
         self.usual(body)
+        self.index_refs(body)
+        self.read_comments(body)
         self.walk_body(body)
         self.flush_caption()
         self.running(body)
@@ -1241,6 +1721,9 @@ class Converter:
             self.warnings.append(f"{self.lost} special symbol(s) could not be read")
         if self.dropped:
             self.warnings.append(f"{self.dropped} chart(s) or diagram(s) could not be brought in; add them again as pictures")
+        self.tracked.discard(None)
+        if self.tracked:
+            self.warnings.append(f"{len(self.tracked)} tracked change(s) were accepted")
         return self.render()
 
     def join(self, blocks):
@@ -1253,6 +1736,8 @@ class Converter:
                 lines = [":::figure", f"src: {block['src']}"]
                 if block.get("caption"):
                     lines.append(f"caption: {block['caption']}")
+                if block.get("id"):
+                    lines.append(f"id: {block['id']}")
                 if block.get("width"):
                     lines.append(f"width: {block['width']}%")
                 lines.append(":::")
@@ -1279,6 +1764,11 @@ class Converter:
         for key in ("list-of-figures", "list-of-tables", "heading-numbers", "header", "footer", "page-numbers"):
             if self.settings.get(key):
                 head.append(f"{key}: {self.settings[key]}")
+        if self.comments:
+            head.append("comments: on")
+            if self.comment_names:
+                head.append(f"%% comment-colours: {json.dumps(self.comment_names, ensure_ascii=False)}")
+            head += [f"%% comment: {json.dumps(note, ensure_ascii=False)}" for note in self.comments]
         head += ["---", ""]
         text = "\n".join(head) + "\n" + self.join(self.blocks) + "\n"
         if self.notes:
@@ -1295,6 +1785,12 @@ def import_docx(source, folder):
         text = converter.convert(stem)
     finally:
         converter.zip.close()
+    home, assets = converter.assets
+    for relative in assets:
+        origin, copy = Path(home) / relative, folder / relative
+        if home and origin.is_file() and not copy.exists():
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(origin, copy)
     target = folder / f"{stem}.txt"
     target.write_text(text, encoding="utf-8")
     return target, converter.warnings

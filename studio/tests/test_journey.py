@@ -29,7 +29,7 @@ def tour_at(app, title):
 def test_a_new_document_from_home_gets_the_tour(app):
     app.fresh()
     home_open(app)
-    app.js("localStorage.removeItem('studio.toured'); 0")
+    app.js("localStorage.removeItem('studio.toured'); localStorage.setItem('studio.learn', JSON.stringify({ offered: true })); 0")
     app.js("startTour(); 0")
     time.sleep(0.4)
     check(app.js("!TOUR.root"), "the tour must not cover the home screen")
@@ -46,7 +46,7 @@ def test_a_new_document_from_home_gets_the_tour(app):
 
 def test_the_tour_waits_for_open_sheets(app):
     app.fresh()
-    app.js("localStorage.removeItem('studio.toured'); openGallery(); 0")
+    app.js("localStorage.removeItem('studio.toured'); localStorage.setItem('studio.learn', JSON.stringify({ offered: true })); openGallery(); 0")
     time.sleep(0.8)
     app.js("startTour(); 0")
     time.sleep(0.4)
@@ -147,7 +147,7 @@ def test_tour_motion_uses_the_tokens(app):
 def test_a_welcome_choice_shows_before_the_sheet_closes(app):
     app.fresh()
     home_open(app)
-    app.js("localStorage.setItem('studio.welcomed', '1'); localStorage.removeItem('studio.who'); welcomeAsk(); 0")
+    app.js("localStorage.setItem('studio.welcomed', '1'); localStorage.removeItem('studio.who'); localStorage.removeItem('studio.who-skipped'); welcomeAsk(); 0")
     app.wait("!!document.getElementById('welcomeSheet')", 5, "the welcome")
     time.sleep(0.6)
     app.js("document.querySelector('.welcome-choice[data-who=university]').click(); document.querySelector('.welcome-choice[data-who=school]').click(); 0")
@@ -160,21 +160,35 @@ def test_a_welcome_choice_shows_before_the_sheet_closes(app):
     time.sleep(0.4)
 
 
-def test_choosing_colours_comes_back_to_the_question(app):
+def test_the_welcome_picks_colours_in_place(app):
     app.fresh()
     home_open(app)
+    was = app.js("UI.theme")
     app.js("localStorage.removeItem('studio.themed'); localStorage.removeItem('studio.welcomed'); localStorage.removeItem('studio.who'); pickTheme(); 0")
     app.wait("!!document.getElementById('welcomeSheet')", 5, "the welcome")
-    time.sleep(0.5)
-    app.js("document.querySelector('#welcomeSheet .welcome-link').click(); 0")
-    app.wait("!!document.querySelector('.theme-pick:not(.leaving)')", 5, "the colour picker")
+    time.sleep(0.6)
+    looks = app.js("[...document.querySelectorAll('#welcomeSheet .welcome-look')].map((b) => b.dataset.pick)")
+    check(len(looks) == app.js("THEMES.length"), f"the welcome should offer every look: {looks}")
+    pick = next(look for look in looks if look != was)
+    app.js(f"document.querySelector('#welcomeSheet .welcome-look[data-pick={pick}]').click(); 0")
     time.sleep(0.4)
-    app.js("document.querySelector('.theme-pick .tour-next').click(); 0")
-    app.wait("!!document.querySelector('#welcomeSheet:not(.leaving)')", 5, "the welcome again after the colours")
-    check(app.js("document.documentElement.classList.contains('home') && !TOUR.root"), "the question should come back on home, with no tour")
-    app.browser.key("Escape")
+    check(app.js("UI.theme") == pick and app.js("!!document.querySelector('#welcomeSheet:not(.leaving)')"), "picking a look should change the colours and keep the question open")
+    check(not app.js("!!document.querySelector('.theme-pick')"), "there should be no second colour sheet")
+    app.js("document.querySelector('.welcome-choice[data-who=ib]').click(); 0")
+    app.wait("!document.querySelector('#welcomeSheet:not(.leaving)') && localStorage.getItem('studio.who') === 'ib'", 5, "the answer to be kept")
+    app.js(f"UI.theme = {json.dumps(was)}; applyAppearance(); 0")
+
+
+def test_first_run_with_a_document_asks_once_then_tours(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.themed'); localStorage.removeItem('studio.welcomed'); localStorage.removeItem('studio.who'); localStorage.removeItem('studio.toured'); localStorage.setItem('studio.learn', JSON.stringify({ offered: true })); pickTheme(); 0")
+    app.wait("!!document.getElementById('welcomeSheet')", 5, "the welcome over the document")
+    check(not app.js("!!document.querySelector('.theme-pick')"), "a document opened on first run should get one card, not a colour sheet")
     time.sleep(0.5)
-    app.js("localStorage.setItem('studio.who', 'ib'); whoRefresh(); 0")
+    app.js("document.querySelector('.welcome-choice[data-who=work]').click(); 0")
+    app.wait("!document.querySelector('#welcomeSheet:not(.leaving)') && !!TOUR.root", 6, "the tour after the one card")
+    app.js("endTour(); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.toured', '1'); whoRefresh(); 0")
+    time.sleep(0.4)
 
 
 def test_escape_leaves_the_colour_picker(app):
@@ -334,7 +348,7 @@ def test_the_flow_tour_names_what_you_see(app):
 
 def test_the_tour_waits_for_the_file_picker(app):
     app.fresh()
-    app.js("localStorage.removeItem('studio.toured'); window.__pick = chooseFiles({ title: 'Open' }); 0")
+    app.js("localStorage.removeItem('studio.toured'); localStorage.setItem('studio.learn', JSON.stringify({ offered: true })); window.__pick = chooseFiles({ title: 'Open' }); 0")
     app.wait("!!document.querySelector('.fp-back:not(.leaving)')", 5, "the file picker")
     app.js("startTour(); 0")
     time.sleep(0.4)
@@ -367,7 +381,7 @@ def test_the_welcome_card_fits_a_narrow_window_at_a_large_size(app):
     was = app.js("UI.size")
     try:
         size(app, 520, 760)
-        app.js("UI.size = 1.4; applyAppearance(); localStorage.setItem('studio.welcomed', '1'); localStorage.removeItem('studio.who'); welcomeAsk(); 0")
+        app.js("UI.size = 1.4; applyAppearance(); localStorage.setItem('studio.welcomed', '1'); localStorage.removeItem('studio.who'); localStorage.removeItem('studio.who-skipped'); welcomeAsk(); 0")
         app.wait("!!document.querySelector('#welcomeSheet .welcome-card')", 5, "the welcome")
         time.sleep(0.8)
         seen = app.js("(() => { const r = document.querySelector('#welcomeSheet .welcome-card').getBoundingClientRect(); return { left: r.left, right: r.right, w: innerWidth }; })()")
@@ -375,7 +389,7 @@ def test_the_welcome_card_fits_a_narrow_window_at_a_large_size(app):
         app.browser.key("Escape")
         time.sleep(0.5)
     finally:
-        app.js(f"UI.size = {was}; applyAppearance(); localStorage.setItem('studio.who', 'ib'); whoRefresh(); 0")
+        app.js(f"UI.size = {was}; applyAppearance(); localStorage.removeItem('studio.who-skipped'); localStorage.setItem('studio.who', 'ib'); whoRefresh(); 0")
         size(app, 1280, 760)
 
 
@@ -418,14 +432,14 @@ def test_a_gliding_highlight_answers_a_press(app):
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 4, "y": 400})
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": 4, "y": 400, "button": "left", "clickCount": 1})
     app.js("document.getElementById('pressMenu').remove(); 0")
-    check(rest.startswith("rgb") and held.startswith("rgb") and rest != held, f"the highlight should deepen while a row is pressed: {rest} then {held}")
+    check(rest.startswith(("rgb", "color(")) and held.startswith(("rgb", "color(")) and rest != held, f"the highlight should deepen while a row is pressed: {rest} then {held}")
 
 
 def test_typing_right_after_start_is_never_eaten_by_the_tour(app):
     app.fresh()
     home_open(app)
-    app.js("localStorage.removeItem('studio.toured'); 0")
-    click(app, "document.querySelector('#startTiles .home-tile[data-template=\"\"]')")
+    app.js("localStorage.removeItem('studio.toured'); localStorage.setItem('studio.learn', JSON.stringify({ offered: true })); 0")
+    click(app, "document.querySelector('#recent > .home-new')")
     app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.on && !!FLOW.editor && FLOW.editor.view.hasFocus() && /^Untitled document/.test(S.name || '')", 15, "the new document with the caret")
     words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet"
     try:
@@ -491,7 +505,7 @@ def test_closing_the_window_keeps_the_last_words_in_the_record(app):
 def test_skipping_the_tour_on_the_sample_brings_back_keep_a_copy(app):
     app.fresh()
     home_open(app)
-    app.js("localStorage.removeItem('studio.toured'); openSample(); 0")
+    app.js("localStorage.removeItem('studio.toured'); localStorage.setItem('studio.learn', JSON.stringify({ offered: true })); openSample(); 0")
     try:
         app.wait("S.sample && !!TOUR.root && document.getElementById('toast').textContent.includes('Keep a copy')", 20, "the sample with the tour and its toast")
         time.sleep(7)
@@ -515,7 +529,8 @@ TESTS = [
     test_keys_follow_the_focused_tour_button,
     test_the_old_note_leaves_as_soon_as_you_press_next,
     test_a_welcome_choice_shows_before_the_sheet_closes,
-    test_choosing_colours_comes_back_to_the_question,
+    test_the_welcome_picks_colours_in_place,
+    test_first_run_with_a_document_asks_once_then_tours,
     test_escape_leaves_the_colour_picker,
     test_the_insert_step_is_not_held_by_thumbnails,
     test_leaving_mid_tour_does_not_grab_the_page,

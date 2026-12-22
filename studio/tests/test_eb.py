@@ -267,9 +267,9 @@ def test_tamper_eb(folder, clock):
         return data
 
     cases = {
-        "essay edited after seal": (essay_edit, "edited after it was sealed"),
+        "essay edited after seal": (essay_edit, "edited after it was shared"),
         "record line edited": (record_edit, "broken at line 3"),
-        "record cut short": (record_cut, "does not match the seal"),
+        "record cut short": (record_cut, "does not match this copy"),
         "image removed": (image_gone, "images/manchester.jpg is missing"),
         "image replaced": (image_swap, "images/manchester.jpg was changed"),
         "seal removed": (seal_gone, "seal.json is missing"),
@@ -285,7 +285,7 @@ def test_tamper_eb(folder, clock):
     with zipfile.ZipFile(target, "a") as bundle:
         bundle.writestr("evidence/fake.json", "{}")
     checked = ebfile.verify(target)
-    if checked["ok"] or "evidence/fake.json was added after sealing" not in checked["reasons"]:
+    if checked["ok"] or "evidence/fake.json was added after it was shared" not in checked["reasons"]:
         failures.append(f"added file: {checked}")
     junk = folder / "junk.eb"
     junk.write_bytes(b"not a zip")

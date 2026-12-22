@@ -257,7 +257,7 @@ def show(doc, opts, line_, svg, keys, limit=100.0):
 
 
 def items_of(content):
-    return [part.strip() for part in re.split(r"\s*;\s*", content or "") if part.strip()]
+    return [part.strip() for part in re.split(r"\s*[;\u061b]\s*", content or "") if part.strip()]
 
 
 def split_head(content):

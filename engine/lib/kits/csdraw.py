@@ -1867,7 +1867,7 @@ def split_device(content):
 
 
 def split_labels(rest):
-    return [part.strip() for part in rest.split(",") if part.strip()] or [""]
+    return [part.strip() for part in rest.replace("\u060c", ",").split(",") if part.strip()] or [""]
 
 
 def read_devices(ctx):

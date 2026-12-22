@@ -21,8 +21,11 @@ It is for anyone who writes: school, university, teaching, work. On first launch
 - **Check** your word count and anything left to fix, including sources missing details their style needs.
 - **Questions** for worksheets, quizzes and exam papers, with marks, answer lines and an answer key. Word searches, crosswords and sudoku are built for you from your own words.
 - **Open Word files** and keep their headings, lists, tables, notes and equations.
-- **Think**, **Shape** and **Proof**: an evidence board, slides made by rules, and a writing record that helps show the work is yours.
-- **Export** a print-ready PDF, or a Word document.
+- **Think** and **Proof**: an evidence board that shows which claims still need evidence, with a dated history of the map, and a writing record that helps show the work is yours.
+- **Edit the page edges** in place: headers, footers, page numbers and footnotes.
+- **Mani**, the hand from the logo, points at numbers and quotes that have no source yet, and guides the first lessons. It never changes or suggests your words. It follows simple rules, not AI, and you can turn it off in App settings.
+- **Learn Manicule** in Help: short hands-on lessons on a real document, with Mani as your guide.
+- **Export** from one sheet with a live preview: a print-ready PDF, a Word document, or your map as PNG, SVG or PDF.
 
 No AI, no account, and it works offline. Your writing stays on your computer. It adjusts its effects to the computer it runs on.
 

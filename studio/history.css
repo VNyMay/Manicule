@@ -70,7 +70,7 @@
 .hv-title b {
   font-family: var(--f-display, Georgia, serif);
   font-variation-settings: 'opsz' 18;
-  font-size: 17px;
+  font-size: var(--type-title);
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -78,7 +78,7 @@
 }
 
 .hv-title span {
-  font-size: 12.5px;
+  font-size: var(--type-text);
   color: var(--muted);
 }
 
@@ -93,7 +93,7 @@
 .hv-legend {
   display: flex;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--type-text);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -346,7 +346,7 @@
   padding: 12px 12px 8px 20px;
   font-family: var(--f-display, Georgia, serif);
   font-variation-settings: 'opsz' 18;
-  font-size: 17px;
+  font-size: var(--type-title);
   font-weight: 700;
 }
 
@@ -381,7 +381,8 @@
   transition:
     transform 340ms var(--ease-spring),
     height 300ms var(--ease-out),
-    width 300ms var(--ease-out);
+    width 300ms var(--ease-out),
+    filter 160ms var(--calm-ease);
 }
 
 .hv-mark.snap {
@@ -398,7 +399,7 @@
   z-index: 2;
   padding: 14px 12px 6px;
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-weight: 650;
   color: var(--muted);
 }
@@ -423,7 +424,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 3px;
-  padding: 9px 4px 9px 14px;
+  padding: 9px 4px 9px 10px;
   text-align: left;
   color: inherit;
 }
@@ -437,13 +438,13 @@
 }
 
 .hv-top b.hv-time {
-  font-size: 14.5px;
+  font-size: var(--type-body);
   font-weight: 700;
 }
 
 .hv-top span.hv-time {
   flex: none;
-  font-size: 12.5px;
+  font-size: var(--type-text);
   color: var(--muted);
 }
 
@@ -454,7 +455,7 @@
   white-space: nowrap;
   font-family: var(--f-display, Georgia, serif);
   font-variation-settings: 'opsz' 18;
-  font-size: 15px;
+  font-size: var(--type-lead);
   font-weight: 700;
   background: linear-gradient(transparent 58%, var(--marker) 58%, var(--marker) 92%, transparent 92%);
 }
@@ -463,25 +464,24 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 9px;
-  font-size: 12.5px;
+  font-size: var(--type-text);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .hv-tag {
-  font-size: 12px;
-  font-style: italic;
+  font-size: var(--type-small);
   color: var(--muted);
 }
 
 .hv-row.child .hv-main {
-  padding: 6px 4px 6px 34px;
+  padding: 6px 4px 6px 30px;
 }
 
 .hv-row.child::before {
   content: '';
   position: absolute;
-  left: 20px;
+  left: 16px;
   top: 0;
   bottom: 0;
   width: 1.5px;
@@ -489,7 +489,7 @@
 }
 
 .hv-row.child .hv-top b.hv-time {
-  font-size: 13.5px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 
@@ -498,7 +498,7 @@
   margin-top: 9px;
   padding: 0 4px 0 8px;
   gap: 1px;
-  font-size: 12px;
+  font-size: var(--type-small);
 }
 
 .hv-fold.open svg {
@@ -537,7 +537,7 @@
 
 .hv-menu .list-row {
   min-height: 34px;
-  font-size: 13.5px;
+  font-size: var(--type-body);
 }
 
 .hv-namer {
@@ -561,7 +561,7 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--type-body);
   outline: none;
 }
 
@@ -578,7 +578,7 @@
 .hv-chips .hv-chip {
   height: 26px;
   padding: 0 10px;
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 .hv-namer-actions {

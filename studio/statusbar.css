@@ -46,7 +46,7 @@ html:not(.home) #dock {
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
   font-family: var(--f-ui);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -84,13 +84,9 @@ html:not(.home) #checkSheet {
   max-width: 100%;
 }
 
-html:has(.fb > .sheet) .flow-handle,
-html:has(.fb > .sheet) .flow-between {
+html.with-fb-sheet .flow-handle,
+html.with-fb-sheet .flow-between {
   display: none !important;
-}
-
-.ol-words.out::before {
-  content: 'not counted \B7  ';
 }
 
 html.flow-mode:not(.home) #outline {
@@ -99,12 +95,6 @@ html.flow-mode:not(.home) #outline {
 
 .flow-doc .unit-keep {
   white-space: nowrap;
-}
-
-[data-theme='dark'] .view-opt.on,
-[data-theme='dark'] .flow-outline .ol.now,
-[data-theme='dark'] .flow-outline .ol.now .ol-num {
-  color: var(--bright);
 }
 
 [data-theme='dark'] .sheet .fmt-drop {
@@ -116,7 +106,7 @@ html.flow-mode:not(.home) #outline {
 #panel p.hint {
   margin: 4px 2px 2px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   line-height: 1.45;
 }
 
@@ -178,16 +168,36 @@ html.flow-mode:not(.home) #outline {
   font-size: 0;
 }
 
-#appearance {
-  max-height: calc(100dvh - var(--kb, 0px) - 80px);
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
 .mf-holder {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.mf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mf-line {
+  position: relative;
+  min-height: 64px;
+}
+
+.mf-list .rw-cut {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  translate: 0 -50%;
+}
+
+.mf-list:not(.many) .rw-cut {
+  display: none;
+}
+
+.mf-line:is(:hover, :focus-within) .rw-cut {
+  opacity: 1;
 }
 
 .mf-field {
@@ -198,17 +208,17 @@ html.flow-mode:not(.home) #outline {
   border: 1px solid var(--line);
   border-radius: var(--corner-2xl);
   corner-shape: var(--corner-shape);
-  background: #fff;
-  color: #141414;
-  font-size: 22px;
-  --caret-color: var(--accent, #188038);
-  --selection-background-color: rgb(24 128 56 / 0.16);
+  background: var(--calm-surface);
+  color: var(--calm-ink);
+  font-size: var(--type-head);
+  --caret-color: var(--calm-accent);
+  --selection-background-color: var(--calm-soft);
   --contains-highlight-background-color: transparent;
 }
 
 .mf-field:focus-within {
   outline: none;
-  border-color: var(--accent, #188038);
+  border-color: var(--calm-accent);
 }
 
 .mf-field::part(menu-toggle) {
@@ -219,35 +229,7 @@ html.flow-mode:not(.home) #outline {
   align-self: flex-end;
 }
 
-body {
-  --keyboard-zindex: 200;
-  --keyboard-background: #eef1ef;
-  --keyboard-border: #d9dfdb;
-  --keyboard-toolbar-text: #4a4f4c;
-  --keyboard-toolbar-text-active: #188038;
-  --keyboard-toolbar-background: transparent;
-  --keyboard-toolbar-background-hover: #e2e8e4;
-  --keyboard-toolbar-background-selected: transparent;
-  --keyboard-accent-color: #188038;
-  --keycap-background: #ffffff;
-  --keycap-background-hover: #f4f7f5;
-  --keycap-background-active: #e4ece7;
-  --keycap-background-pressed: #e4ece7;
-  --keycap-border: #d9dfdb;
-  --keycap-border-bottom: #c9d1cc;
-  --keycap-text: #141414;
-  --keycap-secondary-background: #dfe6e1;
-  --keycap-secondary-background-hover: #d4ddd7;
-  --keycap-secondary-text: #141414;
-  --keycap-secondary-border: #d0d8d3;
-  --keycap-secondary-border-bottom: #bfc9c3;
-  --keycap-primary-background: #188038;
-  --keycap-primary-background-hover: #146c2f;
-  --keycap-primary-text: #ffffff;
-  --keycap-shift-color: #188038;
-}
-
-.finput:has(.mf-inline) {
+.finput:has(.mf-shapes) {
   width: 400px;
   overflow: hidden;
 }
@@ -255,9 +237,9 @@ body {
 .finput .mf-inline {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  padding: 6px 10px;
-  font-size: 20px;
+  min-height: 56px;
+  padding: 6px 12px;
+  font-size: var(--type-title);
 }
 
 @media (max-width: 820px) {
@@ -282,5 +264,11 @@ body {
 
   html:not(.home, .phone) body #statusPill:not(.bad) > .pill:first-child:not(:only-child) > .state::before {
     margin-right: 0;
+  }
+}
+
+@media (hover: hover) {
+  html:not([data-hover-still]) #dock .view-opt.on:hover {
+    filter: brightness(0.96);
   }
 }

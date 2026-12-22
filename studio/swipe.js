@@ -67,7 +67,7 @@ function swipeRects(root, range) {
   return out;
 }
 
-function swipeLines(rects, pad = 1.5, whole = null) {
+function swipeLines(rects, pad = 1.5, whole = null, near = null) {
   const lines = [];
   rects.sort((a, b) => a.t - b.t || a.l - b.l).forEach((rect) => {
     const tall = rect.b - rect.t;
@@ -98,9 +98,48 @@ function swipeLines(rects, pad = 1.5, whole = null) {
       if (last && (l - last[1] < 1 || !covered(line, last[1], l))) last[1] = Math.max(last[1], r);
       else spans.push([l, r]);
     });
-    spans.forEach(([l, r]) => out.push({ ...line, l: l - pad, r: r + pad, h: line.b - line.t }));
+    spans.forEach(([l, r]) => {
+      const mid = (line.t + line.b) / 2;
+      const room = (x, side) => {
+        const glyph = near && near(x + side * 0.4, mid);
+        if (!glyph) return pad;
+        const centre = (glyph.l + glyph.r) / 2;
+        const gap = side > 0 ? centre - x : x - centre;
+        return gap > 0 ? Math.max(0, Math.min(pad, gap - 0.35)) : pad;
+      };
+      out.push({ ...line, l: l - room(l, -1), r: r + room(r, 1), h: line.b - line.t });
+    });
   });
   return out;
+}
+
+function swipeNear(origin) {
+  return (x, y) => {
+    const cx = origin.x + x * origin.k;
+    const cy = origin.y + y * origin.k;
+    let node = null;
+    let offset = 0;
+    if (document.caretPositionFromPoint) {
+      const at = document.caretPositionFromPoint(cx, cy);
+      if (at) ({ offsetNode: node, offset } = at);
+    } else if (document.caretRangeFromPoint) {
+      const at = document.caretRangeFromPoint(cx, cy);
+      if (at) ({ startContainer: node, startOffset: offset } = at);
+    }
+    if (!node || node.nodeType !== Node.TEXT_NODE) return null;
+    const range = document.createRange();
+    for (const at of [offset - 1, offset]) {
+      if (at < 0 || at >= node.length || /\s/.test(node.data[at])) continue;
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      for (const box of range.getClientRects()) {
+        if (box.width > 0.2 && cx >= box.left - 0.5 && cx <= box.right + 0.5 && cy >= box.top && cy <= box.bottom) {
+          return { l: (box.left - origin.x) / origin.k, r: (box.right - origin.x) / origin.k };
+        }
+      }
+    }
+    return null;
+  };
 }
 
 function swipeWhole(el, origin, block, rtl) {
@@ -298,17 +337,23 @@ function caretPaint() {
   const x = (at.left - origin.x) / origin.k;
   const y = (at.top - origin.y) / origin.k;
   const el = CARET.el;
-  const far = CARET.x === null || Math.abs(y - CARET.y) > 200 || swipeStill();
-  el.style.transitionDuration = far ? '0ms' : '';
-  el.style.height = `${(at.bottom - at.top) / origin.k}px`;
-  el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${has('italic') ? ' skewX(-11deg)' : ''}`;
-  el.style.background = ink || '';
-  el.classList.toggle('bold', has('bold'));
-  el.classList.remove('blink');
-  el.classList.add('on');
+  const typed = CARET.doc && CARET.doc !== view.state.doc && CARET.x !== null && Math.abs(y - CARET.y) < 1 && Math.abs(x - CARET.x) < 60;
+  CARET.doc = view.state.doc;
+  const far = CARET.x === null || Math.abs(y - CARET.y) > 200 || swipeStill() || typed;
+  const tall = (at.bottom - at.top) / origin.k / 20;
+  const wide = has('bold') ? 1 : 0.625;
+  const set = (key, value) => {
+    if (el.style[key] !== value) el.style[key] = value;
+  };
+  set('transitionDuration', far ? '0ms' : '');
+  set('transform', `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${has('italic') ? ' skewX(-11deg)' : ''} scale(${wide}, ${tall.toFixed(4)})`);
+  set('background', ink || '');
+  if (el.classList.contains('bold') !== has('bold')) el.classList.toggle('bold', has('bold'));
+  if (el.classList.contains('blink')) el.classList.remove('blink');
+  if (!el.classList.contains('on')) el.classList.add('on');
   clearTimeout(CARET.blink);
   CARET.blink = setTimeout(() => el.classList.add('blink'), 520);
-  FLOW.sheet.classList.add('own-caret');
+  if (!FLOW.sheet.classList.contains('own-caret')) FLOW.sheet.classList.add('own-caret');
   CARET.x = x;
   CARET.y = y;
 }
@@ -351,13 +396,17 @@ function swipeFlowSoon(moved = false) {
   });
 }
 
+function swipeInUse() {
+  return Boolean(FLOW.pop || (openMenu && (openMenu.node.classList.contains('ctx-menu') || openMenu.button.closest('#fbar'))));
+}
+
 function swipeFlowPaint() {
   const ink = SWIPE.flow;
   const view = FLOW.editor.view;
   const sel = view.state.selection;
   const moved = ink.moved;
   ink.moved = false;
-  ink.svg.classList.toggle('idle', !(view.hasFocus() && document.hasFocus()));
+  ink.svg.classList.toggle('idle', !((view.hasFocus() || swipeInUse()) && document.hasFocus()));
   if (!FLOW.on || sel.empty || !(sel instanceof TT.TextSelection || sel instanceof TT.AllSelection)) return swipeHide(ink);
   const goals = swipeFlowGoals(view, sel);
   if (!goals) return;
@@ -403,7 +452,7 @@ function swipeFlowGoals(view, sel) {
         rects = [];
       }
     }
-    const lines = swipeLines(rects.map((rect) => swipeLocal(rect, origin, pos, rtl)), 1.5, () => swipeWhole(el, origin, pos, rtl));
+    const lines = swipeLines(rects.map((rect) => swipeLocal(rect, origin, pos, rtl)), 1.5, () => swipeWhole(el, origin, pos, rtl), swipeNear(origin));
     if (to > end) {
       const last = lines.reduce((best, line) => (!best || line.t > best.t + 0.5 || (line.t > best.t - 0.5 && (rtl ? line.l < best.l : line.r > best.r)) ? line : best), null);
       if (last) {
@@ -484,7 +533,7 @@ function swipeCardPaint() {
   const origin = swipeOrigin(layer);
   if (!origin) return;
   const rtl = getComputedStyle(text).direction === 'rtl';
-  const lines = swipeLines(swipeRects(text, sel.getRangeAt(0)).map((rect) => swipeLocal(rect, origin, 0, rtl)), 1.5, () => swipeWhole(text, origin, 0, rtl));
+  const lines = swipeLines(swipeRects(text, sel.getRangeAt(0)).map((rect) => swipeLocal(rect, origin, 0, rtl)), 1.5, () => swipeWhole(text, origin, 0, rtl), swipeNear(origin));
   if (!lines.length) return swipeHide(ink);
   const same = sel.anchorNode === sel.focusNode;
   const forward = same ? sel.anchorOffset <= sel.focusOffset : !(sel.anchorNode.compareDocumentPosition(sel.focusNode) & Node.DOCUMENT_POSITION_PRECEDING);

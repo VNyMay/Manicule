@@ -163,11 +163,11 @@ def test_offered_in_insert_and_found_by_words(app):
     app.settled(60)
     kinds = list(PRINTED)
     info = app.js(
-        "(%s).map((kind) => { const t = TEMPLATES.find((x) => x.id === kind); return [kind, t ? t.group : null, !!(HELP[kind] && HELP[kind][0]), !!GUIDE[kind], !!ICONS[kind] || (t && t.icon === 'code')]; })" % json.dumps(kinds)
+        "(%s).map((kind) => { const t = TEMPLATES.find((x) => x.id === kind); return [kind, t ? t.group : null, !!(HELP[kind] && HELP[kind][0]), !!ICONS[kind] || (t && t.icon === 'code')]; })" % json.dumps(kinds)
     )
-    for kind, group, helped, guided, drawn in info:
+    for kind, group, helped, drawn in info:
         check(group == "Diagrams", f"{kind} should be offered in Insert under Diagrams, found {group}")
-        check(helped and guided, f"{kind} needs a help text and a guide")
+        check(helped, f"{kind} needs a help text")
         check(drawn, f"{kind} needs its own icon")
     missing = app.js(
         "(async () => { const out = []; for (const kind of %s) { const r = await fetch(`previews/${kind}.webp`); if (!r.ok) out.push(kind); } return out; })()" % json.dumps(kinds)
@@ -179,7 +179,7 @@ def test_offered_in_insert_and_found_by_words(app):
         "maslow": "Pyramid diagram", "onion": "Concentric circles", "spoke": "Hub and spoke", "eisenhower": "2 by 2 matrix",
         "2x2": "2 by 2 matrix", "spectrum": "Spectrum line", "stairs": "Step ladder", "story": "Story arc", "freytag": "Story arc",
         "swim": "Swimlane", "pros cons": "T-chart", "kanban": "Kanban board",
-        "yes no": "Flowchart with choices", "concept": "Concept map", "architecture": "Block diagram", "mermaid": "Mermaid code",
+        "yes no": "Flowchart with choices", "concept": "Concept map", "architecture": "Block diagram", "mermaid": "Mermaid diagram",
     }
     for term, label in words.items():
         found = app.js(f"insertFind(insertItems(), {json.dumps(term)}, 6).map((item) => item.label)")
@@ -201,7 +201,7 @@ def test_panels_round_trip_the_source(app):
         if (kind === 'mermaid') {
           if (!panel.querySelector('textarea')) bad.push(`${kind}: no code box`);
         } else {
-          if (!panel.querySelector('.rw-sec')) bad.push(`${kind}: no row editor`);
+          if (!panel.querySelector('.data-sec .rw-row')) bad.push(`${kind}: no row editor`);
           const items = rowItems(kind, model.body);
           if (!items) { bad.push(`${kind}: rows not understood`); return; }
           const raw = items.filter((item) => item.type === 'raw' && !rowComment(item.text));

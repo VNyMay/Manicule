@@ -731,7 +731,7 @@ class Kit:
                 continue
             more = more.strip()
             see = more[4:].strip() if colon and re.match(r"(?i)^see\s", more) else ""
-            aliases = [] if see or not colon else [word.strip() for word in more.split(",") if word.strip()]
+            aliases = [] if see or not colon else [word.strip() for word in more.replace("\u060c", ",").split(",") if word.strip()]
             entry = {"head": head, "terms": [] if see else [head, *aliases], "see": see, "marks": [], "subs": [], "line": line}
             if sub:
                 entries[-1]["subs"].append(entry)

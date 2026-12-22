@@ -90,8 +90,8 @@ RANGE_KEYS = BASE | AXES | {"direction", "values"}
 
 TICK = "M3 8.5l3.2 3.2L13 4.6"
 CROSS = "M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
-TRUE_WORDS = {"yes", "y", "true", "x", "✓", "✔", "tick", "included", "full", "1"}
-FALSE_WORDS = {"no", "n", "false", "✗", "✘", "-", "–", "cross", "none", "0"}
+TRUE_WORDS = {"yes", "y", "true", "x", "✓", "✔", "tick", "included", "full"}
+FALSE_WORDS = {"no", "n", "false", "✗", "✘", "-", "–", "cross", "none"}
 PART_WORDS = {"partial", "partly", "some", "half", "limited", "~", "◐"}
 HARVEY = {
     "empty": 0,
@@ -3213,7 +3213,7 @@ class Kit:
         rows = []
         for ln, name, value, _ in pairs(c):
             values = [
-                value_of(p) for p in re.split(r"\s*[,;]\s*|\s+", value.strip()) if p
+                value_of(p) for p in re.split(r"\s*[,;\u060c\u061b]\s*|\s+", value.strip()) if p
             ]
             if len([v for v in values if v is not None]) < 2 or any(
                 v is None for v in values

@@ -1,7 +1,7 @@
 const PHONE = {
   query: matchMedia('(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px)'),
-  sheets: '#phoneSheet, #aiHub, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu, .keys-back > .keys-card, .cmd-back > .cmd-box, .fp-back > .fp-sheet, #flow .note-card.on',
-  bare: '#phoneSheet, #aiHub, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu',
+  sheets: '#phoneSheet, #aiHub, #checkSheet, #outline, #panel, #palette, body > .menu, body > .fmenu, .keys-back > .keys-card, .cmd-back > .cmd-box, .fp-back > .fp-sheet, #flow .note-card.on',
+  bare: '#phoneSheet, #aiHub, #checkSheet, #outline, #panel, #palette, body > .menu, body > .fmenu',
   drag: null,
   pinch: null,
   frame: 0,
@@ -354,7 +354,7 @@ function phoneMenuComment() {
     setTimeout(() => flowNoteAdd(), 60);
   });
   const rows = [...menu.querySelectorAll('.frow')];
-  const twin = rows.find((node) => node.textContent.trim() === 'Duplicate');
+  const twin = rows.find((node) => node.textContent.trim() === 'Make a copy');
   const gone = rows.find((node) => node.textContent.trim() === 'Delete');
   if (twin) twin.after(row);
   else if (gone) gone.before(row);
@@ -429,17 +429,17 @@ function phoneRows() {
     setTimeout(run, 160);
   };
   const rows = [
-    ['Document tabs', 'list', open(() => typeof toggleOutline === 'function' && document.getElementById('outline').hidden && toggleOutline())],
+    ['Outline', 'list', open(() => typeof toggleOutline === 'function' && document.getElementById('outline').hidden && toggleOutline())],
     ['Search', 'search', open(() => phoneTap('searchBtn'))],
-    ['Design', 'palette', open(() => phoneTap('designBtn', 'press'))],
+    ['Design', 'palette', open(() => openDesign())],
     ['Check', 'check', open(() => phoneTap('checkBtn'))],
-    ['Export as', 'export', open(() => phoneTap('exportMore'))],
+    ['Export', 'export', open(() => typeof xpOpen === 'function' && xpOpen(document.getElementById('export')))],
     ['Files', 'folder', open(() => typeof openFiles === 'function' && openFiles())],
-    ['Settings', 'gear', open(() => openSettings())],
-    ['Help', 'help', open(() => (typeof helpOpen === 'function' ? helpOpen() : phoneTap('helpBtn')))],
+    ['App settings', 'gear', open(() => openAppSettings())],
+    ['Help', 'help', open(() => helpOpen())],
   ];
   if (!document.documentElement.classList.contains('home')) return rows;
-  return rows.filter(([label]) => ['Files', 'Settings', 'Help'].includes(label)).map(([label, name, run]) => (label === 'Settings' ? ['App colours', 'sparkle', open(() => phoneTap('coloursBtn'))] : [label, name, run]));
+  return rows.filter(([label]) => ['Files', 'App settings', 'Help'].includes(label));
 }
 
 function phoneModes() {
@@ -513,8 +513,9 @@ function phoneCloseSheet(node) {
   if (node.closest('.cmd-back') && typeof cmdClose === 'function') return cmdClose();
   if (node.closest('.fv-back') && typeof filesClose === 'function') return filesClose();
   if (node.matches('.fmenu') && typeof flowPopClose === 'function') return flowPopClose();
+  if (node.matches('.xp-sheet') && typeof xpClose === 'function') return xpClose();
   if (node.matches('.menu') && typeof closeMenu === 'function') return closeMenu();
-  if (node.id === 'appearance' || node.id === 'palette') {
+  if (node.id === 'palette') {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     setTimeout(() => !node.hidden && !node.classList.contains('leaving') && conceal(node), 60);
     return;

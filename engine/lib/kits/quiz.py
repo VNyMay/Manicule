@@ -2,6 +2,8 @@ import re
 
 from ..styling import color
 from ..util import Options
+from .script import ORDINALS, writing
+from .script import digits as numerals
 
 KEYS = {"id", "show", "style", "title", "subtitle", "time", "fields", "letters", "columns", "marks", "start", "colour", "color", "answer"}
 ASK = re.compile(r"^(\?{1,3}|\d+[.)])(?:\s+(.*))?$")
@@ -102,11 +104,13 @@ def read_quiz(body):
     return intro, flow
 
 
-def tag(index, style):
+def tag(index, style, how=None):
     if style is None:
-        return f"{index + 1}."
+        return f"{numerals(index + 1, how) if how else index + 1}."
     if not style:
         return ""
+    if how is not None and how.script != "latin" and style[0] in "Aa":
+        style = ORDINALS[how.script]
     return f"{style[index % len(style)]}."
 
 
@@ -137,8 +141,9 @@ def notes_html(parser, notes, line, name):
 
 
 def ask_html(parser, item, label, depth, look, line):
+    how = look.get("how")
     cells = [f'<span class="qa-n">{label}</span>']
-    worth = f'<span class="qa-worth">[{item["worth"]}]</span>' if look["marks"] and item["worth"] else "<span></span>"
+    worth = f'<span class="qa-worth">[{numerals(item["worth"], how) if how else item["worth"]}]</span>' if look["marks"] and item["worth"] else "<span></span>"
     if item["ask"] or not item["kids"]:
         said = [text for text in item["ask"].split("\n") if text.strip()]
         shown = "".join(f"<p>{parser.inline(text, line)}</p>" for text in said) if len(said) > 1 else parser.inline("".join(said), line)
@@ -146,7 +151,7 @@ def ask_html(parser, item, label, depth, look, line):
     if item["picks"]:
         picks = "".join(
             f'<li class="{"on" if chosen and look["answers"] else "off"}"><span class="qa-dot"></span>'
-            f'<span class="qa-let">{tag(position, LETTERS[look["letters"]])}</span><span class="qa-pick">{parser.inline(text, line)}</span></li>'
+            f'<span class="qa-let">{tag(position, LETTERS[look["letters"]], how)}</span><span class="qa-pick">{parser.inline(text, line)}</span></li>'
             for position, (chosen, text) in enumerate(item["picks"])
         )
         cells.append(f'<ul class="qa-picks{" many" if item["many"] else ""}">{picks}</ul>')
@@ -165,6 +170,8 @@ def ask_html(parser, item, label, depth, look, line):
             cells.append(f'<div class="qa-box" style="--n:{item["box"]}"></div>')
     for index, kid in enumerate(item["kids"]):
         mark = ALPHA[index % 26] if depth == 0 else ROMAN[index % len(ROMAN)]
+        if how is not None and how.script != "latin":
+            mark = ORDINALS[how.script][index % len(ORDINALS[how.script])] if depth == 0 else numerals(index + 1, how)
         cells.append(ask_html(parser, kid, f"({mark})" if look["exam"] else f"{mark})", depth + 1, look, line))
     return f'<div class="qa-q d{depth}{" stem" if item["kids"] else ""}">{"".join(cells)}</div>'
 
@@ -201,13 +208,14 @@ class Kit:
         title = (opts.get("title") or "").strip()
         subtitle = (opts.get("subtitle") or "").strip()
         time = (opts.get("time") or "").strip()
-        fields = [name.strip() for name in (opts.get("fields") or "").split(",") if name.strip()]
+        fields = [name.strip() for name in (opts.get("fields") or "").replace("\u060c", ",").split(",") if name.strip()]
         intro, flow = read_quiz(rest)
         asked = [item for item in flow if item["kind"] == "ask"]
         total = sum(score(item) for item in asked)
         marks = opts.flag("marks", total > 0)
         opts.finish(KEYS)
-        look = {"answers": show == "answers", "exam": style == "exam", "letters": letters, "marks": marks}
+        how = writing(self, title, *[item["ask"] for item in asked])
+        look = {"answers": show == "answers", "exam": style == "exam", "letters": letters, "marks": marks, "how": how}
         paint = "".join(f"{key}:{color(value)};" for key, value in (("--qa", tone), ("--qa-hi", glow)) if value and color(value))
         paint += f"--qa-cols:{columns}"
         rows = []
@@ -216,7 +224,7 @@ class Kit:
             words = f'<div class="qa-title">{self.inline(title, line)}</div>' if title else ""
             words += f'<div class="qa-sub">{self.inline(subtitle, line)}</div>' if subtitle else ""
             words += f'<div class="qa-time">{self.inline(time, line)}</div>' if time else ""
-            side = f'<span class="qa-max"><i></i><b>{neat(total)}</b></span>' if marks and total else ""
+            side = f'<span class="qa-max"><i></i><b>{numerals(neat(total), how)}</b></span>' if marks and total else ""
             top.append(f'<div class="qa-top"><div class="qa-words">{words}</div>{side}</div>')
         if fields:
             top.append('<div class="qa-fields">' + "".join(f"<span><em>{self.inline(name, line)}</em><i></i></span>" for name in fields) + "</div>")
@@ -228,10 +236,10 @@ class Kit:
             if item["kind"] == "part":
                 rows.append(f'<div class="qa-part">{self.inline(item["ask"], line)}</div>' + notes_html(self, item["notes"], line, "qa-intro"))
                 continue
-            rows.append(ask_html(self, item, f"{number}.", 0, look, line))
+            rows.append(ask_html(self, item, f"{numerals(number, how)}.", 0, look, line))
             number += 1
         if marks and total and not (title or subtitle or time):
-            rows.append(f'<div class="qa-total">/ {neat(total)}</div>')
+            rows.append(f'<div class="qa-total">/ {numerals(neat(total), how)}</div>')
         anchor = NAME.sub("-", (opts.get("id") or "").strip()).strip("-")
         mark = f' id="{anchor}"' if anchor else ""
-        self.emit(f'<div class="qa{" exam" if look["exam"] else ""}"{mark} style="{paint}">{"".join(rows)}</div>')
+        self.emit(f'<div class="qa{" exam" if look["exam"] else ""}"{mark}{how.dir} style="{paint}">{"".join(rows)}</div>')

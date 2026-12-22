@@ -4,6 +4,7 @@ const FLOW_SPELL_WORD = new RegExp(`\\p{L}[\\p{L}\\p{M}'${FLOW_SPELL_CURLY}-]*`,
 const FLOW_SPELL_TAIL = new RegExp(`['${FLOW_SPELL_CURLY}-]+$`);
 const FLOW_SPELL_SEEN = new WeakMap();
 const FLOW_SPELL = { frame: 0 };
+const FLOW_SPELL_LATIN = /\p{Script=Latin}/u;
 
 function flowSpellTokens(node) {
   let found = FLOW_SPELL_SEEN.get(node);
@@ -34,46 +35,188 @@ function flowSpellTokens(node) {
   return found;
 }
 
-function flowSpellBuild(state, fresh) {
-  if (!spellOn()) return TT.DecorationSet.empty;
+const FLOW_GRAMMAR_TWICE = new Set(['had', 'that', 'is', 'do', 'bye', 'no', 'very', 'so', 'ha', 'la', 'na', 'yeah', 'blah', 'knock', 'tut', 'chop', 'pooh', 'boo', 'bang', 'dum', 'there', 'you']);
+
+const FLOW_GRAMMAR_SEEN = new WeakMap();
+
+function flowGrammarHits(node) {
+  const held = FLOW_GRAMMAR_SEEN.get(node);
+  if (held) return held;
+  const found = flowGrammarFind(node);
+  FLOW_GRAMMAR_SEEN.set(node, found);
+  return found;
+}
+
+function flowGrammarFind(node) {
+  const leaf = String.fromCharCode(0xfffc);
+  const text = node.textBetween(0, node.content.size, leaf, leaf);
+  const coded = [];
+  node.forEach((child, offset) => {
+    if (child.isText && child.marks.some((mark) => mark.type.name === 'code')) coded.push([offset, offset + child.nodeSize]);
+  });
+  const out = [];
+  const add = (a, b, fix, word) => {
+    if (!coded.some(([from, to]) => a < to && b > from)) out.push({ a, b, fix, word });
+  };
+  let match;
+  const twice = /(?<![\p{L}\p{N}'\u2019-])(\p{L}+)(\s+)(\1)(?![\p{L}\p{N}'\u2019-])/giu;
+  while ((match = twice.exec(text))) {
+    const word = match[1];
+    if (!FLOW_GRAMMAR_TWICE.has(word.toLowerCase()) && match[3].toLowerCase() === word.toLowerCase()) add(match.index, match.index + match[0].length, word, match[0]);
+    twice.lastIndex = match.index + word.length;
+  }
+  const article = /(?<![\p{L}\p{N}'\u2019.-])(a|an|A|An)\s+([\p{L}][\p{L}'\u2019-]*)/gu;
+  while ((match = article.exec(text))) {
+    const [all, art, next] = match;
+    const low = next.toLowerCase();
+    if (next.length < 2 || next === next.toUpperCase() || /^(u|h|y|one\b|once|eu|ewe|uni|use|usu|uti|ou)/i.test(low) || /^(is|are|was|were|and|or|of|in|on|at|it|if|as|an|equals|implies|into|onto|only|is not|its)$/.test(low)) continue;
+    const vowel = /^[aeio]/.test(low);
+    const wrong = art.toLowerCase() === 'a' ? vowel : !vowel;
+    if (!wrong) continue;
+    const fixed = art.toLowerCase() === 'a' ? `${art}n` : art.slice(0, 1);
+    add(match.index, match.index + art.length, fixed, art);
+  }
+  const of = /(?<![\p{L}])(could|would|should|must|might|may)\s+(of)(?![\p{L}])/giu;
+  while ((match = of.exec(text))) {
+    const at = match.index + match[0].length - 2;
+    add(at, at + 2, match[2] === 'OF' ? 'HAVE' : 'have', match[2]);
+  }
+  return out;
+}
+
+function flowSpellBlock(node, pos, fresh, stats) {
   const seen = [];
-  const used = new Set();
-  let gb = 0;
-  let us = 0;
-  state.doc.descendants((node, pos) => {
+  const out = [];
+  flowSpellTokens(node).forEach((token) => {
+    if (!FLOW_SPELL_LATIN.test(token.word)) return;
+    if (token.named) {
+      if (stats) stats.used.add(spellBase(token.word));
+      return;
+    }
+    if (pos + 1 + token.b === fresh) return;
+    const verdict = SPELL.known.get(token.word);
+    if (!verdict) {
+      spellAsk(token.word);
+      return;
+    }
+    if (verdict.ok === 3) return;
+    if (stats && verdict.ok === 1) stats.gb += 1;
+    else if (stats && verdict.ok === 2) stats.us += 1;
+    seen.push([pos + 1 + token.a, pos + 1 + token.b, token.word]);
+  });
+  if (SPELL.lang === 'en') flowGrammarHits(node).forEach((hit) => {
+    if (pos + 1 + hit.b === fresh || SPELL.skipped.has(`grammar:${hit.word.toLowerCase()}`)) return;
+    out.push(TT.Decoration.inline(pos + 1 + hit.a, pos + 1 + hit.b, { class: 'gr-miss' }, { word: hit.word, fix: hit.fix, grammar: true }));
+  });
+  return { seen, out };
+}
+
+function flowSpellStats(doc) {
+  const stats = { used: new Set(), gb: 0, us: 0 };
+  doc.descendants((node) => {
     if (!node.isTextblock) return true;
     flowSpellTokens(node).forEach((token) => {
+      if (!FLOW_SPELL_LATIN.test(token.word)) return;
       if (token.named) {
-        used.add(spellBase(token.word));
+        stats.used.add(spellBase(token.word));
         return;
       }
-      if (pos + 1 + token.b === fresh) return;
       const verdict = SPELL.known.get(token.word);
-      if (!verdict) {
-        spellAsk(token.word);
-        return;
-      }
-      if (verdict.ok === 3) return;
-      if (verdict.ok === 1) gb += 1;
-      else if (verdict.ok === 2) us += 1;
-      seen.push([pos + 1 + token.a, pos + 1 + token.b, token.word]);
+      if (verdict && verdict.ok === 1) stats.gb += 1;
+      else if (verdict && verdict.ok === 2) stats.us += 1;
     });
     return false;
   });
-  SPELL.used = used;
-  SPELL.variant = us > gb ? 'en-US' : gb > us ? 'en-GB' : spellHome();
+  return stats;
+}
+
+function flowSpellKeep(stats) {
+  const variant = stats.us > stats.gb ? 'en-US' : stats.gb > stats.us ? 'en-GB' : spellHome();
+  const before = SPELL.used;
+  const same = variant === SPELL.variant && before && before.size === stats.used.size && [...stats.used].every((word) => before.has(word));
+  SPELL.used = stats.used;
+  SPELL.variant = variant;
+  return same;
+}
+
+function flowSpellLater() {
+  clearTimeout(FLOW_SPELL.stats);
+  FLOW_SPELL.stats = setTimeout(() => {
+    if (!FLOW.editor || FLOW.editor.isDestroyed || !spellOn()) return;
+    if (!flowSpellKeep(flowSpellStats(FLOW.editor.state.doc))) flowSpellRefresh();
+  }, 450);
+}
+
+function flowSpellBuild(state, fresh) {
+  spellSync();
+  if (!spellOn()) return TT.DecorationSet.empty;
+  const stats = { used: new Set(), gb: 0, us: 0 };
+  const parts = [];
+  state.doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    parts.push(flowSpellBlock(node, pos, fresh, stats));
+    return false;
+  });
+  flowSpellKeep(stats);
   const out = [];
-  seen.forEach(([from, to, word]) => {
-    if (spellBad(word)) out.push(TT.Decoration.inline(from, to, { class: 'sp-miss' }, { word }));
+  parts.forEach(({ seen, out: grammar }) => {
+    out.push(...grammar);
+    seen.forEach(([from, to, word]) => {
+      if (spellBad(word)) out.push(TT.Decoration.inline(from, to, { class: 'sp-miss' }, { word }));
+    });
   });
   return TT.DecorationSet.create(state.doc, out);
+}
+
+function flowSpellPatch(old, tr, state, fresh) {
+  spellSync();
+  if (!spellOn()) return TT.DecorationSet.empty;
+  let deco = old.deco.map(tr.mapping, state.doc);
+  const size = state.doc.content.size;
+  const ranges = [];
+  const maps = tr.mapping.maps;
+  maps.forEach((map, index) => {
+    map.forEach((start, end, from, to) => {
+      let a = from;
+      let b = to;
+      for (let next = index + 1; next < maps.length; next += 1) {
+        a = maps[next].map(a, -1);
+        b = maps[next].map(b, 1);
+      }
+      ranges.push([a, b]);
+    });
+  });
+  if (old.fresh >= 0) {
+    const at = tr.mapping.map(old.fresh);
+    ranges.push([at, at]);
+  }
+  if (fresh >= 0) ranges.push([fresh, fresh]);
+  const blocks = new Map();
+  ranges.forEach(([a, b]) => {
+    state.doc.nodesBetween(Math.max(0, Math.min(a, b) - 1), Math.min(size, Math.max(a, b) + 1), (node, pos) => {
+      if (!node.isTextblock) return true;
+      blocks.set(pos, node);
+      return false;
+    });
+  });
+  blocks.forEach((node, pos) => {
+    const stale = deco.find(pos, pos + node.nodeSize);
+    if (stale.length) deco = deco.remove(stale);
+    const { seen, out } = flowSpellBlock(node, pos, fresh, null);
+    seen.forEach(([from, to, word]) => {
+      if (spellBad(word)) out.push(TT.Decoration.inline(from, to, { class: 'sp-miss' }, { word }));
+    });
+    if (out.length) deco = deco.add(state.doc, out);
+  });
+  if (tr.docChanged) flowSpellLater();
+  return deco;
 }
 
 function flowSpellAt(pos) {
   if (!FLOW.editor) return null;
   const held = FLOW_SPELL_KEY.getState(FLOW.editor.state);
   const hit = held ? held.deco.find(pos, pos)[0] : null;
-  return hit ? { from: hit.from, to: hit.to, word: hit.spec.word } : null;
+  return hit ? { from: hit.from, to: hit.to, word: hit.spec.word, fix: hit.spec.fix, grammar: hit.spec.grammar } : null;
 }
 
 function flowSpellSwap(miss, word) {
@@ -84,7 +227,7 @@ function flowSpellSwap(miss, word) {
 
 function flowSpellNative() {
   if (!FLOW.editor) return;
-  const want = spellOn() ? 'false' : 'true';
+  const want = spellOn() || spellLang() !== 'en' ? 'false' : 'true';
   const node = FLOW.editor.view.dom;
   if (node.getAttribute('spellcheck') !== want) node.setAttribute('spellcheck', want);
 }
@@ -100,6 +243,12 @@ function flowSpellRefresh() {
 }
 
 function flowSpellMenu(miss) {
+  if (miss.grammar) {
+    return [
+      { label: miss.fix, strong: true, run: () => flowSpellSwap(miss, miss.fix) },
+      { label: 'Ignore', rule: true, run: () => spellSkip(`grammar:${miss.word}`) },
+    ];
+  }
   const fixes = spellFixes(miss.word);
   return [
     ...fixes.map((word) => ({ label: word, strong: true, run: () => flowSpellSwap(miss, word) })),
@@ -115,13 +264,18 @@ const FlowSpell = () => TT.Extension.create({
     return [new TT.Plugin({
       key: FLOW_SPELL_KEY,
       state: {
-        init: (_, state) => ({ deco: flowSpellBuild(state, -1), fresh: -1 }),
+        init: (_, state) => {
+          if (!FLOW.spellLater) return { deco: flowSpellBuild(state, -1), fresh: -1 };
+          flowSpellRefresh();
+          return { deco: TT.DecorationSet.empty, fresh: -1 };
+        },
         apply(tr, old, before, state) {
           const typed = tr.docChanged && state.selection.empty ? state.selection.from : -1;
           const moved = !tr.docChanged && old.fresh !== -1 && !before.selection.eq(state.selection);
           if (!tr.docChanged && !moved && tr.getMeta(FLOW_SPELL_KEY) !== 'fresh') return old;
           const fresh = tr.docChanged ? typed : moved ? -1 : old.fresh;
-          return { deco: flowSpellBuild(state, fresh), fresh };
+          if (tr.getMeta(FLOW_SPELL_KEY) === 'fresh' || !old.deco) return { deco: flowSpellBuild(state, fresh), fresh };
+          return { deco: flowSpellPatch(old, tr, state, fresh), fresh };
         },
       },
       props: {

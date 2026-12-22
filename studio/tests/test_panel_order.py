@@ -1,6 +1,7 @@
 import base64
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -9,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e import App
 
 HERE = Path(__file__).resolve().parent
-SHOTS = Path(r"C:\Users\radwa\Documents\IB Diploma\Tools\Manicule iPad\app\shots\413-cap")
+SHOTS = Path(tempfile.gettempdir()) / "manicule-shots"
 BEFORE = json.loads((HERE / "panel_controls.json").read_text(encoding="utf-8"))
 
 SWEEP = r"""((before) => {
@@ -72,7 +73,7 @@ SWEEP = r"""((before) => {
 FIRST = r"""(() => {
   const body = document.querySelector('#panel .panel-body');
   const face = body.querySelector('.rows-main') || body;
-  const rows = [...face.querySelectorAll('.line, .sec.as-row')].filter((node) => node.getClientRects().length && !node.closest('.rows-more'));
+  const rows = [...face.querySelectorAll('.line, .sec.as-row, .data-sec, .mf-holder')].filter((node) => node.getClientRects().length && !node.closest('.rows-more') && !(node.parentElement && node.parentElement.closest('.data-sec')));
   const first = rows[0] || null;
   const label = first && first.querySelector(':scope > label, :scope > .rw-head .group-title');
   const kids = [...face.children];
@@ -80,21 +81,21 @@ FIRST = r"""(() => {
   return {
     rows: body.classList.contains('rowsview'),
     pill: !!document.querySelector('#panel .spill'),
-    label: label ? label.textContent.trim() : '',
+    label: first && first.classList.contains('mf-holder') ? first.querySelector('math-field').getAttribute('aria-label') : first && first.classList.contains('data-sec') ? first.getAttribute('aria-label') : label ? label.textContent.trim() : '',
     top: r ? r.top : 0,
     view: innerHeight,
     cap: kids.findIndex((node) => node.classList.contains('cap-sec')),
     count: kids.filter((node) => !node.classList.contains('rows-more')).length,
     more: !!face.querySelector(':scope > .rows-more:last-child'),
-    flip: !!body.querySelector('.rows-foot .rows-flip'),
+    flip: !!body.querySelector('.rows-flip, .rows-src'),
   };
 })()"""
 
 PRIMARY = {
     "figure": ("Image", ".chooser"),
     "table": ("Data", ".grid-edit, .chooser"),
-    "chart": ("Type", ".cards"),
-    "map": ("Where", ".tags"),
+    "chart": ("Data", ".ms-cell, .chooser"),
+    "map": ("Place", ".tags"),
     "timeline": ("Events", ".rw-list, .rw-row, textarea, input"),
     "flow": ("Steps", ".rw-list, .rw-row, textarea, input"),
     "code": ("Code", "textarea"),
@@ -199,81 +200,29 @@ def test_main_kinds_open_as_one_calm_panel(app):
                 check(first["rows"] and not first["pill"], f"{where}: one panel without a tab pill: {first}")
                 check(first["label"] == label, f"{where}: the first row should be {label}: {first}")
                 holder = app.js(
-                    f"(() => {{ const face = document.querySelector('#panel .rows-main'); const row = [...face.querySelectorAll('.line, .sec.as-row')].find((n) => n.getClientRects().length); return !!(row && row.querySelector({json.dumps(selector)})); }})()"
+                    f"(() => {{ const face = document.querySelector('#panel .rows-main'); const row = [...face.querySelectorAll('.line, .sec.as-row, .data-sec, .mf-holder')].find((n) => n.getClientRects().length); return !!(row && row.querySelector({json.dumps(selector)})); }})()"
                 )
                 check(holder, f"{where}: the first row should hold {selector}: {first}")
                 check(first["top"] < first["view"] - 60, f"{where}: the first row should be in view: {first}")
                 check(first["cap"] < 0 or first["cap"] == first["count"] - 1, f"{where}: caption and source close the main view: {first}")
-                check(first["flip"], f"{where}: the block text button should be there: {first}")
+                check(not first["flip"], f"{where}: no code button in the panel: {first}")
                 app.js("deselect(); 0")
                 time.sleep(0.4)
     finally:
         size(app, 1280, 760, 1)
 
 
-def test_small_data_edits_in_the_panel(app):
+def test_data_is_edited_on_the_page_only(app):
     app.fresh()
     size(app, 1700, 1000, 1.5)
     try:
-        insert(app, "table")
-        click_block(app, "table", inline=True)
-        check(not app.js("!!document.querySelector('#panel .msheet')"), "a table is edited on the page, so its panel has no data sheet")
-        app.js("deselect(); 0")
-        time.sleep(0.5)
-        for kind in ("chart",):
+        for kind in ("table", "chart"):
             insert(app, kind)
             click_block(app, kind, inline=True)
-            app.wait("!!document.querySelector('#panel .rows-main .msheet input.ms-cell[data-r=\"1\"]')", 5, f"the {kind} mini sheet in the panel")
-            spot = app.js(
-                "(() => { const cell = document.querySelector('#panel .msheet input.ms-cell[data-r=\"1\"][data-c=\"1\"]'); cell.scrollIntoView({ block: 'nearest' }); const r = cell.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"
-            )
-            app.browser.click(*spot)
-            time.sleep(0.4)
-            glide = app.js("(() => { const hi = document.querySelector('#panel .msheet .ms-hi'); const cell = document.activeElement.getBoundingClientRect(); const r = hi.getBoundingClientRect(); return { on: hi.classList.contains('on'), dx: Math.abs(r.left - cell.left), dw: Math.abs(r.width - cell.width) }; })()")
-            check(glide["on"] and glide["dx"] < 2 and glide["dw"] < 2, f"{kind}: the active cell highlight should sit on the cell: {glide}")
-            app.js("(() => { const i = document.activeElement; i.setSelectionRange(i.value.length, i.value.length); })(); 0")
-            app.browser.type("7")
-            app.wait("S.source.split('\\n').some((line) => /\\|\\s*(17|27|47)\\s*\\|/.test(line))", 8, f"the {kind} cell to reach the document")
-            rows = app.js("document.querySelectorAll('#panel .msheet .ms-row').length")
-            app.js("(() => { const cells = [...document.querySelectorAll('#panel .msheet input.ms-cell')]; cells[cells.length - 1].focus(); })(); 0")
-            app.browser.key("Tab")
-            app.wait(f"document.querySelectorAll('#panel .msheet .ms-row').length === {rows + 1}", 5, f"Tab at the last {kind} cell to add a row")
-            check(app.js("document.activeElement.matches('#panel .msheet input.ms-cell[data-c=\"0\"]')"), f"{kind}: the caret should move into the new row")
-            app.js("(() => { const cell = document.activeElement; const data = new DataTransfer(); data.setData('text/plain', 'Pear\\t9\\nPlum\\t4'); cell.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })(); 0")
-            app.wait("S.source.includes('Plum') && S.source.includes('Pear')", 8, f"pasted {kind} rows to reach the document")
+            app.wait("!!document.querySelector('.fb > .sheet input, .fb > .sheet [contenteditable]')", 6, f"the {kind} sheet on the page")
+            check(not app.js("!!document.querySelector('#panel .msheet')"), f"a {kind} is edited on the page, so its panel has no second data sheet")
             app.js("deselect(); 0")
             time.sleep(0.5)
-        check(app.errors() == "[]", f"page errors: {app.errors()}")
-    finally:
-        size(app, 1280, 760, 1)
-
-
-def test_block_text_flips_and_round_trips(app):
-    app.fresh()
-    size(app, 1700, 1000, 1.5)
-    try:
-        insert(app, "chart")
-        click_block(app, "chart", inline=True)
-        before = app.js("S.source")
-        saved = app.js("linesOf(S.panel.range).join('\\n')")
-        app.browser.click(*app.js("(() => { const b = document.querySelector('#panel .rows-flip'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"))
-        app.wait("!!document.querySelector('#panel .rows-src')", 5, "the block text")
-        check(app.js("document.querySelector('#panel .rows-src').value") == saved, "the block text should be exactly the saved block")
-        app.js("(() => { const a = document.querySelector('#panel .rows-src'); a.value = a.value.replace(/\\n:::\\s*$/, ''); a.dispatchEvent(new Event('input')); })(); 0")
-        time.sleep(0.9)
-        check(app.js("document.querySelector('#panel .rows-src').classList.contains('bad')"), "a broken block should be marked and not saved")
-        check(app.js("S.source") == before, "a broken block should not reach the document")
-        app.js("(() => { const a = document.querySelector('#panel .rows-src'); a.value = linesOf(S.panel.range).join('\\n').replace('caption: Chart caption.', 'caption: Cups a day.'); a.dispatchEvent(new Event('input')); })(); 0")
-        app.wait("S.source.includes('caption: Cups a day.')", 8, "the edited block text to reach the document")
-        app.browser.click(*app.js("(() => { const r = document.querySelector('#panel .rows-flip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"))
-        app.wait("!!document.querySelector('#panel .rows-main')", 5, "the panel again")
-        check(app.js("[...document.querySelectorAll('#panel .cap-sec textarea')].some((a) => a.value === 'Cups a day.')"), "the panel should show the edited caption")
-        after = app.js("S.source")
-        app.js("(() => { document.querySelector('#panel .rows-flip').click(); })(); 0")
-        time.sleep(0.6)
-        app.js("(() => { document.querySelector('#panel .rows-flip').click(); })(); 0")
-        time.sleep(0.6)
-        check(app.js("S.source") == after, "flipping without edits should leave the block untouched")
         check(app.errors() == "[]", f"page errors: {app.errors()}")
     finally:
         size(app, 1280, 760, 1)
@@ -330,8 +279,7 @@ TESTS = [
     test_equation_entry_is_structured,
     test_every_block_panel_keeps_its_controls_and_opens_on_the_main_one,
     test_main_kinds_open_as_one_calm_panel,
-    test_small_data_edits_in_the_panel,
-    test_block_text_flips_and_round_trips,
+    test_data_is_edited_on_the_page_only,
     test_more_opens_in_place_and_is_remembered,
 ]
 

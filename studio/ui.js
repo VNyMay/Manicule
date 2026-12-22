@@ -1,9 +1,9 @@
 const THEMES = [
   { id: 'periwinkle', name: 'Periwinkle', mat: '#6271bb', paper: '#ffffff', ink: '#ffe45c' },
-  { id: 'light', name: 'Daylight', mat: '#eceff1', paper: '#ffffff', ink: '#188038' },
-  { id: 'docs', name: 'Sky', mat: '#f0f4f9', paper: '#ffffff', ink: '#0b57d0' },
-  { id: 'aqua', name: 'Cloud', mat: '#f5f5f7', paper: '#ffffff', ink: '#007aff' },
-  { id: 'notebook', name: 'Notebook', mat: '#e6ebf3', paper: '#fbfcff', ink: '#2848a8' },
+  { id: 'light', name: 'Daylight', mat: '#e0eee4', paper: '#ffffff', ink: '#188038' },
+  { id: 'docs', name: 'Sky', mat: '#d6e6fd', paper: '#ffffff', ink: '#0b57d0' },
+  { id: 'aqua', name: 'Cloud', mat: '#eceff6', paper: '#ffffff', ink: '#007aff' },
+  { id: 'notebook', name: 'Notebook', mat: '#dbe3f7', paper: '#fbfcff', ink: '#2848a8' },
   { id: 'paper', name: 'Kraft', mat: '#cdb48c', paper: '#fffaf0', ink: '#2f6b45' },
   { id: 'dark', name: 'Graphite', mat: '#111113', paper: '#2c2c2e', ink: '#0a84ff' },
   { id: 'ink', name: 'Midnight', mat: '#080c14', paper: '#111a29', ink: '#94b2ff' },
@@ -86,6 +86,7 @@ function reveal(node) {
   node.classList.remove('leaving');
   node.inert = false;
   node.hidden = false;
+  if (typeof hasMirror === 'function') hasMirror();
   if (leaving) {
     node.style.animationName = 'none';
     void node.offsetWidth;
@@ -133,16 +134,18 @@ function conceal(node, remove = false) {
   }
   node.classList.add('leaving');
   node.inert = true;
+  if (typeof hasMirror === 'function') hasMirror();
   clearTimeout(node.leaveTimer);
   node.leaveTimer = setTimeout(() => {
     node.classList.remove('leaving');
     node.inert = false;
     if (remove) node.remove();
     else node.hidden = true;
+    if (typeof hasMirror === 'function') hasMirror();
   }, leaveTime(node));
 }
 
-const MENU_ROWS = '.frow, .menu-list > button, .fpop-item, .hv-menu > button, .fx-toggle, .swatch, .tab-emo, .palette-grid button, .swatch-dot, .swatch-reset, .mathpal > button';
+const MENU_ROWS = '.frow, .menu-list > button, .menu-tool, .fpop-item, .hv-menu > button, .fx-toggle, .swatch, .tab-emo, .palette-grid button, .swatch-dot, .swatch-reset, .mathpal > button';
 
 function menuGrow(node, anchor, pick = MENU_ROWS, retry = true, again = false) {
   if (!node || !node.isConnected) return;
@@ -186,12 +189,18 @@ function menuGrow(node, anchor, pick = MENU_ROWS, retry = true, again = false) {
   node.style.transformOrigin = `${spell(x, box.width)} ${spell(y, box.height)}`;
   node.dataset.from = side;
   node.classList.add('mg');
-  const seen = [...node.querySelectorAll(pick)].filter((row) => {
-    if (row.hidden || !row.getClientRects().length) return false;
+  const seen = [];
+  const tops = [];
+  for (const row of node.querySelectorAll(pick)) {
+    if (row.hidden) continue;
     const rect = row.getBoundingClientRect();
-    return rect.bottom > box.top && rect.top < box.bottom;
-  });
-  const tops = seen.map((row) => Math.round(row.getBoundingClientRect().top));
+    if (!rect.width && !rect.height) continue;
+    if (rect.top >= box.bottom && seen.length) break;
+    if (rect.bottom > box.top && rect.top < box.bottom) {
+      seen.push(row);
+      tops.push(Math.round(rect.top));
+    }
+  }
   const lines = [...new Set(tops)].sort((a, b) => (side === 'up' ? b - a : a - b));
   const count = Math.min(8, lines.length);
   node.style.setProperty('--mstep', `${Math.round((tierRich() ? Math.min(16, 84 / Math.max(1, count - 1)) : Math.min(12, 60 / Math.max(1, count - 1))) * 10) / 10}ms`);
@@ -579,7 +588,8 @@ function shut(node) {
 
 function tipIfClipped(el, holder = el) {
   if (!el || !el.isConnected) return;
-  const text = (el.value !== undefined ? el.value : el.textContent || '').trim();
+  const raw = el.value !== undefined ? el.value : el.dataset && el.dataset.flat ? el.dataset.flat : el.textContent || '';
+  const text = (typeof mathFlat === 'function' && el.value !== undefined ? mathFlat(raw) : raw).trim();
   const clipped = el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
   if (clipped && text) holder.title = text;
   else if (holder.title === text) holder.removeAttribute('title');
@@ -590,18 +600,73 @@ function toggleShown(node) {
   else conceal(node);
 }
 
+const THEME_TOUCH = { x: 0, y: 0, at: -1e9, held: false };
+
+function themeTurnTouch(event) {
+  const turn = applyAppearance.turn;
+  const down = event.type === 'pointerdown';
+  if (down) Object.assign(THEME_TOUCH, { x: event.clientX, y: event.clientY, at: performance.now() });
+  if (down) {
+    THEME_TOUCH.held = Boolean(turn && event.target === document.documentElement);
+    if (THEME_TOUCH.held) turn.skipTransition();
+  }
+  if (!THEME_TOUCH.held) return;
+  if (event.type !== 'click') {
+    event.stopPropagation();
+    return;
+  }
+  THEME_TOUCH.held = false;
+  const under = document.elementFromPoint(event.clientX, event.clientY);
+  const button = under && under.closest('button, a, [role="radio"], [role="switch"], input');
+  if (button && !button.contains(event.target)) {
+    event.stopPropagation();
+    button.click();
+  }
+}
+
+['pointerdown', 'mousedown', 'click'].forEach((type) => window.addEventListener(type, themeTurnTouch, true));
+
+function themePour(turn) {
+  const near = performance.now() - THEME_TOUCH.at < 1200;
+  const x = near ? THEME_TOUCH.x : innerWidth / 2;
+  const y = near ? THEME_TOUCH.y : innerHeight / 2;
+  const reach = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))) + 8;
+  turn.ready
+    .then(() => {
+      const pour = document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${reach}px at ${x}px ${y}px)`] },
+        { duration: 720, easing: 'cubic-bezier(0.45, 0.02, 0.2, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' },
+      );
+      const done = () => pour.cancel();
+      turn.finished.then(done, done);
+    })
+    .catch(() => {});
+}
+
 function applyAppearance() {
   const root = document.documentElement;
-  if (root.dataset.theme && root.dataset.theme !== UI.theme) {
-    root.classList.add('theming');
-    clearTimeout(applyAppearance.timer);
-    applyAppearance.timer = setTimeout(() => root.classList.remove('theming'), 360);
-  }
-  document.documentElement.dataset.theme = UI.theme;
-  document.documentElement.style.setProperty('--ui', UI.size);
+  const turning = !!root.dataset.theme && root.dataset.theme !== UI.theme;
+  const paint = () => {
+    root.dataset.theme = UI.theme;
+    root.style.setProperty('--ui', UI.size);
+  };
   localStorage.setItem('studio.theme', UI.theme);
   localStorage.setItem('studio.size', String(UI.size));
   themeMarks();
+  if (turning && typeof document.startViewTransition === 'function' && !motionCalm() && !root.classList.contains('lite') && !document.hidden) {
+    if (applyAppearance.turn) applyAppearance.turn.skipTransition();
+    root.classList.add('theme-turning');
+    const turn = document.startViewTransition(paint);
+    applyAppearance.turn = turn;
+    themePour(turn);
+    turn.finished.finally(() => {
+      if (applyAppearance.turn !== turn) return;
+      applyAppearance.turn = null;
+      root.classList.remove('theme-turning');
+    });
+    return;
+  }
+  paint();
 }
 
 function popState(anchor, on) {
@@ -648,7 +713,26 @@ function showMenu(button, choices, current, onPick, up) {
   const usable = (index) => index >= 0 && !items[index].disabled;
   let active = items.findIndex((item) => item.value === current);
   if (!usable(active)) active = Math.max(0, items.findIndex((item) => !item.disabled));
+  const strip = items.some((item) => item.tool) ? h('div', { class: 'menu-strip', role: 'group' }) : null;
   const buttons = items.map((item, index) => {
+    if (item.tool) {
+      const tool = h('button', {
+        type: 'button',
+        class: `menu-tool${item.on ? ' on' : ''}`,
+        role: 'menuitemcheckbox',
+        'aria-checked': String(Boolean(item.on)),
+        'aria-label': item.label,
+        title: keyLabel(item.hint ? `${item.label} (${item.hint})` : item.label),
+        html: `${icon(item.icon, 17)}${item.swatch ? '<span class="menu-tool-ink"></span>' : ''}`,
+        onclick: () => {
+          closeMenu();
+          onPick(item.value);
+        },
+        onmouseenter: () => highlight(index, false),
+      });
+      if (item.swatch) tool.style.setProperty('--swatch', item.swatch);
+      return tool;
+    }
     const entry = h(
       'button',
       {
@@ -688,7 +772,11 @@ function showMenu(button, choices, current, onPick, up) {
     });
     node.append(search);
   }
-  list.append(...buttons);
+  buttons.forEach((entry, index) => {
+    if (!items[index].tool) return list.append(entry);
+    strip.append(entry);
+    if (!strip.parentNode) list.append(strip);
+  });
   node.append(list);
   node.addEventListener('mousedown', (event) => {
     if (event.target.tagName !== 'INPUT') event.preventDefault();
@@ -723,13 +811,24 @@ function showMenu(button, choices, current, onPick, up) {
     const at = visible.indexOf(active);
     const last = visible.length - 1;
     const lit = at >= 0 && buttons[active].classList.contains('active');
-    if (!lit && (event.key === 'ArrowDown' || event.key === 'Enter' || (event.key === ' ' && event.target !== search))) highlight(visible[at < 0 ? 0 : at]);
-    else if (event.key === 'ArrowDown') highlight(visible[at < 0 || at === last ? 0 : at + 1]);
-    else if (event.key === 'ArrowUp') highlight(visible[at <= 0 ? last : at - 1]);
+    const tools = visible.filter((i) => items[i].tool);
+    const across = tools.indexOf(active);
+    const step = (way) => {
+      const lines = visible.filter((i) => !items[i].tool || i === tools[0]);
+      const line = lines.indexOf(across >= 0 ? tools[0] : active);
+      return lines[(line + way + lines.length) % lines.length];
+    };
+    if (lit && across >= 0 && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) highlight(tools[(across + (event.key === 'ArrowRight' ? 1 : -1) + tools.length) % tools.length]);
+    else if (!lit && (event.key === 'ArrowDown' || event.key === 'Enter' || (event.key === ' ' && event.target !== search))) highlight(visible[at < 0 ? 0 : at]);
+    else if (event.key === 'ArrowDown') highlight(at < 0 ? visible[0] : step(1));
+    else if (event.key === 'ArrowUp') highlight(at < 0 ? visible[last] : step(-1));
     else if (event.key === 'Home') highlight(visible[0]);
     else if (event.key === 'End') highlight(visible[last]);
     else if (event.key === 'Enter' || (event.key === ' ' && event.target !== search)) buttons[at < 0 ? visible[0] : active].click();
-    else return;
+    else if (event.key.length === 1 && event.target !== search && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const starts = visible.filter((i) => String(items[i].label || '').toLowerCase().startsWith(event.key.toLowerCase()));
+      if (starts.length) highlight(starts[(starts.indexOf(active) + (lit ? 1 : 0)) % starts.length] ?? starts[0]);
+    } else return;
     event.preventDefault();
     event.stopPropagation();
   };
@@ -773,11 +872,15 @@ function dropdown({ choices, value, onPick, label, className = '', keep = false,
     label = next;
     paint();
   };
+  button.setValue = (next) => {
+    current = next;
+    paint();
+  };
   paint();
   return button;
 }
 
-function numberBox({ value = '', choices = [], onPick, min = 1, max = 400, base = () => 11, empty = '', className = '', title = '' }) {
+function numberBox({ value = '', choices = [], onPick, min = 1, max = 400, base = () => 11, empty = '', className = '', title = '', unit = '' }) {
   const box = h('div', { class: `numbox ${className}`.trim(), title });
   const input = h('input', { type: 'text', class: 'numbox-in', inputmode: 'decimal', spellcheck: 'false', autocomplete: 'off', 'aria-label': (title || empty || 'Number').split(':')[0] });
   const arrow = h('button', { type: 'button', class: 'numbox-arrow', tabindex: '-1', 'aria-label': 'Choose from a list', html: icon('chevron', 14) });
@@ -835,7 +938,7 @@ function numberBox({ value = '', choices = [], onPick, min = 1, max = 400, base 
     if (openMenu && openMenu.button === box) closeMenu();
     else showMenu(box, choices, current, pick);
   });
-  box.append(input, arrow);
+  box.append(input, unit ? h('span', { class: 'numbox-unit', text: unit }) : '', choices.length ? arrow : '');
   box.input = input;
   box.setValue = (next) => {
     current = next === null || next === undefined ? '' : String(next);
@@ -914,39 +1017,8 @@ function sizePicker() {
   );
 }
 
-function openColours(from) {
-  const box = document.getElementById('appearance');
-  if (!box) return;
-  if (shut(box) && box.render) box.render();
-  toggleShown(box);
-  if (!shut(box)) menuGrow(box, from, '.theme, .panel-body > :not(.themes)');
-}
-
-function buildAppearance() {
-  const box = h('div', { id: 'appearance', hidden: true });
-  const render = () => {
-    box.replaceChildren(
-      h('div', { class: 'panel-head' }, h('span', { text: 'App colours' }), h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(box) })),
-      h(
-        'div',
-        { class: 'panel-body' },
-        h('div', { class: 'group-title', text: 'Theme' }),
-        themeGrid(),
-        h('div', { class: 'group-title', text: 'Interface size' }),
-        sizePicker(),
-      ),
-    );
-  };
-  render();
-  box.render = render;
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-label', 'App colours');
-  document.body.append(box);
-  document.addEventListener('mousedown', (event) => {
-    if (!event.target.closest('#appearance, #themeBtn, #coloursBtn')) conceal(box);
-    if (openMenu && !event.target.closest('.menu') && !openMenu.button.contains(event.target)) closeMenu();
-  });
-  return box;
-}
+document.addEventListener('mousedown', (event) => {
+  if (openMenu && !event.target.closest('.menu') && !openMenu.button.contains(event.target)) closeMenu();
+});
 
 applyAppearance();

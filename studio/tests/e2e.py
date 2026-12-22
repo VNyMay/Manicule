@@ -1,3 +1,4 @@
+import difflib
 import json
 import os
 import re
@@ -243,7 +244,7 @@ class App:
         where = "" if keep_where else "localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode');"
         self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.tier', '{TIER}'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size'); {where}")
         self.browser.go(self.url)
-        mine = f"(S.name === {json.dumps(ESSAY_NAME)} || (S.path || '').endsWith({json.dumps(ESSAY_NAME)})) && typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')"
+        mine = f"(S.name === {json.dumps(ESSAY_NAME)} || (S.path || '').endsWith({json.dumps(ESSAY_NAME)})) && typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))"
         self.wait("document.readyState === 'complete' && typeof flowLoad === 'function' && typeof flowResume === 'function'", 20, "the app scripts to load")
         for attempt in range(4):
             self.js(f"openPath({json.dumps(str(self.essay))})")
@@ -266,7 +267,7 @@ class App:
     def caret_to_paragraph(self, start):
         return self.js(
             f"""(() => {{ const ed = FLOW.editor; let at = null;
-            ed.state.doc.descendants((n, p) => {{ if (at === null && n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(start)})) at = p + n.nodeSize - 1; }});
+            ed.state.doc.descendants((n, p) => {{ if (at === null && n.type.name === 'paragraph' && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) at = p + n.nodeSize - 1; }});
             if (at === null) return null;
             ed.commands.setTextSelection(at); ed.commands.focus();
             const s = document.querySelector('#scroll'); s.scrollTop += ed.view.coordsAtPos(at).top - s.getBoundingClientRect().top - 300;
@@ -379,19 +380,117 @@ def test_add_menu_works_with_keyboard(app):
     app.browser.key("Escape")
 
 
-def test_design_menu_and_escape(app):
+def test_design_opens_in_one_click_and_escape_closes(app):
     app.fresh()
-    app.js("document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))")
+    app.js("if (typeof spillRemember === 'function') spillRemember('design', 'page'); 0")
+    press(app, "#designBtn")
+    app.wait("!!document.querySelector('#panel:not([hidden]) .set-wrap[data-kind=design]')", 5, "Design to open in one click")
+    check(not app.js("!!FLOW.pop || !!document.querySelector('.menu:not(.leaving):not([hidden]), .fmenu:not(.leaving)')"), "no menu should stand between the button and Design")
+    check(app.js("document.querySelectorAll('#panel .set-nav .set-tab').length") <= 5, "Design should have at most five sections")
+    press(app, "#panel .set-nav [data-section=headings]")
     time.sleep(0.4)
-    items = app.js("[...FLOW.pop.querySelectorAll('.frow-main')].map((x) => x.textContent)")
-    check(items == ["Cover page", "Fonts, margins and page", "Classic design", "App colours", "Settings"], f"Design menu items: {items}")
-    app.js("[...FLOW.pop.querySelectorAll('.frow')][1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))")
-    time.sleep(1.2)
-    check(app.js("!!S.settingsOpen && !document.querySelector('#panel').hidden"), "Fonts, margins and page should open Settings")
+    press(app, "#panel .set-swap")
+    app.wait("!!document.querySelector('#panel .set-wrap[data-kind=app]')", 5, "App settings behind the bottom row")
+    time.sleep(0.5)
+    check(app.js("document.querySelector('#panel .panel-head span').textContent") == "App settings", "the same card should now hold App settings")
+    check(app.js("document.querySelector('#panel .set-swap').textContent.trim()") == "This document", "the way back should be named This document")
+    press(app, "#panel .set-swap")
+    app.wait("!!document.querySelector('#panel .set-wrap[data-kind=design]')", 5, "the way back to Design")
+    check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "headings", "Design should come back on the section it was left on")
+    time.sleep(0.5)
+    press(app, "#designBtn")
+    app.wait("!S.settingsOpen && document.querySelector('#panel').matches('[hidden], .leaving')", 5, "a second press to close Design")
+    time.sleep(0.6)
+    press(app, "#designBtn")
+    app.wait("!!document.querySelector('#panel:not([hidden]) .set-wrap[data-kind=design]')", 5, "Design to open again")
+    check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "headings", "Design should open on its last section")
     app.js("FLOW.editor.commands.focus()")
     app.browser.key("Escape")
     time.sleep(0.6)
-    check(app.js("document.querySelector('#panel').hidden"), "Escape should close Settings")
+    check(app.js("document.querySelector('#panel').hidden"), "Escape should close Design")
+
+
+def test_design_shows_a_few_settings_and_keeps_the_rest_behind_more(app):
+    app.fresh()
+    shown = {}
+    seen = {}
+    try:
+        for kind, first in (("design", "page"), ("app", "appearance")):
+            app.js(f"closeSettings(); openSettings('{first}'); 0")
+            app.wait(f"!!document.querySelector('#panel .set-wrap[data-kind={kind}]')", 5, f"the {kind} settings")
+            for section in app.js("[...document.querySelectorAll('#panel .set-tab')].map((tab) => tab.dataset.section)"):
+                app.js(f"document.querySelector('#panel .set-nav').show('{section}'); document.querySelectorAll('#panel .set-page:not([hidden]) .more-head[aria-expanded=true]').forEach((b) => b.click()); 0")
+                time.sleep(0.5)
+                rows = app.js(
+                    """(() => { const page = document.querySelector('#panel .set-page:not([hidden])'); const name = (r) => (r.querySelector('label') || {}).textContent || '';
+                    const all = [...page.querySelectorAll('.set-row')]; const front = all.filter((r) => !r.closest('.more-body') && r.getClientRects().length);
+                    return { front: front.map(name), rest: all.filter((r) => r.closest('.more-body')).map(name), mores: page.querySelectorAll('.rows-more').length }; })()"""
+                )
+                shown[section] = rows
+                for label in rows["front"] + rows["rest"]:
+                    if label not in ("Font", "Colour", "Align", "Word counts", "Title", "Size"):
+                        seen.setdefault(label, []).append(section)
+        crowded = {section: rows["front"] for section, rows in shown.items() if len(rows["front"]) > 5}
+        check(not crowded, f"a section should show at most five settings before More: {crowded}")
+        check(all(rows["mores"] <= 1 for rows in shown.values()), f"a section should have one More row at most: {shown}")
+        twice = {label: where for label, where in seen.items() if len(where) > 1}
+        check(not twice, f"a setting should live in one place: {twice}")
+        check("Paper" in shown["page"]["rest"] and "Citation style" in shown["page"]["rest"], f"rarer page settings should wait behind More: {shown['page']}")
+        app.js("closeSettings(); openSettings('page'); 0")
+        time.sleep(0.6)
+        app.js("(() => { const head = document.querySelector('#panel .set-page:not([hidden]) .more-head'); if (head.getAttribute('aria-expanded') !== 'true') head.click(); })(); 0")
+        time.sleep(0.6)
+        press(app, "#panel .set-page:not([hidden]) .set-link")
+        app.wait("!!document.querySelector('#panel > .srcs-view, #panel .srcs-view')", 5, "the citation row to lead to Sources")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.js("closeSettings(); closePanel(); 0")
+
+
+def test_the_clicked_picture_is_the_chosen_one(app):
+    app.fresh()
+    app.settled()
+    chosen = "(() => [...document.querySelectorAll('#panel .set-page:not([hidden]) .set-pics')].map((box) => [...box.querySelectorAll('.set-pic.on')].map((pic) => pic.dataset.value)))()"
+    try:
+        for section in ("page", "cover", "headings"):
+            app.js(f"openSettings('{section}'); 0")
+            app.wait(f"!!document.querySelector('#set-page-{section}:not([hidden]) .set-pics')", 5, f"the {section} pictures")
+            time.sleep(0.5)
+            boxes = app.js("[...document.querySelectorAll('#panel .set-page:not([hidden]) .set-pics')].map((box) => [...box.querySelectorAll('.set-pic')].map((pic) => pic.dataset.value))")
+            for index, values in enumerate(boxes):
+                for value in [item for item in values if item != "free"]:
+                    app.js(f"[...document.querySelectorAll('#panel .set-page:not([hidden]) .set-pics')[{index}].querySelectorAll('.set-pic')].find((pic) => pic.dataset.value === {json.dumps(value)}).click(); 0")
+                    check(app.js(chosen)[index] == [value], f"{section}: picking {value!r} should mark it at once: {app.js(chosen)}")
+                app.settled()
+                time.sleep(0.5)
+                check(app.js(chosen)[index] == [value], f"{section}: {value!r} should stay marked after the pages redraw: {app.js(chosen)}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.js("closeSettings(); 0")
+
+
+def test_app_settings_open_from_home_and_search(app):
+    app.fresh()
+    app.js("goHome(); 0")
+    app.wait("document.documentElement.classList.contains('home') && !!document.querySelector('#coloursBtn') && document.querySelector('#coloursBtn').getClientRects().length > 0", 15, "Home with its settings button")
+    time.sleep(1.2)
+    press(app, "#coloursBtn")
+    app.wait("!!document.querySelector('#panel:not([hidden]) .set-wrap[data-kind=app]')", 5, "App settings on Home")
+    time.sleep(0.6)
+    top = app.js("(() => { const r = document.querySelector('#panel').getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 60); return [!!hit && !!hit.closest('#panel'), !!document.querySelector('#panel .set-swap'), [...document.querySelectorAll('#panel .set-tab')].map((tab) => tab.dataset.section)]; })()")
+    check(top[0], "App settings should sit above Home")
+    check(not top[1] and top[2][0] == "appearance", f"Home has no document, so there is no way back to one: {top}")
+    app.browser.key("Escape")
+    time.sleep(0.6)
+    check(app.js("document.querySelector('#panel').hidden"), "Escape should close App settings on Home")
+    press(app, "#homeHelpBtn")
+    app.wait("!!document.querySelector('#helpSheet .help-search')", 5, "Help from Home")
+    app.browser.key("Escape")
+    time.sleep(0.5)
+    app.fresh()
+    items = app.js("cmdItems().filter((item) => !item.group.startsWith('Insert')).map((item) => item.label)")
+    for name in ("Design", "Cover page", "App settings", "Version history"):
+        check(items.count(name) == 1, f"Search should offer {name} once: {[label for label in items if name.split()[0] in label]}")
 
 
 def test_slash_footnote_and_citation(app):
@@ -425,7 +524,7 @@ def test_all_blocks_palette(app):
     check(not box[4], "one click on Add should open every block")
     check(box[0] >= 0 and box[1] <= 1280 and box[3] <= 760, f"palette should fit on screen: {box}")
     actions = app.js("[...document.querySelectorAll('#palette .palette-action')].map((x) => x.title).join(',')")
-    check(all(name in actions.split(",") for name in ("Citation", "Footnote", "Maths in a sentence", "Figure or table reference", "Link", "Comment", "Bulleted list", "Numbered list", "Today's date", "Symbol")), f"palette should offer the writing tools: {actions}")
+    check(all(name in actions.split(",") for name in ("Citation", "Footnote", "Equation in a sentence", "Image or table reference", "Today's date", "Symbol")), f"palette should offer the writing tools: {actions}")
     tables = app.js("document.querySelectorAll('.fb[data-kind=table]').length")
     tile = app.js("(() => { const t = [...document.querySelectorAll('#palette .palette-grid button')].find((x) => x.title === 'Table'); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(tile[0], tile[1])
@@ -433,7 +532,7 @@ def test_all_blocks_palette(app):
     time.sleep(0.5)
     check(app.js("document.querySelector('#palette').hidden"), "the palette should close after inserting")
     app.js("closeSheet && closeSheet(); closePanel && closePanel()")
-    time.sleep(0.4)
+    time.sleep(0.9)
     app.browser.click(add[0], add[1])
     time.sleep(0.6)
     check(not app.js("document.querySelector('#palette').hidden"), "Add should open again")
@@ -445,7 +544,7 @@ def test_all_blocks_palette(app):
 def test_font_size_can_be_typed(app):
     app.fresh()
     app.caret_to_paragraph("Newcomen's engine was used")
-    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith(\"Newcomen's engine was used\")) p = pos; }); ed.commands.setTextSelection({ from: p + 1, to: p + 9 }); ed.commands.focus(); })()")
+    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && n.textContent.replace(/\u2019/g, \"'\").startsWith(\"Newcomen's engine was used\")) p = pos; }); ed.commands.setTextSelection({ from: p + 1, to: p + 9 }); ed.commands.focus(); })()")
     time.sleep(0.3)
     box = app.js("(() => { const r = document.querySelector('#fbar .fpick.size .numbox-in').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(box[0], box[1])
@@ -458,7 +557,7 @@ def test_font_size_can_be_typed(app):
     time.sleep(0.3)
     app.browser.key("ArrowUp")
     app.wait("/\\[Newcomen\\]\\{[^}]*size=16/.test(S.source)", 10, "arrow up to 16")
-    app.js("openSettings()")
+    app.js("openSettings('page')")
     time.sleep(0.6)
     check(app.js("document.querySelectorAll('#panel .numbox-in').length") >= 2, "Settings font sizes should be typeable")
     app.js("closeSettings()")
@@ -466,7 +565,7 @@ def test_font_size_can_be_typed(app):
 
 def test_heading_options_stay_open(app):
     app.fresh()
-    app.js("(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && n.textContent.startsWith('Evaluation')) at = p; }); FLOW.editor.commands.setTextSelection(at + 3); FLOW.editor.commands.focus(); })()")
+    app.js("(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && (n.textContent.startsWith('Evaluation') || flowPrintSource(n).startsWith('Evaluation'))) at = p; }); FLOW.editor.commands.setTextSelection(at + 3); FLOW.editor.commands.focus(); })()")
     time.sleep(0.4)
     style = app.js("(() => { const r = document.querySelector('#fbar .fpick.style').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(style[0], style[1])
@@ -474,6 +573,9 @@ def test_heading_options_stay_open(app):
 
     def spot(label):
         return app.js(f"(() => {{ const r = [...FLOW.pop.querySelectorAll('.frow')].find((x) => x.textContent.trim() === {json.dumps(label)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+
+    app.browser.click(*spot("More"))
+    time.sleep(0.7)
 
     def state():
         return app.js("FLOW.pop ? [...FLOW.pop.querySelectorAll('.frow.checkable')].map((x) => x.classList.contains('checked')) : null")
@@ -486,11 +588,11 @@ def test_heading_options_stay_open(app):
     second = state()
     check(second is not None, "the menu should stay open after a heading option")
     check(first[1] != second[1], f"Numbered should switch: {first} -> {second}")
-    listed = spot("In contents")
+    listed = spot("Show in contents")
     app.browser.click(listed[0], listed[1])
     time.sleep(0.3)
     third = state()
-    check(third is not None and third[2] != first[2], f"In contents should switch in the same open menu: {third}")
+    check(third is not None and third[2] != first[2], f"Show in contents should switch in the same open menu: {third}")
     try:
         app.wait(r"/# Evaluation: was steam the cause\? \{(?=[^}]*nonumber)(?=[^}]*notoc)[^}]*\}/.test(S.source)", 15, "both heading flags in the essay")
     except AssertionError:
@@ -724,17 +826,20 @@ def test_two_citations_in_one_bracket(app):
     add = app.js("(() => { const r = document.querySelector('#fbar .fpick.addmenu').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(add[0], add[1])
     time.sleep(0.6)
-    tile = app.js("(() => { const t = document.querySelector('#palette .palette-action[title=Citation]'); t.scrollIntoView({ block: 'nearest' }); const r = t.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    app.js("document.querySelector('#palette .palette-action[title=Citation]').scrollIntoView({ block: 'nearest' }); 0")
+    app.wait("(() => { const t = document.querySelector('#palette .palette-action[title=Citation]'); if (!t) return false; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && hit.closest('.palette-action') === t; })()", 5, "the citation tile to be revealed")
+    tile = app.js("(() => { const r = document.querySelector('#palette .palette-action[title=Citation]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(tile[0], tile[1])
     app.wait("!!document.querySelector('.fpick-list')", 10, "the source list")
     shown = app.js(f"String(S.sources[{json.dumps(other)}])")
-    row = app.js(f"(() => {{ const r = [...document.querySelectorAll('.fpick-list .frow')].find((x) => x.textContent.includes({json.dumps(shown)})).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+    find_row = f"[...document.querySelectorAll('.fpick-list .frow')].find((x) => x.textContent.includes({json.dumps(shown)}))"
+    app.wait(f"(() => {{ const row = {find_row}; if (!row) return false; const r = row.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && hit.closest('.frow') === row; }})()", 5, "the source row to be revealed")
+    row = app.js(f"(() => {{ const r = {find_row}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
     app.browser.click(row[0], row[1])
-    app.wait("!!document.querySelector('.fcite')", 10, "the citation card")
+    time.sleep(0.6)
     src = app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src")
     check(src == f"[@{first}; @{other}]", f"the second citation should join the first bracket, got {src!r}")
-    check(app.js("document.querySelectorAll('.fcite .fcite-item').length") == 2, "the card should list both sources")
-    app.browser.key("Escape")
+    check(not app.js("!!document.querySelector('.fcite')"), "nothing opens after picking a source")
     app.settled()
     label = app.js(f"FLOW.editor.view.nodeDOM({pos}).textContent")
     check(label.startswith("(") and ";" in label, f"the chip should read like (A, 2020; B, 2021), got {label!r}")
@@ -742,9 +847,11 @@ def test_two_citations_in_one_bracket(app):
     check(pdf_text, "the essay should store one grouped citation")
     app.js(f"FLOW.editor.view.nodeDOM({pos}).scrollIntoView({{ block: 'center' }})")
     time.sleep(0.3)
-    spot = app.js(f"(() => {{ const r = FLOW.editor.view.nodeDOM({pos}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+    spot = app.js(f"(() => {{ const r = FLOW.editor.view.nodeDOM({pos}).getClientRects()[0]; return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
     app.browser.click(spot[0], spot[1])
     app.wait("!!document.querySelector('.fcite .fcite-drop')", 10, "the remove buttons")
+    time.sleep(0.6)
+    check(app.js("document.querySelectorAll('.fcite .fcite-item').length") == 2, "the bubble should list both sources")
     drop = app.js("(() => { const r = document.querySelectorAll('.fcite .fcite-drop')[1].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(drop[0], drop[1])
     time.sleep(0.4)
@@ -756,12 +863,12 @@ def test_backspace_never_deletes_a_figure(app):
     app.fresh()
     figures = "document.querySelectorAll('.fb[data-kind=figure]').length"
     before = app.js(figures)
-    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith('Historians agree')) p = pos; }); ed.commands.setTextSelection(p + 1); ed.commands.focus(); })()")
+    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && (n.textContent.startsWith('Historians agree') || flowPrintSource(n).startsWith('Historians agree'))) p = pos; }); ed.commands.setTextSelection(p + 1); ed.commands.focus(); })()")
     app.browser.key("Backspace")
     time.sleep(0.3)
     check(app.js(figures) == before, "the first Backspace must not delete the figure above")
     check(app.js("FLOW.editor.state.selection.node && FLOW.editor.state.selection.node.type.name") == "figureBlock", "the first Backspace should select the figure")
-    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith('In 1801 the painter')) p = pos + n.nodeSize - 1; }); ed.commands.setTextSelection(p); ed.commands.focus(); })()")
+    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && (n.textContent.startsWith('In 1801 the painter') || flowPrintSource(n).startsWith('In 1801 the painter'))) p = pos + n.nodeSize - 1; }); ed.commands.setTextSelection(p); ed.commands.focus(); })()")
     app.browser.send("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})
     app.browser.send("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Delete", "code": "Delete", "windowsVirtualKeyCode": 46})
     time.sleep(0.3)
@@ -797,13 +904,13 @@ def test_duplicate_gets_a_new_label(app):
 
 def test_heading_new_page_follows_the_setting(app):
     app.fresh()
-    states = app.js("(() => { let out = null; FLOW.editor.state.doc.forEach((n, p) => { if (out === null && n.type.name === 'heading' && n.textContent.startsWith('Steam and the location')) out = flowHeadingItems(p, n).map((i) => i.check); }); return out; })()")
-    check(states and states[0] is False, f"with section-breaks: no, a heading should not show Starts a new page ticked: {states}")
+    states = app.js("(() => { let out = null; FLOW.editor.state.doc.forEach((n, p) => { if (out === null && n.type.name === 'heading' && (n.textContent.startsWith('Steam and the location') || flowPrintSource(n).startsWith('Steam and the location'))) out = flowHeadingItems(p, n).map((i) => i.check); }); return out; })()")
+    check(states and states[0] is False, f"with section-breaks: no, a heading should not show Start on a new page ticked: {states}")
 
 
 def test_selected_text_font_shows(app):
     app.fresh()
-    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith(\"Newcomen's engine was used\")) p = pos; }); ed.commands.setTextSelection({ from: p + 1, to: p + 9 }); ed.commands.focus(); flowSetFmt('font', 'Arial'); })()")
+    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && (n.textContent.startsWith(\"Newcomen's engine was used\") || flowPrintSource(n).startsWith(\"Newcomen's engine was used\"))) p = pos; }); ed.commands.setTextSelection({ from: p + 1, to: p + 9 }); ed.commands.focus(); flowSetFmt('font', 'Arial'); })()")
     time.sleep(0.4)
     family = app.js("(() => { let el = null; document.querySelectorAll('.flow-doc span').forEach((s) => { if (!el && s.textContent === 'Newcomen') el = s; }); return el ? getComputedStyle(el).fontFamily : null; })()")
     check(family and "Arial" in family, f"the chosen font should show on the page, got {family!r}")
@@ -811,7 +918,7 @@ def test_selected_text_font_shows(app):
 
 def test_bold_button_lights_up_at_once(app):
     app.fresh()
-    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith(\"Newcomen's engine was used\")) p = pos; }); ed.commands.setTextSelection({ from: p + 1, to: p + 9 }); ed.commands.focus(); })()")
+    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && (n.textContent.startsWith(\"Newcomen's engine was used\") || flowPrintSource(n).startsWith(\"Newcomen's engine was used\"))) p = pos; }); ed.commands.setTextSelection({ from: p + 1, to: p + 9 }); ed.commands.focus(); })()")
     time.sleep(0.2)
     app.browser.key("b", 2)
     time.sleep(0.25)
@@ -1397,7 +1504,7 @@ def test_designer_snaps_to_equal_spacing_and_shows_styles(app):
 LABELS_SHOWN = """(() => {
   const bad = [];
   const seen = [];
-  const pick = '.cvnum > span, .line > label, .row > label, .stat-goal-row label > span';
+  const pick = '.cvnum > span, .line > label, .row > label, .stat-field > span';
   document.querySelectorAll(pick).forEach((label) => {
     if (!label.getClientRects().length || label.closest('[hidden], .leaving, .out')) return;
     label.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -1453,97 +1560,81 @@ def open_cover_text(app):
     app.wait("!!CV.page", 10, "the cover designer")
     time.sleep(0.6)
     app.js("CV.sel = CV.boxes.findIndex((b) => b.kind === 'text'); cvDrawPage(); 0")
-    app.wait("!!document.querySelector('#panel .spill .tk-mode')", 5, "the section pill")
+    app.wait("!!document.querySelector('#panel .cv-face .more-head')", 5, "the cover text settings")
     app.wait("!S.dirty && !S.building && !S.timer", 30, "the cover build to finish")
     for _ in range(20):
-        app.js("document.querySelector('#panel .spill').dataset.kept = '1'; 0")
+        app.js("document.querySelector('#panel .cv-face').dataset.kept = '1'; 0")
         time.sleep(0.8)
-        if app.js("document.querySelector('#panel .spill').dataset.kept === '1'"):
+        if app.js("document.querySelector('#panel .cv-face').dataset.kept === '1'"):
             return
     raise AssertionError("the cover panel kept redrawing")
 
 
-def test_cover_panel_switches_sections_with_the_pill(app):
+def test_cover_panel_is_one_short_list(app):
     app.fresh()
     app.js("localStorage.removeItem('studio.sections'); SPILL.last = null; 0")
     open_cover_text(app)
+    body = "document.querySelector('#panel .cv-face .rows-more > .more-body')"
     try:
-        tabs = app.js("[...document.querySelectorAll('#panel .spill .tk-mode')].map((b) => b.dataset.section)")
-        check(tabs == ["text", "field", "place"], f"the Text box panel should have Text, Field and Place: {tabs}")
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "text", "Text should show first")
-        check(app.js("document.querySelectorAll('#panel .spill-page:not([hidden])').length") == 1, "only one section should show")
-        fit = app.js(f"{PILL_FIT}('#panel .spill')")
-        check(fit < 0.5, f"the thumb should sit on the active section: {fit}")
-        start = app.js("document.querySelector('#panel .spill .mode-thumb').getBoundingClientRect().left")
-        app.browser.click(*centre_of(app, "#panel .spill [data-section=place]"))
-        frames = app.js(f"{PILL_SAMPLE}('#panel .spill', 520)")
-        end = app.js("document.querySelector('#panel .spill .mode-thumb').getBoundingClientRect().left")
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "place", "clicking Place should switch to it")
-        xs = [round(f["x"], 1) for f in frames]
-        check(any(start + 2 < x < end - 2 for x in xs), f"the thumb should glide from {start} to {end}: {xs[:12]}")
-        check(any(f["anims"] for f in frames[:4]), f"the content should animate: {frames[:3]}")
-        check(any(f["out"] for f in frames[:4]), "the old section should slide out")
-        check(any(0.05 < f["fade"] < 0.95 for f in frames), f"the new section should fade in: {[f['fade'] for f in frames[:10]]}")
-        check(any("matrix" in f["shift"] for f in frames[:6]), "the new section should slide in")
-        double = [(round(f["t"]), round(f["gone"], 2), round(f["fade"], 2)) for f in frames if f["gone"] > 0.08 and f["fade"] > 0.08]
-        check(not double, f"the old and new sections should never both show: {double}")
-        heights = sorted({round(f["h"]) for f in frames})
-        check(len(heights) > 3, f"the panel height should animate: {heights}")
-        fit = app.js(f"{PILL_FIT}('#panel .spill')")
-        check(fit < 0.5, f"the thumb should fit Place within 0.5px: {fit}")
-        pinned = app.js("(() => { const pin = document.querySelector('#panel .spill-pin'); return !!(pin && pin.querySelector('.cv-actions')) && pin.getBoundingClientRect().top >= document.querySelector('#panel .spill-stage').getBoundingClientRect().bottom - 1; })()")
-        check(pinned, "the arrange row should stay pinned below the sections")
+        check(not app.js("!!document.querySelector('#panel .spill')"), "the cover text settings should be one list without tabs")
+        check(app.js(f"{body}.hidden"), "More should start closed")
         labels = app.js(LABELS_SHOWN)
-        check({"X", "Y", "W", "H"} <= set(labels["seen"]), f"X, Y, W and H should all show: {labels['seen']}")
+        check(len(labels["seen"]) <= 8, f"only the everyday settings should show at first: {labels['seen']}")
+        app.browser.click(*centre_of(app, "#panel .cv-face .more-head"))
+        heights = app.js(f"new Promise((done) => {{ const out = []; const begin = performance.now(); const tick = () => {{ out.push(Math.round({body}.getBoundingClientRect().height)); if (performance.now() - begin < 480) requestAnimationFrame(tick); else done(out); }}; tick(); }})")
+        check(len(set(heights)) > 3, f"More should open with motion: {sorted(set(heights))}")
+        app.wait(f"!{body}.hidden && !{body}.getAnimations().length", 5, "More to open")
+        labels = app.js(LABELS_SHOWN)
         check(not labels["bad"], f"labels covered by their fields: {labels['bad']}")
         widths = app.js("[...document.querySelectorAll('#panel .cvnum .nf-num')].map((n) => Math.round(n.getBoundingClientRect().width * 10) / 10)")
-        check(len(set(widths)) == 1, f"the paired number fields should be equally wide: {widths}")
-        app.js("document.querySelector('#panel .spill .on').focus()")
-        app.browser.key("ArrowLeft")
-        time.sleep(0.45)
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "field", "the left arrow should go to Field")
-        check(app.js("document.activeElement.dataset.section") == "field", "focus should follow the arrow")
-        app.browser.key("Tab", 2)
-        time.sleep(0.45)
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "place", "Ctrl+Tab should go to the next section")
-        app.browser.key("Tab", 10)
-        time.sleep(0.45)
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "field", "Ctrl+Shift+Tab should go back")
-        app.browser.key("Tab", 2)
-        time.sleep(0.45)
+        check(len(widths) >= 4 and len(set(widths)) == 1, f"the paired number fields should be equally wide: {widths}")
+        names = app.js("[...document.querySelectorAll('#panel .cv-actions button')].map((b) => b.textContent.trim())")
+        check(names == ["Duplicate", "Delete"], f"Duplicate and Delete should close the list: {names}")
         app.js("cvDrawPage(); 0")
         time.sleep(0.3)
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "place", "redrawing the panel should keep the section")
-        check(app.js(f"{PILL_FIT}('#panel .spill')") < 0.5, "a redrawn pill should start with the thumb in place")
+        check(not app.js(f"{body}.hidden"), "a redrawn cover panel should keep More open")
         app.js("coverDesignerClose()")
         time.sleep(0.8)
         open_cover_text(app)
-        check(app.js("document.querySelector('#panel .spill .on').dataset.section") == "place", "the panel should remember its last section")
+        check(not app.js(f"{body}.hidden"), "the panel should remember that More was open")
         check(app.errors() == "[]", f"page errors: {app.errors()}")
     finally:
-        app.js("coverDesignerClose()")
+        app.js("localStorage.removeItem('studio.sections'); coverDesignerClose()")
 
 
 def test_settings_sections_and_labels(app):
     app.fresh()
-    app.js("openSettings('essay'); 0")
+    app.js("openSettings('cover'); 0")
     app.wait("!!document.querySelector('#panel .set-nav .set-tab')", 5, "settings")
     time.sleep(0.5)
     try:
         tabs = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab')].map((b) => b.dataset.section)")
-        check(tabs == ["appearance", "writing", "essay", "page", "headings", "contents", "record", "file", "about"], f"settings sections: {tabs}")
+        check(tabs == ["page", "cover", "headings", "contents"], f"design sections: {tabs}")
         names = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab')].map((b) => b.textContent.trim())")
-        check(names == ["Appearance", "Writing", "Document", "Page", "Headings", "Contents", "Proof and record", "Storage", "About"], f"every section should be named: {names}")
-        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "essay", "openSettings should open the asked section")
-        cut = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab span')].filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent)")
-        check(not cut, f"section names should not be cut off: {cut}")
-        for tab in tabs:
-            press(app, f"#panel .set-nav [data-section={tab}]")
+        check(names == ["Page", "Cover", "Headings", "Contents"], f"every design section should be named: {names}")
+        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "cover", "openSettings should open the asked section")
+        check(app.js("document.querySelector('#panel .panel-head span').textContent") == "Design", "document sections open as Design")
+        app.js("closeSettings(); openSettings('appearance'); 0")
+        app.wait("!!document.querySelector('#panel .set-nav .set-tab')", 5, "settings")
+        time.sleep(0.5)
+        app_tabs = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab')].map((b) => b.dataset.section)")
+        check(app_tabs == ["appearance", "editing", "mani", "record", "file", "about"], f"settings sections: {app_tabs}")
+        app_names = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab')].map((b) => b.textContent.trim())")
+        check(app_names == ["Appearance", "Editing", "Mani", "Record", "Storage", "About"], f"every settings section should be named: {app_names}")
+        check(app.js("document.querySelector('#panel .panel-head span').textContent") == "App settings", "app sections open as App settings")
+        for which, sections in (("cover", tabs), ("appearance", app_tabs)):
+            app.js(f"closeSettings(); openSettings('{which}'); 0")
+            app.wait("!!document.querySelector('#panel .set-nav .set-tab')", 5, "settings")
             time.sleep(0.4)
-            check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == tab, f"clicking {tab} should switch to it")
-            check(app.js("document.querySelectorAll('#panel .set-page:not([hidden])').length") == 1, f"{tab}: one section at a time")
-            labels = app.js(LABELS_SHOWN)
-            check(not labels["bad"], f"{tab}: labels covered: {labels['bad']}")
+            cut = app.js("[...document.querySelectorAll('#panel .set-nav .set-tab span')].filter((s) => s.scrollWidth > s.clientWidth + 1).map((s) => s.textContent)")
+            check(not cut, f"section names should not be cut off: {cut}")
+            for tab in sections:
+                press(app, f"#panel .set-nav [data-section={tab}]")
+                time.sleep(0.4)
+                check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == tab, f"clicking {tab} should switch to it")
+                check(app.js("document.querySelectorAll('#panel .set-page:not([hidden])').length") == 1, f"{tab}: one section at a time")
+                labels = app.js(LABELS_SHOWN)
+                check(not labels["bad"], f"{tab}: labels covered: {labels['bad']}")
         app.js("document.querySelector('#panel .set-nav .on').focus()")
         app.browser.key("ArrowUp")
         time.sleep(0.3)
@@ -1554,7 +1645,7 @@ def test_settings_sections_and_labels(app):
         check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "appearance", "Home should go to the first section")
         app.js("closeSettings(); openSettings(); 0")
         time.sleep(0.4)
-        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "appearance", "Settings should remember the last section")
+        check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "appearance", "App settings should remember the last section")
         app.js("closeSettings(); openSettings('contents'); 0")
         time.sleep(0.4)
         check(app.js("document.querySelector('#panel .set-nav .on').dataset.section") == "contents", "openSettings should open the asked section")
@@ -1595,13 +1686,17 @@ SETTING_STATE = """(() => ({
 
 
 def settings_pick(app, section, label, choice):
-    app.js(f"document.querySelector('#panel .set-nav').show('{section}'); 0")
-    time.sleep(0.35)
+    if not app.js(f"!!document.querySelector('#panel .set-nav [data-section={section}]')"):
+        app.js(f"closeSettings(); openSettings('{section}'); 0")
+        app.wait(f"!!document.querySelector('#panel .set-nav [data-section={section}]')", 5, f"the {section} section")
+        time.sleep(0.4)
+    app.js(f"document.querySelector('#panel .set-nav').show('{section}'); document.querySelectorAll('#panel .set-page:not([hidden]) .more-head[aria-expanded=false]').forEach((head) => head.click()); 0")
+    time.sleep(0.45)
     row = f"[...document.querySelectorAll('#panel .set-page:not([hidden]) .set-row')].find((r) => r.querySelector('label').textContent === {json.dumps(label)})"
     kind = app.js(f"(() => {{ const r = {row}; if (!r) return null; return r.querySelector('.segments') ? 'seg' : r.querySelector('input[type=checkbox]') ? 'box' : r.querySelector('.drop, .numbox') ? 'drop' : 'other'; }})()")
     check(kind, f"{section}: no {label} row")
     if kind == "seg":
-        app.js(f"(() => {{ const r = {row}; [...r.querySelectorAll('.segments button')].find((b) => b.textContent.trim().startsWith({json.dumps(choice)})).click(); }})()")
+        app.js(f"(() => {{ const r = {row}; [...r.querySelectorAll('.segments button')].find((b) => (b.textContent.trim() || b.title || b.getAttribute('aria-label') || '').startsWith({json.dumps(choice)})).click(); }})()")
     elif kind == "box":
         app.js(f"(() => {{ const r = {row}; const box = r.querySelector('input[type=checkbox]'); if (box.checked !== {json.dumps(choice)}) box.click(); }})()")
     else:
@@ -1627,35 +1722,36 @@ def test_settings_save_and_restore_every_setting(app):
         check(app.js("document.querySelector('#panel .themes .theme.on').dataset.pick") == "dark", "the picked theme card should be marked")
         check(app.js("document.querySelector('#panel .themes .theme[data-pick=dark]').getAttribute('aria-checked')") == "true", "the picked theme should be checked for screen readers")
         motion = app.js("[...document.querySelectorAll('#panel .set-motion .segments button')].map((b) => [b.textContent.trim(), b.classList.contains('on'), b.classList.contains('off')])")
-        check(motion == [["Heavy", False, True], ["MediumAuto", True, False], ["Light", False, False]], f"Motion should show Heavy, Medium and Light with levels above the most allowed turned off and Auto marked: {motion}")
-        settings_pick(app, "appearance", "Motion", "Light")
-        check(app.js("__ml.calls").count(["level", "light"]) == 1, f"picking Light should ask for the light level: {app.js('__ml.calls')}")
-        check(app.js("document.querySelector('#panel .set-motion .segments button.on').textContent.trim()") == "Light", "Light should show as picked")
+        check(motion == [["Full", False, True], ["LessAuto", True, False], ["Minimal", False, False]], f"Animations should show Full, Less and Minimal with levels above the most allowed turned off and Auto marked: {motion}")
+        settings_pick(app, "appearance", "Animations", "Minimal")
+        check(app.js("__ml.calls").count(["level", "light"]) == 1, f"picking Minimal should ask for the light level: {app.js('__ml.calls')}")
+        check(app.js("document.querySelector('#panel .set-motion .segments button.on').textContent.trim()") == "Minimal", "Minimal should show as picked")
         check(not app.js("!!document.querySelector('#panel .set-motion .set-auto')"), "a picked level should drop the Auto mark")
-        settings_pick(app, "appearance", "Glow", True)
+        settings_pick(app, "appearance", "Light under the pointer", True)
         check(["glow", True] in app.js("__ml.calls") and app.js("__ml.glow"), "the Glow switch should turn glow on")
         app.js("__ml.glowAllowed = false; __ml.max = 'heavy'; document.dispatchEvent(new Event('motionlevel')); 0")
         time.sleep(0.3)
         check(app.js("document.querySelector('#panel .set-glow input').disabled"), "Glow should be off limits when the device cannot glow")
-        check(not app.js("document.querySelector('#panel .set-motion .segments button').classList.contains('off')"), "Heavy should open up when it is allowed")
+        check(not app.js("document.querySelector('#panel .set-motion .segments button').classList.contains('off')"), "Full should open up when it is allowed")
         settings_pick(app, "appearance", "Interface size", "L")
-        settings_pick(app, "writing", "Language", "Français")
-        settings_pick(app, "writing", "Citation style", "MLA 9")
-        settings_pick(app, "writing", "Language", "English")
-        if app.js("typeof spellOn === 'function' && spellOn()"):
-            app.js("closeSettings(); openSettings('writing'); 0")
-            time.sleep(0.4)
-            settings_pick(app, "writing", "Spelling", "American")
-        settings_pick(app, "essay", "Cover", False)
-        settings_pick(app, "essay", "Editable PDF", False)
+        settings_pick(app, "page", "Language", "Français")
+        app.js("setHeader('citations', 'mla'); 0")
+        settings_pick(app, "page", "Language", "English")
+        if app.js("typeof spellOn === 'function' && spellOn() && spellLang() === 'en'"):
+            settings_pick(app, "editing", "Spelling", "American")
+        app.js("closeSettings(); openSettings('cover'); 0")
+        app.wait("!!document.querySelector('#panel .set-page[data-section=cover]:not([hidden])')", 5, "the Cover section")
+        time.sleep(0.4)
+        press(app, "#panel .set-page:not([hidden]) .set-pic[data-value=none]")
+        time.sleep(0.4)
         settings_pick(app, "page", "Paper", "Letter")
         settings_pick(app, "headings", "Align", "Centre")
-        settings_pick(app, "contents", "Depth", "Sections only")
-        settings_pick(app, "record", "Timestamps", "Off")
-        settings_pick(app, "record", "Keep versions", "1 year")
+        settings_pick(app, "contents", "Heading levels", "1")
+        settings_pick(app, "record", "Prove the date online", False)
+        settings_pick(app, "file", "Keep version history", "1 year")
         app.wait("!S.dirty && S.lastSent === S.source", 15, "the essay to save")
         state = app.js(SETTING_STATE)
-        want = {"theme": "dark", "size": "1.25", "stamps": "off", "keep": "365", "language": "", "citations": "mla", "paper": "Letter", "headingAlign": "center", "contentsDepth": "1", "cover": "no", "embed": "no"}
+        want = {"theme": "dark", "size": "1.25", "stamps": "off", "keep": "365", "language": "", "citations": "mla", "paper": "Letter", "headingAlign": "center", "contentsDepth": "1", "cover": "no"}
         wrong = {key: (state.get(key), value) for key, value in want.items() if state.get(key) != value}
         check(not wrong, f"settings should be saved under their usual keys: {wrong}")
         if state["spelling"] is not None:
@@ -1674,30 +1770,33 @@ def test_settings_save_and_restore_every_setting(app):
         lost = {key: (again.get(key), state.get(key)) for key in want if again.get(key) != state.get(key)}
         check(not lost, f"settings should survive a reload: {lost}")
         check(app.js("document.documentElement.dataset.theme") == "dark", "the theme should come back after a reload")
-        app.js("openSettings('appearance'); 0")
-        app.wait("!!document.querySelector('#panel .set-page[data-section=appearance]:not([hidden])')", 5, "Settings again")
-        time.sleep(0.4)
-        shown = app.js("""(() => {
+        reader = """(() => {
           const page = (id) => document.querySelector(`#panel .set-page[data-section=${id}]`);
-          const on = (id, label) => { const r = [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); const b = r && r.querySelector('.segments button.on'); return b ? b.textContent.trim() : null; };
-          const drop = (id, label) => { const r = [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); const d = r && r.querySelector('.drop'); return d ? d.textContent.trim() : null; };
-          const box = (id, label) => { const r = [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); return r ? r.querySelector('input[type=checkbox]').checked : null; };
+          const on = (id, label) => { const r = page(id) && [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); const b = r && r.querySelector('.segments button.on'); return b ? b.textContent.trim() || b.title || b.getAttribute('aria-label') : null; };
+          const drop = (id, label) => { const r = page(id) && [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); const d = r && r.querySelector('.drop'); return d ? d.textContent.trim() : null; };
+          const box = (id, label) => { const r = page(id) && [...page(id).querySelectorAll('.set-row')].find((x) => x.querySelector('label').textContent === label); return r ? r.querySelector('input[type=checkbox]').checked : null; };
+          const theme = page('appearance') && page('appearance').querySelector('.theme.on');
           return {
-            theme: page('appearance').querySelector('.theme.on').dataset.pick,
+            theme: theme ? theme.dataset.pick : null,
             size: on('appearance', 'Interface size'),
-            motion: on('appearance', 'Motion'),
-            glow: box('appearance', 'Glow'),
-            citations: drop('writing', 'Citation style'),
+            motion: on('appearance', 'Animations'),
+            glow: box('appearance', 'Light under the pointer'),
+            citations: page('page') && page('page').querySelector('.set-link').textContent.trim(),
             paper: drop('page', 'Paper'),
-            align: drop('headings', 'Align'),
-            depth: drop('contents', 'Depth'),
-            cover: box('essay', 'Cover'),
-            embed: box('essay', 'Editable PDF'),
-            stamps: on('record', 'Timestamps'),
-            keep: on('record', 'Keep versions'),
+            align: on('headings', 'Align'),
+            depth: on('contents', 'Heading levels'),
+            cover: page('cover') && page('cover').querySelector('.set-pic.on').dataset.value,
+            stamps: box('record', 'Prove the date online'),
+            keep: on('file', 'Keep version history'),
           };
-        })()""")
-        expect = {"theme": "dark", "size": "L", "motion": "Light", "glow": True, "citations": "MLA 9", "paper": "Letter", "align": "Centre", "depth": "Sections only", "cover": False, "embed": False, "stamps": "Off", "keep": "1 year"}
+        })()"""
+        shown = {}
+        for which in ("appearance", "page"):
+            app.js(f"closeSettings(); openSettings('{which}'); 0")
+            app.wait(f"!!document.querySelector('#panel .set-page[data-section={which}]:not([hidden])')", 5, "Settings again")
+            time.sleep(0.4)
+            shown.update({key: value for key, value in app.js(reader).items() if value is not None})
+        expect = {"theme": "dark", "size": "L", "motion": "Minimal", "glow": True, "citations": "MLA 9", "paper": "Letter", "align": "Centre", "depth": "1", "cover": "none", "stamps": False, "keep": "1 year"}
         off = {key: (shown.get(key), value) for key, value in expect.items() if shown.get(key) != value}
         check(not off, f"Settings should show what was saved: {off}")
         check(app.errors() == "[]", f"page errors: {app.errors()}")
@@ -1745,13 +1844,10 @@ def menu_shape(app, opener, what):
 def test_menus_are_grouped_and_calm(app):
     app.fresh()
     try:
-        shape = menu_shape(app, "(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && n.textContent.startsWith('Evaluation')) at = p; }); flowBlockMenu(at, FLOW.editor.view.nodeDOM(at)); })(); 0", "the block menu")
-        check(shape["labels"][:3] == ["Move up", "Move down", "Duplicate"] and shape["labels"][-1] == "Delete", f"the block menu should lead with its everyday actions and end with Delete: {shape['labels']}")
-        check(shape["titles"] == ["Turn into", "Heading"], f"the block menu should name its groups: {shape['titles']}")
-        design = menu_shape(app, "document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); 0", "the Design menu")
+        shape = menu_shape(app, "(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && (n.textContent.startsWith('Evaluation') || flowPrintSource(n).startsWith('Evaluation'))) at = p; }); flowBlockMenu(at, FLOW.editor.view.nodeDOM(at)); })(); 0", "the block menu")
+        check(shape["labels"] == ["Text", "Heading", "Subheading", "Small heading", "Move up", "Move down", "Make a copy", "More", "Delete"], f"the heading menu should fit nine short rows and end with Delete: {shape['labels']}")
         more = menu_shape(app, "floatbarMore(document.querySelector('#fbar .fbtn.more')); 0", "the toolbar More menu")
-        check(not set(design["labels"]) & set(more["labels"]), f"the Design and More menus should not repeat each other: {set(design['labels']) & set(more['labels'])}")
-        menu_shape(app, "openExportMenu(); 0", "the Export menu")
+        check(sum("Design" in label for label in more["labels"]) <= 1, f"the More menu should offer Design once at most: {more['labels']}")
         app.caret_to_paragraph("Newcomen")
         app.js("(() => { const p = [...document.querySelectorAll('.flow-doc p')].find((x) => x.textContent.includes('Newcomen')); const r = p.getBoundingClientRect(); p.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 8 })); })(); 0")
         time.sleep(0.6)
@@ -1869,8 +1965,8 @@ def test_home_rename_delete_undo_and_search(app):
     check(tokens and not moved.exists(), f"delete should remove the file and offer undo: {tokens}")
     back = app.js("api('/api/untrash', { tokens: " + json.dumps(tokens) + " }).then((s) => s.restored)")
     check(back and moved.is_file(), f"undo should bring the essay back: {back}")
-    app.js("cmdOpen()")
-    app.wait("!!S.library", 5, "the essay library")
+    app.js("CMD.known = null; cmdOpen()")
+    app.wait("!!CMD.known", 5, "the essay library")
     app.js("CMD.input.value = 'draft two'; CMD.input.dispatchEvent(new Event('input'))")
     time.sleep(0.3)
     labels = app.js("CMD.shown.map((item) => item.group + ':' + item.label)")
@@ -1946,7 +2042,7 @@ def test_outline_word_counts_are_exact(app):
     time.sleep(0.4)
     check(float(app.js("getComputedStyle(document.querySelector('#outline .ol.now .ol-words')).opacity")) > 0.5, "the active section should show its count without hovering")
     check([row[2] for row in rows] == [item[2] for item in engine if item[0] <= 3][: len(rows)], f"outline should use the engine counts: {rows} {engine}")
-    app.js("(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && n.textContent.startsWith('Conclusion')) at = p; }); const item = flowHeadingItems(at, FLOW.editor.state.doc.nodeAt(at)).find((i) => i.key === 'words'); item.run(); })()")
+    app.js("(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && (n.textContent.startsWith('Conclusion') || flowPrintSource(n).startsWith('Conclusion'))) at = p; }); const item = flowHeadingItems(at, FLOW.editor.state.doc.nodeAt(at)).find((i) => i.key === 'words'); item.run(); })()")
     app.wait("/^# Conclusion \\{words\\}$/m.test(S.source)", 10, "the heading to ask for its count in the contents")
     app.js("localStorage.setItem('studio.outline', '0'); renderOutline()")
 
@@ -1979,7 +2075,7 @@ def test_queued_render_never_writes_into_the_next_essay(app):
 def test_first_page_overflow_flows_to_next_page(app):
     app.fresh()
     app.js("api('/api/new', { template: 'extended-essay' }).then(load)")
-    app.wait("S.name.startsWith('Extended Essay') && typeof FLOW !== 'undefined' && FLOW.editor.state.doc.textContent.includes('Introduce your topic')", 30, "a new Extended Essay")
+    app.wait("S.name.startsWith('Extended Essay') && typeof FLOW !== 'undefined' && (FLOW.editor.state.doc.textContent.includes('Introduce your topic') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Introduce your topic'))", 30, "a new Extended Essay")
     app.settled(60)
     app.caret_to_paragraph("Introduce your topic")
     sentence = " Coffee prices swing widely from year to year, and farmers rarely know what they will earn when they plant."
@@ -2056,7 +2152,8 @@ def test_nothing_sits_between_pages(app):
   dom.querySelectorAll('p,h1,h2,h3,h4,h5,h6').forEach((el) => {
     if (!el.textContent && !el.closest('[contenteditable=false]')) test('empty line', el.getBoundingClientRect());
   });
-  dom.querySelectorAll('.fb-crop').forEach((el) => test('block', el.getBoundingClientRect()));
+  const edge = 2 * FLOW_L * flowSeenZoom();
+  dom.querySelectorAll('.fb-crop').forEach((el) => { const r = el.getBoundingClientRect(); test('block', { top: r.top + edge, bottom: r.bottom - edge }); });
   const sel = FLOW.editor.state.selection;
   if (sel.empty) test('caret', FLOW.editor.view.coordsAtPos(sel.head));
   return bad.slice(0, 6);
@@ -2345,6 +2442,7 @@ OPEN_SOURCES = """(() => { const ed = FLOW.editor; let at = null;
 
 
 def open_block(app, kind):
+    shown = "sources" if kind == "bibliography" else kind
     app.wait(f"!!FLOW.map && FLOW.map.some((item) => item && item.kind === '{kind}')", 10, f"a {kind} block")
     for attempt in range(5):
         if attempt:
@@ -2352,23 +2450,63 @@ def open_block(app, kind):
         app.js(
             f"(() => {{ const e = FLOW.map.find((item) => item && item.kind === '{kind}'); FLOW.openNext = true; FLOW.editor.commands.setNodeSelection(e.offset); }})()"
         )
-        app.wait(f"!!S.panel && S.panel.range.kind === '{kind}'", 10, f"the {kind} panel")
+        app.wait(f"!!S.panel && S.panel.range.kind === '{shown}'", 10, f"the {kind} panel")
         time.sleep(0.8)
-        if app.js(f"!!S.panel && S.panel.range.kind === '{kind}'"):
+        if app.js(f"!!S.panel && S.panel.range.kind === '{shown}'"):
             return
     raise AssertionError(f"the {kind} panel kept closing")
 
 
 def open_sources(app):
-    for attempt in range(5):
-        if attempt:
-            app.settled(30)
-        app.js(OPEN_SOURCES)
-        app.wait("!!S.panel && !!document.querySelector('#panel .srcs-list .srcs-card, #panel .srcs-empty')", 10, "the sources panel")
-        time.sleep(0.8)
-        if app.js("!!S.panel && S.panel.range.kind === 'sources'"):
-            return
-    raise AssertionError("the sources panel kept closing")
+    app.js("openSourcesPanel(); 0")
+    app.wait("!!document.querySelector('#panel:not([hidden], .leaving) .srcs-page:not(.srcs-one) :is(.srcs-card, .srcs-start)')", 10, "the Sources panel")
+    time.sleep(0.6)
+
+
+def cite_row(app, key):
+    row = f"#panel .srcs-card[data-key={key}]"
+    app.js(f"document.querySelector({json.dumps(row)}).scrollIntoView({{ block: 'nearest' }})")
+    time.sleep(0.25)
+    x, y = centre_of(app, f"{row} .srcs-face")
+    app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
+    app.wait(f"getComputedStyle(document.querySelector({json.dumps(row + ' .srcs-cite')})).opacity === '1'", 5, "Cite to show on the row")
+    time.sleep(0.2)
+    app.browser.click(*centre_of(app, f"{row} .srcs-cite"))
+
+
+def open_source_page(app, key):
+    press(app, f"#panel .srcs-card[data-key={key}] .srcs-face")
+    app.wait("!!document.querySelector('#panel .srcs-one input[data-name=title]')", 5, f"the page of {key}")
+    time.sleep(0.5)
+
+
+def open_reader(app, key):
+    if not app.js("!!document.querySelector('#panel .srcs-one .srcs-read')"):
+        open_source_page(app, key)
+    press(app, "#panel .srcs-read")
+
+
+def new_source(app):
+    press(app, "#panel :is(.srcs-add, .srcs-start)")
+    app.wait("!!document.querySelector('#panel .srcf-types')", 5, "the new source form")
+    time.sleep(0.5)
+
+
+def pick_type(app, label):
+    app.browser.click(*app.js(f"(() => {{ const r = [...document.querySelectorAll('#panel .srcf-types .segments > button')].find((b) => b.innerText.trim() === {json.dumps(label)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"))
+    time.sleep(0.5)
+
+
+def pick_menu(app, label):
+    app.wait(f"[...document.querySelectorAll('.menu:not(.leaving) .list-row')].some((b) => b.innerText.trim() === {json.dumps(label)})", 5, f"{label} in the menu")
+    time.sleep(0.35)
+    app.browser.click(*app.js(f"(() => {{ const r = [...document.querySelectorAll('.menu:not(.leaving) .list-row')].find((b) => b.innerText.trim() === {json.dumps(label)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"))
+    time.sleep(0.5)
+
+
+def toast_undo(app):
+    app.wait("[...document.querySelectorAll('#toast .toast-act')].some((b) => b.textContent === 'Undo')", 5, "Undo in the message")
+    app.js("[...document.querySelectorAll('#toast .toast-act')].find((b) => b.textContent === 'Undo').click(); 0")
 
 
 def sources_block(app):
@@ -2419,68 +2557,85 @@ def paste_into(app, selector, text):
 
 def panel_words(app):
     return app.js(
-        "[...document.querySelectorAll('#panel .srcs-card, #panel .srcs-form')].map((n) => n.innerText).join(' ') + ' ' + [...document.querySelectorAll('#panel input')].map((i) => i.value).join(' ')"
+        "document.querySelector('#panel').innerText + ' ' + [...document.querySelectorAll('#panel input')].map((i) => i.value).join(' ')"
     )
 
 
-def test_add_source_is_always_in_the_top_bar(app):
+def test_sources_button_is_always_in_the_top_bar(app):
     app.fresh()
     for metrics in ({"width": 1700, "height": 1000, "deviceScaleFactor": 1.5, "mobile": False}, {"width": 1100, "height": 720, "deviceScaleFactor": 1, "mobile": False}):
         app.browser.send("Emulation.setDeviceMetricsOverride", metrics)
         time.sleep(0.6)
         box = app.js("(() => { const b = document.getElementById('sourcesBtn'); const bar = document.getElementById('bar').getBoundingClientRect(); if (!b || !b.getClientRects().length) return null; const r = b.getBoundingClientRect(); const others = [...document.querySelectorAll('#bar .right > *')].filter((el) => el !== b && el.getClientRects().length).map((el) => el.getBoundingClientRect()); return { inside: r.top >= bar.top - 1 && r.bottom <= bar.bottom + 1 && r.right <= bar.right + 1, clash: others.some((o) => o.left < r.right - 1 && o.right > r.left + 1 && o.top < r.bottom - 1 && o.bottom > r.top + 1), w: r.width }; })()")
-        check(box and box["inside"] and not box["clash"] and box["w"] >= 28, f"Add source must sit in the top bar without touching its neighbours at {metrics['width']}px: {box}")
+        check(box and box["inside"] and not box["clash"] and box["w"] >= 28, f"Sources must sit in the top bar without touching its neighbours at {metrics['width']}px: {box}")
         app.js("document.getElementById('sourcesBtn').click(); 0")
-        app.wait("!!S.panel && S.panel.range.kind === 'sources' && document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the top bar Sources button to show the sources")
-        app.js("document.querySelector('#panel .srcs-add').click(); 0")
-        app.wait("!!document.querySelector('.src-box input[data-name=title]')", 5, "the Add source dialog from the sources list")
-        app.browser.key("Escape")
-        app.wait("!document.querySelector('.src-box')", 5, "the dialog to close")
+        app.wait("document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the top bar Sources button to show the sources")
+        new_source(app)
+        check(app.js("!document.querySelector('.src-back')"), "adding a source stays in the panel, no dialog")
+        press(app, "#panel .srcs-back")
+        app.wait("document.querySelectorAll('#panel .srcs-card').length > 0 && !document.querySelector('#panel .srcf')", 5, "Back to the list")
         app.js("closePanel(); 0")
-    app.browser.send("Emulation.clearDeviceMetricsOverride", {})
+    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
     check(app.errors() == "[]", app.errors())
 
 
-def test_reference_list_shows_the_sources(app):
+def test_sources_have_one_home(app):
     app.fresh()
     want = app.js("Object.keys(srcEntries()).length")
     check(want > 0, "the demo should have sources")
+    shape = "[...document.querySelectorAll('#panel .srcs-head > *, #panel .srcs-page > *')].map((el) => el.className + ':' + el.innerText.replace(/\\s+/g, ' ').trim()).join('|')"
+    cards = "document.querySelectorAll('#panel:not([hidden], .leaving) .srcs-card').length"
+    faces = {}
+    openers = {
+        "the top bar": "document.getElementById('sourcesBtn').click()",
+        "the Sources block": OPEN_SOURCES,
+        "Insert, Sources": "flowInsertTemplate(TEMPLATES.find((t) => t.kind === 'sources'))",
+        "Insert, Reference list": "flowInsertTemplate(TEMPLATES.find((t) => t.kind === 'bibliography'))",
+    }
+    for name, code in openers.items():
+        app.js(f"{code}; 0")
+        app.wait(f"{cards} === {want}", 10, f"{name} to open the sources")
+        time.sleep(0.5)
+        faces[name] = app.js(shape)
+        app.js("closePanel(); FLOW.editor.commands.setTextSelection(1); 0")
+        time.sleep(0.4)
     open_block(app, "bibliography")
-    app.wait("document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the sources in the reference list panel")
-    shown = app.js("document.querySelectorAll('#panel .srcs-card').length")
-    check(shown == want, f"the reference list panel should list every source: {shown} of {want}")
-    check(app.js("!!document.querySelector('#panel .srcs-add')"), "the reference list panel should still offer Add source")
-    check(app.js("[...document.querySelectorAll('#panel .line, #panel label')].some((el) => /List every source/.test(el.textContent))"), "the reference list options should stay")
-    order = "(() => { const at = (el) => el ? el.getBoundingClientRect().top : null; const style = [...document.querySelectorAll('#panel *')].find((el) => !el.childElementCount && el.textContent.trim() === 'Citation style'); return [at(style), at(document.querySelector('#panel .srcs-card'))]; })()"
-    style_at, list_at = app.js(order)
-    check(style_at is not None and list_at is not None and style_at < list_at, f"the settings should sit above the sources: {style_at} {list_at}")
-    shape = "[document.querySelector('#panel > .panel-head > span').textContent, ...[...document.querySelectorAll('#panel .panel-body :is(.line, .stack-line) > :first-child, #panel .srcs-count')].map((el) => el.textContent.trim())].join('|')"
-    from_list = app.js(shape)
-    app.js("closePanel(); 0")
-    app.js("document.getElementById('sourcesBtn').click(); 0")
-    app.wait("!!S.panel && S.panel.range.kind === 'sources' && document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the Sources panel from the top bar")
-    from_top = app.js(shape)
-    check(from_list == from_top, f"the top bar and the reference list should open the same panel: {from_list} vs {from_top}")
-    app.js("[...document.querySelectorAll('#panel .panel-body .line')].find((el) => /List every source/.test(el.textContent)).querySelector('input').click(); 0")
-    app.wait("/:::bibliography\\nall: yes/.test(S.source)", 5, "List every source to reach the reference list from the Sources panel")
-    app.js("[...document.querySelectorAll('#panel .panel-body .line')].find((el) => /List every source/.test(el.textContent)).querySelector('input').click(); 0")
-    app.wait("!/:::bibliography\\nall: yes/.test(S.source)", 5, "List every source to switch back off")
-    app.js("closePanel(); FLOW.editor.commands.setTextSelection(1); 0")
-    open_block(app, "bibliography")
-    app.wait("document.querySelectorAll('#panel .srcs-card').length > 0", 5, "the reference list panel again")
-    key = app.js("document.querySelector('#panel .srcs-card').dataset.key")
-    app.js("document.querySelector('#panel .srcs-card .srcs-cut').click(); 0")
-    app.wait(f"!srcEntries()[{key!r}]", 5, "the deleted source to leave the document")
-    app.wait(f"![...document.querySelectorAll('#panel .srcs-card:not(.leaving)')].some((c) => c.dataset.key === {key!r})", 5, "the deleted source to leave the panel")
-    check(bibliography_panel_open(app), "the reference list panel should stay on the reference list")
-    app.js("[...document.querySelectorAll('#toast .toast-act')].find((b) => b.textContent === 'Undo').click(); 0")
-    app.wait(f"!!srcEntries()[{key!r}]", 5, "undo to bring the source back")
-    app.wait(f"[...document.querySelectorAll('#panel .srcs-card')].some((c) => c.dataset.key === {key!r})", 5, "the restored source to come back into the panel")
+    app.wait(f"{cards} === {want}", 10, "the reference list to open the sources")
+    faces["the reference list"] = app.js(shape)
+    check(len(set(faces.values())) == 1, f"every way in should open the same panel: {faces}")
+    check(app.js("S.source").count(":::bibliography") == 1 and app.js("S.source").count(":::sources") == 1, "opening Sources from Insert must not add a second block")
+    words = app.js("document.querySelector('#panel').innerText")
+    check("Citation style" in words and "List uncited sources too" not in words, f"the switch only shows when something is uncited: {words!r}")
+    rows = app.js("[...document.querySelectorAll('#panel .srcs-card')].map((c) => [...c.querySelectorAll('.srcs-who, .srcs-title, .srcs-use')].map((n) => n.textContent.trim()))")
+    check(["Hobsbawm 1968", "Industry and Empire", "Cited 1\u00d7"] in rows, f"a row shows author and year, title and uses: {rows}")
+    check(app.js("[...document.querySelectorAll('.flow-doc .fb[data-kind=sources]')].every((el) => el.getBoundingClientRect().height < 2)"), "the page shows no second list of sources")
+    app.js("closePanel(); addSource({ type: 'book', author: 'Hale, Arthur', year: '2019', title: 'Iron Roads', publisher: 'Halden Press' }); 0")
+    open_sources(app)
+    app.wait("/List uncited sources too/.test(document.querySelector('#panel').innerText)", 5, "the switch for uncited sources")
+    app.wait("!document.querySelector('#panel .srcs-page').getAnimations({ subtree: true }).length", 5, "the panel to stand still")
+    press(app, "#panel .srcs-foot input")
+    app.wait("/:::bibliography\\nall: yes/.test(S.source)", 5, "the switch to reach the reference list")
+    press(app, "#panel .srcs-foot input")
+    app.wait("!/:::bibliography\\nall: yes/.test(S.source)", 5, "the switch to go back off")
     check(app.errors() == "[]", app.errors())
 
 
-def bibliography_panel_open(app):
-    return app.js("!!S.panel && S.panel.range.kind === 'bibliography'")
+def test_reference_list_opens_the_source_you_click(app):
+    app.fresh()
+    app.js("document.querySelector('.fb[data-kind=bibliography]').scrollIntoView({ block: 'center' })")
+    app.wait("!!document.querySelector('.fb[data-kind=bibliography] .fb-crop')", 20, "the reference list on the page")
+    time.sleep(0.8)
+    box = app.js("(() => { const r = document.querySelector('.fb[data-kind=bibliography] .fb-crop').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    order = ["allen2009", "ashton1948", "engels1845", "hobsbawm1968", "mokyr2009"]
+    for share, key in ((0.04, order[0]), (0.95, order[-1])):
+        app.js("closePanel(); FLOW.editor.commands.setTextSelection(1); 0")
+        app.js("document.querySelector('.fb[data-kind=bibliography]').scrollIntoView({ block: 'center' })")
+        time.sleep(0.6)
+        box = app.js("(() => { const r = document.querySelector('.fb[data-kind=bibliography] .fb-crop').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+        app.browser.click(box[0] + 60, box[1] + box[3] * share)
+        app.wait("!!SRC.key && !!document.querySelector('#panel:not([hidden], .leaving) .srcs-one input[data-name=title]')", 10, "the clicked reference to open")
+        check(app.js("SRC.key") == key, f"a click at {share} of the list should open {key}, got {app.js('SRC.key')}")
+    check(app.errors() == "[]", app.errors())
 
 
 MULTI_ROW_CHOICES = """(() => {
@@ -2488,7 +2643,7 @@ MULTI_ROW_CHOICES = """(() => {
   const picked = '.on, [aria-checked=true], [aria-selected=true]';
   const clear = /rgba\\(0, 0, 0, 0\\)|transparent/;
   document.querySelectorAll('.segments, .cards, .chips, .fpop-chips, .ai-kinds, .welcome-choices, .storage-list, .iv-quick, [role=radiogroup], [role=tablist]').forEach((group) => {
-    if (!group.getClientRects().length || group.closest('[hidden], .leaving')) return;
+    if (!group.getClientRects().length || group.closest('[hidden], .leaving') || group.matches('.fcite-forms')) return;
     const items = [...group.children].filter((el) => el.matches('button') && el.getClientRects().length);
     const rows = new Set(items.map((el) => Math.round(el.getBoundingClientRect().top)));
     if (items.length < 2 || rows.size < 2) return;
@@ -2512,8 +2667,6 @@ MULTI_ROW_CHOICES = """(() => {
 })()"""
 
 MULTI_ROW_PLACES = [
-    ("cards", "sources"),
-    ("fcite-forms", "citation"),
     ("chips", "chart"),
     ("ai-kinds", "aiOpen()"),
     ("fpop-chips", "openFontPop(document.querySelector('#fbar .fbtn') || document.body, 'Cambria', () => {})"),
@@ -2524,9 +2677,7 @@ MULTI_ROW_PLACES = [
 
 
 def multi_row_place(app, how):
-    if how == "sources":
-        open_sources(app)
-    elif how == "chart":
+    if how == "chart":
         app.caret_to_paragraph("Newcomen")
         open_block(app, "chart")
     elif how == "citation":
@@ -2557,7 +2708,7 @@ def test_multi_row_choices_are_separate_tiles(app):
                     app.browser.go(app.url)
                     app.wait("document.readyState === 'complete' && typeof flowLoad === 'function'", 20, "the app on a phone")
                     app.js(f"openPath({json.dumps(str(app.essay))})")
-                    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, "the essay on a phone")
+                    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))", 30, "the essay on a phone")
                     time.sleep(1.5)
                 else:
                     app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False})
@@ -2573,39 +2724,37 @@ def test_multi_row_choices_are_separate_tiles(app):
                 seen += found
     finally:
         app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 5})
-        app.browser.send("Emulation.clearDeviceMetricsOverride", {})
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
     bad = [item for item in seen if item["bare"] or item["ragged"] or item["weak"]]
     check(not bad, f"every option in a multi-row choice group must read as its own tile in clean columns with an unmistakable pick: {bad}")
 
 
 def test_sources_add_by_form(app):
     app.fresh()
+    app.js("localStorage.removeItem('studio.sourceType')")
     open_sources(app)
     before = sources_block(app)
-    check(not app.js("!!document.querySelector('#panel textarea')"), "the sources should not be a text box")
-    check(app.js("document.querySelectorAll('#panel .srcs-card').length") == 5, "each source should be a card")
-    first = app.js("document.querySelector('#panel .srcs-card[data-key=allen2009]').innerText")
-    check(
-        "Robert C. Allen" in first and "2009" in first and "Global Perspective" in first and "Cambridge University Press" in first,
-        f"the card should show author, year, title and publisher: {first!r}",
-    )
-    press(app, "#panel .srcs-add")
-    app.wait("!!document.querySelector('.src-box input[data-name=title]')", 5, "the add dialog")
-    time.sleep(0.6)
-    press(app, ".src-box [data-type=book]")
-    time.sleep(0.6)
-    shown = app.js("[...document.querySelectorAll('.src-box .srcf-f')].map((f) => f.dataset.name).join(',')")
-    check(shown == "author,date,title,publisher,city,edition,doi,url", f"a book should show only book fields: {shown}")
-    type_into(app, ".src-box input[data-name=author]", "Arthur Hale")
+    check(not app.js("!!document.querySelector('#panel textarea, #panel .rw-mode')"), "the sources should not be a text box")
+    check(app.js("document.querySelectorAll('#panel .srcs-card').length") == 5, "each source should be a row")
+    new_source(app)
+    pick_type(app, "Book")
+    shown = app.js("[...document.querySelectorAll('#panel .srcf-fields:not([hidden]) .srcf-f')].map((f) => f.dataset.name).join(',')")
+    check(shown == "author,title,date,publisher", f"a book should show only the book fields that matter: {shown}")
+    check(app.js("document.activeElement.closest('.srcf-person') !== null"), "picking a type should put the caret in the first field")
+    app.browser.type("Arthur")
+    app.browser.key("Tab")
+    app.browser.type("Hale")
     app.browser.key("Enter")
-    time.sleep(0.5)
-    check(app.js("document.querySelectorAll('.src-box .srcf-person').length") == 2, "Enter should add a second author")
-    app.browser.type("Maya Lindqvist")
-    type_into(app, ".src-box input[data-name=date]", "2019")
-    type_into(app, ".src-box input[data-name=title]", "Iron Roads")
-    type_into(app, ".src-box input[data-name=publisher]", "Halden Press")
-    app.wait("!!document.querySelector('.src-box .srcf-preview:not([hidden]) .src-ref')", 10, "the reference preview")
-    press(app, ".src-box .src-foot .pill.solid")
+    time.sleep(0.4)
+    check(app.js("document.querySelectorAll('#panel .srcf-person').length") == 2, "Enter should add a second author")
+    app.browser.type("Maya")
+    app.browser.key("Tab")
+    app.browser.type("Lindqvist")
+    type_into(app, "#panel input[data-name=title]", "Iron Roads")
+    type_into(app, "#panel input[data-name=date]", "2019")
+    type_into(app, "#panel input[data-name=publisher]", "Halden Press")
+    app.wait("/Hale, A., & Lindqvist, M. \\(2019\\)/.test(document.querySelector('#panel .srcs-print').innerText)", 10, "the finished reference")
+    press(app, "#panel [data-save]")
     app.wait("S.source.includes('title: Iron Roads')", 10, "the new source")
     block = sources_block(app)
     check(
@@ -2613,11 +2762,13 @@ def test_sources_add_by_form(app):
         f"the source should be written in the text format: {block[-260:]!r}",
     )
     check(block.startswith(before.rstrip("\n")), "the other sources must not change")
-    app.wait("!!document.querySelector('#panel .srcs-card[data-key=hale2019]') && !document.querySelector('.src-box')", 10, "the new card")
+    app.wait("!!document.querySelector('#panel .srcs-card[data-key=hale2019]')", 10, "the new row")
     card = app.js("document.querySelector('#panel .srcs-card[data-key=hale2019]').innerText")
-    check("Arthur Hale and Maya Lindqvist" in card and "Iron Roads" in card, f"the new card: {card!r}")
+    check("Hale and Lindqvist 2019" in card and "Iron Roads" in card and "Not cited" in card, f"the new row: {card!r}")
     words = panel_words(app)
     check("hale2019" not in words and "@" not in words, f"the panel must never show citation keys: {words[:300]!r}")
+    toast_undo(app)
+    app.wait("!S.source.includes('title: Iron Roads') && !document.querySelector('#panel .srcs-card[data-key=hale2019]:not(.leaving)')", 5, "Undo to take the source out again")
     app.settled()
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
@@ -2627,44 +2778,77 @@ def test_sources_add_by_paste(app):
     (app.folder / "rail-review.html").write_text(RAIL_PAGE, encoding="utf-8")
     url = f"{app.url}file/rail-review.html"
     open_sources(app)
-    press(app, "#panel .srcs-add")
-    app.wait("!!document.querySelector('.src-box .srcs-query')", 5, "the add dialog")
-    paste_into(app, ".src-box .srcs-query", url)
-    app.wait("(document.querySelector('.src-box input[data-name=title]') || {}).value === 'Feeding the Victorian City'", 30, "the page details")
-    time.sleep(0.5)
-    values = app.js("Object.fromEntries([...document.querySelectorAll('.src-box input[data-name]')].map((i) => [i.dataset.name, i.value]))")
-    check(
-        values.get("author") == "Maya Lindqvist" and values.get("container") == "The Rail Review" and values.get("date") == "2021-03-12",
-        f"the pasted link should fill the form: {values}",
-    )
-    check(app.js("document.querySelector('.src-box [data-type=website]').classList.contains('on')"), "a web page should be a website")
-    check(app.js("document.querySelector('.src-box input[data-name=date]').type") == "date", "the date should be a date input")
-    press(app, ".src-box .src-foot .pill.solid")
-    app.wait("S.source.includes('title: Feeding the Victorian City')", 10, "the pasted source")
+    paste_into(app, "#panel .srcs-query", url)
+    app.wait("S.source.includes('title: Feeding the Victorian City')", 30, "the pasted link to become a source by itself")
     block = sources_block(app)
     check(
-        "author: Lindqvist, Maya" in block and "site: The Rail Review" in block and f"url: {url}" in block and "date: 2021-03-12" in block,
+        "type: website" in block and "author: Lindqvist, Maya" in block and "site: The Rail Review" in block and f"url: {url}" in block and "date: 2021-03-12" in block,
         f"the pasted source: {block[-300:]!r}",
     )
-    app.wait("!document.querySelector('.src-box')", 10, "the dialog to close")
-    press(app, "#panel .srcs-add")
-    app.wait("!!document.querySelector('.src-box .srcs-query')", 5, "the add dialog again")
-    paste_into(app, ".src-box .srcs-query", "Hale, A. (2019). Iron roads: Railways and the making of modern Britain. Halden Press.")
-    app.wait(
-        "(document.querySelector('.src-box input[data-name=title]') || {}).value === 'Iron roads: Railways and the making of modern Britain'",
-        20,
-        "the pasted reference",
-    )
-    time.sleep(0.5)
-    values = app.js("Object.fromEntries([...document.querySelectorAll('.src-box input[data-name]')].map((i) => [i.dataset.name, i.value]))")
-    check(
-        values.get("author") == "A. Hale" and values.get("date") == "2019" and values.get("publisher") == "Halden Press",
-        f"a pasted reference should fill the form: {values}",
-    )
-    check(app.js("document.querySelector('.src-box [data-type=book]').classList.contains('on')"), "a reference with a publisher should be a book")
-    press(app, ".src-box .src-close")
-    app.wait("!document.querySelector('.src-box')", 10, "the dialog to close")
-    check("Iron roads" not in app.js("S.source"), "cancel must not add the source")
+    app.wait("[...document.querySelectorAll('#panel .srcs-card')].some((c) => c.innerText.includes('Feeding the Victorian City'))", 5, "its row in the list")
+    check(app.js("document.querySelector('#panel .srcs-query').value") == "", "the field is ready for the next one")
+    count = app.js("document.querySelectorAll('#panel .srcs-card').length")
+    paste_into(app, "#panel .srcs-query", url)
+    app.wait("/Already in your sources/.test((document.querySelector('#toast') || {}).innerText || '')", 30, "word that the source is already there")
+    check(app.js("document.querySelectorAll('#panel .srcs-card').length") == count, "the same link is not added twice")
+    app.js("(() => { const i = document.querySelector('#panel .srcs-query'); i.value = ''; i.dispatchEvent(new Event('input')); })()")
+    paste_into(app, "#panel .srcs-query", "Hale, A. (2019). Iron roads: Railways and the making of modern Britain. Halden Press.")
+    app.wait("S.source.includes('title: Iron roads: Railways and the making of modern Britain')", 20, "the pasted reference")
+    block = sources_block(app)
+    check("author: Hale, A." in block and "year: 2019" in block and "publisher: Halden Press" in block and "type: book" in block, f"a pasted reference should be understood: {block[-260:]!r}")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_sources_found_nothing_opens_the_form(app):
+    app.fresh()
+    open_sources(app)
+    app.js("window.__api = api; api = async (route, data) => (route === '/api/source_paste' ? { error: 'No internet connection' } : __api(route, data)); 0")
+    app.js("document.querySelector('#panel .srcs-query').focus()")
+    app.browser.type("An unknown little book")
+    app.browser.key("Enter")
+    app.wait("!!document.querySelector('#panel .srcf-types')", 10, "the form when nothing was found")
+    time.sleep(0.4)
+    check(app.js("document.querySelector('#panel input[data-name=title]').value") == "An unknown little book", "the words typed become the title")
+    check(app.js("!!document.querySelector('#panel .srcs-note')") and "!" not in app.js("document.querySelector('#panel .srcs-note').innerText"), "one calm line says what to do")
+    app.js("api = __api; 0")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_sources_paste_a_list(app):
+    app.fresh()
+    open_sources(app)
+    before = app.js("S.source")
+    press(app, "#panel .srcs-more")
+    pick_menu(app, "Paste a list")
+    app.wait("!!document.querySelector('.src-many-text')", 5, "the Paste a list dialog")
+    given = [
+        "@article{crafts2004, author = {Crafts, N. F. R. and Mills, Terence}, title = {Steam as a {General} Purpose Technology}, journal = {The Economic Journal}, volume = {114}, number = {495}, pages = {338--351}, year = {2004}}",
+        "",
+        "Hobsbawm, E. J. (1968). Industry and Empire. Weidenfeld and Nicolson.",
+        "Wrigley, E. A. (2010). Energy and the English Industrial Revolution. Cambridge University Press.",
+        "TY  - BOOK",
+        "AU  - Landes, David",
+        "PY  - 1969",
+        "TI  - The Unbound Prometheus",
+        "PB  - Cambridge University Press",
+        "ER  -",
+    ]
+    app.js("document.querySelector('.src-many-text').focus()")
+    app.browser.send("Input.insertText", {"text": "\n".join(given)})
+    app.wait("document.querySelectorAll('.src-many-row').length === 4", 10, "four references to be understood")
+    rows = app.js("[...document.querySelectorAll('.src-many-row')].map((r) => r.innerText.replace(/\\s+/g, ' ').trim())")
+    check(any("Crafts and Mills 2004" in row and "Steam as a General Purpose Technology" in row for row in rows), f"BibTeX is read: {rows}")
+    check(any("Landes 1969" in row for row in rows) and any("Wrigley 2010" in row for row in rows), f"RIS and plain references are read: {rows}")
+    check(any("Hobsbawm 1968" in row and "Already added" in row for row in rows), f"a source that is already there is marked: {rows}")
+    check(app.js("S.source") == before, "nothing is added before you say so")
+    press(app, ".src-many [data-add]")
+    app.wait("S.source.includes('title: The Unbound Prometheus')", 10, "the list to be added")
+    block = sources_block(app)
+    for words in ("author: Crafts, N. F. R.; Mills, Terence", "journal: The Economic Journal", "volume: 114", "issue: 495", "title: Energy and the English Industrial Revolution"):
+        check(words in block, f"{words!r} should be in the sources: {block[-700:]!r}")
+    check(block.count("title: Industry and Empire") == 1, "the twin is not added again")
+    toast_undo(app)
+    app.wait(f"S.source === {json.dumps(before)}", 5, "Undo to take the whole list out")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
@@ -2672,51 +2856,84 @@ def test_sources_edit_changes_only_that_source(app):
     app.fresh()
     open_sources(app)
     before = app.js("S.source")
-    press(app, "#panel .srcs-card[data-key=allen2009] .srcs-face")
-    open_details(app)
-    check(app.js("document.querySelector('.sview input[data-name=author]').value") == "Robert C. Allen", "authors should read as names")
-    check(app.js("document.querySelector('.sview input[data-name=date]').value") == "2009", "the year should show")
-    type_into(app, ".sview input[data-name=title]", "The British Industrial Revolution")
-    press(app, ".sview .srcs-form-foot .pill.solid")
-    app.wait("S.source.includes('title: The British Industrial Revolution\\n')", 10, "the edit")
+    open_source_page(app, "allen2009")
+    names = app.js("[...document.querySelectorAll('#panel .srcf-person')].map((p) => [...p.querySelectorAll('input')].map((i) => i.value))")
+    check(names == [["Robert C.", "Allen"]], f"authors should be a first and a last name: {names}")
+    check(app.js("document.querySelector('#panel input[data-name=date]').value") == "2009", "the year should show")
+    check("Allen, R. C. (2009)" in app.js("document.querySelector('#panel .srcs-print').innerText"), "the finished reference should be on top")
+    type_into(app, "#panel input[data-name=title]", "The British Industrial Revolution")
+    app.wait("/2009\\)\\. The British Industrial Revolution\\. Cambridge/.test(document.querySelector('#panel .srcs-print').innerText)", 10, "the reference to follow the typing")
+    app.wait("S.source.includes('title: The British Industrial Revolution\\n')", 10, "the edit, without a Save button")
     after = app.js("S.source")
     check(
         after == before.replace("title: The British Industrial Revolution in Global Perspective", "title: The British Industrial Revolution"),
         "only the edited line should change",
     )
-    app.js("closeSourcePeek()")
-    app.wait("!document.querySelector('.sview')", 5, "the viewer to close")
+    press(app, "#panel .srcs-back")
+    app.wait("!!document.querySelector('#panel .srcs-card[data-key=allen2009]')", 5, "the list")
     check(
-        "The British Industrial Revolution" in app.js("document.querySelector('#panel .srcs-card[data-key=allen2009] .srcs-title').textContent"),
-        "the card should show the new title",
+        app.js("document.querySelector('#panel .srcs-card[data-key=allen2009] .srcs-title').textContent") == "The British Industrial Revolution",
+        "the row should show the new title",
     )
     app.settled()
     check(app.essay.read_text(encoding="utf-8").replace("\r\n", "\n").count("title: The British Industrial Revolution\n") == 1, "the edit should be saved")
+    toast_undo(app)
+    app.wait(f"S.source === {json.dumps(before)}", 5, "Undo to bring the old title back")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
-def test_sources_delete_and_undo(app):
+def test_sources_undo_keeps_the_panel_open(app):
+    app.fresh()
+    before = app.js("S.source")
+    app.caret_to_paragraph("The consequence was a change of location.")
+    time.sleep(0.3)
+    open_sources(app)
+    cite_row(app, "hobsbawm1968")
+    app.wait(f"S.source !== {json.dumps(before)}", 5, "the citation")
+    check(app.js("(() => { let p = ''; FLOW.editor.state.doc.descendants((n) => { if (n.type.name === 'paragraph' && n.textContent.startsWith('The consequence was')) p = flowPrintSource(n); }); return p; })()").endswith("[@hobsbawm1968]"), "Cite puts the citation where the caret was last")
+    check(not app.js("!!document.querySelector('.fcite, .fpick-list')"), "nothing opens after Cite")
+    app.wait("document.querySelector('#panel .srcs-card[data-key=hobsbawm1968] .srcs-use').textContent === 'Cited 2\\u00d7'", 5, "the row to count it")
+    app.browser.key("z", 2)
+    app.wait(f"S.source.replace(/\\n+/g, '\\n') === {json.dumps(re.sub(chr(10) + '+', chr(10), before))}", 5, "Ctrl+Z to take the citation out")
+    check(app.js("!!document.querySelector('#panel:not([hidden], .leaving) .srcs-card')"), "the Sources panel stays open")
+    app.wait("document.querySelector('#panel .srcs-card[data-key=hobsbawm1968] .srcs-use').textContent === 'Cited 1\\u00d7'", 5, "the row to count back")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+def test_sources_remove_and_undo(app):
     app.fresh()
     open_sources(app)
     before = app.js("S.source")
     entry = "@hobsbawm1968\ntype: book\nauthor: Hobsbawm, Eric J.\ntitle: Industry and Empire\nyear: 1968\npublisher: Weidenfeld and Nicolson\n\n"
-    check(entry in before, "the demo should have the Hobsbawm source")
-    press(app, "#panel .srcs-card[data-key=hobsbawm1968] .srcs-cut")
-    app.wait("!S.source.includes('@hobsbawm1968\\ntype') && !document.querySelector('#panel .srcs-card[data-key=hobsbawm1968]')", 10, "the source to go")
-    check(app.js("S.source") == before.replace(entry, ""), "only that source should be removed")
-    check(app.js("document.querySelectorAll('#panel .srcs-card').length") == 4, "four cards should be left")
-    check("Undo" in app.js("document.querySelector('#toast').textContent"), "deleting should offer Undo")
-    app.js("document.querySelector('#toast .toast-act').click()")
-    app.wait("S.source.includes('@hobsbawm1968\\ntype') && !!document.querySelector('#panel .srcs-card[data-key=hobsbawm1968]')", 10, "the source to come back")
-    check(app.js("S.source") == before, "Undo should restore the text exactly")
+    check(entry in before and before.count("@hobsbawm1968") == 2, "the demo should have the Hobsbawm source, cited once")
+    open_source_page(app, "hobsbawm1968")
+    press(app, "#panel .srcs-more")
+    pick_menu(app, "Remove")
+    app.wait("!!document.querySelector('.src-ask')", 5, "one question before a cited source goes")
+    asked = app.js("document.querySelector('.src-ask').innerText")
+    place = app.js("srcPlaces('hobsbawm1968').names[0]")
+    check("cited once" in asked and place in asked, f"the question should say where it is cited: {asked!r}")
+    app.browser.key("Escape")
+    app.wait("!document.querySelector('.src-ask')", 5, "Escape to keep it")
+    check(app.js("S.source") == before, "Escape changes nothing")
+    press(app, "#panel .srcs-more")
+    pick_menu(app, "Remove")
+    app.wait("!!document.querySelector('.src-ask')", 5, "the question again")
+    time.sleep(0.5)
+    press(app, ".src-ask .src-yes")
+    app.wait("!S.source.includes('@hobsbawm1968')", 10, "the source and its citation to go")
+    app.wait("document.querySelectorAll('#panel .srcs-card:not(.leaving)').length === 4", 5, "four rows left in the list")
+    check("[]" not in app.js("S.source") and "Industry and Empire" not in sources_block(app), "no empty brackets are left behind")
+    toast_undo(app)
+    app.wait(f"S.source === {json.dumps(before)}", 10, "Undo to restore the text exactly")
+    app.wait("!!document.querySelector('#panel .srcs-card[data-key=hobsbawm1968]')", 5, "the row to come back")
     app.settled()
-
-
-def open_details(app):
-    app.wait("!!document.querySelector('.sview:not(.leaving) [data-tool=details]')", 5, "the source viewer")
-    time.sleep(0.7)
-    press(app, ".sview [data-tool=details]")
-    app.wait("document.querySelector('.sview').classList.contains('details')", 5, "the details")
-    time.sleep(0.7)
+    key = app.js("addSource({ type: 'book', author: 'Hale, Arthur', year: '2019', title: 'Iron Roads', publisher: 'Halden Press' }).key")
+    app.wait(f"!!document.querySelector('#panel .srcs-card[data-key={key}]')", 5, "an uncited source")
+    app.js(f"srcRemove({json.dumps(key)}); 0")
+    app.wait(f"!S.source.includes('@{key}')", 5, "an uncited source to go without a question")
+    check(not app.js("!!document.querySelector('.src-ask')"), "no question for a source that is not cited")
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
 VIEW_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Feeding the Victorian City | The Rail Review</title>
@@ -2774,10 +2991,10 @@ def test_source_viewer_reads_a_page_and_quotes_it(app):
     app.fresh()
     (app.folder / "rail-review.html").write_text(VIEW_PAGE, encoding="utf-8")
     key = rail_source(app)
-    press(app, f"#panel .srcs-card[data-key={key}] .srcs-face")
+    open_reader(app, key)
     app.wait("!!document.querySelector('.sview')", 5, "the viewer")
     grows = app.js("document.querySelector('.sview').getAnimations().some((a) => String((a.effect.getKeyframes()[0] || {}).transform || '').includes('scale'))")
-    check(grows, "the viewer should grow out of the card")
+    check(grows, "the viewer should grow out of its button")
     app.wait(VIEW_READY, 20, "the reader view")
     time.sleep(0.8)
     check(app.js(VIEW_ON_TOP) == "ok", f"the viewer should be big and on top: {app.js(VIEW_ON_TOP)}")
@@ -2810,8 +3027,8 @@ def test_source_viewer_reads_a_page_and_quotes_it(app):
     app.browser.key("Escape")
     check(app.js("!!document.querySelector('.sview.leaving')"), "Escape should start the close")
     app.wait("!document.querySelector('.sview') && !document.querySelector('.sview-back')", 5, "the viewer to close")
-    app.wait(f"!!document.querySelector('#panel .srcs-card[data-key={key}].srcs-landed')", 3, "the viewer to land back in its card")
-    press(app, f"#panel .srcs-card[data-key={key}] .srcs-face")
+    app.wait("[...document.querySelectorAll('#panel .sview-q')].some((q) => q.textContent.includes('nine in ten pints of milk'))", 5, "the quote to show on the page of the source")
+    open_reader(app, key)
     app.wait(VIEW_READY, 10, "the reader again")
     app.wait("!!document.querySelector('.sview .sview-mark')", 5, "quotes already taken to be marked")
     app.js("closeSourcePeek()")
@@ -2823,14 +3040,14 @@ def test_source_viewer_opens_from_its_snapshot(app):
     page = app.folder / "rail-snapshot.html"
     page.write_text(VIEW_PAGE, encoding="utf-8")
     key = rail_source(app, page.name)
-    press(app, f"#panel .srcs-card[data-key={key}] .srcs-face")
+    open_reader(app, key)
     app.wait(VIEW_READY, 20, "the reader view")
     check(app.js("document.querySelector('.sview .sview-paper').dataset.cached") == "0", "the first open reads the page")
     app.js("closeSourcePeek()")
     app.wait("!document.querySelector('.sview')", 5, "the viewer to close")
     page.unlink()
     started = time.time()
-    press(app, f"#panel .srcs-card[data-key={key}] .srcs-face")
+    open_reader(app, key)
     app.wait(VIEW_READY, 5, "the reader from the snapshot")
     check(time.time() - started < 2.5, "the snapshot should open at once")
     check(app.js("document.querySelector('.sview .sview-paper').dataset.cached") == "1", "the second open should use the snapshot")
@@ -2842,7 +3059,7 @@ def test_source_viewer_opens_from_its_snapshot(app):
 def test_source_viewer_shows_a_book(app):
     app.fresh()
     key = view_source(app, {"type": "book", "author": "Hale, Arthur", "date": "2019", "title": "Iron Roads: Railways and Britain", "publisher": "Northgate Press", "city": "Leeds", "edition": "2nd"})
-    press(app, f"#panel .srcs-card[data-key={key}] .srcs-face")
+    open_reader(app, key)
     app.wait("!!document.querySelector('.sview .sview-paper[data-state=book] .sview-book')", 10, "the book view")
     time.sleep(0.8)
     check(app.js("document.querySelector('.sview .sview-title').textContent") == "Iron Roads: Railways and Britain", "the book title should lead")
@@ -2859,7 +3076,7 @@ def test_source_viewer_shows_a_book(app):
 def test_source_viewer_explains_a_page_it_cannot_load(app):
     app.fresh()
     key = rail_source(app, "rail-later.html")
-    press(app, f"#panel .srcs-card[data-key={key}] .srcs-face")
+    open_reader(app, key)
     app.wait("!!document.querySelector('.sview .sview-paper[data-state=fail] .sview-fail')", 20, "the failure card")
     time.sleep(0.6)
     check(app.js("document.querySelector('.sview .sview-fail-t').textContent") == "Couldn't load this page", "the failure should say so plainly")
@@ -2882,44 +3099,31 @@ MENU_ON_TOP = """(() => {
   return hit && menu.contains(hit) ? 'ok' : `covered by ${hit && (hit.className || hit.tagName)}`;
 })()"""
 
-TYPES_FIT = """(() => [...document.querySelectorAll(SCOPE + ' .srcf-types button')].filter((b) => {
-  const box = b.getBoundingClientRect(); const bar = b.parentElement.getBoundingClientRect(); const label = b.querySelector('span');
-  return label.scrollWidth > label.clientWidth + 1 || box.right > bar.right + 1 || box.left < bar.left - 1;
-}).map((b) => b.textContent))()"""
-
 
 def test_source_type_menus_sit_on_top(app):
     app.fresh()
     open_sources(app)
-    press(app, "#panel .srcs-add")
-    app.wait("!!document.querySelector('.src-box .srcf-moretype')", 5, "the add dialog")
-    time.sleep(0.6)
-    check(app.js(TYPES_FIT.replace("SCOPE", "'.src-box'")) == [], f"type labels must not be cut in the dialog: {app.js(TYPES_FIT.replace('SCOPE', chr(39) + '.src-box' + chr(39)))}")
-    check(app.js("document.querySelector('.src-box .srcf-types [data-type=website] span').textContent") == "Website", "Website should read in full")
-    press(app, ".src-box .srcf-moretype")
-    app.wait("!!document.querySelector('.menu')", 5, "the More menu")
-    time.sleep(0.3)
-    check(app.js(MENU_ON_TOP) == "ok", f"the More menu in the dialog should be on top: {app.js(MENU_ON_TOP)}")
+    new_source(app)
+    cut = "[...document.querySelectorAll('#panel .srcf-types .segments > button')].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)"
+    check(app.js(cut) == [], f"type labels must not be cut: {app.js(cut)}")
+    press(app, "#panel .srcf-types > .drop")
+    app.wait("!!document.querySelector('.menu')", 5, "the other types")
+    time.sleep(0.4)
+    check(app.js(MENU_ON_TOP) == "ok", f"the other types should be on top: {app.js(MENU_ON_TOP)}")
+    pick_menu(app, "Chapter")
+    app.wait("document.querySelector('#panel .srcf-types > .drop').textContent.includes('Chapter')", 5, "Chapter to be picked")
+    check(app.js("!!document.querySelector('#panel .srcf-f[data-name=editor]')"), "a chapter asks for its editors")
+    press(app, "#panel .srcs-back")
+    app.wait("!!document.querySelector('#panel .srcs-card')", 5, "the list")
+    open_source_page(app, "allen2009")
+    press(app, "#panel .srcf-kind")
+    app.wait("!!document.querySelector('.menu')", 5, "the types of a source")
+    time.sleep(0.4)
+    check(app.js(MENU_ON_TOP) == "ok", f"the types should be on top: {app.js(MENU_ON_TOP)}")
     app.browser.key("Escape")
-    app.js("closeMenu(); closeSourceLookup()")
-    app.wait("!document.querySelector('.src-box')", 5, "the dialog to close")
-    press(app, "#panel .srcs-card[data-key=allen2009] .srcs-face")
-    open_details(app)
-    check(app.js(TYPES_FIT.replace("SCOPE", "'.sview'")) == [], "type labels must not be cut in the viewer")
-    press(app, ".sview .srcf-moretype")
-    app.wait("!!document.querySelector('.menu')", 5, "the More menu in the viewer")
-    time.sleep(0.3)
-    check(app.js(MENU_ON_TOP) == "ok", f"the More menu in the viewer should be on top: {app.js(MENU_ON_TOP)}")
-    app.js("[...document.querySelectorAll('.menu .menu-list button')].find((b) => b.textContent.includes('Chapter')).click()")
-    app.wait("document.querySelector('.sview .srcf-moretype').classList.contains('on')", 5, "Chapter to be picked")
-    app.js("closeSourcePeek(); openSourceLookup()")
-    app.wait("!!document.querySelector('.src-box .srcf-moretype')", 5, "the add dialog")
-    time.sleep(0.6)
-    press(app, ".src-box .srcf-moretype")
-    app.wait("!!document.querySelector('.menu')", 5, "the More menu in the dialog")
-    time.sleep(0.3)
-    check(app.js(MENU_ON_TOP) == "ok", f"the More menu in the dialog should be on top: {app.js(MENU_ON_TOP)}")
-    app.js("closeMenu(); closeSourceLookup()")
+    time.sleep(0.4)
+    check(app.js("!!document.querySelector('#panel:not([hidden]) .srcs-one')"), "Escape closes the menu first, not the panel")
+    app.js("localStorage.removeItem('studio.sourceType')")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
@@ -2953,29 +3157,20 @@ def test_sources_old_text_round_trips_unchanged(app):
     app.settled(60)
     before = app.js("S.source")
     open_sources(app)
-    check(app.js("document.querySelectorAll('#panel .srcs-card').length") == 7, "every old source should be a card")
+    check(app.js("document.querySelectorAll('#panel .srcs-card').length") == 7, "every old source should be a row")
     hale = app.js("document.querySelector('#panel .srcs-card[data-key=hale2019]').innerText")
-    check("Arthur Hale and Maya Lindqvist" in hale and "Iron Roads: Railways and Britain" in hale, f"old author and wrapped title should read well: {hale!r}")
+    check("Hale and Lindqvist 2019" in hale and "Iron Roads: Railways and Britain" in hale, f"old author and wrapped title should read well: {hale!r}")
     rail = app.js("document.querySelector('#panel .srcs-card[data-key=railreview]').innerText")
     check("The Rail Review" in rail and "Feeding the Victorian City" in rail, f"an organisation author: {rail!r}")
     for key in app.js("[...document.querySelectorAll('#panel .srcs-card')].map((c) => c.dataset.key)"):
         app.js(f"document.querySelector('#panel .srcs-card[data-key={key}] .srcs-face').click()")
-        app.wait("!!document.querySelector('.sview:not(.leaving) .srcs-form-foot .pill.solid')", 5, f"the viewer for {key}")
-        time.sleep(0.45)
-        app.js(
-            "(() => { const i = document.querySelector('.sview:not(.leaving) input[data-name=title]'); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.sview:not(.leaving) .srcs-form-foot .pill.solid').click(); })()"
-        )
-        time.sleep(0.3)
-        app.js("closeSourcePeek()")
-        app.wait("!document.querySelector('.sview')", 5, f"the {key} viewer to close")
-    check(app.js("S.source") == before, "opening and saving every source without changes must keep the text identical")
-    check(app.errors() == "[]", f"page errors: {app.errors()}")
-    app.js("document.querySelector('#panel .srcs .rw-mode').click()")
-    app.wait("!!document.querySelector('#panel .srcs textarea')", 5, "the text view")
-    check(app.js("document.querySelector('#panel .srcs textarea').value").startswith("%% reading list\n@hale2019"), "Edit as text should show the stored text")
-    app.js("document.querySelector('#panel .srcs .rw-mode').click()")
-    app.wait("!!document.querySelector('#panel .srcs-card')", 5, "the list view")
-    check(app.js("S.source") == before, "switching views must not change the text")
+        app.wait("!!document.querySelector('#panel .srcs-one input[data-name=title]')", 5, f"the page of {key}")
+        app.js("document.querySelector('#panel .srcs-one input[data-name=title]').dispatchEvent(new Event('input', { bubbles: true })); srcFlush(); 0")
+        time.sleep(0.2)
+        app.js("document.querySelector('#panel .srcs-back').click()")
+        app.wait(f"!!document.querySelector('#panel .srcs-card[data-key={key}]')", 5, "the list again")
+    after = app.js("S.source")
+    check(after == before, f"opening every source and touching a field must keep the text identical: {[line for line in difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm='', n=0)]}")
     app.settled()
     check(app.essay.read_text(encoding="utf-8").replace("\r\n", "\n") == before, "the saved file must match")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
@@ -2987,8 +3182,8 @@ def test_citing_shows_titles_not_keys(app):
     time.sleep(0.4)
     app.js("flowCitePop(flowCaretAnchor())")
     app.wait("document.querySelectorAll('.fpick-rows .frow').length >= 5", 5, "the citation picker")
-    hints = app.js("[...document.querySelectorAll('.fpick-rows .frow-hint')].map((n) => n.textContent)")
-    check("Industry and Empire" in hints and not any(h in ("allen2009", "hobsbawm1968") for h in hints), f"citation rows should show titles, not keys: {hints}")
+    rows = app.js("[...document.querySelectorAll('.fpick-rows .frow-source')].map((n) => [n.querySelector('.srcs-who').textContent, n.querySelector('.srcs-title').textContent])")
+    check(["Hobsbawm 1968", "Industry and Empire"] in rows and not any("hobsbawm1968" in " ".join(row) for row in rows), f"citation rows should read like the Sources list, never keys: {rows}")
     app.js(
         "[...document.querySelectorAll('.fpick-rows .frow')].find((r) => r.textContent.includes('Hobsbawm')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))"
     )
@@ -3058,7 +3253,7 @@ def test_chart_error_bars_are_picked_not_typed(app):
 
 def test_margins_use_a_number_box(app):
     app.fresh()
-    app.js("openSettings()")
+    app.js("openSettings('page')")
     app.wait("[...document.querySelectorAll('#panel .row label')].some((l) => l.textContent.startsWith('Margins'))", 10, "the settings")
     box = "[...document.querySelectorAll('#panel .row')].find((r) => r.querySelector('label').textContent.startsWith('Margins'))"
     check(app.js(f"!!{box}.querySelector('.numbox')"), "margins should be a number box with presets")
@@ -3480,7 +3675,7 @@ def test_menus_fit_at_extra_large_size(app):
     app.js("UI.size = 1.4; applyAppearance()")
     time.sleep(0.6)
     try:
-        for selector in ("#fbar .fpick.addmenu", "#designBtn", "#fbar .fpick.font"):
+        for selector in ("#fbar .fpick.addmenu", "#fbar .fpick.style", "#fbar .fpick.font"):
             app.js(f"document.querySelector('{selector}').dispatchEvent(new MouseEvent('mousedown', {{ bubbles: true, cancelable: true }}))")
             time.sleep(0.5)
             box = app.js(f"(() => {{ const pal = document.querySelector('#palette'); const m = (FLOW.pop || (!pal.hidden && pal)).getBoundingClientRect(); const b = document.querySelector('{selector}').getBoundingClientRect(); return [m.left, m.top, m.right, m.bottom, b.left, b.bottom, innerWidth, innerHeight]; }})()")
@@ -3536,16 +3731,20 @@ def test_new_source_from_at_keeps_sentence(app):
     time.sleep(0.5)
     check(app.js("FLOW.slash && FLOW.slash.list[FLOW.slash.list.length - 1].label") == "Add a new source", "the @ menu should offer to add a new source")
     app.js("flowSlashRun(FLOW.slash.list.length - 1)")
-    app.wait("!!document.querySelector('.src-box')", 10, "the add source form")
-    app.js("document.querySelector('.src-box [data-type=book]').click()")
+    app.wait("!!document.querySelector('#panel .srcf-types')", 10, "the new source form")
     time.sleep(0.5)
-    for name, value in (("title", "The Making of the Atomic Bomb"), ("author", "Richard Rhodes"), ("date", "1986"), ("publisher", "Simon and Schuster")):
-        app.js(f"(() => {{ const i = document.querySelector('.src-form input[data-name={name}]'); i.value = {json.dumps(value)}; i.dispatchEvent(new Event('input')); }})()")
-    check(not app.js("[...document.querySelectorAll('.src-box input')].some((i) => /rhodes1986|^@/.test(i.value))"), "the citation key should never be shown")
-    app.js("srcSave(true)")
-    app.wait("!document.querySelector('.src-box')", 15, "the source to be added")
+    pick_type(app, "Book")
+    for name, value in (("title", "The Making of the Atomic Bomb"), ("date", "1986"), ("publisher", "Simon and Schuster")):
+        type_into(app, f"#panel input[data-name={name}]", value)
+    for at, value in enumerate(("Richard", "Rhodes")):
+        app.js(f"(() => {{ const i = document.querySelectorAll('#panel .srcf-person input')[{at}]; i.focus(); i.value = {json.dumps(value)}; i.dispatchEvent(new Event('input')); }})()")
+    check(not app.js("[...document.querySelectorAll('#panel input')].some((i) => /rhodes1986|^@/.test(i.value))"), "the citation key should never be shown")
+    button = app.js("document.querySelector('#panel [data-save]').textContent.trim()")
+    check(button == "Add and cite", f"the button says it adds and cites: {button!r}")
+    press(app, "#panel [data-save]")
+    app.wait("document.querySelector('#panel').hidden || !document.querySelector('#panel .srcf-types')", 15, "the source to be added")
     time.sleep(1)
-    text = app.js(f"(() => {{ let t = ''; FLOW.editor.state.doc.descendants((n) => {{ if (n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(first)})) t = n.textContent; }}); return t; }})()")
+    text = app.js(f"(() => {{ let t = ''; FLOW.editor.state.doc.descendants((n) => {{ if (n.type.name === 'paragraph' && (n.textContent.startsWith({json.dumps(first)}) || flowPrintSource(n).startsWith({json.dumps(first)}))) t = n.textContent; }}); return t; }})()")
     check("Fission gave nations power" in text, f"the sentence must survive adding a source, got {text!r}")
     check(app.js("(() => { let c = 0; FLOW.editor.state.doc.descendants((n) => { if (n.type.name === 'chip' && n.attrs.src.includes('rhodes')) c++; }); return c; })()") == 1, "the new source should be cited once")
 
@@ -3561,8 +3760,7 @@ def test_adding_a_table_keeps_other_blocks_right(app):
     time.sleep(1)
     app.settled()
     looks = app.js("[...document.querySelectorAll('.fb')].map((d) => [d.dataset.kind, d.querySelector('.fb-view').className])")
-    wrong = [look for look in looks if look[0] == "sources" and "fb-info" not in look[1]]
-    check(not wrong, f"the sources box must keep its own look after a table is added: {looks}")
+    check(app.js("[...document.querySelectorAll('.flow-doc .fb[data-kind=sources]')].every((el) => el.getBoundingClientRect().height < 2)"), f"the stored sources must stay off the page after a table is added: {looks}")
     check(not app.js(OUTSIDE_PAGES), "text should stay on the pages after adding a table")
 
 
@@ -3570,7 +3768,7 @@ def test_new_page_shortcut_and_heading_option(app):
     app.fresh()
     at = app.caret_to_paragraph("Newcomen's engine was used")
     check(at, "the paragraph should be found")
-    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith(\"Newcomen's engine was used\")) p = pos; }); const text = ed.state.doc.nodeAt(p).textContent; ed.commands.setTextSelection(p + 1 + text.indexOf(' James Watt')); ed.commands.focus(); })()")
+    app.js("(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.type.name === 'paragraph' && (n.textContent.startsWith(\"Newcomen's engine was used\") || flowPrintSource(n).startsWith(\"Newcomen's engine was used\"))) p = pos; }); const text = ed.state.doc.nodeAt(p).textContent; ed.commands.setTextSelection(p + 1 + text.indexOf(' James Watt')); ed.commands.focus(); })()")
     time.sleep(0.3)
     for kind in ("keyDown", "keyUp"):
         app.browser.send("Input.dispatchKeyEvent", {"type": kind, "key": "Enter", "code": "Enter", "modifiers": 2, "windowsVirtualKeyCode": 13})
@@ -3584,14 +3782,14 @@ def test_new_page_shortcut_and_heading_option(app):
     check(before < brk < after, "Ctrl+Enter should split the paragraph, put a page break in between, and keep typing on the new page")
     states = app.js("""(() => {
       let pos = null, node = null;
-      FLOW.editor.state.doc.forEach((n, p) => { if (n.type.name === 'heading' && n.textContent.startsWith('Evaluation')) { pos = p; node = n; } });
+      FLOW.editor.state.doc.forEach((n, p) => { if (n.type.name === 'heading' && (n.textContent.startsWith('Evaluation') || flowPrintSource(n).startsWith('Evaluation'))) { pos = p; node = n; } });
       const first = flowHeadingItems(pos, node)[0];
       first.run();
       let again = null;
-      FLOW.editor.state.doc.forEach((n, p) => { if (n.type.name === 'heading' && n.textContent.startsWith('Evaluation')) again = flowHeadingItems(p, n)[0]; });
+      FLOW.editor.state.doc.forEach((n, p) => { if (n.type.name === 'heading' && (n.textContent.startsWith('Evaluation') || flowPrintSource(n).startsWith('Evaluation'))) again = flowHeadingItems(p, n)[0]; });
       return [first.check, again.check, again.label];
     })()""")
-    check(states[0] != states[1] and states[2] == "Starts a new page", f"the heading option should switch: {states}")
+    check(states[0] != states[1] and states[2] == "Start on a new page", f"the heading option should switch: {states}")
     app.wait("/# Evaluation: was steam the cause\\? \\{(newpage|samepage)\\}/.test(S.source)", 10, "the heading flag in the essay")
 
 
@@ -3735,18 +3933,20 @@ def test_first_run_welcome(app):
     time.sleep(0.4)
     tiles = app.js("[...document.querySelectorAll('#startTiles .home-tile')].map((tile) => tile.textContent.trim())")
     check("Extended Essay" in tiles, f"IB writers should get the IB starters: {tiles}")
-    app.js("localStorage.setItem('studio.welcomed', '1'); localStorage.removeItem('studio.who'); welcomeAsk(); 0")
+    app.js("localStorage.setItem('studio.welcomed', '1'); localStorage.removeItem('studio.who'); localStorage.removeItem('studio.who-skipped'); welcomeAsk(); 0")
     app.wait("!!document.getElementById('welcomeSheet')", 10, "people who never chose to be asked once")
     app.browser.key("Escape")
     time.sleep(0.5)
-    app.js("localStorage.setItem('studio.who', 'ib'); whoRefresh(); 0")
+    app.js("welcomeAsk(); 0")
+    check(not app.js("!!document.querySelector('#welcomeSheet:not(.leaving)')"), "Escape is a skip, so the question should not come back")
+    app.js("localStorage.removeItem('studio.who-skipped'); localStorage.setItem('studio.who', 'ib'); whoRefresh(); 0")
 
 
 def test_ib_templates_show_only_when_wanted(app):
     app.fresh()
     home_open(app)
     groups = "[...document.querySelectorAll('#gallery .g-section')].filter((section) => section.getClientRects().length).map((section) => section.dataset.group)"
-    app.js("localStorage.setItem('studio.who', 'school'); GALLERY.items = null; openGallery(); 0")
+    app.js("localStorage.removeItem('studio.templatesUsed'); localStorage.setItem('studio.who', 'school'); GALLERY.items = null; openGallery(); 0")
     app.wait("document.querySelectorAll('#gallery .g-section').length >= 4", 10, "the gallery")
     time.sleep(0.8)
     shown = app.js(groups)
@@ -4016,6 +4216,25 @@ def test_chicago_footnote_citations():
     check("History? ." not in text.replace("History? .", "", 1) and "History?." not in body.replace("</em>", ""), "a title ending in ? must not get an extra full stop")
 
 
+def test_a_note_in_the_first_paragraph_stays_on_page_one():
+    import build
+    import pymupdf
+
+    with tempfile.TemporaryDirectory() as temp:
+        for name, head, line in (
+            ("own", "cover: no\ncontents: no", "Winston hides a diary from the screen.^[A note of my own.] He writes at night."),
+            ("cited", "cover: no\ncontents: no\ncitations: chicago-notes", "Winston hides a diary from the screen [@orwell1949, 23]. He writes at night."),
+        ):
+            essay = Path(temp) / f"{name}.txt"
+            essay.write_text(f"title: Diaries\n{head}\n---\n{line}\n\n:::sources\n@orwell1949\ntype: book\nauthor: Orwell, George\ntitle: Nineteen Eighty-Four\nyear: 1949\npublisher: Secker and Warburg\n:::\n", encoding="utf-8")
+            pdf = Path(temp) / f"{name}.pdf"
+            build.build(str(essay), str(pdf))
+            with pymupdf.open(pdf) as doc:
+                pages = [" ".join(page.get_text().split()) for page in doc]
+            note = "A note of my own." if name == "own" else "Secker and Warburg"
+            check(len(pages) == 1 and "Winston hides" in pages[0] and note in pages[0], f"{name}: the first paragraph and its note should share page one: {[page[:120] for page in pages]}")
+
+
 def test_studio_names_all_exist():
     here = Path(__file__).resolve().parent
     if not (here / "node_modules" / "typescript").is_dir():
@@ -4042,18 +4261,18 @@ def test_python_runs_on_older_versions():
     if not hasattr(tokenize, "FSTRING_START"):
         return
     bad = []
-    for folder in (ROOT / "studio", ROOT / "engine", ROOT / "engine" / "lib", ROOT / "engine" / "lib" / "kits"):
-        for path in sorted(folder.glob("*.py")):
-            open_quotes = []
-            for token in tokenize.generate_tokens(io.StringIO(path.read_text(encoding="utf-8")).readline):
-                if token.type == tokenize.FSTRING_END:
-                    open_quotes.pop()
-                    continue
-                inside = token.type not in (tokenize.FSTRING_MIDDLE, tokenize.NL, tokenize.NEWLINE)
-                if open_quotes and inside and (chr(92) in token.string or open_quotes[-1] in token.string or token.type == tokenize.COMMENT):
-                    bad.append(f"{path.relative_to(ROOT)}:{token.start[0]}: {token.string[:60]}")
-                if token.type == tokenize.FSTRING_START:
-                    open_quotes.append(token.string.lstrip("rRfFbBuU"))
+    folders = (ROOT / "studio", ROOT / "engine", ROOT / "engine" / "lib", ROOT / "engine" / "lib" / "kits")
+    for path in [ROOT / "Manicule.pyw", *(path for folder in folders for path in sorted(folder.glob("*.py")))]:
+        open_quotes = []
+        for token in tokenize.generate_tokens(io.StringIO(path.read_text(encoding="utf-8")).readline):
+            if token.type == tokenize.FSTRING_END:
+                open_quotes.pop()
+                continue
+            inside = token.type not in (tokenize.FSTRING_MIDDLE, tokenize.NL, tokenize.NEWLINE)
+            if open_quotes and inside and (chr(92) in token.string or open_quotes[-1] in token.string or token.type == tokenize.COMMENT):
+                bad.append(f"{path.relative_to(ROOT)}:{token.start[0]}: {token.string[:60]}")
+            if token.type == tokenize.FSTRING_START:
+                open_quotes.append(token.string.lstrip("rRfFbBuU"))
     check(not bad, "f-strings must also run on Python 3.10 and 3.11 (no backslash, comment or same quote inside the braces):" + chr(10) + chr(10).join(bad[:20]))
 
 
@@ -4197,7 +4416,7 @@ def test_gallery_groups(app):
     app.fresh()
     app.js("goHome()")
     time.sleep(1)
-    app.js("GALLERY.items = null; openGallery()")
+    app.js("localStorage.removeItem('studio.templatesUsed'); GALLERY.items = null; openGallery()")
     app.wait("document.querySelectorAll('#gallery .g-section').length >= 4", 10, "the gallery groups")
     groups = app.js("[...document.querySelectorAll('#gallery .g-group')].map((g) => g.textContent)")
     check(groups[:4] == ["Core", "Subjects", "Languages", "General"], f"gallery groups: {groups}")
@@ -4288,23 +4507,25 @@ def test_proof_view_shows_the_numbers(app):
     app.browser.type(" Mills could now follow the workers.")
     app.wait("!PR.dirty && !PR.idle", 15, "the typing to be sent")
     check(app.js("cmdItems().some((item) => item.label === 'Proof')"), "Search actions should list Proof")
-    app.js("document.querySelector('#exportMore').click()")
-    time.sleep(0.3)
-    labels = app.js("[...document.querySelectorAll('.menu button')].map((b) => b.textContent.trim())")
-    check("Sealed copy (.manicule)" in labels, f"the Export menu should offer a sealed .manicule copy, got {labels}")
-    app.js("[...document.querySelectorAll('.menu button')].find((b) => b.textContent.includes('.manicule')).click()")
+    app.js("document.querySelector('#export').click()")
+    app.wait("!!document.querySelector('.xp-sheet .xp-stage')", 10, "the export sheet")
+    labels = app.js("[...document.querySelectorAll('.xp-kind')].map((b) => b.getAttribute('aria-label'))")
+    check("Review copy. With your writing record" in labels, f"the Export sheet should offer a review copy, got {labels}")
+    app.js("document.querySelector('.xp-kind[data-kind=eb]').click(); document.querySelector('.xp-go').click()")
     app.wait("!!document.querySelector('#proof .pf-plot')", 10, "the Proof view")
     data = proof_summary(app)
     facts = app.js("[...document.querySelectorAll('#proof .pf-ledger .pf-fact')].map((f) => f.textContent)")
     sessions = len(data["sessions"])
     check(f"{sessions} session{'' if sessions == 1 else 's'}" in facts, f"the ledger should count {sessions} sessions, got {facts}")
-    check("100% of new text typed" in facts, f"with no pastes all new text is typed, got {facts}")
-    check(any(fact.endswith("already there") for fact in facts), f"the text that was there at the start should be said, not counted as typed: {facts}")
+    mix = app.js("[...document.querySelectorAll('#proof .pf-mix-name')].map((n) => [n.dataset.kind, n.querySelector('b').textContent])")
+    check(mix == [["typed", "100%"]], f"with no pastes all new text is typed, got {mix}")
+    rest = app.js("[...document.querySelectorAll('#proof .pf-rest span')].map((n) => n.textContent)")
+    check(any(fact.endswith("already there") for fact in rest), f"the text that was there at the start should be said, not counted as typed: {rest}")
     rows = app.js("document.querySelectorAll('#proof .pf-row').length")
     check(rows == sessions, f"one row per session, got {rows}")
     check(app.js("!!document.querySelector('#proof .pf-line')"), "the growth line should be drawn")
-    inside = app.js("[...document.querySelectorAll('#proof .pf-inside .pf-rec > *')].map((n) => n.textContent)")
-    check(inside[:1] == ["Record"] and inside[1].startswith("Since "), f"the share panel should say when the record began: {inside}")
+    inside = app.js("[...document.querySelectorAll('#proof .pf-share .pf-rec > *')].map((n) => n.textContent)")
+    check(inside and inside[0].startswith("Includes the writing record since "), f"the share panel should say when the record began: {inside}")
     app.browser.key("Escape")
     time.sleep(0.3)
     check(app.js("!document.querySelector('#proof')"), "Escape should close the Proof view")
@@ -4359,11 +4580,11 @@ def test_proof_share_asks_before_sealing_without_a_file(app):
         app.js("document.querySelector('#proof .pf-big').click()")
         app.wait("!!document.querySelector('#toast .toast-act')", 30, "the missing file choice")
         shown = app.js("[document.querySelector('#toast .toast-text').textContent, [...document.querySelectorAll('#toast .toast-act')].map((button) => button.textContent)]")
-        check(shown == ["manchester.jpg is missing", ["Seal anyway", "Cancel"]], f"a missing file should be named in one line with a choice: {shown}")
+        check(shown == ["manchester.jpg is missing", ["Share anyway", "Cancel"]], f"a missing file should be named in one line with a choice: {shown}")
         check(not out.exists(), "nothing should be sealed before the choice")
-        app.js("[...document.querySelectorAll('#toast .toast-act')].find((button) => button.textContent === 'Seal anyway').click()")
+        app.js("[...document.querySelectorAll('#toast .toast-act')].find((button) => button.textContent === 'Share anyway').click()")
         app.wait("!!document.querySelector('#proof .pf-code')", 30, "the check code")
-        check(out.is_file() and ebfile.verify(out)["ok"], f"Seal anyway should write a sealed file: {ebfile.verify(out)}")
+        check(out.is_file() and ebfile.verify(out)["ok"], f"Share anyway should write a sealed file: {ebfile.verify(out)}")
         check(app.errors() == "[]", f"page errors: {app.errors()}")
     finally:
         app.js("chooseFiles = window.__choose; closeProof(); 0")
@@ -4410,7 +4631,7 @@ def test_wordmark_says_manicule(app):
         mark["weight"] == "700" and mark["style"] == "normal" and '"SOFT" 60' in mark["axes"] and '"WONK" 0' in mark["axes"],
         f"the wordmark should be bold Fraunces, SOFT 60, no WONK: {mark}",
     )
-    check(mark["size"] == 17 and abs(mark["height"] - 0.26) < 0.02 and 0 < mark["bottom"] < 0.1, f"the swipe should sit low under the word: {mark}")
+    check(mark["size"] == 18 and abs(mark["height"] - 0.26) < 0.02 and 0 < mark["bottom"] < 0.1, f"the swipe should sit low under the word: {mark}")
     words = app.js("document.body.innerText")
     check("Essay Builder" not in words and ".eb" not in words, "no visible text should still say Essay Builder or .eb")
 
@@ -4431,7 +4652,7 @@ def test_tabs_keep_notes_out_and_pages_right(app):
     check("Newcomen" not in app.js("FLOW.editor.state.doc.textContent"), "the notes tab should only show its own text")
     app.js("tabsOpen(0)")
     app.settled()
-    check(app.js("FLOW.editor.state.doc.textContent.includes('Newcomen') && !FLOW.editor.state.doc.textContent.includes('Secret')"), "the main tab should show the essay")
+    check(app.js("(FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen')) && !(FLOW.editor.state.doc.textContent.includes('Secret') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Secret'))"), "the main tab should show the essay")
     check(not [item for item in app.js(PAGE_STARTS) if abs(item[1]) > 2], f"pages out of line after switching tabs: {app.js(PAGE_STARTS)}")
     check(not app.js(OUTSIDE_PAGES), f"text outside the pages: {app.js(OUTSIDE_PAGES)}")
     app.caret_to_paragraph("Early mechanised")
@@ -4472,13 +4693,13 @@ def test_tabs_move_nest_and_jump(app):
     app.js("tabsMove(3, 2, 'after')")
     marks = names()
     check(marks[2:] == ["%% tab: Tab 2 {print=no}", "%% tab: Tab 4 {print=no}"], f"moving a subtab after its parent: {marks}")
-    check(app.js("TABS.index") == 1 and app.js("FLOW.editor.state.doc.textContent.includes('Newcomen')"), "the main tab should stay open")
+    check(app.js("TABS.index") == 1 and app.js("(FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))"), "the main tab should stay open")
     app.js("tabsRenameTo(0, 'Planning'); tabsSetIcon(0, '📌')")
     check(names()[0] == "%% tab: Planning {print=no icon=📌}", f"rename and emoji: {names()}")
     app.js("tabsOpen(0)")
     line = app.js("S.source.split('\\n').findIndex((l) => l.startsWith('# Conclusion')) + 1")
     app.js(f"scrollToRange({{ start: {line}, end: {line}, kind: 'heading' }})")
-    check(app.js("TABS.index") == 1 and app.js("FLOW.editor.state.doc.textContent.includes('Newcomen')"), "jumping to a line should open its tab")
+    check(app.js("TABS.index") == 1 and app.js("(FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))"), "jumping to a line should open its tab")
     app.settled()
     check(not app.js(OUTSIDE_PAGES), f"text outside the pages: {app.js(OUTSIDE_PAGES)}")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
@@ -4548,7 +4769,7 @@ def test_superscripts_survive_reloading(app):
         app.browser.go(app.url)
         app.wait("typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts")
         app.js(f"openPath({json.dumps(str(app.essay))})")
-        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Area 5')", 20, "the essay to open")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Area 5') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Area 5'))", 20, "the essay to open")
         app.settled()
         line = "(() => flowSerialize().source.split(String.fromCharCode(10)).find((l) => l.includes('Area 5')))()"
         first = app.js(line)
@@ -4851,97 +5072,6 @@ def test_think_arranged_board_is_not_moved(app):
         app.js("thinkSetMode('write')")
 
 
-SHAPE_CORNER = """new Promise((done) => {
-  const img = document.querySelector('#shape .sh-frame img');
-  const paint = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 8;
-    canvas.height = 8;
-    const pen = canvas.getContext('2d');
-    pen.drawImage(img, 0, 0, 8, 8);
-    const [r, g, b] = pen.getImageData(0, 0, 1, 1).data;
-    done(r + g + b);
-  };
-  if (img.complete && img.naturalWidth) paint();
-  else img.onload = paint;
-})"""
-
-
-def open_shape(app, kind):
-    app.js("localStorage.setItem('studio.shape.theme', 'midnight'); localStorage.setItem('studio.shape.density', 'balanced'); 0")
-    app.js(f"localStorage.setItem('studio.shape.format', {json.dumps(kind)}); 0")
-    check(app.js("cmdItems().some((item) => item.label === 'Shape')"), "Search actions should list Shape")
-    app.js("cmdItems().find((item) => item.label === 'Shape').run()")
-    app.wait("!!document.querySelector('#shape')", 10, "the Shape view")
-    if kind == "slides":
-        app.wait("!!SHAPE.deck && !SHAPE.waiting && !!document.querySelector('#shape .sh-frame img')", 120, "the slides preview")
-
-
-def test_shape_previews_slides_and_themes(app):
-    app.fresh()
-    open_shape(app, "slides")
-    count = app.js("SHAPE.deck.slides")
-    thumbs = app.js("document.querySelectorAll('#shape .sh-thumb').length")
-    check(count > 3 and thumbs == count, f"one thumbnail per slide, got {thumbs} for {count} slides")
-    check(app.js("document.querySelector('#shape .pg-count').textContent") == f"1 / {count}", "the counter under the slide should count the slides")
-    first = app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')")
-    app.browser.key("ArrowRight")
-    time.sleep(0.2)
-    picked = app.js("[...document.querySelectorAll('#shape .sh-thumb')].findIndex((t) => t.classList.contains('on'))")
-    check(app.js("SHAPE.index") == 1 and picked == 1, "the right arrow should move to slide 2")
-    check(app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')") != first, "the big slide should follow the arrow")
-    app.js("document.querySelectorAll('#shape .sh-thumb')[2].click()")
-    check(app.js("SHAPE.index") == 2, "clicking a thumbnail should pick it")
-    app.wait("!SHAPE.turning && SHAPE.shown === SHAPE.index", 5, "the slide to finish turning")
-    dark = app.js(SHAPE_CORNER)
-    midnight = app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')")
-    app.js("document.querySelector('#shape .sh-swatch[data-theme=paper]').click()")
-    app.wait("SHAPE.deck && SHAPE.deck.theme === 'paper' && !SHAPE.waiting && !!document.querySelector('#shape .sh-frame img')", 120, "the paper preview")
-    light = app.js(SHAPE_CORNER)
-    check(app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')") != midnight, "a new theme should change the preview")
-    check(dark < 200 < 600 < light, f"midnight should preview dark and paper light, got {dark} and {light}")
-    check(app.js("SHAPE.index") == 2, "changing theme should keep the slide")
-    app.js("document.querySelector('#shape .sh-swatch[data-theme=midnight]').click()")
-    check(app.js("SHAPE.deck.theme === 'midnight' && !SHAPE.waiting"), "switching back to a theme seen before should be instant")
-    check(app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')") == midnight, "the cached slides should come back")
-    app.browser.key("Escape")
-    time.sleep(0.3)
-    check(app.js("!document.querySelector('#shape')"), "Escape should close the Shape view")
-    check(app.errors() == "[]", f"page errors: {app.errors()}")
-
-
-def test_shape_exports_slides_and_shows_the_essay(app):
-    import pymupdf
-
-    app.fresh()
-    open_shape(app, "slides")
-    thumbs = app.js("document.querySelectorAll('#shape .sh-thumb').length")
-    check(app.js("document.querySelector('#export').textContent.trim()") == "Export slides", "in Shape the main export button should follow Slides")
-    check(app.js("!document.querySelector('#shape .sh-go')"), "Shape should have one export action, the one in the top bar")
-    out = app.temp / "Picked - Slides.pdf"
-    app.js(f"window.__native = nativeApi; window.__choose = chooseFiles; nativeApi = () => ({{ choose_save: true }}); chooseFiles = async () => [{{ path: {json.dumps(str(out))} }}]; 0")
-    try:
-        app.js("S.lastExport = null; document.querySelector('#export').click()")
-        app.wait("!!S.lastExport && !S.busyExport", 120, "the slides export")
-    finally:
-        app.js("nativeApi = window.__native; chooseFiles = window.__choose; 0")
-    check(out.is_file(), f"Export slides should save where the save dialog said, got {app.js('S.lastExport')}")
-    with pymupdf.open(out) as deck:
-        check(len(deck) == thumbs, f"the exported deck should have the {thumbs} slides shown, got {len(deck)}")
-    check((out.parent / f"{out.stem}.slides-notes.txt").is_file(), f"the speaker notes should be saved beside the deck under the chosen name: {sorted(item.name for item in out.parent.glob('*.slides-notes.txt'))}")
-    acts = app.js("[...document.querySelectorAll('#toast .toast-act')].map((b) => b.textContent)")
-    check("Show in folder" in acts, f"the export should offer to show the file, got {acts}")
-    app.js("document.querySelector('#shape .sh-format[data-format=pdf]').click()")
-    pages = app.js("S.pages.length")
-    check(app.js("document.querySelectorAll('#shape .sh-thumb').length") == pages, "Essay PDF should preview every page")
-    check(app.js("document.querySelector('#shape .sh-frame img').getAttribute('src')") == app.js("S.pages[0].url"), "Essay PDF should show the rendered pages")
-    app.wait("document.querySelector('#export').textContent.trim() === 'Export PDF'", 3, "the main export button to say Export PDF")
-    check(app.js("!document.querySelector('#shape .sh-format[data-format=poster], #shape .sh-format[data-format=web], #shape .sh-soon')"), "unfinished formats should not be offered")
-    app.js("closeShape()")
-    check(app.js("!document.querySelector('#shape')"), "closeShape should close the view")
-    check(app.errors() == "[]", f"page errors: {app.errors()}")
-
-
 TOUCHPAD_SWIPE = [3, 7, 12, 18, 24, 27, 26, 22, 18, 14, 11, 9, 7, 5, 4, 3, 2, 2, 1, 1, 1]
 
 
@@ -4960,62 +5090,6 @@ def hover_then_click(app, near, selector):
     check(shown, f"{selector} should appear when the pointer comes near the edge")
     app.browser.click(*centre_of(app, selector))
     time.sleep(0.5)
-
-
-def test_shape_slides_turn_by_swipe_arrows_strip_and_keys(app):
-    app.fresh()
-    open_shape(app, "slides")
-    count = app.js("SHAPE.deck.slides")
-    check(count > 4, f"the demo deck should have several slides, got {count}")
-    frame = centre_of(app, "#shape .sh-frame:not(.sh-ghost)")
-    check(app.js("document.querySelector('#shape .pg-count').textContent") == f"1 / {count}", "the counter should start at 1")
-    app.js("SHAPE.turns = 0")
-    touchpad_swipe(app, frame[0], frame[1], 1)
-    check(app.js("SHAPE.index") == 1, f"one swipe should move exactly one slide, got {app.js('SHAPE.index')}")
-    check(app.js("SHAPE.turns") == 1, "one swipe should turn once")
-    touchpad_swipe(app, frame[0], frame[1], 1)
-    check(app.js("SHAPE.index") == 2, "a second swipe should move one more slide")
-    touchpad_swipe(app, frame[0], frame[1], -1)
-    check(app.js("SHAPE.index") == 1, "swiping the other way should go back one slide")
-    touchpad_swipe(app, frame[0], frame[1], 1, vertical=True)
-    check(app.js("SHAPE.index") == 1, "a vertical scroll should not turn the slide")
-    check(app.js("document.querySelector('#shape .pg-count').textContent") == f"2 / {count}", "the counter should follow")
-    box = app.js("(() => { const r = document.querySelector('#shape .sh-frame:not(.sh-ghost)').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
-    hover_then_click(app, [box[0] + 30, box[1] + box[3] / 2], "#shape .pg-arrow.prev")
-    check(app.js("SHAPE.index") == 0, "the previous arrow should go back")
-    check(app.js("document.querySelector('#shape .pg-arrow.prev').disabled && !document.querySelector('#shape .pg-arrow.next').disabled"), "the previous arrow should be disabled on the first slide")
-    touchpad_swipe(app, frame[0], frame[1], -1)
-    check(app.js("SHAPE.index") == 0, "swiping past the first slide should stay on it")
-    hover_then_click(app, [box[0] + box[2] - 30, box[1] + box[3] / 2], "#shape .pg-arrow.next")
-    check(app.js("SHAPE.index") == 1, "the next arrow should go forward")
-    app.browser.key("End")
-    time.sleep(0.5)
-    check(app.js("SHAPE.index") == count - 1, "End should go to the last slide")
-    check(app.js("document.querySelector('#shape .pg-arrow.next').disabled && !document.querySelector('#shape .pg-arrow.prev').disabled"), "the next arrow should be disabled on the last slide")
-    app.browser.key("Home")
-    time.sleep(0.5)
-    check(app.js("SHAPE.index") == 0, "Home should go to the first slide")
-    app.browser.key("PageDown")
-    time.sleep(0.5)
-    check(app.js("SHAPE.index") == 1, "PageDown should go forward one slide")
-    app.browser.key("ArrowRight")
-    moving = app.js("(() => { const f = document.querySelector('#shape .sh-frame:not(.sh-ghost)'); return !!document.querySelector('#shape .sh-ghost') && f.getAnimations().length > 0; })()")
-    check(moving, "changing slide should animate the old slide out and the new one in")
-    time.sleep(0.6)
-    check(app.js("!document.querySelector('#shape .sh-ghost')"), "the old slide should be gone once the turn ends")
-    app.browser.click(*app.js("(() => { const r = document.querySelectorAll('#shape .sh-thumb')[4].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"))
-    check(app.js("SHAPE.index") == 4, "clicking a thumbnail should jump straight to it")
-    time.sleep(0.7)
-    mark = app.js("(() => { const m = document.querySelector('#shape .sh-strip-mark').getBoundingClientRect(); const t = document.querySelectorAll('#shape .sh-thumb')[4].getBoundingClientRect(); return [Math.abs(m.left - t.left), Math.abs(m.width - t.width)]; })()")
-    check(mark[0] < 2 and mark[1] < 2, f"the strip marker should sit on the picked thumbnail, off by {mark}")
-    check(app.js("document.querySelector('#shape .pg-count').textContent") == f"5 / {count}", "the counter should show the jump")
-    for _ in range(5):
-        app.browser.key("ArrowLeft")
-    time.sleep(1.2)
-    check(app.js("SHAPE.index === 0 && SHAPE.shown === 0 && !SHAPE.turning && !document.querySelector('#shape .sh-ghost')"), "fast presses should land on the right slide with nothing left over")
-    check(app.js("document.querySelector('#shape .sh-frame:not(.sh-ghost) img').getAttribute('src') === SHAPE.deck.pages[0].url"), "the big slide should match the picked one")
-    check(app.errors() == "[]", f"page errors: {app.errors()}")
-    app.js("closeShape()")
 
 
 def test_preview_pages_step_by_keys_swipe_and_buttons(app):
@@ -5368,7 +5442,7 @@ def test_mode_switch_stays_put(app):
     start = app.js(spot)
     seen = {}
     try:
-        for mode in ("think", "shape", "proof", "write"):
+        for mode in ("think", "proof", "write"):
             app.js(f"modeSet('{mode}'); 0")
             app.wait(f"modeNow() === '{mode}'", 30, f"{mode} to open")
             time.sleep(0.4)
@@ -5438,11 +5512,11 @@ def test_toolbar_is_one_floating_pill(app):
     app.fresh()
     bar = app.js(
         """(() => { const b = FLOW.bar.getBoundingClientRect(); const head = document.getElementById('bar').getBoundingClientRect(); const ui = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
-        return { left: b.left, right: b.right, top: b.top, height: b.height, head: head.bottom, ui, wide: innerWidth, fits: FLOW.bar.scrollWidth <= FLOW.bar.clientWidth + 1, rows: [...FLOW.bar.children].filter((c) => c.getClientRects().length && Math.abs((c.getBoundingClientRect().top + c.getBoundingClientRect().bottom) / 2 - (b.top + b.bottom) / 2) > 4).length + 1 }; })()"""
+        return { left: b.left, right: b.right, top: b.top, height: b.height, head: head.bottom, ui, wide: document.getElementById('scroll').clientWidth, fits: FLOW.bar.scrollWidth <= FLOW.bar.clientWidth + 1, rows: [...FLOW.bar.children].filter((c) => c.getClientRects().length && Math.abs((c.getBoundingClientRect().top + c.getBoundingClientRect().bottom) / 2 - (b.top + b.bottom) / 2) > 4).length + 1 }; })()"""
     )
     ui = bar["ui"]
-    check(abs(bar["height"] - 44 * ui) < 2, f"the toolbar should be 44 tall: {bar}")
-    check(abs(bar["top"] - bar["head"] - 6 * ui) < 2, f"the toolbar should float 6 below the header: {bar}")
+    check(abs(bar["height"] - 48 * ui) < 2, f"the toolbar should be 48 tall: {bar}")
+    check(abs(bar["top"] - bar["head"]) < 2, f"the toolbar should hang from the header: {bar}")
     check(
         abs((bar["left"] + bar["right"]) / 2 - bar["wide"] / 2) < 3 and bar["right"] - bar["left"] < bar["wide"] * 0.9,
         f"the toolbar should be a centred pill: {bar}",
@@ -5478,8 +5552,8 @@ def test_toolbar_is_one_floating_pill(app):
     labels = app.js("[...document.querySelectorAll('.fmenu .frow-main')].map((el) => el.textContent)")
     for label in ["Undo", "Redo", "Align", "Text effects", "Find in document"]:
         check(label in labels, f"{label} should be in the More menu: {labels}")
-    for label in ["Numbered list", "Comment", "Table", "Image", "Quote", "Cover page", "Fonts, margins and page", "App colours"]:
-        check(label not in labels, f"{label} should not crowd the More menu at full width, the Design menu has it: {labels}")
+    for label in ["Numbered list", "Comment", "Table", "Image", "Quote", "Design", "App settings"]:
+        check(label not in labels, f"{label} should not crowd the More menu at full width, it has its own button: {labels}")
     app.browser.key("Escape")
     app.wait("!document.querySelector('.fmenu')", 5, "Escape to close the menu")
     app.js("document.getElementById('designBtn').style.display = 'none'; 0")
@@ -5487,8 +5561,7 @@ def test_toolbar_is_one_floating_pill(app):
     app.wait("!!document.querySelector('.fmenu')", 5, "the More menu without the Design button")
     labels = app.js("[...document.querySelectorAll('.fmenu .frow-main')].map((el) => el.textContent)")
     app.js("document.getElementById('designBtn').style.display = ''; 0")
-    for label in ["Cover page", "Fonts, margins and page", "App colours"]:
-        check(label in labels, f"{label} should move into the More menu when the Design button is hidden: {labels}")
+    check(labels.count("Design") == 1, f"Design should move into the More menu when its button is hidden: {labels}")
     app.browser.key("Escape")
     app.wait("!document.querySelector('.fmenu')", 5, "Escape to close the menu")
     app.js("FLOW.editor.commands.focus()")
@@ -5502,7 +5575,7 @@ def test_toolbar_is_one_floating_pill(app):
 def select_words(app, start, count):
     return app.js(
         f"""(() => {{ const ed = FLOW.editor; let p = null;
-        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.type.name === 'paragraph' && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) p = pos; }});
         ed.commands.setTextSelection({{ from: p + 1, to: p + 1 + {count} }}); ed.commands.focus(); return p; }})()"""
     )
 
@@ -5532,7 +5605,7 @@ def test_highlight_one_click_applies_and_toggles(app):
     app.browser.key("H", 10)
     time.sleep(0.3)
     check(app.js(HIGHLIGHT_AT) == [""], f"Ctrl+Shift+H again should take it off: {app.js(HIGHLIGHT_AT)}")
-    check(app.js("FLOW.editor.state.doc.textContent.includes(\"Newcomen's engine was used\")"), "highlighting must never change the text")
+    check(app.js("(FLOW.editor.state.doc.textContent.includes(\"Newcomen's engine was used\") || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes(\"Newcomen's engine was used\"))"), "highlighting must never change the text")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
@@ -5559,7 +5632,7 @@ def test_highlight_colour_persists_and_prints(app):
     app.browser.go(app.url)
     app.wait("document.readyState === 'complete' && typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts to load")
     app.js(f"openPath({json.dumps(str(app.essay))})")
-    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && !!FLOW.bar && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, "the essay to reopen")
+    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && !!FLOW.bar && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))", 30, "the essay to reopen")
     app.settled()
     check(app.js(HIGHLIGHT_SWATCH) == "#d9f99d", "the button should still show green after reopening")
     select_words(app, "Historians agree", 16)
@@ -5732,7 +5805,7 @@ def swipe_covers(state, slack=6):
 def select_in(app, start, a, b):
     return app.js(
         f"""(() => {{ const ed = FLOW.editor; let p = null;
-        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.type.name === 'paragraph' && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) p = pos; }});
         ed.commands.setTextSelection({{ from: p + 1 + {a}, to: p + 1 + {b} }}); ed.commands.focus();
         const s = document.querySelector('#scroll'); s.scrollTop += ed.view.coordsAtPos(p + 1).top - s.getBoundingClientRect().top - 160;
         return p; }})()"""
@@ -5862,7 +5935,7 @@ def swipe_exact(found):
 def scroll_to_paragraph(app, start, gap=160):
     app.js(
         f"""(() => {{ const ed = FLOW.editor; let p = null;
-        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) p = pos; }});
         const s = document.querySelector('#scroll'); s.scrollTop += ed.view.coordsAtPos(p + 1).top - s.getBoundingClientRect().top - {gap}; }})()"""
     )
     time.sleep(0.4)
@@ -5871,7 +5944,7 @@ def scroll_to_paragraph(app, start, gap=160):
 def paragraph_point(app, start, offset):
     return app.js(
         f"""(() => {{ const ed = FLOW.editor; let p = null;
-        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) p = pos; }});
         const c = ed.view.coordsAtPos(p + 1 + {offset}); return [c.left + 1, (c.top + c.bottom) / 2]; }})()"""
     )
 
@@ -5886,7 +5959,7 @@ def add_paragraph_after(app, start, text):
 def select_text_of(app, start, a, b):
     app.js(
         f"""(() => {{ const ed = FLOW.editor; let p = null;
-        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && n.textContent.startsWith({json.dumps(start)})) p = pos; }});
+        ed.state.doc.descendants((n, pos) => {{ if (p === null && n.isTextblock && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) p = pos; }});
         ed.commands.setTextSelection({{ from: p + 1 + {a}, to: p + 1 + {b} }}); ed.commands.focus(); }})()"""
     )
 
@@ -5918,7 +5991,7 @@ def test_selection_highlight_spans_pages_figures_and_arabic(app):
     check(state["on"] and state["shapes"] >= 2 and swipe_exact(found), f"select all made over the cover should draw once its text scrolls into view: {state['shapes']} {found}")
     add_paragraph_after(app, "Newcomen", "كانت الآلة البخارية من أهم الاختراعات في تاريخ الصناعة الحديثة لأنها غيرت طريقة العمل في المصانع والمناجم")
     app.js(
-        """(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.textContent.startsWith('كانت')) p = pos; });
+        """(() => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && (n.textContent.startsWith('كانت') || flowPrintSource(n).startsWith('كانت'))) p = pos; });
         ed.commands.setTextSelection({ from: p + 1, to: p + 20 }); ed.commands.focus(); })()"""
     )
     app.wait("[...document.fonts].some((face) => face.family.replace(/[\"']/g, '') === 'EB Arabic' && face.status === 'loaded') && document.fonts.status === 'loaded'", 15, "the Arabic font to arrive")
@@ -5943,7 +6016,7 @@ def test_selection_highlight_spans_pages_figures_and_arabic(app):
     select_text_of(app, "Steam engines burned", 2, 18)
     time.sleep(0.6)
     grew = app.js(
-        """(async () => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && n.textContent.startsWith('Steam engines burned')) p = pos; });
+        """(async () => { const ed = FLOW.editor; let p = null; ed.state.doc.descendants((n, pos) => { if (p === null && (n.textContent.startsWith('Steam engines burned') || flowPrintSource(n).startsWith('Steam engines burned'))) p = pos; });
         const el = ed.view.nodeDOM(p); const wide = () => window.getSelection().getRangeAt(0).getBoundingClientRect().width; const before = wide();
         const face = new FontFace('Swipe Probe', `url(typefaces/caveat-latin-600-normal.woff2?${Date.now()})`); document.fonts.add(face);
         const style = document.createElement('style'); style.id = 'swipe-probe';
@@ -6076,7 +6149,7 @@ def test_comments_add_focus_resolve_and_undo_animate(app):
     check(app.js(f"!NOTES.all.find((n) => n.id === {json.dumps(note)}).done"), "Ctrl+Z should bring the resolved comment back")
     check(moving([f[:2] for f in frames]) >= 4 and moving([f[2] for f in frames]) >= 3, f"the comment should come back with motion: {frames}")
     time.sleep(0.6)
-    check(app.js("FLOW.editor.state.doc.textContent.includes('Newcomen')"), "undoing a comment should never undo essay text")
+    check(app.js("(FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))"), "undoing a comment should never undo essay text")
     fills = entrance_fills(app)
     check(any(item.startswith("note-grow:") for item in fills) and any(item.startswith("note-paint:") for item in fills), f"cards and marks should have entrance animations: {fills}")
     check(not [item for item in fills if item.endswith((":forwards", ":both"))], f"comment entrances should only fill backwards: {fills}")
@@ -6162,7 +6235,7 @@ def test_comment_colours_and_meanings_round_trip(app):
     app.browser.go(app.url)
     app.wait("document.readyState === 'complete' && typeof openPath === 'function'", 20, "the app to reload")
     app.js(f"openPath({json.dumps(str(app.essay))})")
-    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen') && NOTES.cards.size === 2", 30, "the essay to reopen with its comments")
+    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen')) && NOTES.cards.size === 2", 30, "the essay to reopen with its comments")
     time.sleep(1)
     state = app.js(f"(() => {{ const c = NOTES.cards.get({json.dumps(second)}); return {{ colour: NOTES.all.find((n) => n.id === {json.dumps(second)}).color, first: NOTES.all.find((n) => n.id === {json.dumps(first)}).color, name: NOTES.names['#e8457c'], card: getComputedStyle(c.el).getPropertyValue('--nc').trim(), legend: [...document.querySelectorAll('#noteLegend .note-chip')].map((x) => x.dataset.c + '=' + x.textContent) }}; }})()")
     check(state["colour"] == "#e8457c" and state["first"] == "" and state["name"] == "Comma rule", f"colours and names should reopen: {state}")
@@ -6327,7 +6400,7 @@ def test_chart_with_wrong_column_still_builds():
 
 
 MOTIONLESS = """(() => {
-  const picks = 'button, [role=button], [role=menuitem], .menu-list button, .tile, #recent button.sheet, .tk-card, .tk-item, .pf-card, .sh-thumb, .sh-sq, input:not([type=hidden]), select, textarea';
+  const picks = 'button, [role=button], [role=menuitem], .menu-list button, .tile, #recent button.sheet, .tk-card, .tk-item, .pf-card, input:not([type=hidden]), select, textarea';
   const moving = (el) => {
     const style = getComputedStyle(el);
     const times = (value) => value.split(',').some((part) => parseFloat(part) > 0);
@@ -6353,23 +6426,21 @@ def test_every_control_has_motion(app):
     found = {}
     found["write"] = app.js(MOTIONLESS)
     open_sources(app)
-    app.js("document.querySelector('#panel .srcs-card .srcs-face').click()")
-    time.sleep(0.9)
+    time.sleep(0.6)
     found["sources"] = app.js(MOTIONLESS)
-    app.browser.key("Escape")
-    app.wait("!document.querySelector('.sview')", 5, "the source reader to close")
-    app.js("closePanel(); openSourceLookup()")
+    open_source_page(app, "hobsbawm1968")
+    found["one source"] = app.js(MOTIONLESS)
+    app.js("srcBack(); openSourceLookup()")
     time.sleep(0.9)
-    found["source dialog"] = app.js(MOTIONLESS)
-    app.js("closeSourceLookup()")
+    found["new source"] = app.js(MOTIONLESS)
+    app.js("closePanel(); srcManyOpen()")
+    time.sleep(0.9)
+    found["paste a list"] = app.js(MOTIONLESS)
+    app.browser.key("Escape")
     time.sleep(0.5)
     open_think(app)
     time.sleep(0.6)
     found["think"] = app.js(MOTIONLESS)
-    app.js("modeSet('shape')")
-    app.wait("!!document.querySelector('#shape .sh-format')", 10, "the Shape view")
-    time.sleep(1.0)
-    found["shape"] = app.js(MOTIONLESS)
     app.js("modeSet('proof')")
     app.wait("!!document.querySelector('#proof .pf-sheet')", 10, "the Proof view")
     time.sleep(2.0)
@@ -6456,6 +6527,12 @@ def test_zoom_comes_back_after_check_and_cover(app):
     time.sleep(1.2)
     check(zoom_label(app) == start, f"closing Check should bring the zoom back to {start}, got {zoom_label(app)}")
     check(abs(app.js("document.getElementById('scroll').scrollTop") - top) < 3, "closing Check should bring the page back to where it was")
+    for pause in (0.1, 0.25):
+        for _ in range(2):
+            app.js("document.getElementById('checkBtn').click()")
+            time.sleep(pause)
+        time.sleep(1.2)
+        check(abs(app.js("document.getElementById('scroll').scrollTop") - top) < 3, f"opening and closing Check quickly ({pause}s) should leave the page where it was")
     app.js("document.getElementById('coverBtn').click()")
     time.sleep(1.2)
     app.browser.key("Escape")
@@ -6553,12 +6630,12 @@ def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
     app.fresh()
     calm = app.js("matchMedia('(prefers-reduced-motion: reduce)').matches")
     press_edge("#designBtn")
-    check(app.js("!!FLOW.pop && FLOW.pop.querySelectorAll('.frow').length === 3"), "the Design button pressed at its edge should leave its menu open")
+    check(app.js("S.settingsOpen === true"), "the Design button pressed at its edge should leave Design open")
     app.browser.key("Escape")
-    app.wait("!FLOW.pop", 5, "the Design menu to close")
+    app.wait("!S.settingsOpen", 5, "Design to close")
 
     app.js("cmdOpen(); 0")
-    app.wait("document.querySelectorAll('.cmd-row').length > 2", 5, "the search actions list")
+    app.wait("document.querySelectorAll('.cmd-row').length > 2 && !!CMD.known", 5, "the search actions list")
     time.sleep(0.5)
     app.js("window.__ran = 0; CMD.shown[1].run = () => { window.__ran += 1; }; 0")
     press_edge(".cmd-row", 1)
@@ -6607,13 +6684,6 @@ def test_press_near_the_edge_clicks_once_and_drags_still_win(app):
     check(moved[0] > before[0] + 30 and moved[1] > before[1] + 20, f"a Think card drag should still move the card: {before} -> {moved}")
     press_edge("#think .tk-go")
     app.wait("!document.documentElement.classList.contains('think-mode')", 5, "Write from this to return to writing")
-
-    open_shape(app, "slides")
-    press_edge("#shape .sh-seg button.on")
-    press_edge("#shape .sh-seg button[data-density=more]")
-    check(app.js("SHAPE.density") == "more", f"a slide option pressed at its edge should be chosen: {app.js('SHAPE.density')}")
-    app.browser.key("Escape")
-    app.wait("!document.querySelector('#shape')", 5, "the Shape view to close")
 
     app.js("goHome()")
     app.wait("document.documentElement.classList.contains('home') && !!document.querySelector('#newEssay')", 10, "Home")
@@ -6869,7 +6939,7 @@ def test_block_panels_have_no_raw_fields_or_content_text(app):
         const panel = document.querySelector('#panel');
         if (panel.querySelector('.row label[title]')) bad.push(`${kind}: raw key row`);
         if ([...panel.querySelectorAll('button, .drop')].some((b) => /Add option/.test(b.textContent))) bad.push(`${kind}: add option`);
-        if ([...panel.querySelectorAll('input[type=text]')].some((i) => !i.closest('.rw-sec') && /^[a-z][\\w-]*\\s*[:=](?!\\/\\/)/.test(i.value))) bad.push(`${kind}: key=value text`);
+        if ([...panel.querySelectorAll('input[type=text]')].some((i) => !i.closest('.data-sec') && /^[a-z][\\w-]*\\s*[:=](?!\\/\\/)/.test(i.value))) bad.push(`${kind}: key=value text`);
         if (prose.includes(kind) && !flowCalloutParts({ kind, lines })) bad.push(`${kind}: not written on the page`);
       });
       S.panel = null;
@@ -6890,9 +6960,11 @@ def test_context_menu_opens_and_acts(app):
     spot = app.js("(() => { const v = FLOW.editor.view; const c = v.coordsAtPos(FLOW.editor.state.selection.from + 3); return [c.left + 2, (c.top + c.bottom) / 2]; })()")
     right_click(app, *spot)
     labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button .menu-label')].map((b) => b.textContent.trim())")
-    check(labels[:3] == ["Cut", "Copy", "Paste"] and "Comment" in labels and "Link" in labels, f"right-click on selected text should offer the edit actions: {labels}")
+    check(labels[:4] == ["Cut", "Copy", "Paste", "Cite"], f"right-click on selected text should offer the edit actions: {labels}")
+    tools = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-tool')].map((b) => b.getAttribute('aria-label'))")
+    check(tools == ["Bold", "Italic", "Underline", "Highlight", "Link", "Comment"], f"right-click on selected text should start with the formatting strip: {tools}")
     check(app.js("getComputedStyle(document.querySelector('.menu.ctx-menu')).animationName") == "ctx-in", "the menu should grow in from the pointer")
-    app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].find((b) => b.querySelector('.menu-label').textContent.trim() === 'Cut').click()")
+    app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].find((b) => b.textContent.trim().startsWith('Cut')).click()")
     time.sleep(0.5)
     check(picked not in app.js("FLOW.editor.state.doc.textContent"), f"Cut should remove the selected text: {picked!r}")
     home_open(app)
@@ -6902,7 +6974,7 @@ def test_context_menu_opens_and_acts(app):
     card = app.js("(() => { const c = document.querySelector('#recent button.sheet[data-path]'); c.scrollIntoView({ block: 'center' }); const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     right_click(app, *card)
     labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => b.textContent.trim())")
-    check(labels == ["Open", "Rename", "Duplicate", "Show in folder", "Remove from list", "Delete"], f"right-click on an essay card should offer the card actions: {labels}")
+    check(labels == ["Open", "Rename", "Make a copy", "Show in folder", "Remove from list", "Delete"], f"right-click on an essay card should offer the card actions: {labels}")
     app.browser.key("Escape")
     time.sleep(0.4)
     check(not app.js("!!document.querySelector('.menu.ctx-menu:not(.leaving)')"), "Escape should close the menu")
@@ -6959,6 +7031,20 @@ def test_home_continue_writing_opens_at_the_saved_place(app):
     check(place["inside"], f"the saved place should be on screen: {place}")
 
 
+def test_a_hidden_editor_never_overwrites_the_saved_place(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    app.wait("(() => { const w = flowWhereAll()[S.path]; return !!w && w.pos === FLOW.editor.state.selection.from; })()", 5, "the place to be remembered")
+    before = app.js("(() => { const w = flowWhereAll()[S.path]; return { pos: w.pos, y: w.y, top: w.top }; })()")
+    try:
+        app.js("FLOW.editor.view.dom.style.display = 'none'; flowRemember(); 0")
+        time.sleep(0.8)
+        after = app.js("(() => { const w = flowWhereAll()[S.path]; return { pos: w.pos, y: w.y, top: w.top }; })()")
+    finally:
+        app.js("FLOW.editor.view.dom.style.display = ''; 0")
+    check(after == before, f"a hidden editor should never overwrite the saved place: {before} became {after}")
+
+
 def test_home_show_all_leads_to_the_full_list(app):
     app.fresh()
     shelf = app.essays / "Home shelf"
@@ -7005,7 +7091,7 @@ def test_home_first_run_starts_something(app):
         "({ first: document.getElementById('start').classList.contains('home-first'), hero: !!document.querySelector('#homeHero.first .home-sheet.blank') && (document.querySelector('#homeHero .home-go') || {}).textContent.includes('Start writing'), recent: !!document.getElementById('recentBox').getClientRects().length, tiles: [...document.querySelectorAll('#startTiles .home-tile')].map((t) => t.textContent.trim()), sample: !!document.getElementById('homeSample').getClientRects().length, hello: document.getElementById('homeHello').textContent })"
     )
     check(first["first"] and first["hero"] and not first["recent"], f"first run should show a blank page to start writing and no recent list: {first}")
-    check(first["tiles"][:1] == ["Blank"] and "All templates" in first["tiles"] and first["sample"] and first["hello"], f"first run should lead with Start something: {first}")
+    check(len(first["tiles"]) == 6 and "Blank" not in first["tiles"] and first["sample"] and first["hello"], f"first run should offer the sample and six templates under the blank page: {first}")
 
 
 NATIVE_LEFT = """(() => {
@@ -7065,6 +7151,8 @@ def native_sections(app, where, **need):
             app.js(f"document.querySelector('{nav}').show('{tab}', false); 0")
             time.sleep(0.3)
             check(app.js("document.querySelectorAll('#panel .spill-page:not([hidden])').length") == 1, f"{where}/{tab}: one section at a time")
+        if app.js("[...document.querySelectorAll('#panel .more-head:not(.open)')].filter((b) => b.getClientRects().length).map((b) => b.click()).length"):
+            time.sleep(0.5)
         found = app.js(NATIVE_LEFT)
         check(not found["bad"], f"{where}/{tab}: browser controls still show: {found['bad']}")
         for place, counts in app.js(NATIVE_SEEN).items():
@@ -7084,6 +7172,7 @@ def test_no_browser_control_shows_anywhere(app):
     app.js("flowStats(); 0")
     app.wait("!!document.querySelector('#statsSheet .nf-date')", 5, "the statistics dialog")
     native_left(app, "statistics", number=1, date=1)
+    time.sleep(0.6)
     app.browser.click(*centre_of(app, "#statsSheet .nf-date"))
     app.wait("!!document.querySelector('.nf-cal .nf-day')", 5, "the calendar")
     native_left(app, "statistics with the calendar open", calendar=1)
@@ -7097,10 +7186,11 @@ def test_no_browser_control_shows_anywhere(app):
     native_sections(app, "settings", toggle=1)
     app.js("closeSettings(); 0")
     time.sleep(0.6)
-    app.js("reveal(document.getElementById('appearance')); 0")
+    app.js("openDesign(); 0")
+    app.wait("S.settingsOpen && !!document.querySelector('#panel .set-wrap[data-kind=design]')", 5, "Design")
     time.sleep(0.4)
-    native_left(app, "appearance")
-    app.js("conceal(document.getElementById('appearance')); 0")
+    native_left(app, "design")
+    app.js("closeSettings(); 0")
     time.sleep(0.4)
     for _ in range(2):
         app.js("document.querySelector('.fb[data-kind=chart]').scrollIntoView({ block: 'center' })")
@@ -7127,9 +7217,9 @@ def test_no_browser_control_shows_anywhere(app):
     app.js("coverDesignerClose(); 0")
     time.sleep(0.4)
     app.js("openExportMenu(); 0")
-    time.sleep(0.4)
-    native_left(app, "export menu")
-    app.js("closeMenu(); 0")
+    time.sleep(0.6)
+    native_left(app, "export sheet")
+    app.js("xpClose(); 0")
     app.js("checkOpen(); 0")
     app.wait("!!document.querySelector('.check-own-input')", 15, "the check panel")
     app.js(
@@ -7155,10 +7245,6 @@ def test_no_browser_control_shows_anywhere(app):
     app.js("closeGallery(); 0")
     open_think(app)
     native_left(app, "think")
-    app.js("modeSet('shape')")
-    app.wait("!!document.querySelector('#shape .sh-format')", 10, "the Shape view")
-    time.sleep(0.6)
-    native_left(app, "shape")
     app.js("modeSet('write')")
     time.sleep(0.6)
     home_open(app)
@@ -7726,13 +7812,11 @@ def test_fields_set_the_same_values_and_events(app):
     check(app.js("document.querySelector('#fieldLab .nf-select').textContent").strip() == "Three", "setting .value should update the field")
     app.js("document.getElementById('fieldLab').remove(); 0")
 
-    app.js("localStorage.removeItem(flowGoalKey()); flowStats(); 0")
+    app.js("setHeader('word-limit', '1500'); setHeader('deadline', ''); flowStats(); 0")
     app.wait("!!document.querySelector('#statsSheet .nf-num .nf-step.nf-more')", 5, "the statistics dialog")
     before = app.js("Number(document.querySelector('#statsSheet input[type=number]').value)")
     app.browser.click(*centre_of(app, "#statsSheet .nf-num .nf-step.nf-more"))
-    time.sleep(0.3)
-    goal = app.js("JSON.parse(localStorage.getItem(flowGoalKey()))")
-    check(goal["target"] == before + 50, f"+ in statistics should raise the goal by 50 and save it: {before} -> {goal}")
+    app.wait(f"headerValue('word-limit') === '{before + 50}'", 5, "+ in statistics to raise the word limit by 50 and save it in the document")
     app.browser.click(*centre_of(app, "#statsSheet .nf-date"))
     app.wait("!!document.querySelector('.nf-cal-quick')", 5, "the calendar")
     app.browser.click(*centre_of(app, ".nf-cal-quick"))
@@ -7740,8 +7824,8 @@ def test_fields_set_the_same_values_and_events(app):
     due = app.js(
         "(() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })()"
     )
-    check(app.js("JSON.parse(localStorage.getItem(flowGoalKey())).due") == due, "In a week should set the deadline a week out")
-    check("words a day" in app.js("document.querySelector('#statsSheet .stat-plan').textContent"), "the plan should use the new deadline")
+    app.wait(f"headerValue('deadline') === '{due}'", 5, "In a week to set the deadline a week out")
+    check("a day" in app.js("document.querySelector('#statsSheet .stat-plan').textContent"), "the plan should use the new deadline")
     app.js("document.getElementById('statsSheet').remove(); 0")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
@@ -7824,10 +7908,11 @@ def press_on(selector):
 
 
 ESC = {"key": "Escape"}
+TWO_TABS = "(() => { const m = tabsModel(); if (m.chunks.length > 1) return; m.chunks.push({ name: 'Plan', level: 1, print: false, icon: '', body: [] }); tabsWrite(m, m.chunks[0]); })()"
 
 SURFACES = [
-    ("Design menu", "essay", None, press_on("#designBtn"), ".fmenu", ESC),
-    ("Export menu", "essay", None, tap("#exportMore"), ".menu", tap("#exportMore")),
+    ("Design", "essay", None, tap("#designBtn"), "#panel", tap("#designBtn")),
+    ("Export sheet", "essay", None, tap("#export"), ".xp-sheet", tap("#export")),
     ("Check panel", "essay", None, tap("#checkBtn"), "#checkSheet", tap("#checkSheet .check-head-tools .round:last-child")),
     ("Insert palette", "essay", None, "flowAddMenu(document.querySelector('#fbar .fbtn'))", "#palette", ESC),
     ("Search actions", "essay", None, "cmdOpen()", ".cmd-back", ESC),
@@ -7838,8 +7923,7 @@ SURFACES = [
     ("Report a problem", "essay", None, "reportOpen()", "#reportSheet", tap("#reportSheet .keys-head .round")),
     ("What's new", "essay", None, "UPDATE.info = { current: 'x', news: { version: 'x', items: [['A', 'B']] } }; whatsNew(true)", "#newsSheet", ESC),
     ("Save as template", "essay", None, "saveAsTemplate()", "#templateSheet", tap("#templateSheet .keys-head .round")),
-    ("Appearance", "essay", None, "toggleShown(document.getElementById('appearance'))", "#appearance", tap("#appearance .panel-head .round")),
-    ("Settings", "essay", None, "openSettings()", "#panel", "closeSettings()"),
+    ("App settings", "essay", None, "openColours()", "#panel", "openColours()"),
     ("Block panel", "essay", None, "openPanel(S.ranges.find((range) => range.kind === 'sources'))", "#panel", "closePanel()"),
     ("Outline", "essay", "localStorage.setItem('studio.outline', '0'); renderOutline()", tap("#outlineBtn"), "#outline", tap("#outlineBtn")),
     ("Find and replace", "essay", None, "flowFindOpen(false)", "#ffind", "flowFindClose()"),
@@ -7850,17 +7934,18 @@ SURFACES = [
     ("Equation editor", "essay", None, "flowInputPop(document.querySelector('#fbar .fbtn'), { placeholder: 'Maths', math: true, onDone() {} })", ".finput", ESC),
     ("Colour picker", "essay", None, "openColourPop(document.querySelector('#fbar .fbtn'), '#335577', () => {})", ".cpop", "closeColourPop()"),
     ("Font picker", "essay", None, "openFontPop(document.querySelector('#fbar .fbtn'), 'Cambria', () => {})", ".fpop", "closeFontPop()"),
-    ("Tooltip", "essay", None, {"hover": "#checkBtn"}, "#tip", {"hover": "#scroll"}),
+    ("Tooltip", "essay", None, {"hover": "#outlineBtn"}, "#tip", {"hover": "#scroll"}),
     ("Toast", "essay", None, "toast('Saved')", "#toast", "clearTimeout(toast.timer); conceal(document.getElementById('toast'))"),
     ("History", "essay", None, "openHistory()", "#history", tap("#history .hv-head .round")),
     ("Cover panel", "essay", None, "openCover()", "#panel", "closeSettings()"),
-    ("Sources lookup", "essay", None, "openSourceLookup()", ".src-back", ESC),
+    ("Sources panel", "essay", None, "openSourcesPanel()", "#panel", "closePanel()"),
+    ("Paste a list", "essay", None, "srcManyOpen()", ".src-back", ESC),
     ("Help view", "essay", None, "openHelpView(TEMPLATES.find((t) => t.id === 'table'), 'What', 'How')", ".help-view", ESC),
-    ("Focus exit", "essay", None, "flowFocusMode(true)", "#focusExit", "flowFocusMode(false)"),
+    ("Focus exit", "essay", None, "flowFocusMode(true); focusWake(null)", "#focusExit", "flowFocusMode(false)"),
     ("Tour", "essay", None, "startTour(true)", ".tour", "endTour()"),
     ("Welcome", "essay", None, "welcomeSheet()", "#welcomeSheet", "welcomeClose()"),
-    ("Tab menu", "essay", "localStorage.setItem('studio.outline', '1'); renderOutline()", "tabsMenu(0, document.querySelector('#outline .tab-more'))", ".fmenu", ESC),
-    ("Tab rename", "essay", "localStorage.setItem('studio.outline', '1'); renderOutline()", "tabsRename(0)", ".tab-rename", {"key": "Escape", "settle": "#outline .tab-row.settle .tab-name"}),
+    ("Tab menu", "essay", "localStorage.setItem('studio.outline', '1'); renderOutline(); " + TWO_TABS, "tabsMenu(0, document.querySelector('#outline .tab-more'))", ".fmenu", ESC),
+    ("Tab rename", "essay", "localStorage.setItem('studio.outline', '1'); renderOutline(); " + TWO_TABS, "tabsRename(0)", ".tab-rename", {"key": "Escape", "settle": "#outline .tab-row.settle .tab-name"}),
     ("Gallery", "home", None, "openGallery()", "#gallery", tap("#gallery .g-close")),
     ("Recent sort menu", "home", None, tap("#recentSort"), ".menu", ESC),
     ("Card rename", "home", None, "renameEssayCard(document.querySelector('#homeHero'), document.querySelector('#homeHero').dataset.path, 'Draft', S.startState)", ".sheet-rename", {"key": "Escape", "settle": "#start .settle .sheet-where"}),
@@ -8017,13 +8102,11 @@ DROPDOWNS = [
     ("Colour palette", "write", press_on("#fbar .fmark .fcaret"), ".fmenu.fpalette", "#fbar .fmark", "down"),
     ("Outline", "write", tap("#outlineBtn"), "#outline", "#outlineBtn", "down"),
     ("Tab menu", "write", "tabsMenu(0, document.querySelector('#outline .tab-more'))", ".fmenu", "#outline .tab-more", "down"),
-    ("Design", "write", press_on("#designBtn"), ".fmenu", "#designBtn", "down"),
-    ("Export", "write", tap("#exportMore"), ".menu", "#exportMore", "down"),
+    ("Export", "write", tap("#export"), ".xp-sheet", "#export", "down"),
     ("Zoom", "write", tap("#zoomHolder .drop"), ".menu", "#zoomHolder .drop", "up"),
     ("Menu above its button", "write", "flowMenu(document.querySelector('#zoomOut'), [{ label: 'One', run() {} }, { label: 'Two', run() {} }, { label: 'Three', run() {} }])", ".fmenu", "#zoomOut", "up"),
     ("Recent sort", "home", tap("#recentSort"), ".menu", "#recentSort", "down"),
     ("Think card menu", "think", context_on("#think .tk-card"), ".menu", "pointer:#think .tk-card", None),
-    ("Shape slide menu", "shape", context_on("#shape .sh-thumb"), ".menu", "pointer:#shape .sh-thumb", None),
 ]
 
 
@@ -8041,7 +8124,7 @@ def open_place(app, where):
         time.sleep(1)
     app.js(f"modeSet('{where}'); 0")
     time.sleep(1.2)
-    ready = {"think": "#think .tk-card", "shape": "#shape .sh-thumb"}.get(where)
+    ready = {"think": "#think .tk-card"}.get(where)
     if ready:
         app.wait(f"!!document.querySelector({json.dumps(ready)})", 15, f"the {where} screen")
         time.sleep(0.6)
@@ -8052,7 +8135,7 @@ def open_place(app, where):
 
 def test_every_dropdown_grows_from_its_anchor(app):
     app.fresh()
-    app.js("localStorage.setItem('studio.outline', '1'); renderOutline()")
+    app.js("localStorage.setItem('studio.outline', '1'); renderOutline(); " + TWO_TABS)
     bad = []
     place = None
     for name, where, opener, surface, anchor, side in DROPDOWNS:
@@ -8088,7 +8171,7 @@ def test_every_dropdown_grows_from_its_anchor(app):
                 problems.append(f"stagger too long {seen['delays']}")
             if problems:
                 bad.append(f"{name}: {'; '.join(problems)}")
-        app.js("flowPopClose(); closeMenu(); conceal(document.getElementById('palette')); 0")
+        app.js("flowPopClose(); closeMenu(); xpClose(); conceal(document.getElementById('palette')); 0")
         time.sleep(0.35)
     check(not bad, f"dropdowns that do not grow like the colour palette: {bad}")
 
@@ -8179,7 +8262,8 @@ def list_highlights(app, root, pick):
 def test_nested_lists_have_one_hover_and_one_selected_box(app):
     app.fresh()
     app.js("localStorage.setItem('studio.outline', '1'); renderOutline()")
-    app.wait("document.querySelectorAll('#outline .tab-row').length && document.querySelectorAll('#outline .ol').length > 2", 15, "the document tabs with headings")
+    app.js(TWO_TABS + "; 0")
+    app.wait("document.querySelectorAll('#outline .tab-row').length && document.querySelectorAll('#outline .ol').length > 2", 15, "the outline with two tabs and headings")
     time.sleep(0.8)
     rows, bad = list_highlights(app, "#outline", ".tab-row, .ol")
     check(rows > 3, f"the outline should list tabs and headings: {rows}")
@@ -8287,7 +8371,7 @@ DIM_SHEETS = [
     ("What's new", "essay", "UPDATE.info = { current: 'x', news: { version: 'x', items: [['A', 'B']] } }; whatsNew(true)", ESC),
     ("Save as template", "essay", "saveAsTemplate()", tap("#templateSheet .keys-head .round")),
     ("Welcome", "essay", "welcomeSheet()", "welcomeClose()"),
-    ("Sources lookup", "essay", "openSourceLookup()", ESC),
+    ("Paste a list", "essay", "srcManyOpen()", ESC),
     ("Help view", "essay", "openHelpView(TEMPLATES.find((t) => t.id === 'table'), 'What', 'How')", ESC),
     ("Source reader", "essay", "openSourcePeek('hobsbawm1968')", ESC),
     ("Source reader, backdrop", "essay", "openSourcePeek('hobsbawm1968')", {"click": (6, 400)}),
@@ -8372,7 +8456,7 @@ SNAP_PROPS = ["transform", "translate", "scale", "rotate", "box-shadow", "opacit
 
 SNAP_MARK = """(() => {
   document.querySelectorAll('[data-snap]').forEach((el) => el.removeAttribute('data-snap'));
-  const picks = 'button, [role=button], a[href], .pill, .round, .tile, .g-card, .home-doc, .home-tile, .home-desk, #recent button.sheet, .tk-card, .tk-item, .pf-card, .pf-chip, .sh-thumb, .sh-format, .sh-sq, .frow, .cmd-row, .chip, .theme, .tab-row, .ol, .hv-row, .ev-btn';
+  const picks = 'button, [role=button], a[href], .pill, .round, .tile, .g-card, .home-doc, .home-tile, .home-desk, #recent button.sheet, .tk-card, .tk-item, .pf-card, .pf-chip, .sh-format, .sh-sq, .frow, .cmd-row, .chip, .theme, .tab-row, .ol, .hv-row, .ev-btn';
   const seen = new Map();
   const owners = [];
   [...document.querySelectorAll(picks)].forEach((el) => {
@@ -8482,10 +8566,10 @@ def snap_screens(app):
     app.fresh()
     time.sleep(1.0)
     found["write"] = snap_screen(app)
-    app.js("document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))")
-    time.sleep(0.8)
-    found["design menu"] = snap_screen(app)
-    app.js("flowPopClose(); helpOpen()")
+    app.js("openDesign()")
+    time.sleep(0.9)
+    found["design"] = snap_screen(app)
+    app.js("closeSettings(); helpOpen()")
     time.sleep(0.8)
     found["help"] = snap_screen(app)
     app.js("helpClose(); openSettings()")
@@ -8498,10 +8582,6 @@ def snap_screens(app):
     open_think(app)
     time.sleep(1.2)
     found["think"] = snap_screen(app)
-    app.js("modeSet('shape')")
-    app.wait("!!document.querySelector('#shape .sh-format')", 10, "the Shape view")
-    time.sleep(1.2)
-    found["shape"] = snap_screen(app)
     app.js("modeSet('proof')")
     app.wait("!!document.querySelector('#proof .pf-sheet')", 10, "the Proof view")
     time.sleep(2.0)
@@ -8525,7 +8605,7 @@ def test_hover_and_press_never_snap(app):
 
 
 FROZEN = """(() => {
-  const picks = 'button, [role=button], a[href], .pill, .round, .tile, .home-doc, .home-tile, .home-desk, #recent button.sheet, .tk-card, .tk-item, .pf-card, .sh-thumb, .sh-format, .frow, .g-card, .chip, input, select, textarea';
+  const picks = 'button, [role=button], a[href], .pill, .round, .tile, .home-doc, .home-tile, .home-desk, #recent button.sheet, .tk-card, .tk-item, .pf-card, .sh-format, .frow, .g-card, .chip, input, select, textarea';
   const props = ['transform', 'translate', 'scale', 'rotate', 'opacity', 'box-shadow', 'filter'];
   const named = (el) => (el.id ? '#' + el.id : el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : ''));
   return document.getAnimations().filter((anim) => {
@@ -8585,19 +8665,19 @@ def test_nothing_stays_frozen_after_transitions(app):
     app.js("openPath(" + json.dumps(str(app.essay)) + ")")
     app.wait("!document.documentElement.classList.contains('home') && S.pages.length", 20, "the essay")
     look("open from Home", "#designBtn")
-    for mode, hover in (("think", "#think .tk-tool"), ("shape", "#shape .sh-format"), ("proof", "#proof .pf-big"), ("write", "#checkBtn")):
+    for mode, hover in (("think", "#think .tk-tool"), ("proof", "#proof .pf-big"), ("write", "#checkBtn")):
         app.js(f"modeSet('{mode}')")
         look(f"switch to {mode}", hover)
-    app.js("document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))")
-    look("Design menu open", ".fmenu .frow")
-    app.js("flowPopClose()")
-    look("Design menu closed", "#designBtn")
+    app.js("openDesign()")
+    look("Design open", "#panel .set-tab, #panel .round")
+    app.js("closeSettings()")
+    look("Design closed", "#designBtn")
     app.js("checkOpen()")
     look("Check open", "#checkSheet .round")
     app.js("checkClose(); openSettings()")
     look("Settings open", "#panel .pill, #panel .seg button, #panel .round")
     app.js("closeSettings()")
-    look("Settings closed", "#exportMore")
+    look("Settings closed", "#export")
     app.js("goHome()")
     look("back home", "#start .home-go, #start .home-tile, #start .home-all-link")
     check(not bad, f"frozen after transitions: {bad}")
@@ -8614,10 +8694,10 @@ LIGHT_LEFT = """(() => [...document.querySelectorAll('.feel-light')].filter((lig
 def test_light_never_outlives_its_target(app):
     app.fresh()
     time.sleep(0.8)
-    x, y = app.js("(() => { const r = document.querySelector('#designBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+    x, y = app.js("(() => { const r = document.querySelector('#fbar .fbtn.more').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
     app.browser.click(x, y)
-    app.wait("FLOW.pop && FLOW.pop.querySelectorAll('.frow').length > 1 && !FLOW.pop.getAnimations({ subtree: true }).some((a) => a.playState === 'running')", 10, "the Design menu to open")
+    app.wait("FLOW.pop && FLOW.pop.querySelectorAll('.frow').length > 1 && !FLOW.pop.getAnimations({ subtree: true }).some((a) => a.playState === 'running')", 10, "the More menu to open")
     rx, ry = app.js("(() => { const r = [...FLOW.pop.querySelectorAll('.frow')][1].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     for step in range(1, 9):
         app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x + (rx - x) * step / 8, "y": y + (ry - y) * step / 8})
@@ -8644,27 +8724,27 @@ FRAMES = """(async (read, count) => {
 
 def test_goal_change_animates(app):
     app.fresh()
-    app.js("localStorage.removeItem(flowGoalKey()); flowStats(); 0")
+    app.js("setHeader('word-limit', ''); setHeader('deadline', ''); flowStats(); 0")
     time.sleep(0.8)
-    app.js("(() => { const input = document.querySelector('#statsSheet .stat-goal-row input[type=number]'); input.value = ''; input.dispatchEvent(new Event('input')); })()")
+    app.js("(() => { const input = document.querySelector('#statsSheet > .stats-card > .stat-field input[type=number]'); input.value = ''; input.dispatchEvent(new Event('input')); })()")
     time.sleep(0.6)
     first = app.js(
         FRAMES
         + """(() => ({ grow: document.querySelector('#statsSheet .stat-plan').getAnimations().length, bar: getComputedStyle(document.querySelector('#statsSheet .stat-bar i') || document.body).width }), 1)"""
     )
-    app.js("(() => { const input = document.querySelector('#statsSheet .stat-goal-row input[type=number]'); input.value = '1500'; input.dispatchEvent(new Event('input')); })()")
+    app.js("(() => { const input = document.querySelector('#statsSheet > .stats-card > .stat-field input[type=number]'); input.value = '1500'; input.dispatchEvent(new Event('input')); })()")
     opened = app.js(
         FRAMES
         + """(() => ({ grow: document.querySelector('#statsSheet .stat-plan').getAnimations().length, bar: getComputedStyle(document.querySelector('#statsSheet .stat-bar i')).width, num: (document.querySelector('#statsSheet .stat-num') || {}).textContent }), 12)"""
     )
     time.sleep(0.9)
-    app.js("(() => { const input = document.querySelector('#statsSheet .stat-goal-row input[type=number]'); input.value = '900'; input.dispatchEvent(new Event('input')); })()")
+    app.js("(() => { const input = document.querySelector('#statsSheet > .stats-card > .stat-field input[type=number]'); input.value = '900'; input.dispatchEvent(new Event('input')); })()")
     changed = app.js(
         FRAMES
         + """(() => ({ bar: getComputedStyle(document.querySelector('#statsSheet .stat-bar i')).width, num: (document.querySelector('#statsSheet .stat-num') || {}).textContent }), 12)"""
     )
     time.sleep(0.9)
-    app.js("(() => { const input = document.querySelector('#statsSheet .stat-goal-row input[type=number]'); input.value = ''; input.dispatchEvent(new Event('input')); })()")
+    app.js("(() => { const input = document.querySelector('#statsSheet > .stats-card > .stat-field input[type=number]'); input.value = ''; input.dispatchEvent(new Event('input')); })()")
     closed = app.js(FRAMES + """(() => ({ grow: document.querySelector('#statsSheet .stat-plan').getAnimations().length, kids: document.querySelector('#statsSheet .stat-plan').childElementCount }), 4)""")
     app.js("flowStats(); 0")
     check(first and not first[0]["grow"], "nothing should move before a goal is set")
@@ -8719,17 +8799,6 @@ def test_going_home_shrinks_the_page(app):
     frames = app.js("(() => { const on = window.__gh.filter((row) => row[1]); return on.length ? [on.length, Math.round(on[on.length - 1][0] - on[0][0])] : [0, 0]; })()")
     app.wait("document.documentElement.classList.contains('home')", 10, "home")
     check(frames[1] >= 300, f"going home should shrink the page into its card for about 300ms or more, saw {frames[1]}ms over {frames[0]} frames")
-
-
-def test_shape_selection_glides_and_thumb_fits(app):
-    app.fresh()
-    open_shape(app, "slides")
-    time.sleep(1.2)
-    fit = app.js("(() => { const thumb = document.querySelector('#shape .sh-seg-thumb').getBoundingClientRect(); const on = document.querySelector('#shape .sh-seg button.on').getBoundingClientRect(); return [thumb.left - on.left, thumb.top - on.top, thumb.width - on.width, thumb.height - on.height].map((v) => Math.round(v * 10) / 10); })()")
-    check(all(abs(v) <= 0.5 for v in fit), f"the segment thumb should sit exactly on the chosen button: {fit}")
-    app.js("document.querySelector('#shape .sh-format[data-format=pdf]').click(); 0")
-    lefts = app.js("(async () => { const seen = []; for (let i = 0; i < 16; i += 1) { await new Promise((done) => requestAnimationFrame(done)); const mark = document.querySelector('#shape .sh-format-mark'); seen.push(Math.round(mark.getBoundingClientRect().left)); } return seen; })()")
-    check(len(set(lefts)) > 3, f"the format highlight should glide to the new choice: {lefts}")
 
 
 def picker_fixture(app):
@@ -8813,7 +8882,7 @@ def test_picker_opens_from_insert_image(app):
 
 
 GLIDE_SETTLES = """new Promise((done) => {
-  const kinds = [['menu-list', 'button', 'active'], ['fpop-list', 'fpop-item', 'active'], ['cmd-list', 'cmd-row', 'on']];
+  const kinds = [['menu-list', 'button', 'active'], ['fpop-list', 'fpop-item', 'active']];
   const lists = kinds.map(([list, item, on]) => {
     const box = document.createElement('div');
     box.className = list;
@@ -8838,7 +8907,7 @@ GLIDE_SETTLES = """new Promise((done) => {
 def test_gliding_lists_settle_when_hidden_or_removed(app):
     app.fresh()
     glided = app.js(GLIDE_SETTLES)
-    check(glided == [True, True, True], f"every list kind should get the gliding highlight: {glided}")
+    check(glided == [True, True], f"every list kind should get the gliding highlight: {glided}")
     check(app.js("1 + 1") == 2, "the page should stay responsive after hiding and removing gliding lists")
 
 
@@ -8924,7 +8993,7 @@ def test_open_tile_opens_the_files_explorer(app):
     files_mouse(app, "mousePressed", x, y, 1, 2)
     files_mouse(app, "mouseReleased", x, y, 0, 2)
     app.wait("!FV.node && (S.path || '').endsWith('notes.txt')", 20, "the essay to open")
-    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Steam engines')", 20, "the essay text to show")
+    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Steam engines') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Steam engines'))", 20, "the essay text to show")
 
 
 def test_picker_keyboard_navigation(app):
@@ -9294,7 +9363,7 @@ GAP_CASES = [
     ("website", ("accessed",), "has no access date", ("mla", "harvard", "ieee")),
     ("website", ("date",), "has no date", ("apa", "mla", "harvard", "chicago", "chicago-notes")),
     ("video", ("url",), "has no link", GAP_STYLES),
-    ("video", ("accessed",), "has no access date", ("mla", "harvard", "ieee")),
+    ("video", ("accessed",), "has no watched date", ("mla", "harvard", "ieee")),
     ("chapter", ("publisher",), "has no publisher", GAP_STYLES),
     ("chapter", ("book",), "has no book title", GAP_STYLES),
     ("newspaper", ("newspaper",), "has no newspaper", GAP_STYLES),
@@ -9372,20 +9441,18 @@ def test_incomplete_source_is_marked_and_filled_in_place(app):
     app.js("document.querySelector('#checkSheet .check-head-tools .round:last-child').click()")
     time.sleep(0.6)
     open_sources(app)
-    marks = app.js("[...document.querySelectorAll('#panel .srcs-gap-mark')].map((mark) => [mark.closest('.srcs-card').dataset.key, mark.textContent])")
-    check(marks == [["allen2009", "No publisher"]], f"only the incomplete card should be marked: {marks}")
-    press(app, "#panel .srcs-card[data-key=allen2009] .srcs-gap-mark")
-    app.wait("!!document.querySelector('#panel .srcs-card[data-key=allen2009].editing .srcs-fill input[data-name=publisher]')", 5, "the fill field")
-    time.sleep(0.5)
-    check(app.js("document.activeElement && document.activeElement.dataset.name") == "publisher", "the missing field should take the focus")
-    app.browser.type("Cambridge University Press")
-    app.browser.key("Enter")
+    marks = app.js("[...document.querySelectorAll('#panel .srcs-lack')].map((mark) => [mark.closest('.srcs-card').dataset.key, mark.textContent])")
+    check(marks == [["allen2009", "No publisher"]], f"only the incomplete row should be marked: {marks}")
+    open_source_page(app, "allen2009")
+    lacks = app.js("[...document.querySelectorAll('#panel .srcf-f.lack')].map((f) => f.dataset.name)")
+    check(lacks == ["publisher"], f"the empty field should be marked: {lacks}")
+    type_into(app, "#panel input[data-name=publisher]", "Cambridge University Press")
     app.wait("S.source.includes('year: 2009\\npublisher: Cambridge University Press')", 10, "the publisher to be written")
     check(
         app.js("S.source").replace("\r\n", "\n").count("Cambridge University Press") == text.replace("\r\n", "\n").count("Cambridge University Press"),
         "only the publisher line should come back",
     )
-    app.wait("!document.querySelector('#panel .srcs-gap')", 10, "the marker to go")
+    app.wait("!document.querySelector('#panel .srcf-f.lack')", 10, "the marker to go")
     app.settled(60)
     check(app.js("JSON.stringify(S.sourceGaps)") == "{}", f"no gaps should be left: {app.js('JSON.stringify(S.sourceGaps)')}")
     words = app.js("document.querySelector('#panel').innerText")
@@ -9488,7 +9555,7 @@ def test_long_footnote_at_a_page_break_lines_up_with_the_export(app):
     app.fresh()
     app.essay.write_text(page_break_essay(), encoding="utf-8")
     app.js("openPath(" + json.dumps(str(app.essay)) + ")")
-    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Anchor13')", 30, "the page break essay")
+    app.wait("typeof FLOW !== 'undefined' && FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Anchor13') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Anchor13'))", 30, "the page break essay")
     app.settled(240)
     wrong = [item for item in app.js(PAGE_STARTS) if abs(item[1]) > 2]
     check(not wrong, f"Write view pages should start where the PDF starts them: {wrong}")
@@ -9617,7 +9684,7 @@ def test_footnotes_never_cover_body_text(app):
         app.fresh()
         app.essay.write_text(text, encoding="utf-8")
         app.js("openPath(" + json.dumps(str(app.essay)) + ")")
-        app.wait(f"typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes({json.dumps(probe)})", 30, f"the {label} essay")
+        app.wait(f"typeof FLOW !== 'undefined' && FLOW.editor && (FLOW.editor.state.doc.textContent.includes({json.dumps(probe)}) || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes({json.dumps(probe)}))", 30, f"the {label} essay")
         app.settled(240)
         zones = check_footnotes_clear(app, label)
         if label != "history":
@@ -9654,7 +9721,10 @@ APP_TESTS = [
     test_typing_keeps_text_on_pages,
     test_reopens_where_you_left_off,
     test_add_menu_works_with_keyboard,
-    test_design_menu_and_escape,
+    test_design_opens_in_one_click_and_escape_closes,
+    test_design_shows_a_few_settings_and_keeps_the_rest_behind_more,
+    test_the_clicked_picture_is_the_chosen_one,
+    test_app_settings_open_from_home_and_search,
     test_slash_footnote_and_citation,
     test_all_blocks_palette,
     test_preview_is_read_only,
@@ -9700,13 +9770,17 @@ APP_TESTS = [
     test_first_real_source_replaces_the_example,
     test_typing_while_opening_or_on_home_is_safe,
     test_sources_panel_survives_adding_a_source,
-    test_add_source_is_always_in_the_top_bar,
-    test_reference_list_shows_the_sources,
+    test_sources_button_is_always_in_the_top_bar,
+    test_sources_have_one_home,
+    test_reference_list_opens_the_source_you_click,
     test_multi_row_choices_are_separate_tiles,
     test_sources_add_by_form,
     test_sources_add_by_paste,
+    test_sources_found_nothing_opens_the_form,
+    test_sources_paste_a_list,
+    test_sources_undo_keeps_the_panel_open,
     test_sources_edit_changes_only_that_source,
-    test_sources_delete_and_undo,
+    test_sources_remove_and_undo,
     test_source_viewer_reads_a_page_and_quotes_it,
     test_source_viewer_opens_from_its_snapshot,
     test_source_viewer_shows_a_book,
@@ -9742,7 +9816,7 @@ APP_TESTS = [
     test_equations_are_typed_visually,
     test_heading_counts_and_contents_names,
     test_designer_snaps_to_equal_spacing_and_shows_styles,
-    test_cover_panel_switches_sections_with_the_pill,
+    test_cover_panel_is_one_short_list,
     test_settings_sections_and_labels,
     test_settings_save_and_restore_every_setting,
     test_menus_are_grouped_and_calm,
@@ -9782,9 +9856,6 @@ APP_TESTS = [
     test_proof_share_asks_before_sealing_without_a_file,
     test_old_eb_share_is_kept_and_opens,
     test_wordmark_says_manicule,
-    test_shape_previews_slides_and_themes,
-    test_shape_exports_slides_and_shows_the_essay,
-    test_shape_slides_turn_by_swipe_arrows_strip_and_keys,
     test_history_versions_turn_by_swipe_arrows_list_and_keys,
     test_preview_pages_step_by_keys_swipe_and_buttons,
     test_toolbar_is_one_floating_pill,
@@ -9814,10 +9885,10 @@ APP_TESTS = [
     test_goal_change_animates,
     test_jumps_glide_not_teleport,
     test_going_home_shrinks_the_page,
-    test_shape_selection_glides_and_thumb_fits,
     test_home_greets_by_the_hour,
     test_home_hero_is_the_last_essay_with_where_you_stopped,
     test_home_continue_writing_opens_at_the_saved_place,
+    test_a_hidden_editor_never_overwrites_the_saved_place,
     test_home_show_all_leads_to_the_full_list,
     test_home_always_offers_to_open_a_file,
     test_home_first_run_starts_something,
@@ -9847,7 +9918,7 @@ APP_TESTS = [
     test_block_panels_have_no_raw_fields_or_content_text,
     test_motion_is_the_same_at_every_refresh_rate,
 ]
-ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_guarded_lines_print_without_the_backslash, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_studio_names_all_exist, test_python_names_all_exist, test_python_runs_on_older_versions, test_no_user_text_says_eb_or_essay_builder, test_no_user_text_says_essay_for_a_document, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_comments_never_print, test_callout_titles_print_and_old_boxes_stay, test_motion_never_counts_frames, test_motion_stays_calm]
+ENGINE_TESTS = [test_app_window_starts_at_normal_zoom, test_markup_is_stripped_by_one_shared_function, test_inserted_blocks_never_print_placeholders, test_footnotes_not_counted, test_word_count_ignores_citation_style, test_typed_powers_become_superscripts, test_guarded_lines_print_without_the_backslash, test_unprinted_tabs_stay_out_of_the_pdf, test_chart_with_wrong_column_still_builds, test_picker_opens_short_names_and_refuses_links, test_update_download_is_verified, test_arabic_reads_right_to_left, test_every_language_counts_words, test_word_count_rules_for_sections_and_titles, test_chicago_footnote_citations, test_a_note_in_the_first_paragraph_stays_on_page_one, test_studio_names_all_exist, test_python_names_all_exist, test_python_runs_on_older_versions, test_no_user_text_says_eb_or_essay_builder, test_no_user_text_says_essay_for_a_document, test_pdf_text_is_never_repeated, test_every_template_is_detected, test_science_graphs_have_error_bars, test_comments_never_print, test_callout_titles_print_and_old_boxes_stay, test_motion_never_counts_frames, test_motion_stays_calm]
 
 
 def files_open(app, how="key"):
@@ -10022,7 +10093,7 @@ def test_files_delete_is_undoable(app):
         time.sleep(0.4)
         top = app.js("(() => { const menu = document.querySelector('.menu.ctx-menu'); const r = menu.getBoundingClientRect(); return menu.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()")
         labels = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => b.textContent)")
-        check(top and {"Open", "Rename", "Duplicate", "Delete"} <= set(labels), f"the context menu should sit on top with the file actions: {top} {labels}")
+        check(top and {"Open", "Rename", "Make a copy", "Delete"} <= set(labels), f"the context menu should sit on top with the file actions: {top} {labels}")
         app.browser.key("Escape")
         app.wait("!openMenu", 5, "the menu to close")
         check(app.js("!!FV.node"), "closing the menu should keep Files open")
@@ -10094,13 +10165,13 @@ def test_files_opening_an_essay_lands_in_write(app):
             files_mouse(app, "mousePressed", x, y, 1, count)
             files_mouse(app, "mouseReleased", x, y, 0, count)
         app.wait(f"!FV.node && !document.documentElement.classList.contains('home') && (S.path || '').endsWith({json.dumps(ESSAY_NAME)})", 20, "double-click to open the essay")
-        app.wait("typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 20, "the essay to show in Write")
+        app.wait("typeof FLOW !== 'undefined' && FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))", 20, "the essay to show in Write")
         app.settled()
         files_open(app)
         files_go(app, app.essays)
         app.js(f"(() => {{ const card = {files_card(app, 'Second essay')}; fvFocus(Number(card.dataset.i), {{ select: true }}); }})(); 0")
         app.browser.key("Enter")
-        app.wait("!FV.node && (S.path || '').endsWith('Second essay.txt') && FLOW.editor && FLOW.editor.state.doc.textContent.includes('canals')", 20, "Enter to switch essays from Write")
+        app.wait("!FV.node && (S.path || '').endsWith('Second essay.txt') && FLOW.editor && (FLOW.editor.state.doc.textContent.includes('canals') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('canals'))", 20, "Enter to switch essays from Write")
         check(app.errors() == "[]", f"no script errors: {app.errors()}")
     finally:
         app.js("goHome()")
@@ -10262,7 +10333,7 @@ def test_failed_drawing_never_blames_the_essay_or_blocks_typing(app):
     said = app.js("[document.querySelector('#statusPill .state').textContent, S.issues.length, document.querySelector('#status').textContent]")
     check(said[0] == "Saved, redrawing" and said[1] == 0 and "Fix" not in said[2], f"a drawing failure is not the essay's fault: {said}")
     app.browser.type(" Second.")
-    check(app.js("FLOW.editor.state.doc.textContent.includes('First. Second.')"), "typing must keep working while pages are not drawing")
+    check(app.js("(FLOW.editor.state.doc.textContent.includes('First. Second.') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('First. Second.'))"), "typing must keep working while pages are not drawing")
     app.wait("document.querySelector('#statusPill').className.startsWith('ok') && !S.dirty", 30, "drawing to recover by itself")
     app.settled()
     check("First. Second." in app.essay.read_text(encoding="utf-8"), "the text typed during the failure should be saved")
@@ -10280,7 +10351,7 @@ def test_stacked_styles_survive_reloading(app):
         app.browser.go(app.url)
         app.wait("typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts")
         app.js(f"openPath({json.dumps(str(app.essay))})")
-        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Stacked Title')", 20, "the essay to open")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Stacked Title') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Stacked Title'))", 20, "the essay to open")
         app.settled()
         shown = app.js("FLOW.editor.state.doc.textContent")
         check("{" not in shown.split("Stacked Title")[1][:60] and "Stacked Title and deep words." in shown, f"style marks must never show as text: {shown.split('Stacked Title')[1][:60]!r}")
@@ -10339,7 +10410,7 @@ def test_side_panels_never_sit_on_another_mode(app):
     state = "JSON.stringify([modeNow(), CHECK.open, Boolean(S.settingsOpen)])"
     app.js("checkOpen()")
     app.wait("CHECK.open")
-    for mode in ("think", "shape", "proof"):
+    for mode in ("think", "proof"):
         app.js(f"modeSet('{mode}'); 0")
         app.wait(f"modeNow() === '{mode}'")
         check(app.js(state) == json.dumps([mode, False, False], separators=(",", ":")), f"Check must close when {mode} opens: {app.js(state)}")
@@ -10628,7 +10699,8 @@ def test_typing_turns_marks_into_symbols(app):
     _, _, body, _, report = compile_text(app.essay, source, True)
     check(not report.errors and "a \u2192 b" in body, f"the symbols should print: {report.errors}")
     check(app.js("flowSmartToggle()") is False, "the switch should turn smart symbols off")
-    check(typed("off --> \"x\"") == "off --> \"x\"", "nothing is swapped while smart symbols are off")
+    check(typed("off --> \"x\"") == "off --> \u201cx\u201d", "with smart symbols off Write still shows what prints")
+    check(app.js("flowPrintSource(FLOW.editor.state.selection.$from.parent)") == "off --> \"x\"", "nothing typed is swapped in the saved text while smart symbols are off")
     check(app.js("flowSmartToggle()") is True, "the switch should turn smart symbols back on")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
@@ -11302,7 +11374,7 @@ def test_word_import_converts_equations():
     got = word_import(body)
     text = got["text"]
     check("The area is $A=πr^{2}$ for a circle." in text, f"an inline equation should become maths: {text}")
-    check("\n\n$x=\\frac{-b±\\sqrt{b^{2}-4ac}}{2a}$\n" in text, f"a displayed equation should become maths on its own line: {text}")
+    check("\n\n$$x=\\frac{-b±\\sqrt{b^{2}-4ac}}{2a}$$\n" in text, f"a displayed equation should become display maths on its own line: {text}")
     check("A limit $\\lim_{n→∞} a$ here." in text, f"a limit should be written as a limit: {text}")
     check("\n\n$$F=ma$$ {#eq-1}\n" in text and "|" not in text.split("---", 1)[1], f"an equation numbered with a layout table should become a numbered equation: {text}")
     check(any("equation" in note for note in got["warnings"]), f"the import should ask for equations to be checked: {got['warnings']}")
@@ -11333,7 +11405,8 @@ def test_word_import_reads_fields_headers_and_symbols():
     text = got["text"]
     check("contents: yes" in text and "Introduction 2" not in text and "Method 5" not in text, f"a contents field should switch contents on and never leak its entries: {text}")
     check("header: |  | Okafor {page}" in text and "page-numbers: no" in text, f"a running header with a page number should be kept: {text}")
-    check("Tick ✓ and alpha α." in text and not got["warnings"], f"symbol-font characters should be read: {text} {got['warnings']}")
+    check("Tick ✓ and alpha α." in text and not any("symbol" in note for note in got["warnings"]), f"symbol-font characters should be read: {text} {got['warnings']}")
+    check(any("tracked change" in note for note in got["warnings"]), f"accepting tracked changes should be said: {got['warnings']}")
     check("See [the field link](https://example.org/field)." in text, f"a link stored as a field should be kept: {text}")
     check("Shown text." in text and "secret" not in text, f"hidden text must stay hidden: {text}")
     check("First line\\\\\nSecond line" in text, f"a line break should be kept: {text}")
@@ -11388,11 +11461,19 @@ def test_word_import_reads_back_an_exported_essay():
         essay = folder / "essay.txt"
         essay.write_text(source, encoding="utf-8")
         docx_export.export(essay, folder / "essay.docx")
-        target, _ = import_docx(folder / "essay.docx", folder / "back")
+        back, _ = import_docx(folder / "essay.docx", folder / "same")
+        same = back.read_text(encoding="utf-8")
+        with zipfile.ZipFile(folder / "essay.docx") as bundle:
+            kept = {name: bundle.read(name) for name in bundle.namelist() if b"urn:manicule:source" not in bundle.read(name)}
+        with zipfile.ZipFile(folder / "bare.docx", "w") as bundle:
+            for name, data in kept.items():
+                bundle.writestr(name, data)
+        target, _ = import_docx(folder / "bare.docx", folder / "back")
         text = target.read_text(encoding="utf-8")
         _, _, _, _, report = compile_text(target, text)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+    check(same == source, f"an essay saved as Word and opened again untouched should come back exactly: {same}")
     wanted = [
         "# Method",
         "Use `orbit` here.",
@@ -11882,12 +11963,12 @@ def test_write_view_lists_keep_leaders_clear_of_the_text(app):
     try:
         began = time.time()
         app.js(f"openPath({json.dumps(str(essay))})")
-        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Rainfall was recorded')", 20, "the list test document")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Rainfall was recorded') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Rainfall was recorded'))", 20, "the list test document")
         check(time.time() - began < 3, f"the document should show within 3 s, took {time.time() - began:.1f}s")
         app.settled(120)
         leader_write_view(app)
         app.browser.go(app.url)
-        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Rainfall was recorded')", 30, "the list test document after a reload")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Rainfall was recorded') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Rainfall was recorded'))", 30, "the list test document after a reload")
         app.settled(120)
         leader_write_view(app)
         check(app.errors() == "[]", f"page errors: {app.errors()}")
@@ -12019,7 +12100,7 @@ def playback_mouse(app, kind, spot, held=0):
 def playback_show(app, path, word="harbour"):
     app.js(f"openPath({json.dumps(str(path))})")
     app.wait(
-        f"(S.path || '').includes({json.dumps(Path(path).stem)}) && typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes({json.dumps(word)})",
+        f"(S.path || '').includes({json.dumps(Path(path).stem)}) && typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes({json.dumps(word)}) || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes({json.dumps(word)}))",
         20,
         "the seeded essay to open",
     )
@@ -12160,7 +12241,7 @@ def test_playback_replays_the_essay(app):
             " page: !!document.querySelector('#proof .pb-sheet .flow-doc'), speed: PB.speed, total: PB.tape.total, parts: PB.axis.parts.length, bands: document.querySelectorAll('#proof .pb-rest .pb-band').length,"
             " dots: document.querySelectorAll('#proof .pb-plot .pf-paste').length, cited: document.querySelectorAll('#proof .pb-plot .pf-paste.cited').length, lines: document.querySelectorAll('#proof .pb-rest .pb-line').length })"
         )
-        check(look["rows"] == ["Pasted, cited", "Pasted", "Not recorded"], f"the side list should name each piece that was not typed: {look['rows']}")
+        check(look["rows"] == ["Pasted and cited", "Pasted", "Outside Manicule"], f"the side list should name each piece that was not typed: {look['rows']}")
         check(
             look["quotes"][0] == PLAYBACK_CITED.strip() and look["quotes"][1] == PLAYBACK_PLAIN.strip() and PLAYBACK_ADDED.strip() in look["quotes"][2],
             f"the side list should show the text itself: {look['quotes']}",
@@ -12286,7 +12367,7 @@ def test_playback_is_honest_about_old_records_and_fits_a_minute(app):
             "({ unknown: PB.view.classList.contains('pb-unknown'), note: document.querySelector('#proof .pb-note').textContent, shown: getComputedStyle(document.querySelector('#proof .pb-note')).opacity, blocks: PB.doc.children.length, playing: PB.playing })"
         )
         check(
-            start["unknown"] and start["note"].startswith("Text recorded from ") and float(start["shown"]) > 0.5 and start["blocks"] == 0,
+            start["unknown"] and "Text recorded from " in start["note"] and float(start["shown"]) > 0.5 and start["blocks"] == 0,
             f"before the text was recorded the page should say so, not invent it: {start}",
         )
         app.browser.key("End")
@@ -12320,7 +12401,7 @@ def test_playback_works_in_a_shared_file(app):
             " typed: PB.steps.filter((step) => step.how === 't' && step.ins).length })"
         )
         check(seen["same"] and seen["hows"] == "bcptx" and seen["typed"] >= 8, f"a shared file should replay everything its writer did: {seen}")
-        check(seen["rows"] == ["Pasted, cited", "Pasted", "Not recorded"], f"a shared file should list what was not typed: {seen['rows']}")
+        check(seen["rows"] == ["Pasted and cited", "Pasted", "Outside Manicule"], f"a shared file should list what was not typed: {seen['rows']}")
         app.browser.click(*playback_spot(app, "#proof .pb-moment:nth-child(1)"))
         time.sleep(0.2)
         playback_rest(app)
@@ -12698,7 +12779,7 @@ def reopen_essay(app):
     app.browser.go(app.url)
     app.wait("document.readyState === 'complete' && typeof openPath === 'function' && typeof flowLoad === 'function'", 20, "the app scripts to load")
     app.js(f"openPath({json.dumps(str(app.essay))})")
-    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, "the essay to reopen")
+    app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))", 30, "the essay to reopen")
     app.settled()
 
 
@@ -12845,7 +12926,7 @@ def test_resize_watchers_never_loop(app):
         for width in (1100, 960, 860, 760, 1280):
             app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 760, "deviceScaleFactor": 1, "mobile": False})
             app.browser.go(app.url)
-            app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, f"the essay to reopen {width}px wide")
+            app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))", 30, f"the essay to reopen {width}px wide")
             app.settled()
             resize_loops_none(app, f"reopening the essay {width}px wide")
         app.caret_to_paragraph("Newcomen")
@@ -12874,7 +12955,7 @@ def test_resize_watchers_never_loop(app):
         for count in (1, 2):
             files_mouse(app, "mousePressed", x, y, 1, count)
             files_mouse(app, "mouseReleased", x, y, 0, count)
-        app.wait("!FV.node && !document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 20, "the essay to open from Files")
+        app.wait("!FV.node && !document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))", 20, "the essay to open from Files")
         app.settled()
         resize_loops_none(app, "opening an essay from Files")
         app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
@@ -13193,25 +13274,23 @@ def test_citation_chooser_in_the_body(app):
     app.fresh()
     app.js("localStorage.removeItem('studio.citeForms')")
     try:
-        app.caret_to_paragraph("The consequence was a change of location.")
-        time.sleep(0.3)
-        app.browser.type(" As @hobs")
-        app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list")
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.fresh')", 10, "the citation chooser")
-        time.sleep(0.4)
-        check(app.js("document.querySelectorAll('.fslash, .fpick-list').length") == 0, "the source list must be gone before the chooser shows")
-        shown = cite_forms_shown(app)
-        check(shown == ["brackets*", "sentence", "full", "title", "year"], f"the body chooser should offer the body forms with brackets first: {shown}")
-        check(app.js("document.querySelector('.fcite-form[data-form=brackets]').textContent") == "(Hobsbawm, 1968)", "segments show a live preview in the document's style")
-        app.browser.key("ArrowRight")
-        app.browser.key("ArrowRight")
-        time.sleep(0.4)
-        check("Industry and Empire" in app.js("document.querySelector('.fcite-look').innerHTML") and "<em>" in app.js("document.querySelector('.fcite-look').innerHTML"), "the preview line shows the full reference with its italics")
-        app.browser.key("Enter")
-        time.sleep(0.4)
+        start = "The consequence was a change of location."
+        cite_pick_in_body(app, start, " As @hobs")
         pos, src = cite_chip_at(app, "hobsbawm1968")
-        check(src == "[@hobsbawm1968]{full}", f"Enter should store the full form: {src}")
+        check(src == "[@hobsbawm1968]", f"a picked source is a normal citation: {src}")
+        app.settled()
+        cite_open_at(app, pos)
+        shown = app.js("[...document.querySelectorAll('.fcite-form')].filter((b) => b.getClientRects().length).map((b) => b.dataset.form + (b.classList.contains('on') ? '*' : ''))")
+        check(shown == ["brackets*", "sentence"], f"the bubble starts with the two usual ways: {shown}")
+        check(cite_seen(app, "brackets") == "Your words (Hobsbawm, 1968)." and cite_seen(app, "sentence") == "Hobsbawm (1968) says that", f"each way is a live example: {[cite_seen(app, form) for form in ('brackets', 'sentence')]}")
+        check(app.js("['.fcite-page', '.fcite-edit', '.fcite-remove', '.fcite-more'].every((s) => !!document.querySelector('.fcite ' + s))"), "the bubble has the page, Edit source, Remove and More")
+        cite_more(app)
+        shown = cite_forms_shown(app)
+        check(shown == ["brackets*", "sentence", "year", "title", "full"], f"More holds the other ways and no picture credits: {shown}")
+        check("<em>" in app.js("document.querySelector('.fcite-form[data-form=full]').innerHTML"), "the full example keeps its italics")
+        cite_choose(app, "full")
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]{full}", "a click on an example changes the citation")
+        cite_close(app)
         app.settled()
         shown_text = " ".join(app.js(f"FLOW.editor.view.nodeDOM({pos}).textContent").split())
         check(shown_text == "Hobsbawm, E. J. (1968). Industry and Empire. Weidenfeld and Nicolson.", f"the Write view should show the full reference: {shown_text!r}")
@@ -13221,52 +13300,38 @@ def test_citation_chooser_in_the_body(app):
         check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]", "undo should restore the previous form")
         app.js("FLOW.editor.commands.redo()")
         time.sleep(0.5)
-        app.js(f"FLOW.editor.view.nodeDOM({pos}).scrollIntoView({{ block: 'center' }})")
-        time.sleep(0.4)
-        spot = app.js(f"(() => {{ const r = FLOW.editor.view.nodeDOM({pos}).getClientRects()[0]; return [r.left + 12, r.top + r.height / 2]; }})()")
-        app.browser.click(spot[0], spot[1])
-        app.wait("!!document.querySelector('.fcite:not(.fresh) .fcite-form.on')", 10, "the chooser to reopen")
-        time.sleep(0.6)
-        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "full", "the reopened chooser starts on the current form")
-        title = app.js("(() => { const r = document.querySelector('.fcite-form[data-form=title]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
-        app.browser.click(title[0], title[1])
-        time.sleep(0.4)
-        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]{title}", "a click on a segment should change the form")
-        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), "a click confirms and closes")
+        cite_open_at(app, pos)
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "full" and app.js("document.querySelector('.fcite-form.on').getClientRects().length") > 0, "the reopened bubble shows the current way")
+        cite_choose(app, "title")
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]{title}", "the title form is stored")
+        cite_close(app)
         app.js(f"FLOW.editor.chain().setNodeSelection({pos}).focus().run()")
         app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite:not(.leaving)')", 10, "Enter on a citation to reopen it")
+        app.wait("!!document.querySelector('.fcite:not(.leaving)')", 10, "Enter on a citation to open it")
         time.sleep(0.5)
-        app.js("document.querySelector('.fcite .fcite-list').click()")
-        time.sleep(0.3)
-        app.browser.key("Escape")
-        time.sleep(0.3)
-        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]{title unlisted}", "the List in Sources switch should mark the mention")
+        cite_more(app)
+        app.browser.click(*centre_of(app, ".fcite-switch"))
+        time.sleep(0.4)
+        cite_close(app)
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@hobsbawm1968]{title unlisted}", "the switch keeps this mention out of the reference list")
         app.settled()
-        app.browser.type(" ")
-        app.caret_to_paragraph("The consequence was a change of location.")
-        app.browser.type(" Then @all")
-        app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list again")
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.fresh')", 10, "the second chooser")
-        time.sleep(0.4)
-        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "brackets", "a full reference in the body is a one-off, so the next citation starts in brackets")
-        app.browser.key("ArrowRight")
-        app.browser.key("Enter")
-        time.sleep(0.4)
-        check(app.js(f"(() => {{ const s = FLOW.editor.state.selection.$from; const n = s.nodeBefore; return !!n && n.type.name === 'chip' && n.attrs.src === '@allen2009'; }})()"), "the in-sentence form is stored as @key")
+        cite_pick_in_body(app, start, " Then @all")
+        at = app.js("(() => { const s = FLOW.editor.state.selection.$from; const n = s.nodeBefore; return n && n.type.name === 'chip' ? s.pos - 1 : -1; })()")
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({at}).attrs.src") == "[@allen2009]", "the next citation is a normal one again")
         app.settled()
-        allen = sum(1 for _, src in app.js(CITE_CHIPS) if src == "@allen2009")
-        app.caret_to_paragraph("The consequence was a change of location.")
-        app.browser.type(" Also @all")
-        app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list a third time")
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.fresh')", 10, "the third chooser")
-        time.sleep(0.4)
-        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "sentence", "an in-text form chosen for a new citation is remembered")
-        app.browser.key("Escape")
+        cite_open_at(app, at)
+        app.browser.click(*centre_of(app, ".fcite-form[data-form=sentence]"))
         time.sleep(0.3)
-        check(sum(1 for _, src in app.js(CITE_CHIPS) if src == "@allen2009") == allen + 1, "Escape keeps the default form")
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({at}).attrs.src") == "@allen2009", "the name in the sentence is stored as @key")
+        app.browser.key("ArrowUp")
+        time.sleep(0.2)
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({at}).attrs.src") == "[@allen2009]", "the arrow keys move between the examples")
+        app.browser.key("ArrowDown")
+        app.browser.key("Enter")
+        app.wait("!document.querySelector('.fcite:not(.leaving)')", 5, "Enter to close the bubble")
+        app.settled()
+        cite_pick_in_body(app, start, " Also @all")
+        check(app.js("FLOW.editor.state.selection.$from.nodeBefore.attrs.src") == "[@allen2009]", "a new citation in the text always starts the normal way")
         app.settled()
         time.sleep(1.5)
         app.settled()
@@ -13287,6 +13352,7 @@ def test_citation_chooser_in_the_body(app):
         with zipfile.ZipFile(out / "essay.docx") as box:
             word = " ".join(re.sub(r"<[^>]+>", "", box.read("word/document.xml").decode("utf-8")).split())
         check("As Industry and Empire" in word, "Word should print the title form like the Write view")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
     finally:
         app.js("localStorage.removeItem('studio.citeForms'); localStorage.removeItem('studio.citePrefix')")
 
@@ -13304,32 +13370,106 @@ def cite_keys(app, text):
 
 
 def cite_paragraph(app, start):
-    return " ".join((app.js(f"(() => {{ let t = null; FLOW.editor.state.doc.descendants((n, p) => {{ if (t === null && n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(start)})) t = FLOW.editor.view.nodeDOM(p).textContent; }}); return t; }})()") or "").split())
+    return " ".join((app.js(f"(() => {{ let t = null; FLOW.editor.state.doc.descendants((n, p) => {{ if (t === null && n.type.name === 'paragraph' && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) t = FLOW.editor.view.nodeDOM(p).textContent; }}); return t; }})()") or "").split())
 
 
 def cite_pick_in_body(app, start, typed):
     app.caret_to_paragraph(start)
     time.sleep(0.3)
+    before = len(app.js(CITE_CHIPS))
     app.browser.type(typed)
     app.wait("FLOW.slash && FLOW.slash.list.some((i) => i.chip === 'cite')", 10, "the source list")
     app.browser.key("Enter")
-    app.wait("!!document.querySelector('.fcite.fresh') && document.activeElement && !!document.activeElement.closest('.fcite')", 10, "the chooser to take the keys")
+    app.wait(f"{CITE_CHIPS}.length === {before + 1}", 10, "the citation to land")
     time.sleep(0.3)
+    check(app.js("document.querySelectorAll('.fcite, .fpick-list, .fslash:not(.leaving)').length") == 0, "nothing opens after picking a source")
+
+
+def cite_add_picture(app, build=True):
+    app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
+    if build:
+        app.settled()
+        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
+
+
+def cite_open_figure(app):
+    app.js("document.querySelector('.fb[data-kind=figure]').scrollIntoView({ block: 'center' })")
+    time.sleep(0.6)
+    spot = app.js("(() => { const r = document.querySelector('.fb[data-kind=figure]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 3]; })()")
+    app.browser.click(spot[0], spot[1])
+    app.wait(f"!!S.panel && !document.querySelector('#panel').hidden && !!({SOURCE_FIELD})", 10, "the figure panel")
+    time.sleep(0.8)
+
+
+def cite_pick_in_field(app, field, typed):
+    app.js(f"(() => {{ const a = {field}; a.value = ''; a.dispatchEvent(new Event('input', {{ bubbles: true }})); a.scrollIntoView({{ block: 'center' }}); a.focus(); }})()")
+    time.sleep(0.2)
+    app.browser.type("@")
+    app.wait("!!document.querySelector('.fpick-list')", 10, "the source list in the field")
+    app.browser.type(typed)
+    time.sleep(0.3)
+    app.browser.key("Enter")
+    app.wait(f"{field}.value.startsWith('[@')", 10, "the source in the field")
+    time.sleep(0.4)
+    check(app.js("document.querySelectorAll('.fcite, .fpick-list').length") == 0, "nothing opens after picking a source for a field")
+
+
+def cite_open_bubble(app, spot):
+    app.browser.click(*spot)
+    app.wait("!!document.querySelector('.fcite:not(.leaving) .fcite-form.on')", 10, "the citation bubble")
+    time.sleep(0.5)
+
+
+def cite_open_chip(app, selector="#panel .cite-chip"):
+    app.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{ block: 'center' }})")
+    time.sleep(0.4)
+    cite_open_bubble(app, centre_of(app, selector))
+
+
+def cite_open_at(app, pos):
+    app.js(f"FLOW.editor.view.nodeDOM({pos}).scrollIntoView({{ block: 'center' }})")
+    time.sleep(0.4)
+    cite_open_bubble(app, app.js(f"(() => {{ const r = FLOW.editor.view.nodeDOM({pos}).getClientRects()[0]; return [r.left + Math.min(12, r.width / 2), r.top + r.height / 2]; }})()"))
+
+
+def cite_more(app):
+    if app.js("document.querySelector('.fcite-rest').hidden"):
+        app.js("document.querySelector('.fcite-more').scrollIntoView({ block: 'center', behavior: 'instant' })")
+        time.sleep(0.2)
+        app.browser.click(*centre_of(app, ".fcite-more"))
+        app.wait("!document.querySelector('.fcite-rest').hidden", 5, "the More row")
+        time.sleep(0.45)
+
+
+def cite_choose(app, form):
+    selector = f".fcite-form[data-form={form}]"
+    if not app.js(f"document.querySelector({json.dumps(selector)}).getClientRects().length"):
+        cite_more(app)
+    app.browser.click(*centre_of(app, selector))
+    app.wait(f"document.querySelector({json.dumps(selector)}).classList.contains('on')", 5, f"{form} to be chosen")
+    time.sleep(0.3)
+
+
+def cite_close(app):
+    app.browser.key("Escape")
+    app.wait("!document.querySelector('.fcite:not(.leaving)')", 5, "the bubble to close")
+    time.sleep(0.2)
+
+
+def cite_seen(app, form):
+    return " ".join(app.js(f"document.querySelector('.fcite-form[data-form={form}] .fcite-text').textContent").split())
 
 
 def test_typing_after_a_citation_keeps_the_words(app):
     app.fresh()
     app.js("localStorage.removeItem('studio.citeForms')")
     try:
-        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
-        app.settled()
-        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
+        cite_add_picture(app)
         start = "The consequence was a change of location."
         cite_pick_in_body(app, start, " As @hobs")
         cite_keys(app, " argued")
         time.sleep(0.5)
         check(cite_paragraph(app, start).endswith("As (Hobsbawm, 1968) argued"), f"words typed right after picking a source must land in the text: {cite_paragraph(app, start)[-80:]!r}")
-        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), "typing closes the chooser")
         check(any(src == "[@hobsbawm1968]" for _, src in app.js(CITE_CHIPS)), "typing keeps the default form")
         before = len(app.js(CITE_CHIPS))
         cite_pick_in_body(app, start, " Then @all")
@@ -13338,29 +13478,32 @@ def test_typing_after_a_citation_keeps_the_words(app):
         check(len(app.js(CITE_CHIPS)) == before, "Backspace right after picking takes the citation out again")
         check(cite_paragraph(app, start).endswith("argued Then"), f"Backspace only removes the citation: {cite_paragraph(app, start)[-40:]!r}")
         cite_pick_in_body(app, start, " See @hobs")
-        app.browser.key("ArrowRight")
-        app.browser.key("ArrowRight")
-        app.browser.key("Enter")
-        time.sleep(0.4)
         cite_keys(app, ".")
+        at = [pos for pos, src in app.js(CITE_CHIPS) if src == "[@hobsbawm1968]" and pos > app.js(f"(() => {{ let t = 0; FLOW.editor.state.doc.descendants((n, p) => {{ if (n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(start)})) t = p; }}); return t; }})()")][1]
+        app.settled()
+        cite_open_at(app, at)
+        cite_choose(app, "full")
+        cite_close(app)
         app.settled()
         time.sleep(1.2)
         write = cite_paragraph(app, start)
         check(write.endswith("See Hobsbawm, E. J. (1968). Industry and Empire. Weidenfeld and Nicolson."), f"a full reference before the sentence's own period shows one period: {write[-90:]!r}")
         cite_pick_in_body(app, start, " Picture @louth")
-        forms = cite_forms_shown(app)
-        check("titlelink" in forms and "link" in forms, f"a source with a link offers the linked title: {forms}")
-        spot = app.js("(() => { const r = document.querySelector('.fcite-form[data-form=titlelink]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
-        app.browser.click(spot[0], spot[1])
-        time.sleep(0.4)
+        app.settled()
         pos, src = next((pos, src) for pos, src in app.js(CITE_CHIPS) if "delouth1801" in src)
-        check(src == "[@delouth1801]{title link}", f"the linked title is stored as title link: {src}")
+        check(src == "[@delouth1801]", f"a picture source is a normal citation in the text: {src}")
+        cite_open_at(app, pos)
+        cite_more(app)
+        forms = cite_forms_shown(app)
+        check("link" in forms and not {"by", "adapted", "courtesy", "titlelink"} & {form.rstrip("*") for form in forms}, f"a source with a link offers its link, and picture credits stay with pictures: {forms}")
+        cite_choose(app, "link")
+        cite_close(app)
+        check(app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@delouth1801]{link}", "the link form is stored")
         app.settled()
         time.sleep(1)
-        check(app.js(f"!!FLOW.editor.view.nodeDOM({pos}).querySelector('.curl')"), "the Write view shows the linked title as a link")
         app.js(f"FLOW.editor.chain().setNodeSelection({pos}).focus().run()")
         app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite:not(.leaving)')", 10, "the chooser on Enter")
+        app.wait("!!document.querySelector('.fcite:not(.leaving)')", 10, "the bubble on Enter")
         time.sleep(0.5)
         stops = []
         for _ in range(12):
@@ -13368,10 +13511,10 @@ def test_typing_after_a_citation_keeps_the_words(app):
             time.sleep(0.15)
             if not app.js("!!document.querySelector('.fcite:not(.leaving)')"):
                 break
-            stops.append(app.js("(() => { const a = document.activeElement; return a.dataset.form ? 'form:' + a.dataset.form : a.className.split(' ')[0]; })()"))
-        check("form:titlelink" in stops, f"Tab reaches the chosen form: {stops}")
-        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), f"Tab past the last control closes the chooser: {stops}")
-        check(app.js("!!document.activeElement.closest('.flow-doc')") and app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@delouth1801]{title link}", "leaving with Tab keeps the form and returns to the text")
+            stops.append(app.js("(() => { const a = document.activeElement; return a.dataset.form ? 'form:' + a.dataset.form : a.className.split(' ').pop(); })()"))
+        check("form:link" in stops and "fcite-edit" in stops, f"Tab reaches the chosen example and the buttons: {stops}")
+        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), f"Tab past the last control closes the bubble: {stops}")
+        check(app.js("!!document.activeElement.closest('.flow-doc')") and app.js(f"FLOW.editor.state.doc.nodeAt({pos}).attrs.src") == "[@delouth1801]{link}", "leaving with Tab keeps the form and returns to the text")
         import build
         import pymupdf
 
@@ -13382,13 +13525,16 @@ def test_typing_after_a_citation_keeps_the_words(app):
             pdf = " ".join(" ".join(page.get_text() for page in doc).split())
             links = [link.get("uri") for page in doc for link in page.get_links() if link.get("uri")]
         check("As (Hobsbawm, 1968) argued" in pdf and "See Hobsbawm, E. J. (1968). Industry and Empire. Weidenfeld and Nicolson." in pdf and "Nicolson.." not in pdf, "the PDF matches the Write view")
-        check("https://commons.wikimedia.org/wiki/File:Coalbrookdale_by_Night.jpg" in links, f"the linked title is a real link in the PDF: {links}")
+        check("https://commons.wikimedia.org/wiki/File:Coalbrookdale_by_Night.jpg" in links, f"the link is a real link in the PDF: {links}")
         app.js("setHeader('citations', 'chicago-notes')")
         app.settled()
         time.sleep(1)
         cite_pick_in_body(app, start, " Note @mok")
+        app.settled()
+        cite_open_at(app, app.js("FLOW.editor.state.selection.from - 1"))
+        cite_more(app)
         check("year" not in [form.rstrip("*") for form in cite_forms_shown(app)], f"a note style offers no year-only form: {cite_forms_shown(app)}")
-        app.browser.key("Escape")
+        cite_close(app)
     finally:
         app.js("localStorage.removeItem('studio.citeForms'); localStorage.removeItem('studio.citePrefix')")
 
@@ -13401,54 +13547,27 @@ def test_citation_chooser_in_a_source_field(app):
     app.fresh()
     app.js("localStorage.removeItem('studio.citeForms')")
     try:
-        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
-        app.settled()
-        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
-        app.js("document.querySelector('.fb[data-kind=figure]').scrollIntoView({ block: 'center' })")
-        time.sleep(0.6)
-        spot = app.js("(() => { const r = document.querySelector('.fb[data-kind=figure]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 3]; })()")
-        app.browser.click(spot[0], spot[1])
-        app.wait("!!S.panel && !!document.querySelector('#panel') && !document.querySelector('#panel').hidden", 10, "the figure panel")
-        time.sleep(0.8)
-        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.scrollIntoView({{ block: 'center' }}); a.focus(); a.select(); }})()")
-        app.browser.key("Backspace")
-        app.browser.type("@")
-        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list in the field")
-        app.browser.type("louth")
-        time.sleep(0.3)
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser in the field")
-        time.sleep(0.5)
+        cite_add_picture(app)
+        cite_open_figure(app)
+        cite_pick_in_field(app, SOURCE_FIELD, "louth")
+        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by}", f"a picture from Wikimedia Commons starts as By: {app.js(f'{SOURCE_FIELD}.value')}")
+        check(app.js("document.querySelector('#panel .cite-chip').textContent") == "By P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the field shows the credit in words")
+        cite_open_chip(app)
         shown = cite_forms_shown(app)
-        check(shown == ["full", "by*", "photo", "adapted", "courtesy", "prefix"], f"a picture from Wikimedia Commons defaults to By in a Source line: {shown}")
-        check(app.js("document.querySelector('.fcite-look').textContent") == "By P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the preview shows the credit")
-        app.browser.key("ArrowLeft")
-        time.sleep(0.2)
-        app.browser.key("Enter")
-        time.sleep(0.5)
+        check(shown == ["full", "by*", "adapted", "courtesy", "titlelink", "photo", "prefix"], f"a picture offers the credit forms: {shown}")
+        check(cite_seen(app, "by") == "By P. J. de Loutherbourg, Public domain, via Wikimedia Commons", f"each credit is a live example: {cite_seen(app, 'by')!r}")
+        cite_choose(app, "full")
+        cite_close(app)
         check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{full}", f"the field should hold the full form: {app.js(f'{SOURCE_FIELD}.value')}")
-        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.focus(); a.select(); }})()")
-        app.browser.key("Backspace")
-        app.browser.type("@louth")
-        time.sleep(0.5)
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser again")
-        time.sleep(0.4)
-        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "full", "the Source line remembers the last form for pictures")
-        app.browser.key("ArrowRight")
-        app.browser.key("Enter")
-        time.sleep(0.5)
-        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by}", "arrows then Enter pick By")
-        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.focus(); a.select(); }})()")
-        app.browser.key("Backspace")
-        app.browser.type("@louth")
-        time.sleep(0.5)
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite') && document.activeElement && !!document.activeElement.closest('.fcite')", 10, "the chooser to take the keys")
+        cite_pick_in_field(app, SOURCE_FIELD, "louth")
+        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{full}", "the Source line remembers the last form for pictures")
+        cite_open_chip(app)
+        cite_choose(app, "by")
+        cite_close(app)
+        cite_pick_in_field(app, SOURCE_FIELD, "louth")
         cite_keys(app, " (cropped)")
         time.sleep(0.5)
         check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by} (cropped)", f"words typed right after picking stay in the field: {app.js(f'{SOURCE_FIELD}.value')!r}")
-        check(not app.js("!!document.querySelector('.fcite:not(.leaving)')"), "typing closes the chooser in a field")
         app.wait("S.source.includes('source: [@delouth1801]{by} (cropped)')", 15, "the credit to reach the document")
         app.js("closePanel(); 0")
         app.settled()
@@ -13466,27 +13585,53 @@ def test_citation_chooser_in_a_source_field(app):
         app.js("localStorage.removeItem('studio.citeForms')")
 
 
+def test_source_field_picks_from_the_list(app):
+    app.fresh()
+    app.js("localStorage.removeItem('studio.citeForms')")
+    try:
+        cite_open_figure(app)
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.value = ''; a.dispatchEvent(new Event('input', {{ bubbles: true }})); a.scrollIntoView({{ block: 'center' }}); a.focus(); }})()")
+        time.sleep(0.3)
+        app.browser.type("hobs")
+        app.wait("document.querySelectorAll('.fpick-list:not(.leaving) .frow-source').length === 1", 5, "typing a name to find the source")
+        time.sleep(0.5)
+        edges = app.js(f"(() => {{ const f = {SOURCE_FIELD}.closest('.cite-field').getBoundingClientRect(); const p = document.querySelector('.fpick-list').getBoundingClientRect(); return [f.left, f.right, p.left, p.right]; }})()")
+        check(abs(edges[0] - edges[2]) < 3 and abs(edges[1] - edges[3]) < 3, f"the list should line up with its field: {edges}")
+        app.browser.key("Escape")
+        time.sleep(0.5)
+        check(app.js("!document.querySelector('.fpick-list:not(.leaving)')") and app.js(f"!document.querySelector('#panel').hidden && {SOURCE_FIELD}.value === 'hobs'"), "Escape closes the list and keeps the panel and the words")
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.value = ''; a.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
+        time.sleep(0.3)
+        app.browser.click(*centre_of(app, "#panel .cite-field .cite-open"))
+        app.wait("document.querySelectorAll('.fpick-list:not(.leaving) .frow-source').length === 5", 5, "the arrow to show every source")
+        time.sleep(0.4)
+        app.browser.key("ArrowDown")
+        app.browser.key("Enter")
+        app.wait(f"{SOURCE_FIELD}.value.startsWith('[@')", 5, "the arrow keys and Enter to pick one")
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.value = ''; a.dispatchEvent(new Event('input', {{ bubbles: true }})); a.focus(); }})()")
+        app.browser.type("Photo by my sister, 2026")
+        app.wait("S.source.includes('source: Photo by my sister, 2026')", 10, "free words to be kept as they are")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.js("localStorage.removeItem('studio.citeForms')")
+
+
 def test_citation_chooser_catches_up_with_a_new_source(app):
     app.fresh()
     app.js("localStorage.removeItem('studio.citeForms')")
     try:
-        app.js("document.querySelector('.fb[data-kind=figure]').scrollIntoView({ block: 'center' })")
-        time.sleep(0.6)
-        spot = app.js("(() => { const r = document.querySelector('.fb[data-kind=figure]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 3]; })()")
-        app.browser.click(spot[0], spot[1])
-        app.wait("!!S.panel && !!document.querySelector('#panel') && !document.querySelector('#panel').hidden", 10, "the figure panel")
-        time.sleep(0.8)
-        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
-        check(not app.js("!!(S.citeForms && S.citeForms.delouth1801)"), "the new source has not been built yet")
-        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.focus(); a.value = '[@delouth1801]{{full}}'; a.dispatchEvent(new Event('input')); citeFieldChooser(a, 0, 'source'); }})()")
-        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser for a source still being added")
-        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "full", "before the build the chooser starts on the first form")
+        cite_open_figure(app)
+        cite_add_picture(app, build=False)
+        early = app.js("[!(S.citeForms && S.citeForms.delouth1801), citeDefault('source', 'delouth1801'), citeDefault('source', 'hobsbawm1968')]")
+        check(early == [True, "by", "full"], f"a picture from Wikimedia Commons starts as By even before the source is built: {early}")
+        app.js(f"(() => {{ const a = {SOURCE_FIELD}; a.focus(); a.value = '[@delouth1801]{{by}}'; a.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
+        app.wait("!!document.querySelector('#panel .cite-chip')", 5, "the source in the field")
+        cite_open_chip(app)
         app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
         time.sleep(0.6)
-        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "by", "once the source is built, a picture from Wikimedia Commons moves to By")
-        check(app.js("document.querySelector('.fcite-look').textContent") == "By P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the preview shows the real credit once built")
-        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by}", f"the field follows the better default: {app.js(f'{SOURCE_FIELD}.value')}")
-        app.browser.key("Escape")
+        check(cite_seen(app, "by") == "By P. J. de Loutherbourg, Public domain, via Wikimedia Commons", f"the open bubble shows the real credit once built: {cite_seen(app, 'by')!r}")
+        cite_close(app)
+        check(app.js(f"{SOURCE_FIELD}.value") == "[@delouth1801]{by}", "nothing else changes in the field")
     finally:
         app.js("localStorage.removeItem('studio.citeForms')")
 
@@ -13499,7 +13644,7 @@ def test_citation_chooser_keeps_the_field_in_view_on_a_phone(app):
         app.browser.go(app.url)
         app.wait("document.readyState === 'complete' && typeof flowLoad === 'function'", 20, "the app on a phone")
         app.js(f"openPath({json.dumps(str(app.essay))})")
-        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen')", 30, "the essay on a phone")
+        app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))", 30, "the essay on a phone")
         app.settled(60)
         check(app.js("document.documentElement.classList.contains('phone')"), "the phone layout is on")
         app.js("document.querySelector('.fb[data-kind=figure]').scrollIntoView({ block: 'center' })")
@@ -13516,46 +13661,59 @@ def test_citation_chooser_keeps_the_field_in_view_on_a_phone(app):
         app.browser.type("hobs")
         time.sleep(0.3)
         app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser on a phone")
+        app.wait(f"{SOURCE_FIELD}.value === '[@hobsbawm1968]{{full}}'", 10, "the source in the field on a phone")
+        time.sleep(0.5)
+        spot = centre_of(app, "#panel .cite-chip")
+        for kind in ("touchStart", "touchEnd"):
+            app.browser.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": spot[0], "y": spot[1]}] if kind == "touchStart" else []})
+        app.wait("!!document.querySelector('.fcite:not(.leaving)')", 10, "the bubble on a phone")
         time.sleep(1.4)
-        seen = app.js(f"(() => {{ const a = {SOURCE_FIELD}; const r = a.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 24, r.top + Math.min(r.height / 2, 12)); return [!!hit && (hit === a || a.contains(hit)), r.bottom, document.querySelector('.fcite.field-cite').getBoundingClientRect().top]; }})()")
-        check(seen[0] and seen[1] <= seen[2], f"the field stays in view above the chooser on a phone: {seen}")
+        seen = app.js("(() => { const a = document.querySelector('#panel .cite-chip'); const r = a.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 24, r.top + Math.min(r.height / 2, 12)); return [!!hit && (hit === a || a.contains(hit)), r.bottom, document.querySelector('.fcite').getBoundingClientRect().top]; })()")
+        check(seen[0] and seen[1] <= seen[2], f"the citation stays in view above the bubble on a phone: {seen}")
         app.browser.key("Escape")
         time.sleep(0.8)
-        check(app.js("!document.querySelector('#panel').style.translate") and app.js(f"{SOURCE_FIELD}.value") == "[@hobsbawm1968]{full}", "the sheet settles back when the chooser closes")
+        check(app.js("!document.querySelector('#panel').style.translate") and app.js(f"{SOURCE_FIELD}.value") == "[@hobsbawm1968]{full}", "the sheet settles back when the bubble closes")
     finally:
         app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 1})
         app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
 
 
-COVER_CREDIT = "[...document.querySelectorAll('#panel .line')].find((l) => (l.querySelector(':scope > label') || {}).textContent === 'Credit').querySelector('textarea')"
+COVER_CREDIT = "[...document.querySelectorAll('#panel .set-page:not([hidden]) .row')].find((l) => (l.querySelector(':scope > label') || {}).textContent === 'Credit').querySelector('textarea')"
+
+
+def test_citation_bubble_fits_a_small_window(app):
+    app.fresh()
+    try:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 762, "height": 484, "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(0.6)
+        cite_open_at(app, app.js(CITE_CHIPS)[0][0])
+        shown = app.js("['.fcite-page', '.fcite-form.on', '.fcite-edit', '.fcite-remove'].filter((s) => { const r = document.querySelector('.fcite ' + s).getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !hit || !hit.closest('.fcite ' + s); })")
+        check(not shown, f"the page, the current way and both buttons should be in view in a small window, hidden: {shown}")
+        cite_close(app)
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
+    finally:
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
 
 
 def test_citation_chooser_for_the_cover_credit(app):
     app.fresh()
     app.js("localStorage.removeItem('studio.citeForms'); localStorage.removeItem('studio.citePrefix')")
     try:
-        app.js(f"(() => {{ let hit = null; FLOW.editor.state.doc.forEach((n, o) => {{ if (!hit && n.type.name === 'figureBlock' && n.attrs.src.startsWith(':::sources')) hit = [n, o]; }}); const rows = hit[0].attrs.src.split('\\n'); rows.splice(rows.length - 1, 0, ...{json.dumps(CITE_PICTURE)}); FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(hit[1], null, {{ ...hit[0].attrs, src: rows.join('\\n') }})); }})()")
-        app.settled()
-        app.wait("!!(S.citeForms && S.citeForms.delouth1801)", 30, "the new source to build")
+        cite_add_picture(app)
         app.js("setHeader('cover-style', 'modern'); setHeader('cover-image', 'images/coalbrookdale.jpg'); openCover()")
         app.wait(f"!!({COVER_CREDIT})", 10, "the Credit field under the cover picture")
+        app.js("document.querySelectorAll('#panel .set-page:not([hidden]) .more-head[aria-expanded=false]').forEach((b) => b.click()); 0")
+        time.sleep(0.8)
         time.sleep(0.6)
-        app.js(f"(() => {{ const a = {COVER_CREDIT}; a.scrollIntoView({{ block: 'center' }}); a.focus(); }})()")
-        app.browser.type("@")
-        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list in the Credit field")
-        app.browser.type("louth")
-        time.sleep(0.3)
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser for the cover credit")
-        time.sleep(0.5)
+        cite_pick_in_field(app, COVER_CREDIT, "louth")
+        check(app.js(f"{COVER_CREDIT}.value") == "[@delouth1801]{by}", f"the cover credit starts as By: {app.js(f'{COVER_CREDIT}.value')}")
+        cite_open_chip(app)
         shown = cite_forms_shown(app)
-        check(shown == ["by*", "photo", "courtesy", "full", "prefix"], f"the cover credit offers credit forms with By first: {shown}")
-        app.browser.key("ArrowRight")
+        check(shown == ["by*", "photo", "courtesy", "titlelink", "full", "prefix"], f"the cover credit offers credit forms with By first: {shown}")
+        app.browser.key("ArrowDown")
         time.sleep(0.2)
-        check(app.js("document.querySelector('.fcite-look').textContent") == "Photo: P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the preview follows the arrow keys")
-        spot = app.js("(() => { const r = document.querySelector('.fcite-form[data-form=prefix]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
-        app.browser.click(spot[0], spot[1])
+        check(app.js("document.querySelector('.fcite-form.on').dataset.form") == "photo" and cite_seen(app, "photo") == "Photo: P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the arrow keys choose the next credit")
+        cite_choose(app, "prefix")
         app.wait("!document.querySelector('.fcite-prefix').hidden", 5, "the custom prefix box")
         time.sleep(0.3)
         box = app.js("(() => { const r = document.querySelector('.fcite-prefix').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
@@ -13563,7 +13721,7 @@ def test_citation_chooser_for_the_cover_credit(app):
         app.js("document.querySelector('.fcite-prefix').select()")
         app.browser.type("Cover:")
         time.sleep(0.3)
-        check(app.js("document.querySelector('.fcite-look').textContent") == "Cover: P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the custom prefix shows live")
+        check(cite_seen(app, "prefix") == "Cover: P. J. de Loutherbourg, Public domain, via Wikimedia Commons", "the custom prefix shows live")
         app.browser.key("Enter")
         time.sleep(0.5)
         check(app.js(f"{COVER_CREDIT}.value") == '[@delouth1801]{prefix="Cover:"}', f"the Credit field holds the custom credit: {app.js(f'{COVER_CREDIT}.value')}")
@@ -13608,10 +13766,12 @@ def test_citation_in_a_free_cover_box(app):
             app.browser.press_text(char)
         time.sleep(0.3)
         app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser on the cover")
+        app.wait("!!document.querySelector('.cvb .chip.cite')", 10, "the citation on the cover")
         time.sleep(0.4)
-        check(cite_forms_shown(app) == ["by*", "photo", "courtesy", "full", "prefix"], f"a cover box offers credit forms: {cite_forms_shown(app)}")
-        app.browser.key("ArrowRight")
+        check(not app.js("!!document.querySelector('.fcite')"), "nothing opens after picking a source for the cover")
+        cite_open_chip(app, ".cvb .chip.cite")
+        check([form for form in cite_forms_shown(app) if form != "titlelink"] == ["by*", "photo", "courtesy", "full", "prefix"], f"a cover box offers credit forms: {cite_forms_shown(app)}")
+        cite_choose(app, "photo")
         app.browser.key("Enter")
         time.sleep(0.5)
         check(app.js("[...document.querySelectorAll('.cvb .chip.cite')].map((c) => c.dataset.src)") == ["[@hobsbawm1968]{photo}"], "the cover chip takes the chosen form")
@@ -13622,7 +13782,8 @@ def test_citation_in_a_free_cover_box(app):
             app.browser.press_text(char)
         time.sleep(0.3)
         app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite') && !!document.activeElement.closest('.fcite')", 10, "the cover chooser to take the keys")
+        app.wait("document.querySelectorAll('.cvb .chip.cite').length === 2", 10, "the second citation on the cover")
+        time.sleep(0.3)
         cite_keys(app, " wrote")
         time.sleep(0.4)
         check(app.js("document.querySelector('.cvb.typing').textContent.trim().endsWith('wrote')"), f"words typed right after picking stay in the cover box: {app.js('document.querySelector(' + chr(39) + '.cvb.typing' + chr(39) + ').textContent')!r}")
@@ -13636,49 +13797,46 @@ def test_citation_in_a_free_cover_box(app):
 def test_citation_inside_a_footnote(app):
     app.fresh()
     app.js("localStorage.removeItem('studio.citeForms')")
-    try:
+    notes = "(() => { const out = []; FLOW.editor.state.doc.descendants((n, p) => { if (n.type.name === 'chip' && n.attrs.kind === 'note' && n.attrs.src.includes('@')) out.push(n.attrs.src); }); return out; })()"
+
+    def note(text, typed):
         app.caret_to_paragraph("The consequence was a change of location.")
         app.js("FLOW.editor.commands.focus(); flowNewChip('note')")
-        app.wait("!!document.querySelector('.finput .fpop-input')", 5, "the footnote box")
+        app.wait("!!document.querySelector('.finput:not(.leaving) .fpop-input')", 5, "the footnote box")
         time.sleep(0.3)
-        app.browser.type("See @")
+        app.browser.type(text)
         app.wait("!!document.querySelector('.fpick-list')", 10, "the source list from a footnote")
-        app.browser.type("hobs")
+        app.browser.type(typed)
         time.sleep(0.3)
         app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite')", 10, "the chooser in a footnote")
-        time.sleep(0.4)
-        check(cite_forms_shown(app)[0] == "full*", f"a footnote defaults to the full reference: {cite_forms_shown(app)}")
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.finput .fpop-input')", 10, "the footnote to reopen")
-        time.sleep(0.3)
-        app.browser.type(" Also useful.")
-        app.browser.key("Enter")
+        app.wait("!!document.querySelector('.finput:not(.leaving) .cite-view .cite-chip')", 10, "the footnote again, with its citation")
         time.sleep(0.5)
-        notes = [src for _, src in app.js("(() => { const out = []; FLOW.editor.state.doc.descendants((n, p) => { if (n.type.name === 'chip' && n.attrs.kind === 'note') out.push([p, n.attrs.src]); }); return out; })()") if "@" in src]
-        check(notes == ["^[See [@hobsbawm1968]{full} Also useful.]"], f"the footnote should keep its citation unescaped: {notes}")
-        app.caret_to_paragraph("The consequence was a change of location.")
-        app.js("FLOW.editor.commands.focus(); flowNewChip('note')")
-        app.wait("!!document.querySelector('.finput .fpop-input')", 5, "a second footnote box")
-        time.sleep(0.3)
-        app.browser.type("Read @")
-        app.wait("!!document.querySelector('.fpick-list')", 10, "the source list again")
-        app.browser.type("hobs")
-        time.sleep(0.3)
-        app.browser.key("Enter")
-        app.wait("!!document.querySelector('.fcite.field-cite') && !!document.activeElement.closest('.fcite')", 10, "the chooser to take the keys")
+        check(app.js("document.querySelectorAll('.fcite, .fpick-list').length") == 0, "nothing else opens after picking")
+
+    try:
+        note("See @", "hobs")
         cite_keys(app, " twice")
         time.sleep(0.3)
         app.browser.key("Enter")
         time.sleep(0.5)
-        notes = [src for _, src in app.js("(() => { const out = []; FLOW.editor.state.doc.descendants((n, p) => { if (n.type.name === 'chip' && n.attrs.kind === 'note') out.push([p, n.attrs.src]); }); return out; })()") if "Read" in src]
-        check(notes == ["^[Read [@hobsbawm1968]{full} twice]"], f"words typed right after picking stay in the footnote: {notes}")
+        check(app.js(notes) == ["^[See [@hobsbawm1968]{full} twice]"], f"a footnote starts with the full reference, and the words typed after it stay: {app.js(notes)}")
+        note("Read @", "hobs")
+        cite_open_chip(app, ".finput .cite-chip")
+        check(cite_forms_shown(app)[0] == "full*", f"the bubble in a footnote starts on the full reference: {cite_forms_shown(app)}")
+        cite_choose(app, "brackets")
+        app.browser.key("Escape")
+        app.wait("!!document.querySelector('.finput:not(.leaving) .cite-view .cite-chip')", 10, "the footnote to come back")
+        time.sleep(0.4)
+        app.browser.key("Enter")
+        time.sleep(0.5)
+        check("^[Read [@hobsbawm1968]]" in app.js(notes), f"the footnote keeps the way that was chosen: {app.js(notes)}")
+        check(app.errors() == "[]", f"page errors: {app.errors()}")
     finally:
         app.js("localStorage.removeItem('studio.citeForms')")
 
 
 ENGINE_TESTS += [test_citation_forms_print_in_every_style, test_credits_keep_pages_and_plain_text_keeps_prose_forms, test_unlisted_mentions_stay_out_of_the_reference_list, test_source_lines_take_credit_forms, test_quotes_tables_and_captions_take_credit_forms, test_cover_credit_takes_a_citation, test_word_keeps_citation_forms]
-APP_TESTS += [test_citation_chooser_in_the_body, test_typing_after_a_citation_keeps_the_words, test_citation_chooser_in_a_source_field, test_citation_chooser_keeps_the_field_in_view_on_a_phone, test_citation_chooser_catches_up_with_a_new_source, test_citation_chooser_for_the_cover_credit, test_citation_in_a_free_cover_box, test_citation_inside_a_footnote]
+APP_TESTS += [test_citation_chooser_in_the_body, test_typing_after_a_citation_keeps_the_words, test_citation_chooser_in_a_source_field, test_source_field_picks_from_the_list, test_citation_chooser_keeps_the_field_in_view_on_a_phone, test_citation_chooser_catches_up_with_a_new_source, test_citation_bubble_fits_a_small_window, test_citation_chooser_for_the_cover_credit, test_citation_in_a_free_cover_box, test_citation_inside_a_footnote]
 
 
 def main():

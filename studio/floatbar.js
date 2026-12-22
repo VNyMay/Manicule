@@ -1,5 +1,6 @@
 const FLOATBAR = {
   frame: 0,
+  later: 0,
   level: 0,
   touch: { 2: 6, 3: 5, 4: 2, 5: 4, 6: 3 },
   keys: { bg: 'studio.highlight', color: 'studio.ink' },
@@ -33,6 +34,7 @@ const FLOATBAR_FOLDS = [
   { fold: 5, label: 'Bulleted list', icon: 'list', hint: 'Ctrl+Shift+8', on: () => FLOW.editor.isActive('bulletList'), now: () => FLOW.editor.chain().focus().toggleBulletList().run() },
   { fold: 5, label: 'Numbered list', icon: 'listOrdered', hint: 'Ctrl+Shift+7', on: () => FLOW.editor.isActive('orderedList'), now: () => FLOW.editor.chain().focus().toggleOrderedList().run() },
   { fold: 6, label: 'Link', icon: 'link', hint: 'Ctrl+K', run: (anchor) => flowLinkPop(anchor) },
+  { fold: 6, label: 'Equation', icon: 'equation', hint: 'Ctrl+M', run: () => flowNewChip('math') },
   { fold: 4, label: 'Comment', icon: 'note', hint: 'Ctrl+Alt+M', now: () => flowNoteAdd() },
 ];
 
@@ -145,10 +147,10 @@ function floatbarBuild(bar) {
     if (node) node.dataset.fold = level;
     return node;
   };
+  const maths = make('equation', 'Equation (Ctrl+M)', () => flowNewChip('math'));
   const kept = ['undo', 'redo', 'fx', 'image', 'table', 'search'].map(cmd).filter(Boolean);
   const shown = [
     fold(bar.querySelector('.fpick.style'), 7),
-    sep(7),
     fold(bar.querySelector('.fpick.font'), 2),
     fold(bar.querySelector('.fpick.size'), 3),
     sep(3),
@@ -161,6 +163,7 @@ function floatbarBuild(bar) {
     fold(lists, 5),
     sep(5),
     fold(cmd('link'), 6),
+    fold(maths, 6),
     fold(cmd('note'), 4),
     sep(6),
     add,
@@ -187,7 +190,9 @@ function floatbarText(key) {
   if (state.selection.empty) return [read(state.storedMarks || state.selection.$from.marks())];
   const out = [];
   state.doc.nodesBetween(state.selection.from, state.selection.to, (node) => {
-    if (node.isText) out.push(read(node.marks));
+    if (!node.isText) return;
+    const value = read(node.marks);
+    if (out[out.length - 1] !== value) out.push(value);
   });
   return out;
 }
@@ -279,8 +284,8 @@ function floatbarStyleMenu(anchor) {
 }
 
 function floatbarSizeMenu(anchor) {
-  const now = (flowFmtAt().find((item) => item.key === 'size') || {}).value || '';
-  flowMenu(anchor, [{ label: 'Default', on: !now, run: () => flowSetFmt('size', '') }, ...FLOW_SIZES.map((value) => ({ label: value, on: now === value, run: () => flowSetFmt('size', value) }))]);
+  const now = flowSizeNow();
+  flowMenu(anchor, [{ label: 'Default', on: !flowFmtAt().some((item) => item.key === 'size'), run: () => flowSetFmt('size', '') }, ...FLOW_SIZES.map((value) => ({ label: value, on: now === value, run: () => flowSetFmt('size', value) }))]);
 }
 
 function floatbarAlignMenu(anchor) {
@@ -316,10 +321,7 @@ function floatbarMore(anchor) {
     ...(floatbarDesignShown()
       ? []
       : [
-          { label: 'Cover page', icon: 'cover', cls: 'sep-top', run: later(() => openCover()) },
-          { label: 'Fonts, margins and page', icon: 'page', run: later(() => openSettings('page')) },
-          { label: 'App colours', icon: 'palette', run: later(() => document.getElementById('themeBtn').click()) },
-          { label: 'Settings', icon: 'gear', run: later(() => openSettings()) },
+          { label: 'Design', icon: 'palette', cls: 'sep-top', run: later(() => openDesign()) },
         ]),
   ]);
 }
@@ -369,7 +371,7 @@ function floatbarFit(bar) {
   bar.classList.remove('t1', 't2', 't3');
   const items = [...bar.children].filter((node) => !node.hidden);
   const style = getComputedStyle(bar);
-  const room = parseFloat(style.maxWidth) || Infinity;
+  const room = (typeof ROOM !== 'undefined' && ROOM.wide && !document.documentElement.classList.contains('phone') ? ROOM.wide / (UI.size || 1) : parseFloat(style.maxWidth)) || Infinity;
   const gap = parseFloat(style.columnGap) || 0;
   const frame = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
   const sized = items.map((node) => ({ node, fold: floatbarRank(Number(node.dataset.fold) || 0), width: floatbarWidth(node) }));
@@ -412,7 +414,10 @@ function floatbarInit() {
   flowFitBar = function (bar) {
     if (!bar || !bar.dataset.floating) return baseFitBar.apply(this, arguments);
     cancelAnimationFrame(FLOATBAR.frame);
-    FLOATBAR.frame = requestAnimationFrame(() => floatbarFit(bar));
+    clearTimeout(FLOATBAR.later);
+    const wait = ROOM.growing - performance.now();
+    if (wait > 0) FLOATBAR.later = setTimeout(() => flowFitBar(bar), wait);
+    else FLOATBAR.frame = requestAnimationFrame(() => floatbarFit(bar));
   };
   const basePaint = flowPaintBar;
   flowPaintBar = function () {

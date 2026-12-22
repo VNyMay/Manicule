@@ -52,7 +52,7 @@ def heads_of(opts, default):
     given = opts.get("heads")
     if not given:
         return list(default)
-    names = [part.strip() for part in re.split(r"\s*[|,]\s*", given)]
+    names = [part.strip() for part in re.split(r"\s*[|,\u060c]\s*", given)]
     return [names[index] if index < len(names) and names[index] else default[index] if index < len(default) else "" for index in range(max(len(default), len(names)))]
 
 
@@ -171,7 +171,7 @@ def translation(doc, body, line_):
 def declension(doc, body, line_):
     keys = BASE_KEYS | {"columns"}
     opts, rest = options(doc, body, line_, keys)
-    columns = [part.strip() for part in re.split(r"\s*[|,]\s*", opts.get("columns") or "Singular, Plural") if part.strip()]
+    columns = [part.strip() for part in re.split(r"\s*[|,\u060c]\s*", opts.get("columns") or "Singular, Plural") if part.strip()]
     names = heads_of(opts, ["Case"])[:1] + columns
     rows = pair_rows(doc, rest, line_, len(names))
     if not any(tag == "row" for tag, _ in rows):
@@ -235,7 +235,7 @@ def spearman(doc, body, line_):
     names, xs, ys = [], [], []
     for ln in rest:
         name, content = key_value(ln.text.strip())
-        parts = [parse_number(p) for p in re.split(r"\s*[,|;]\s*", content or "") if p.strip()]
+        parts = [parse_number(p) for p in re.split(r"\s*[,|;\u060c\u061b]\s*", content or "") if p.strip()]
         if name is None or len(parts) != 2 or None in parts:
             doc.report.error(ln.where, f"cannot read '{ln.text.strip()[:50]}' (write 'Site 1: 12, 45')")
             continue
@@ -340,7 +340,7 @@ def setlist(doc, body, line_):
 def motifs(doc, body, line_):
     keys = BASE_KEYS | {"parts"}
     opts, rest = options(doc, body, line_, keys)
-    parts = [part.strip() for part in re.split(r"\s*[|,]\s*", opts.get("parts") or "") if part.strip()]
+    parts = [part.strip() for part in re.split(r"\s*[|,\u060c]\s*", opts.get("parts") or "") if part.strip()]
     if not parts:
         doc.report.error(line_.where, "motifs needs 'parts: Act 1, Act 2, Act 3' (the chapters or acts across the top)")
         return
@@ -358,7 +358,7 @@ def motifs(doc, body, line_):
             continue
         where, _, note = content.partition("|")
         marks = {}
-        for token in [t.strip() for t in where.split(",") if t.strip()]:
+        for token in [t.strip() for t in where.replace("\u060c", ",").split(",") if t.strip()]:
             strong = token.endswith("+")
             token = token.rstrip("+").strip()
             index = int(token) - 1 if token.isdigit() else lookup.get(token.lower())

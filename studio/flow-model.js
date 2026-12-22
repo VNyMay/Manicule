@@ -635,13 +635,20 @@ function flowLoad() {
   FLOW.after = after;
   FLOW.pulling = true;
   const doc = flowDocFrom(blocks);
-  const fresh = FLOW.editor.state.constructor.create({ doc, plugins: FLOW.editor.state.plugins });
+  FLOW.spellLater = true;
+  let fresh;
+  try {
+    fresh = FLOW.editor.state.constructor.create({ doc, plugins: FLOW.editor.state.plugins });
+  } finally {
+    FLOW.spellLater = false;
+  }
   FLOW.editor.view.updateState(fresh);
   FLOW.pageSign = null;
   FLOW.pulling = false;
   FLOW.map = flowAlignedMap(S.source);
   FLOW.lastSource = S.source;
   FLOW.loadedPath = S.path;
+  if (typeof flowPrintAll === 'function') flowPrintAll();
   flowRenumber();
   flowStyle();
 }
@@ -694,6 +701,7 @@ function flowPull() {
     if (FLOW.keep) FLOW.keep = { from: FLOW.editor.state.selection.from, to: FLOW.editor.state.selection.to };
   }
   FLOW.pulling = false;
+  if (typeof flowPrintAll === 'function') flowPrintAll();
   FLOW.map = flowAlignedMap(S.source);
   FLOW.lastSource = S.source;
   flowRenumber();

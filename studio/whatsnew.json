@@ -1,22 +1,20 @@
 {
-  "version": "5.0.0",
-  "name": "Asterism",
+  "version": "5.1.0",
+  "name": "Caret",
   "items": [
-    [
-      "A new mark",
-      "The Manicule hand, redrawn clean, and a new launch that writes itself in."
-    ],
-    [
-      "Softer corners",
-      "Every button, tile, panel and menu has smooth, continuous corners."
-    ],
-    [
-      "Footnotes stay clear",
-      "Text never runs under the footnotes at the bottom of a page."
-    ],
-    [
-      "A new website",
-      "A short film shows everything Manicule does, in under a minute and a half."
-    ]
+    ["Meet Mani", "Points at numbers and quotes with no source.", { "go": "mani", "pose": "wave" }],
+    ["Learn Manicule", "Hands-on lessons, on a real page.", { "go": "learn", "pose": "up" }],
+    ["One Export sheet", "PDF, Word or your idea board, previewed live.", { "go": "export", "pose": "thumbs" }],
+    ["Think, sharper", "See which claims still need evidence.", { "go": "think", "pose": "think" }],
+    ["Less on screen", "Each feature lives in one place, and the rest sits behind More."],
+    ["Click the page edges", "Edit a header, footer, page number or footnote right on the page."],
+    ["Board history", "Every version of your idea board is kept with its date."],
+    ["How I wrote this", "Turn your writing record into a short document about how your work grew."],
+    ["One place for sources", "Add, edit and cite every source in one panel, with videos, interviews and theses too."],
+    ["Equations in a sentence", "Press Ctrl+M and type sqrt, sum or pi."],
+    ["Focus mode", "Typewriter scrolling, with everything else out of the way."],
+    ["Word, both ways", "Comments, maths, cross references and page numbers survive a trip to Word and back."],
+    ["Faster typing", "Typing, opening and long documents are much quicker."],
+    ["Cleaner PDFs", "Arabic and maths text copy out correctly, and figures leave fewer gaps."]
   ]
 }

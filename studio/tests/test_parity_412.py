@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e import App, check, home_open
+from e2e import App, check, home_open, open_sources
 
 KEPT = json.loads((Path(__file__).resolve().parent / "parity_412.json").read_text(encoding="utf-8"))
 
@@ -21,10 +21,12 @@ SWEEP = r"""(() => {
         label: clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.dataset.tip || (tag === 'select' ? '' : el.textContent) || el.getAttribute('placeholder') || el.value),
         text: clean(tag === 'select' ? '' : el.textContent),
         ph: clean(el.getAttribute('placeholder')),
+        value: clean(tag === 'input' || tag === 'textarea' ? el.value : ''),
         options: tag === 'select' ? [...el.options].map((o) => clean(o.textContent)) : [],
       });
     });
-    body.querySelectorAll('.line > label, .group-title, .rw-head .group-title').forEach((el) => out.push({ label: clean(el.textContent), text: '', ph: '', options: [] }));
+    body.querySelectorAll('.line > label, .group-title, .rw-name').forEach((el) => out.push({ label: clean(el.textContent), text: '', ph: '', options: [] }));
+    body.querySelectorAll('.data-sec').forEach((el) => out.push({ label: clean(el.getAttribute('aria-label')), text: '', ph: '', options: [] }));
     return out;
   };
   const out = {};
@@ -68,7 +70,7 @@ def norm(text):
 def tokens(controls):
     out = set()
     for one in controls:
-        for key in ("label", "text", "ph"):
+        for key in ("label", "text", "ph", "value"):
             if one.get(key):
                 out.add(norm(one[key]))
         for option in one.get("options", []):
@@ -87,7 +89,6 @@ def test_every_412_block_can_still_be_inserted(app):
 def test_every_412_block_option_still_exists(app):
     app.fresh()
     built = app.js(SWEEP)
-    flip = app.js("typeof blockCode === 'function' && typeof blockRowsPanel === 'function'")
     lost = []
     for kind, want in KEPT["panels"].items():
         controls = built.get(kind)
@@ -95,26 +96,46 @@ def test_every_412_block_option_still_exists(app):
             lost.append(f"{kind}: the panel does not build")
             continue
         have = tokens(controls)
-        moved = KEPT["moved"].get(kind, {})
+        moved = {**KEPT["moved"]["*"], **KEPT["moved"].get(kind, {})}
         for name in want["names"] + want["options"]:
-            if name in have:
+            if name in have or name in KEPT["dropped"] or name in KEPT["reworded"].get(kind, []):
                 continue
-            if name in moved and (norm(moved[name]) in have or (moved[name] == "block text" and flip and kind not in app.js("[...BLOCK_OWN]"))):
+            if name in moved and norm(moved[name]) in have:
                 continue
             lost.append(f"{kind}: {name}")
     check(not lost, "block options from 4.1.2 that are gone:\n    " + "\n    ".join(lost))
+
+
+def test_sources_home_keeps_every_412_option(app):
+    app.fresh()
+    open_sources(app)
+    text = "(root) => [...document.querySelectorAll(root)].filter((n) => n.getClientRects().length).map((n) => (n.getAttribute('aria-label') || n.placeholder || n.innerText || '').trim())"
+    head = app.js(f"({text})('#panel .srcs-head button, #panel .srcs-query, #panel .srcs-card .srcs-face')")
+    for want in ("Add source", "Paste a link, DOI, ISBN or title", "Open Hobsbawm 1968"):
+        check(want in head, f"the Sources panel should keep {want}: {head}")
+    app.js("document.querySelector('#panel .srcs-page .drop').click(); 0")
+    app.wait("document.querySelectorAll('.menu:not(.leaving) .list-row').length > 4", 5, "the citation styles")
+    styles = app.js(f"({text})('.menu:not(.leaving) .list-row')")
+    check(styles == ["APA 7", "MLA 9", "Harvard", "Chicago notes", "Chicago author-date", "IEEE"], f"every citation style with one name each: {styles}")
+    app.js("closeMenu(); (() => { const r = document.querySelector('#panel .srcs-card').getBoundingClientRect(); document.querySelector('#panel .srcs-card').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })(); 0")
+    app.wait("document.querySelectorAll('.menu:not(.leaving) .list-row').length > 1", 5, "the menu of a row")
+    menu = app.js(f"({text})('.menu:not(.leaving) .list-row')")
+    check("Remove" in menu and "Copy reference" in menu, f"a row keeps Remove and Copy reference in its menu: {menu}")
+    app.js("closeMenu(); (() => { const block = srcBlocks()[0]; const all = lines(); all.splice(block.close, 0, '', '@loose2001', 'type: book', 'author: Loose, Ann', 'title: Never Cited', 'year: 2001', 'publisher: Late Press'); S.source = all.join('\\n'); srcListSync(); })(); 0")
+    app.wait("(document.querySelector('#panel .srcs-foot') || {}).innerText === 'List uncited sources too'", 5, "the switch for uncited sources")
+    app.js("closePanel(); 0")
 
 
 def test_cover_keeps_every_412_option(app):
     app.fresh()
     try:
         app.js("openCover(); 0")
-        app.wait("!!document.querySelector('#panel .cover-view, #panel .panel-body .cards')", 10, "the cover panel")
+        app.wait("!!document.querySelector('#panel .set-page[data-section=cover]:not([hidden]) .set-pic')", 10, "the cover panel")
         time.sleep(0.8)
-        app.js("[...document.querySelectorAll('#panel .more-head:not(.open)')].forEach((b) => b.click()); 0")
+        app.js("document.querySelectorAll('#panel .set-page:not([hidden]) .more-head[aria-expanded=false]').forEach((b) => b.click()); 0")
         time.sleep(0.8)
         seen = {norm(text) for text in app.js(f"{SEEN}('#panel')")}
-        want = ["IB standard", "Formal", "Modern", "Minimal", "Banner", "Split", "Photo", "Custom", "Customise", "Title", "Research question", "Subject", "Category", "Session", "Colour", "Text", "Custom colour", "Reset colours", "Align", "Align left", "Centre", "Align right", "Picture strip", "Logo", "Choose picture", "Word count", "Auto", "Off"]
+        want = ["None", "IB standard", "Formal", "Modern", "Minimal", "Banner", "Split", "Image", "Your own", "Edit on the page", "Title", "Question", "Subject", "Category", "Session", "Colour", "Text colour", "Align", "Left", "Centre", "Right", "Logo", "Word count"]
         gone = [name for name in want if norm(name) not in seen]
         check(not gone, f"cover options from 4.1.2 that are gone: {gone}")
     finally:
@@ -122,7 +143,7 @@ def test_cover_keeps_every_412_option(app):
 
 
 def menu_rows(app):
-    return [norm(text) for text in app.js("[...document.querySelectorAll('.menu:not(.leaving) button, .fmenu:not(.leaving) button')].filter((b) => b.getClientRects().length).map((b) => b.textContent.replace(/\\s+/g, ' ').trim())")]
+    return [norm(text) for text in app.js("[...document.querySelectorAll('.menu:not(.leaving) button, .fmenu:not(.leaving) button')].filter((b) => b.getClientRects().length).map((b) => { const c = b.cloneNode(true); c.querySelectorAll('[aria-hidden=true]').forEach((n) => n.remove()); return c.textContent.replace(/\\s+/g, ' ').trim(); })")]
 
 
 def test_menus_keep_every_412_action(app):
@@ -131,18 +152,17 @@ def test_menus_keep_every_412_action(app):
     time.sleep(0.6)
     gone = []
     menus = [
-        ("Design", "document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))", ["Cover page", "Fonts, margins and page", "App colours", "Settings"]),
         ("More", "document.querySelector('#fbar .fbtn.more').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))", ["Undo", "Redo", "Align", "Text effects", "Find in document"]),
-        ("Export", "document.querySelector('#exportMore').click()", ["PDF (.pdf)", "Word (.docx)", "Sealed copy (.manicule)"]),
+        ("Export", "document.querySelector('#export').click()", ["PDF", "Word", "Review copy", "Idea board"]),
     ]
     for name, opener, want in menus:
-        app.js("try { flowPopClose(); } catch (e) {} try { closeMenu(); } catch (e) {} 0")
+        app.js("try { flowPopClose(); } catch (e) {} try { closeMenu(); xpClose(); } catch (e) {} 0")
         time.sleep(0.3)
         app.js(f"(() => {{ {opener}; }})(); 0")
         time.sleep(0.7)
         rows = menu_rows(app)
         gone += [f"{name}: {label}" for label in want if not any(row.startswith(norm(label)) for row in rows)]
-    app.js("try { flowPopClose(); } catch (e) {} try { closeMenu(); } catch (e) {} 0")
+    app.js("try { flowPopClose(); } catch (e) {} try { closeMenu(); xpClose(); } catch (e) {} 0")
     title = app.js("(() => { const b = document.querySelector('#statusPill button'); return b ? (b.title || b.getAttribute('aria-label') || '') : ''; })()")
     if norm(title) != "version history":
         gone.append(f"status pill: the version history button is {title!r}")
@@ -152,13 +172,14 @@ def test_menus_keep_every_412_action(app):
     app.js("(() => { const el = [...document.querySelectorAll('#recent button.sheet')].find((n) => n.getClientRects().length); if (!el) return; const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 20 })); })(); 0")
     time.sleep(0.8)
     rows = menu_rows(app)
-    gone += [f"document card: {label}" for label in ["Open", "Rename", "Duplicate", "Show in folder", "Remove from list"] if norm(label) not in rows]
+    gone += [f"document card: {label}" for label in ["Open", "Rename", "Make a copy", "Show in folder", "Remove from list"] if norm(label) not in rows]
     check(not gone, f"menu actions from 4.1.2 that are gone: {gone}")
 
 
 TESTS = [
     test_every_412_block_can_still_be_inserted,
     test_every_412_block_option_still_exists,
+    test_sources_home_keeps_every_412_option,
     test_cover_keeps_every_412_option,
     test_menus_keep_every_412_action,
 ]

@@ -184,7 +184,7 @@ def options(doc, body, line_, keys):
 
 def numbers_in(content):
     values = []
-    for part in re.split(r"\s*[,;]\s*|\s+(?=[-−–]?\d)", content.strip()):
+    for part in re.split(r"\s*[,;\u060c\u061b]\s*|\s+(?=[-−–]?\d)", content.strip()):
         if not part.strip():
             continue
         value = parse_number(part.strip())

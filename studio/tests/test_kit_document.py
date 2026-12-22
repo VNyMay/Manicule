@@ -431,13 +431,13 @@ def test_contents_switch_follows_a_placed_contents_page(app):
     app.caret_to_paragraph("Newcomen")
     app.js("flowInsertTemplate(TEMPLATES.find((t) => t.id === 'contents')); closePanel(); 0")
     app.settled(60)
-    show = "(() => { const row = [...document.querySelectorAll('#panel .set-row')].find((r) => r.querySelector('label').textContent === 'Show' && r.closest('.panel-body') && r.querySelector('input[type=checkbox]')); return row ? row.querySelector('input').checked : null; })()"
+    show = "(() => { const row = [...document.querySelectorAll('#panel .set-row')].find((r) => r.querySelector('label').textContent === 'Contents page' && r.closest('.panel-body') && r.querySelector('input[type=checkbox]')); return row ? row.querySelector('input').checked : null; })()"
     app.js("openSettings('contents'); 0")
     time.sleep(0.8)
-    assert app.js(show) is True, "Contents: Show is on while a contents page is placed"
+    assert app.js(show) is True, "Contents page is on while a contents page is placed"
     app.js("placedSetting('contents', 'no'); closeSettings(); 0")
     app.settled(60)
-    assert not app.js("placedPage('contents')"), "turning Show off removes the placed contents page"
+    assert not app.js("placedPage('contents')"), "turning Contents page off removes the placed contents page"
     app.js("openSettings('contents'); 0")
     time.sleep(0.8)
     assert app.js(show) is False, "and the switch then reads off"

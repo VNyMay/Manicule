@@ -2,11 +2,22 @@ const REPORT = { errors: [], told: false };
 const REPORT_ISSUES = 'https://github.com/VNyMay/Manicule/issues/new';
 const REPORT_QUIET = /ResizeObserver loop|Script error\.?$/i;
 
+function reportKeep(item) {
+  if (!item || REPORT.kept >= 40 || location.protocol === 'file:') return;
+  REPORT.kept = (REPORT.kept || 0) + 1;
+  try {
+    fetch('/api/client_error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: item.message, where: item.where }), keepalive: true }).catch(() => {});
+  } catch (error) {
+    REPORT.kept = 40;
+  }
+}
+
 function reportNote(message, where) {
   if (REPORT_QUIET.test(message)) return;
   const time = new Date().toTimeString().slice(0, 8);
   REPORT.errors.push({ time, message: String(message).slice(0, 300), where: String(where || '').replace(location.origin + '/', '').slice(0, 120) });
   if (REPORT.errors.length > 15) REPORT.errors.shift();
+  reportKeep(REPORT.errors[REPORT.errors.length - 1]);
   if (REPORT.told || typeof toast !== 'function' || !where || !String(where).startsWith(location.origin)) return;
   REPORT.told = true;
   setTimeout(() => toast('Something went wrong, but your work is saved.', true, [{ label: 'Report it', run: reportOpen }]), 300);
@@ -21,7 +32,7 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 function reportText(words, details, short = false) {
-  const view = typeof FLOW !== 'undefined' && FLOW.on ? 'Write view' : document.documentElement.classList.contains('home') ? 'Home' : 'Print preview';
+  const view = typeof FLOW !== 'undefined' && FLOW.on ? 'Edit view' : document.documentElement.classList.contains('home') ? 'Home' : 'Print view';
   const lines = [
     '**What happened**',
     words.trim() || '(not described)',

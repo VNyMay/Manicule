@@ -20,7 +20,7 @@ import storage
 
 BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
 RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
-SIDECARS = (".board.json", ".record.jsonl", ".evidence", ".linked", ".received.json")
+SIDECARS = (".board.json", ".record.jsonl", ".maps.jsonl", ".evidence", ".linked", ".received.json")
 COPY_CAP = 5000
 ASSET_SCAN = 4000
 TAKE_CAP = 200 * 1024 * 1024
@@ -661,6 +661,8 @@ def recycle(paths):
         windows_bin(paths)
     elif sys.platform == "darwin":
         mac_bin(paths)
+    elif shutil.which("gio"):
+        subprocess.run(["gio", "trash", "--", *map(str, paths)], capture_output=True, timeout=120)
 
 
 def keeps(path):
@@ -671,7 +673,7 @@ def keeps(path):
             return windows_keeps(path, sum(file.stat().st_size for file in files_of(path)))
         except Exception:
             return False
-    return sys.platform == "darwin"
+    return sys.platform == "darwin" or (sys.platform != "win32" and bool(shutil.which("gio")))
 
 
 def wipe(path):
@@ -775,6 +777,11 @@ def bytes_in(path):
     return total
 
 
+def held_order(token):
+    head = token.split("-", 1)[0]
+    return int(head) if head.isdigit() else 0
+
+
 def deleted(app):
     folder = held_folder(app)
     items = []
@@ -801,7 +808,7 @@ def deleted(app):
             if essay(item):
                 entry["title"] = app.essay_title(item)
         items.append(entry)
-    items.sort(key=lambda entry: entry["modified"], reverse=True)
+    items.sort(key=lambda entry: (entry["modified"], held_order(entry["token"])), reverse=True)
     used = bytes_in(folder) if folder.is_dir() else 0
     return {"path": "", "name": "Recently deleted", "parent": "", "crumbs": [], "items": items, "more": False, "mine": False, "root": str(root(app)), "virtual": "deleted", "used": used, "days": KEEP_DAYS}
 

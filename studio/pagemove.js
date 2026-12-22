@@ -119,7 +119,7 @@ function pageTools(pageIndex, groups) {
   const copy = h('button', {
     type: 'button',
     class: 'page-tool page-dup',
-    title: `Duplicate${many}`,
+    title: `Make a copy${many}`,
     html: icon('copy', 15),
     onclick: (event) => {
       event.stopPropagation();

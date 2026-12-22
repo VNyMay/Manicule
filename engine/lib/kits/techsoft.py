@@ -171,7 +171,7 @@ def build_traceability(job, args):
         name, colon, rest = ln.text.partition(":")
         if not colon or not name.strip():
             raise Bad(f"cannot read '{ln.text.strip()[:40]}' (write a requirement, a colon and its tests, like R1: T1, T2)", ln.where)
-        tests = [t.strip() for t in re.split(r"[,;]|\s+(?=[A-Z]+[-_]?\d)", rest) if t.strip()]
+        tests = [t.strip() for t in re.split(r"[,;\u060c\u061b]|\s+(?=[A-Z]+[-_]?\d)", rest) if t.strip()]
         links.append((name.strip(), tests))
         for test in tests:
             if test not in order:
@@ -341,7 +341,7 @@ def build_usecase(job, args):
             actor = name.strip()
             if actor not in actors:
                 actors.append(actor)
-            for item in re.split(r"\s*[,;]\s*", rest):
+            for item in re.split(r"\s*[,;\u060c\u061b]\s*", rest):
                 if item.strip():
                     links.append((actor, case(item)))
             continue

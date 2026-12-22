@@ -75,7 +75,7 @@ find_uv() {
   done
 }
 
-if ! "$PY" -c "import tkinter, fitz, PIL, nodejs_wheel" >/dev/null 2>&1; then
+if ! "$PY" -c "import tkinter, pymupdf, PIL, nodejs_wheel" >/dev/null 2>&1; then
   notice "Getting Manicule ready. The first start takes a few minutes."
   UV="$(find_uv)"
   if [ -z "$UV" ]; then
@@ -91,7 +91,7 @@ if ! "$PY" -c "import tkinter, fitz, PIL, nodejs_wheel" >/dev/null 2>&1; then
       || alert "Could not set up Python. Check the internet connection and try again."
   fi
   echo "Installing Python packages"
-  "$UV" pip install --python "$PY" -r "$ROOT/engine/requirements.txt" nodejs-wheel-binaries \
+  "$UV" pip install --python "$PY" --upgrade-package pymupdf -r "$ROOT/engine/requirements.txt" nodejs-wheel-binaries \
     || alert "Could not install the Python packages. Check the internet connection and try again."
 fi
 
@@ -99,7 +99,7 @@ find_chrome() {
   for name in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge microsoft-edge-stable; do
     command -v "$name" >/dev/null 2>&1 && return 0
   done
-  for app in "/Applications/Google Chrome.app" "$HOME/Applications/Google Chrome.app" "/Applications/Microsoft Edge.app"; do
+  for app in "/Applications/Google Chrome.app" "$HOME/Applications/Google Chrome.app" "/Applications/Microsoft Edge.app" "$HOME/Applications/Microsoft Edge.app" "/Applications/Chromium.app" "$HOME/Applications/Chromium.app"; do
     [ -d "$app" ] && return 0
   done
   return 1

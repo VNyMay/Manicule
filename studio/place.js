@@ -5,6 +5,7 @@ function boundaries() {
   const perPage = new Map();
   S.ranges.forEach((range) => {
     (S.regions[range.id] || []).forEach((span, index) => {
+      if (span.x0 !== undefined) return;
       if (!perPage.has(span.page)) perPage.set(span.page, []);
       perPage.get(span.page).push({ range, span, first: index === 0, last: index === (S.regions[range.id] || []).length - 1 });
     });

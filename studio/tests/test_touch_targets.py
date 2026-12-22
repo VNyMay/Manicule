@@ -277,19 +277,18 @@ def run_device(desk, play, browser, device):
             ("highlight colours", "#fbar .fbtn.fpaint"),
             ("insert", "#fbar .fpick.addmenu"),
             ("design", "#designBtn"),
-            ("export as", "#exportMore"),
+            ("export", "#export"),
             ("check", "#checkBtn"),
             ("search actions", "#searchBtn"),
-            ("help", "#helpBtn"),
             ("document tabs", "#outlineBtn"),
         ]:
-            folded = trigger in ("#searchBtn", "#helpBtn", "#outlineBtn") and not pad.js("(css) => { const el = document.querySelector(css); return Boolean(el && el.getClientRects().length); }", trigger)
+            folded = trigger in ("#searchBtn", "#outlineBtn") and not pad.js("(css) => { const el = document.querySelector(css); return Boolean(el && el.getClientRects().length); }", trigger)
             if folded:
                 pad.tap_on("#barMore")
                 pad.measure(f"{state} in more")
                 row = pad.js(
                     "(label) => { const row = [...document.querySelectorAll('body > .menu .list-row')].find((el) => el.textContent.trim() === label); if (!row) return null; const r = row.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }",
-                    {"#searchBtn": "Search", "#helpBtn": "Help", "#outlineBtn": "Document tabs"}[trigger],
+                    {"#searchBtn": "Search", "#outlineBtn": "Outline"}[trigger],
                 )
                 check(row, f"{device}: {state} is missing from the header More menu")
                 pad.tap(*row)

@@ -1,14 +1,31 @@
-const SPELL = { worker: null, failed: false, known: new Map(), asked: new Set(), queue: new Set(), timer: 0, waiting: 0, used: new Set(), skipped: new Set(), variant: 'en-GB', names: new Set(), namesAt: 0 };
+const SPELL = { lang: 'en', missing: new Set(), worker: null, failed: false, known: new Map(), asked: new Set(), queue: new Set(), timer: 0, waiting: 0, used: new Set(), skipped: new Set(), variant: 'en-GB', names: new Set(), namesAt: 0 };
 
 function spellMode() {
   const saved = localStorage.getItem('studio.spelling');
   return saved === 'en-GB' || saved === 'en-US' ? saved : 'auto';
 }
 
+const SPELL_LANGS = { en: 'en', english: 'en', fr: 'fr', french: 'fr', 'fran\u00e7ais': 'fr', francais: 'fr', es: 'es', spanish: 'es', 'espa\u00f1ol': 'es', espanol: 'es', de: 'de', german: 'de', deutsch: 'de', nl: 'nl', dutch: 'nl', nederlands: 'nl' };
+
+function spellLang() {
+  const raw = typeof headerValue === 'function' ? String(headerValue('language') || '').trim().toLowerCase() : '';
+  if (!raw) return 'en';
+  return SPELL_LANGS[raw] || SPELL_LANGS[raw.split(/[-_]/)[0]] || 'other';
+}
+
 function spellOn() {
   if (SPELL.failed || typeof Worker === 'undefined' || typeof S === 'undefined' || !S.path) return false;
-  const lang = typeof headerValue === 'function' ? String(headerValue('language') || '').trim().toLowerCase() : '';
-  return lang === '' || lang === 'en' || lang === 'english';
+  const lang = spellLang();
+  return lang === 'en' || (lang !== 'other' && !SPELL.missing.has(lang));
+}
+
+function spellSync() {
+  const lang = spellLang();
+  if (lang === SPELL.lang) return;
+  SPELL.lang = lang;
+  SPELL.known.clear();
+  SPELL.asked.clear();
+  SPELL.queue.clear();
 }
 
 function spellVariant() {
@@ -63,7 +80,7 @@ function spellSend() {
   const worker = spellWorker();
   if (!worker || !words.length) return;
   SPELL.waiting += 1;
-  worker.postMessage({ kind: 'check', words });
+  worker.postMessage(SPELL.lang === 'en' ? { kind: 'check', words } : { kind: 'check', words, lang: SPELL.lang });
 }
 
 function spellBusy() {
@@ -71,8 +88,26 @@ function spellBusy() {
 }
 
 function spellAnswer(data) {
+  if (data.kind === 'fixes') {
+    if (data.lang !== SPELL.lang) return;
+    Object.keys(data.words || {}).forEach((word) => {
+      const verdict = SPELL.known.get(word);
+      if (verdict && !verdict.ok) {
+        verdict.gb = data.words[word];
+        verdict.us = data.words[word];
+      }
+    });
+    return;
+  }
+  if (data.failed) {
+    SPELL.waiting = Math.max(0, SPELL.waiting - 1);
+    SPELL.missing.add(data.failed);
+    spellRefresh();
+    return;
+  }
   if (!data.words) return;
   SPELL.waiting = Math.max(0, SPELL.waiting - 1);
+  if ((data.lang || 'en') !== SPELL.lang) return;
   Object.keys(data.words).forEach((word) => SPELL.known.set(word, data.words[word]));
   spellRefresh();
 }
@@ -114,7 +149,9 @@ function spellBad(word) {
 
 function spellFixes(word) {
   const verdict = SPELL.known.get(word);
-  return (verdict && (spellVariant() === 'en-US' ? verdict.us : verdict.gb)) || [];
+  const list = (verdict && (spellVariant() === 'en-US' ? verdict.us : verdict.gb)) || [];
+  if (!list.length && verdict && SPELL.lang !== 'en' && SPELL.worker) SPELL.worker.postMessage({ kind: 'hurry', lang: SPELL.lang, word });
+  return list;
 }
 
 function spellForget(word) {
@@ -154,3 +191,8 @@ function spellPick(mode) {
 function spellRefresh() {
   if (typeof flowSpellRefresh === 'function') flowSpellRefresh();
 }
+
+document.addEventListener('pointerover', (event) => {
+  const mark = event.target instanceof Element ? event.target.closest('.sp-miss') : null;
+  if (mark && SPELL.lang !== 'en') spellFixes(mark.textContent);
+});

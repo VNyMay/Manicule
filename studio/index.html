@@ -17,6 +17,7 @@ addEventListener('error', (event) => {
 </script>
 <link rel="icon" type="image/png" href="brand-mark.png">
 <link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="hover.css">
 <link rel="stylesheet" href="kits.css">
 <link rel="stylesheet" href="format.css">
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
@@ -46,8 +47,8 @@ addEventListener('error', (event) => {
 <link rel="stylesheet" href="think.css">
 <link rel="stylesheet" href="proof.css">
 <link rel="stylesheet" href="playback.css">
-<link rel="stylesheet" href="shape.css">
 <link rel="stylesheet" href="evidence.css">
+<link rel="stylesheet" href="annotate.css">
 <link rel="stylesheet" href="feel.css">
 <link rel="stylesheet" href="home.css">
 <link rel="stylesheet" href="home-all.css">
@@ -66,28 +67,39 @@ addEventListener('error', (event) => {
 <link rel="stylesheet" href="insert.css">
 <link rel="stylesheet" href="ai.css">
 <link rel="stylesheet" href="calm.css">
+<link rel="stylesheet" href="xp.css">
+<link rel="stylesheet" href="mathkeys.css">
+<link rel="stylesheet" href="blank.css">
+<link rel="stylesheet" href="setlook.css">
+<link rel="stylesheet" href="mani.css">
 <link rel="stylesheet" href="calm-rest.css">
+<link rel="stylesheet" href="stack.css">
 <link rel="stylesheet" href="touch.css">
 <link rel="stylesheet" href="phone.css">
 <link rel="stylesheet" href="lite.css">
 <link rel="stylesheet" href="classic.css">
 <link rel="stylesheet" href="choice-tiles.css">
 <link rel="stylesheet" href="motion-restore.css">
+<link rel="stylesheet" href="focus.css">
+<link rel="stylesheet" href="topbar.css">
+<link rel="stylesheet" href="furniture.css">
+<link rel="stylesheet" href="learn.css">
+<link rel="stylesheet" href="clarity.css">
+<link rel="stylesheet" href="kit.css">
 </head>
 <body>
 <header id="bar">
-  <button id="outlineBtn" class="round" title="Document tabs"></button>
-  <button id="searchBtn" class="round" title="Search actions (Ctrl+Shift+K)" aria-label="Search actions"></button>
-  <button id="homeBtn" class="brand pill quiet" title="All documents"><span class="home-arrow"></span><img class="logo" src="brand-mark.png" alt=""><span class="word">Manicule</span></button>
+  <button id="outlineBtn" class="round" title="Outline"></button>
+  <button id="searchBtn" class="round" title="Search (Ctrl+Shift+K)" aria-label="Search"></button>
+  <button id="homeBtn" class="brand pill quiet" title="Home"><span class="home-arrow"></span><img class="logo" src="brand-mark.png" alt=""><span class="word">Manicule</span></button>
   <input id="title" type="text" spellcheck="false" title="Title"><span id="fileTag" hidden></span>
   <div class="right">
     <span id="status"></span>
     <button id="coverBtn" class="pill soft" title="Cover"></button>
-    <button id="themeBtn" class="pill soft" title="App colours"></button>
+    <button id="themeBtn" class="pill soft" title="App settings"></button>
     <button id="checkBtn" class="pill soft" title="Check"></button>
     <div id="exportGroup" class="split">
-      <button id="export" class="pill cta" title="Export PDF"></button>
-      <button id="exportMore" class="pill cta" title="Export as" aria-haspopup="menu"></button>
+      <button id="export" class="pill cta" title="Export (Ctrl+E)" aria-haspopup="dialog"></button>
     </div>
     <div id="winctl" hidden>
       <button id="wMin" class="wbtn" title="Minimise"></button>
@@ -106,8 +118,8 @@ addEventListener('error', (event) => {
   <button id="pageBtn" class="round" title="New page (Ctrl+Enter)"></button>
   <span class="sep"></span>
   <button id="zoomOut" class="round" title="Zoom out (Ctrl+-)"></button>
-  <button id="zoomIn" class="round" title="Zoom in (Ctrl+=)"></button>
   <span id="zoomHolder"></span>
+  <button id="zoomIn" class="round" title="Zoom in (Ctrl+=)"></button>
 </div>
 <div id="statusPill" hidden></div>
 <aside id="outline" hidden></aside>
@@ -125,8 +137,8 @@ addEventListener('error', (event) => {
       <div id="recent" class="on-mat"></div>
     </div>
     <div class="home-start on-mat">
-      <div class="recent-title">New</div>
-      <div id="startTiles" class="tiles"><button type="button" id="newEssay" class="home-tile more pill quiet"></button><button type="button" id="openEssay" class="home-tile more pill quiet"></button></div>
+      <div class="recent-head"><div class="recent-title">Templates</div><button type="button" id="newEssay"></button><button type="button" id="openEssay"></button></div>
+      <div id="startTiles" class="tiles"></div>
     </div>
   </div>
 </section>
@@ -137,11 +149,11 @@ addEventListener('error', (event) => {
 <script src="report.js"></script>
 <script src="tier.js"></script>
 <script src="icons.js"></script>
+<script src="fileart.js"></script>
 <script src="blocks.js"></script>
 <script src="help.js"></script>
-<script src="guide.js"></script>
-<script src="guideview.js"></script>
 <script src="ui.js"></script>
+<script src="mathtext.js"></script>
 <script src="lift.js"></script>
 <script src="controls.js"></script>
 <script src="sectionpill.js"></script>
@@ -155,6 +167,9 @@ addEventListener('error', (event) => {
 <script src="quiz.js"></script>
 <script src="kits.js"></script>
 <script src="kit-bundle.js"></script>
+<script src="blockdata.js"></script>
+<script src="dataviews.js"></script>
+<script src="optionfields.js"></script>
 <script src="/vendor/katex/katex.min.js"></script>
 <script src="/vendor/katex/contrib/mhchem.min.js"></script>
 <script src="/vendor/asciimath.js"></script>
@@ -190,11 +205,14 @@ addEventListener('error', (event) => {
 <script src="insert-items.js"></script>
 <script src="flow-pages.js"></script>
 <script src="flow-spill.js"></script>
+<script src="flow-hyphen.js"></script>
 <script src="flow-writing.js"></script>
 <script src="flow-view.js"></script>
 <script src="swipe.js"></script>
 <script src="tabs.js"></script>
 <script src="think.js"></script>
+<script src="xp.js"></script>
+<script src="annotate.js"></script>
 <script src="evidence.js"></script>
 <script src="check.js"></script>
 <script src="update.js"></script>
@@ -206,7 +224,6 @@ addEventListener('error', (event) => {
 <script src="proof-record.js"></script>
 <script src="proof.js"></script>
 <script src="playback.js"></script>
-<script src="shape.js"></script>
 <script src="modes.js"></script>
 <script src="floatbar.js"></script>
 <script src="feel.js"></script>
@@ -214,8 +231,15 @@ addEventListener('error', (event) => {
 <script src="fields.js"></script>
 <script src="scrollers.js"></script>
 <script src="context.js"></script>
+<script src="mathkeys.js"></script>
+<script src="blank.js"></script>
+<script src="focus.js"></script>
+<script src="mani.js"></script>
+<script src="furniture.js"></script>
 <script src="touch.js"></script>
 <script src="phone.js"></script>
 <script src="classic.js"></script>
+<script src="stack.js"></script>
+<script src="learn.js"></script>
 </body>
 </html>

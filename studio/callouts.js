@@ -1,5 +1,5 @@
 const CALLOUT_TONES = [
-  { kind: 'box', label: 'Box', tone: '#141414' },
+  { kind: 'box', label: 'Note box', tone: '#141414' },
   { kind: 'tip', label: 'Tip', tone: '#2e7d32' },
   { kind: 'info', label: 'Info', tone: '#1f6fa5' },
   { kind: 'warning', label: 'Warning', tone: '#b26a00' },
@@ -126,7 +126,7 @@ function calloutView(node, getPos) {
     kindBtn,
     h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('up', 15), title: 'Move up', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), -1)) }),
     h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('down', 15), title: 'Move down', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), 1)) }),
-    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('copy', 15), title: 'Duplicate', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
+    h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('copy', 15), title: 'Make a copy', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
     h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square danger', html: icon('trash', 15), title: 'Delete', onmousedown: (event) => flowBtn(event, () => flowDelete(getPos())) }),
   );
   bar.querySelector('.fb-grip').addEventListener('pointerdown', (event) => {

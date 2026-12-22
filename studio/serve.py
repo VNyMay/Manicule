@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+sys.modules.setdefault("pymupdf.layout", None)
+sys.modules.setdefault("pymupdf4llm", None)
 STUDIO = Path(__file__).resolve().parent
 ROOT = STUDIO.parent
 ENGINE = ROOT / "engine"
@@ -44,8 +46,8 @@ STARTERS = (
     ("tok-exhibition", "TOK Exhibition", "Core", ""),
     ("cas-reflection", "CAS Reflection", "Core", "One experience"),
     ("cas-project", "CAS Project", "Core", "Five stages"),
-    ("science-ia", "Science IA", "Subjects", "Biology, Chemistry, Physics"),
-    ("maths-ia", "Maths IA", "Subjects", "AA and AI, 12–20 pages"),
+    ("science-ia", "Science IA", "Subjects", ""),
+    ("maths-ia", "Maths IA", "Subjects", "12 to 20 pages"),
     ("cs-ia", "Computer Science IA", "Subjects", ""),
     ("business-ia", "Business Management IA", "Subjects", ""),
     ("digital-society-ia", "Digital Society IA", "Subjects", ""),
@@ -71,10 +73,8 @@ HELD_THUMBS = {f"thumb{at}{suffix}" for at in ("", "-at") for suffix in PICTURES
 THUMB_TURNS = {}
 THUMB_LOCK = threading.Lock()
 FIRST_PAGES = threading.Lock()
-SLIDE_DPI = 120
-SLIDE_KEEP = 8
 PINNED = {"/api/render", "/api/save", "/api/record_event", "/api/words", "/api/capture_clipboard", "/api/capture_pdf"}
-EVIDENCE = {"/api/capture_clipboard", "/api/capture_url", "/api/capture_pdf", "/api/capture_snapshot", "/api/source_view", "/api/source_quote", "/api/evidence", "/api/evidence_match"}
+EVIDENCE = {"/api/capture_clipboard", "/api/capture_url", "/api/capture_pdf", "/api/capture_snapshot", "/api/source_view", "/api/source_quote", "/api/evidence", "/api/evidence_match", "/api/capture_web_snapshot", "/api/evidence_marks", "/api/annotate_load", "/api/annotate_save"}
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 SMOOTH = [
     "--enable-gpu-rasterization",
@@ -87,12 +87,15 @@ sys.path.insert(0, str(ENGINE))
 
 import aihub  # noqa: E402
 import anchor  # noqa: E402
+import annotate  # noqa: E402
 import browse  # noqa: E402
 import build  # noqa: E402
 import capture  # noqa: E402
 import ebfile  # noqa: E402
 import fileops  # noqa: E402
 import history  # noqa: E402
+import maphistory  # noqa: E402
+import process  # noqa: E402
 import record  # noqa: E402
 import update  # noqa: E402
 import storage  # noqa: E402
@@ -121,6 +124,13 @@ def same_file(a, b):
         return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
     except OSError:
         return str(a) == str(b)
+
+
+def page_label(page):
+    try:
+        return page.get_label() or ""
+    except Exception:
+        return ""
 
 
 def numeric(value, default=0):
@@ -190,11 +200,14 @@ class State:
         self.stamp = 0
         self.last_ping = time.time()
         self.seen = False
+        self.clients = {}
+        self.anonymous = 0
+        self.touched = 0
+        self.empty = None
+        self.farewell = 0
         self.pool = ThreadPoolExecutor(6)
         self.cache = {}
         self.kept = []
-        self.slides_lock = threading.Lock()
-        self.slide_cache = {}
 
     @property
     def work(self):
@@ -490,6 +503,19 @@ class State:
         fresh_versions(target)
         self.open(target)
 
+    def restore_copy(self, source, at):
+        if self.path is None or not isinstance(source, str) or not source.strip():
+            return None
+        moment = time.strftime("%Y-%m-%d %H.%M", time.localtime(max(0, at) / 1000))
+        stem = re.sub(r" restored \d{4}-\d\d-\d\d \d\d\.\d\d( \d+)?$", "", self.path.stem)
+        target, number = self.path.with_name(f"{stem} restored {moment}.txt"), 2
+        while target.exists():
+            target, number = self.path.with_name(f"{stem} restored {moment} {number}.txt"), number + 1
+        target.write_text(source, encoding="utf-8", newline="\n")
+        fresh_versions(target)
+        self.open(target)
+        return target
+
     def disk(self):
         try:
             return self.path.read_text(encoding="utf-8-sig")
@@ -648,6 +674,7 @@ class State:
                 if folder.resolve() not in target.parents:
                     raise ValueError("The project inside this PDF is not safe to open")
             bundle.extractall(folder)
+        build.restore_shared(folder, pdf)
         texts = sorted(folder.glob("*.txt"))
         if not texts:
             raise ValueError("No document was found inside this PDF")
@@ -774,7 +801,7 @@ class State:
                     self.cache[key] = name
                     jobs.append(self.pool.submit(self.save_png, page.get_pixmap(dpi=dpi), self.work / name))
                 names.add(name)
-                pages.append({"url": f"/pages/{name}", "w": page.rect.width, "h": page.rect.height})
+                pages.append({"url": f"/pages/{name}", "w": page.rect.width, "h": page.rect.height, "label": page_label(page)})
         for job in jobs:
             job.result()
         return pages, names
@@ -790,6 +817,7 @@ class State:
             return {"pages": pages, "dpi": dpi, "version": self.version}
 
     def render(self, source, have="", dpi=PNG_DPI, stamp=0, owner=None):
+        self.render_at = time.time()
         with self.lock:
             if owner and self.path is not None and not same_file(owner, self.path):
                 return {"stale": True}
@@ -826,6 +854,9 @@ class State:
             for page, note in zip(pages, result.pop("notes", None) or []):
                 if note is not None:
                     page["notes"] = round(note, 2)
+            for number, serial, top, bottom in result.pop("footnotes", None) or []:
+                if 0 <= number < len(pages):
+                    pages[number].setdefault("footnotes", []).append([serial, top, bottom])
             result["pages"] = pages
             fonts = re.sub(
                 r'url\("file:///([^"]+)"\)',
@@ -891,6 +922,9 @@ class State:
         with FIRST_PAGES:
             if thumb_url(path):
                 return {"thumb": thumb_url(path)}
+            patience = time.time() + 15
+            while time.time() < patience and (time.time() - getattr(self, "render_at", 0) < 1.5 or self.lock.locked()):
+                time.sleep(0.2)
             folder = Path(tempfile.mkdtemp(prefix="first-", dir=self.work))
             try:
                 output = folder / "first.pdf"
@@ -924,7 +958,7 @@ class State:
             if match and int(match.group(1)) < keep - 1 and not any(file.name in names for names in self.kept):
                 file.unlink(missing_ok=True)
 
-    def export(self):
+    def export(self, pages=None):
         with self.lock:
             target = self.work / "export" / f"{self.path.stem}.pdf"
             target.parent.mkdir(exist_ok=True)
@@ -936,18 +970,22 @@ class State:
                     count = int(found.group(1))
                     return {"error": f"Fix {'this problem' if count == 1 else f'these {count} problems'} first", "problems": count}
                 return {"error": str(error)}
+            if target.is_file() and pages:
+                picked = export_pages(target, pages)
+                if isinstance(picked, str):
+                    return {"error": picked}
         if not target.is_file():
             return {"error": "no PDF was produced"}
         return {"name": target.name}
 
-    def export_docx(self):
+    def export_docx(self, comments=True):
         from lib import docx_export
 
         with self.lock:
             target = self.work / "export" / f"{self.path.stem}.docx"
             target.parent.mkdir(exist_ok=True)
             try:
-                docx_export.export(self.path, target)
+                docx_export.export(self.path, target, comments=comments)
             except (SystemExit, ValueError) as error:
                 return {"error": str(error)}
             except Exception as error:
@@ -956,100 +994,6 @@ class State:
         if not target.is_file():
             return {"error": "no Word document was produced"}
         return {"name": target.name}
-
-    def slides_args(self, path, theme, density):
-        import slides
-
-        essay = Path(path).resolve() if path else self.path
-        if essay is None or not essay.is_file():
-            return None, None, None
-        return essay, theme if theme in slides.THEMES else "midnight", density if density in slides.DENSITIES else "balanced"
-
-    def slides_key(self, essay, theme, density):
-        import hashlib
-
-        digest = hashlib.sha1(essay.read_bytes())
-        board = board_file(essay)
-        if board.is_file():
-            digest.update(board.read_bytes())
-        digest.update(f"|{essay}|{theme}|{density}|{SLIDE_DPI}".encode())
-        return digest.hexdigest()[:16]
-
-    def slides_built(self, essay, theme, density):
-        import slides
-
-        key = self.slides_key(essay, theme, density)
-        folder = self.work / "slides"
-        folder.mkdir(exist_ok=True)
-        pdf, notes = folder / f"{key}.pdf", folder / f"{key}.notes.txt"
-        if not (pdf.is_file() and notes.is_file()):
-            slides.build_slides(essay, pdf, theme, density, notes)
-        return key, pdf, notes
-
-    def slides_trim(self, keep):
-        order = [key for key in getattr(self, "slide_order", []) if key != keep] + [keep]
-        while len(order) > SLIDE_KEEP:
-            old = order.pop(0)
-            self.slide_cache.pop(old, None)
-            for file in [*(self.work / "slides").glob(f"{old}.*"), *self.work.glob(f"s{old}-*.png")]:
-                file.unlink(missing_ok=True)
-        self.slide_order = order
-
-    def export_slides(self, path=None, theme="midnight", density="balanced"):
-        import pymupdf
-
-        essay, theme, density = self.slides_args(path, theme, density)
-        if essay is None:
-            return {"error": "Open a document first."}
-        target = self.work / "export" / f"{essay.stem} - Slides.pdf"
-        target.parent.mkdir(exist_ok=True)
-        with self.slides_lock:
-            try:
-                key, pdf, notes = self.slides_built(essay, theme, density)
-                self.slides_trim(key)
-                shutil.copyfile(pdf, target)
-                shutil.copyfile(notes, target.with_name(f"{essay.stem}.slides-notes.txt"))
-            except (SystemExit, ValueError) as error:
-                return {"error": str(error)}
-            except Exception as error:
-                traceback.print_exc()
-                return {"error": plain_error(error)}
-        with pymupdf.open(target) as doc:
-            count = len(doc)
-        return {"name": target.name, "slides": count}
-
-    def slides_preview(self, path=None, theme="midnight", density="balanced"):
-        import pymupdf
-
-        essay, theme, density = self.slides_args(path, theme, density)
-        if essay is None:
-            return {"error": "Open a document first."}
-        with self.slides_lock:
-            key = self.slides_key(essay, theme, density)
-            found = self.slide_cache.get(key)
-            if found and all((self.work / Path(page["url"]).name).is_file() for page in found["pages"]):
-                self.slides_trim(key)
-                return found
-            try:
-                key, pdf, notes = self.slides_built(essay, theme, density)
-            except (SystemExit, ValueError) as error:
-                return {"error": str(error)}
-            except Exception as error:
-                traceback.print_exc()
-                return {"error": plain_error(error)}
-            pages, jobs = [], []
-            with pymupdf.open(pdf) as doc:
-                outline = [entry[1] for entry in doc.get_toc()]
-                for index, page in enumerate(doc):
-                    name = f"s{key}-{index}.png"
-                    jobs.append(self.pool.submit(self.save_png, page.get_pixmap(dpi=SLIDE_DPI), self.work / name))
-                    pages.append({"url": f"/pages/{name}", "w": page.rect.width, "h": page.rect.height})
-            for job in jobs:
-                job.result()
-            found = {"key": key, "theme": theme, "density": density, "slides": len(pages), "pages": pages, "outline": outline}
-            self.slide_cache[key] = found
-            self.slides_trim(key)
-            return found
 
     def upload(self, name, data):
         folder = self.path.parent / "assets"
@@ -1064,8 +1008,80 @@ class State:
         target.write_bytes(base64.b64decode(data))
         return target.relative_to(self.path.parent).as_posix()
 
+    def upload_url(self, url):
+        from urllib.request import Request, url2pathname, urlopen
+
+        kinds = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg", "image/bmp": ".bmp", "image/tiff": ".tif"}
+        parsed = urlparse(str(url or ""))
+        name = Path(unquote(parsed.path)).name or "image"
+        if parsed.scheme == "file":
+            source = Path(url2pathname(unquote(parsed.path)))
+            if source.suffix.lower() not in set(kinds.values()) | {".jpeg", ".tiff"} or not source.is_file() or source.stat().st_size > 30_000_000:
+                raise ValueError("Not an image")
+            return self.upload(source.name, base64.b64encode(source.read_bytes()).decode("ascii"))
+        if parsed.scheme not in {"http", "https"}:
+            raise ValueError("Not an image link")
+        request = Request(url, headers={"User-Agent": "Mozilla/5.0 Manicule", "Accept": "image/*"})
+        with urlopen(request, timeout=12) as response:
+            kind = response.headers.get_content_type()
+            data = response.read(30_000_001)
+        if kind not in kinds or len(data) > 30_000_000:
+            raise ValueError("Not an image")
+        stem = Path(name).stem or "image"
+        return self.upload(f"{stem}{kinds[kind]}", base64.b64encode(data).decode("ascii"))
+
 
 STATE = State()
+SPELL_LANGS = {"fr", "es", "de", "nl"}
+
+
+def dictionary(lang, part):
+    from urllib.request import Request, urlopen
+
+    folder = DATA / "dictionaries"
+    target = folder / f"{lang}.{part}"
+    if target.is_file() and target.stat().st_size:
+        return target.read_bytes()
+    request = Request(f"https://cdn.jsdelivr.net/npm/dictionary-{lang}@latest/index.{part}", headers={"User-Agent": "Manicule"})
+    with urlopen(request, timeout=20) as response:
+        data = response.read(12_000_000)
+    folder.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(f".{part}.part")
+    partial.write_bytes(data)
+    partial.replace(target)
+    return data
+
+
+SPELL_PACKING = {}
+SPELL_PACK_LOCK = threading.Lock()
+
+
+def spell_pack(lang):
+    folder = DATA / "dictionaries"
+    target = folder / f"{lang}.words"
+    packer = STUDIO / "vendor" / "spell-pack.cjs"
+    if target.is_file() and target.stat().st_size and target.stat().st_mtime >= packer.stat().st_mtime:
+        return target.read_bytes()
+    with SPELL_PACK_LOCK:
+        lock = SPELL_PACKING.setdefault(lang, threading.Lock())
+    with lock:
+        if target.is_file() and target.stat().st_size and target.stat().st_mtime >= packer.stat().st_mtime:
+            return target.read_bytes()
+        dictionary(lang, "aff")
+        dictionary(lang, "dic")
+        node = shutil.which("node")
+        if not node:
+            raise OSError("Node.js is missing")
+        flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        done = subprocess.run(
+            [node, "--max-old-space-size=3000", str(packer), str(folder / f"{lang}.aff"), str(folder / f"{lang}.dic"), str(target)],
+            capture_output=True,
+            timeout=300,
+            **flags,
+        )
+        if done.returncode or not target.is_file():
+            raise OSError(done.stderr.decode("utf-8", "replace")[-400:] or "Could not prepare the dictionary")
+        return target.read_bytes()
 
 
 def engine_words(text):
@@ -1092,8 +1108,15 @@ SHORT = {
 
 def places():
     data = json.loads((ENGINE / "data" / "countries.json").read_text(encoding="utf-8"))
-    names = {SHORT.get(item["name"], item["name"]) for item in data if item["a2"]}
-    return {"countries": sorted(names), "regions": REGIONS}
+    named = {item["a2"]: SHORT.get(item["name"], item["name"]) for item in data if item["a2"] and item["a2"] != "IL"}
+    cities = []
+    for name, _, code, lat, lon, people, _ in json.loads((ENGINE / "data" / "cities.json").read_text(encoding="utf-8")):
+        if people < 60000 and code not in {"PS", "IL"}:
+            continue
+        if code == "IL":
+            code = "SY" if lat > 32.65 and lon > 35.62 else "PS"
+        cities.append(f"{name}, {named[code]}" if code in named else name)
+    return {"countries": sorted(set(named.values())), "regions": REGIONS, "cities": cities}
 
 
 FONT_LISTS = {}
@@ -1126,7 +1149,7 @@ RESERVED = re.compile(r"(?i)^(?:con|prn|aux|nul|com\d|lpt\d)$")
 def title_stem(text):
     head = text.replace("\r\n", "\n").partition("\n---")[0]
     found = re.search(r"^title[ \t]*:[ \t]*(\S.*?)[ \t]*$", head, re.M)
-    title = plain(found.group(1)) if found else ""
+    title = plain(found.group(1), math="text") if found else ""
     clean = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "", title)).strip().rstrip(". ")[:80].strip()
     if not clean or UNTITLED.match(clean) or RESERVED.match(clean) or PLACEHOLDER_TITLE.search(clean):
         return ""
@@ -1195,6 +1218,14 @@ def evidence(route, body):
         return capture.from_pdf(essay, pdf, body.get("page"), str(body.get("quote") or ""))
     if route == "/api/evidence":
         return {"items": capture.listing(essay)}
+    if route == "/api/capture_web_snapshot":
+        return capture.web_snapshot(essay, body.get("id"))
+    if route == "/api/evidence_marks":
+        return capture.evidence_marks(essay, body.get("id"), body.get("marks"))
+    if route == "/api/annotate_load":
+        return annotate.load(essay, body.get("src"))
+    if route == "/api/annotate_save":
+        return annotate.save(essay, body.get("src"), body.get("marks"), str(body.get("name") or ""))
     return capture.check(essay, body.get("id"), str(body.get("quote") or ""))
 
 
@@ -1357,7 +1388,7 @@ def own_templates():
                 "id": f"mine:{file.stem}",
                 "name": file.stem,
                 "group": "Mine",
-                "note": f"{int(limit.group(1)):,} words" if limit else "Your template",
+                "note": f"{int(limit.group(1)):,} words" if limit else "",
                 "thumb": f"/mytemplates/{quote(thumb.name)}?t={int(thumb.stat().st_mtime)}" if thumb else "",
                 "mine": True,
             }
@@ -1432,9 +1463,9 @@ def essay_peek(path):
             continue
         if bare.startswith("#"):
             if not heading and not paras:
-                heading = plain(bare.lstrip("#").strip())[:80]
+                heading = plain(bare.lstrip("#").strip(), math="keep")[:120]
             continue
-        words = plain(re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", bare))
+        words = plain(re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", bare), math="keep")
         words = re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\(,\s*", "(", re.sub(r"\s*\(\s*\)", "", words))).strip()
         if words:
             paras.append(words[:400])
@@ -1460,14 +1491,16 @@ from lib.parse import GENERIC_TITLES, PLACEHOLDER_TITLE  # noqa: E402
 
 def display_title(text, title=None):
     head, _, body = text.partition("\n---")
-    if title is None:
-        found = re.search(r"^title[ \t]*:[ \t]*(\S.*?)[ \t]*$", head, re.M)
-        title = plain(found.group(1)) if found else ""
+    found = re.search(r"^title[ \t]*:[ \t]*(\S.*?)[ \t]*$", head, re.M)
+    if found and (title is None or plain(found.group(1)) == title):
+        title = plain(found.group(1), math="keep")
+    elif title is None:
+        title = ""
     if title.lower() in GENERIC_TITLES:
         lead = body.split("\n# ", 1)[0]
         block = re.search(r"^:::text\s*\n(?:[\w-]+\s*:.*\n)*---\s*\n(.+?)\s*\n:::", lead, re.M)
         if block:
-            line = plain(block.group(1))
+            line = plain(block.group(1), math="keep")
             if line and not PLACEHOLDER_TITLE.search(line):
                 return line[:120]
     return title[:120]
@@ -1517,6 +1550,45 @@ BOARD_COLUMNS = 3
 BOARD_LAYOUT = 2
 
 
+def page_list(text, total):
+    picked = []
+    for part in re.split(r"[,;\s]+", str(text or "").strip()):
+        if not part:
+            continue
+        found = re.fullmatch(r"(\d+)?\s*[-\u2013]\s*(\d+)?|(\d+)", part)
+        if not found:
+            return None
+        if found.group(3):
+            first = last = int(found.group(3))
+        else:
+            first = int(found.group(1) or 1)
+            last = int(found.group(2) or total)
+        if first < 1 or last > total or first > last:
+            return None
+        picked.extend(number for number in range(first, last + 1) if number not in picked)
+    return picked or None
+
+
+def export_pages(target, text):
+    import pymupdf
+
+    with pymupdf.open(target) as doc:
+        total = len(doc)
+        picked = page_list(text, total)
+        if not picked:
+            return f"Pages go from 1 to {total}"
+        if picked == list(range(1, total + 1)):
+            return True
+        kept = [(name, doc.embfile_info(name), doc.embfile_get(name)) for name in doc.embfile_names()]
+        doc.select([number - 1 for number in picked])
+        for name, info, data in kept:
+            if name not in doc.embfile_names():
+                doc.embfile_add(name, data, filename=info.get("filename") or name, desc=info.get("desc") or "")
+        doc.save(target.with_suffix(".part.pdf"), garbage=3, deflate=True)
+    target.with_suffix(".part.pdf").replace(target)
+    return True
+
+
 def board_file(essay):
     essay = Path(essay)
     return essay.with_name(f"{essay.stem}.board.json")
@@ -1531,7 +1603,7 @@ def essay_outline(text):
         for line in lines[:cut]:
             found = re.match(r"^question[ \t]*:[ \t]*(.*?)[ \t]*$", line, re.I)
             if found:
-                question = plain(found.group(1))
+                question = plain(found.group(1), math="keep")
     else:
         cut = -1
     block, printed, ref = None, True, None
@@ -1550,7 +1622,7 @@ def essay_outline(text):
                 continue
             heading = re.match(r"^#\s+(.+?)\s*$", line)
             if heading and printed:
-                title = plain(heading.group(1))
+                title = plain(heading.group(1), math="keep")
                 if title and not BOARD_SKIP.match(title):
                     headings.append(title)
             continue
@@ -1565,7 +1637,7 @@ def essay_outline(text):
                 continue
             field = re.match(r"^(title|author)\s*:\s*(.*?)\s*$", stripped, re.I)
             if field and ref is not None:
-                ref[field.group(1).lower()] = plain(field.group(2)) if field.group(1).lower() == "title" else field.group(2)
+                ref[field.group(1).lower()] = plain(field.group(2), math="keep") if field.group(1).lower() == "title" else field.group(2)
     return question, headings, refs
 
 
@@ -1637,6 +1709,20 @@ def board_clean(board):
     return {"version": 1, "layout": layout, "nodes": nodes, "inbox": list(dict.fromkeys(inbox))}
 
 
+def board_math(board, essay):
+    lost = [node for node in board["nodes"] if node["kind"] in {"thesis", "claim"} and "$" not in node["text"] and re.search(r"\\[A-Za-z]{2,}|[_^]\{", node["text"])]
+    if not lost:
+        return board
+    try:
+        question, headings, _ = essay_outline(Path(essay).read_text(encoding="utf-8-sig"))
+    except OSError:
+        return board
+    kept = {plain(line): line for line in [question, *headings] if "$" in line}
+    for node in lost:
+        node["text"] = kept.get(node["text"], node["text"])
+    return board
+
+
 def load_board(essay):
     target = board_file(essay)
     if target.is_file():
@@ -1644,8 +1730,8 @@ def load_board(essay):
             board = board_clean(json.loads(target.read_text(encoding="utf-8-sig")))
             for node in board["nodes"]:
                 if node["kind"] in {"thesis", "claim", "source"} and BOARD_MARKUP.search(node["text"]):
-                    node["text"] = plain(node["text"])
-            return board
+                    node["text"] = plain(node["text"], math="keep")
+            return board_math(board, essay)
         except (OSError, ValueError, TypeError):
             pass
     return board_seed(Path(essay).read_text(encoding="utf-8-sig"))
@@ -1653,6 +1739,38 @@ def load_board(essay):
 
 def save_board(essay, board):
     write_essay(board_file(essay), json.dumps(board_clean(board), indent=1, ensure_ascii=False) + "\n")
+
+
+def map_export(body):
+    kind = str(body.get("format") or "")
+    if kind not in {"png", "svg", "pdf"}:
+        return {"error": "Choose PNG, SVG or PDF"}
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "", str(body.get("name") or "Map")).strip(" .")[:120] or "Map"
+    folder = STATE.work / "export"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{name}.{kind}"
+    try:
+        if kind == "svg":
+            target.write_text(str(body.get("svg") or ""), encoding="utf-8")
+        elif kind == "png":
+            data = str(body.get("png") or "")
+            target.write_bytes(base64.b64decode(data.split(",", 1)[-1]))
+        else:
+            pages = [page for page in body.get("pages") or [] if isinstance(page, dict) and page.get("svg")]
+            if not pages:
+                return {"error": "Nothing to export"}
+            width, height = (max(1, round(float(pages[0].get(key) or 1), 2)) for key in ("w", "h"))
+            sheets = "".join(f'<div class="p">{page["svg"]}</div>' for page in pages)
+            style = f"@page{{size:{width}px {height}px;margin:0}}html,body{{margin:0;padding:0}}.p{{width:{width}px;height:{height}px;overflow:hidden;break-after:page}}.p:last-child{{break-after:auto}}.p>svg{{display:block;width:100%;height:100%}}"
+            page = folder / f"{name}.map.html"
+            page.write_text(f'<!doctype html><html><head><meta charset="utf-8"><title>{name.replace("&", "&amp;").replace("<", "&lt;")}</title><style>{style}</style></head><body>{sheets}</body></html>', encoding="utf-8")
+            try:
+                build.print_pdf(page, target)
+            finally:
+                page.unlink(missing_ok=True)
+    except (OSError, ValueError) as error:
+        return {"error": f"Could not export the map: {error}"}
+    return {"name": target.name}
 
 
 def load_links():
@@ -1719,6 +1837,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(204, b"", "text/plain")
 
     def do_GET(self):
+        STATE.touched = time.time()
         route = unquote(urlparse(self.path).path)
         if route == "/api/state":
             return self.send_json(STATE.snapshot())
@@ -1740,7 +1859,24 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/ping":
             STATE.last_ping = time.time()
             STATE.seen = True
+            client = parse_qs(urlparse(self.path).query).get("c", [""])[0][:40]
+            if client:
+                STATE.clients[client] = STATE.last_ping
+            else:
+                STATE.anonymous = STATE.last_ping
             return self.send_json({"ok": True})
+        if route == "/api/dictionary":
+            query = parse_qs(urlparse(self.path).query)
+            lang = query.get("lang", [""])[0]
+            part = query.get("part", [""])[0]
+            if lang not in SPELL_LANGS or part not in {"aff", "dic", "words"}:
+                return self.send_bytes(404, b"", "text/plain")
+            try:
+                if part == "words":
+                    return self.send_bytes(200, spell_pack(lang), "application/octet-stream")
+                return self.send_bytes(200, dictionary(lang, part), "text/plain; charset=utf-8")
+            except (OSError, subprocess.SubprocessError):
+                return self.send_bytes(404, b"", "text/plain")
         if route.startswith("/pages/"):
             file = STATE.work / Path(route).name
             if file.is_file():
@@ -1750,7 +1886,7 @@ class Handler(BaseHTTPRequestHandler):
             file = STATE.work / "export" / Path(unquote(route)).name
             if file.is_file():
                 disposition = {"Content-Disposition": f'attachment; filename="{file.name}"'}
-                kind = DOCX_TYPE if file.suffix.lower() == ".docx" else "application/pdf"
+                kind = DOCX_TYPE if file.suffix.lower() == ".docx" else {".png": "image/png", ".svg": "image/svg+xml"}.get(file.suffix.lower(), "application/pdf")
                 return self.send_bytes(200, file.read_bytes(), kind, disposition)
         if route.startswith("/file/") and STATE.path:
             wanted = route[len("/file/"):]
@@ -1772,6 +1908,11 @@ class Handler(BaseHTTPRequestHandler):
             if file.is_file() and base in file.parents and file.suffix in {".js", ".css", ".woff2", ".woff", ".ttf"}:
                 kinds = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf"}
                 return self.send_bytes(200, file.read_bytes(), kinds[file.suffix], {"Cache-Control": "max-age=86400"})
+        if route.startswith("/vendor/hyphen/"):
+            base = (ENGINE / "node_modules" / "hyphen").resolve()
+            file = (base / route[len("/vendor/hyphen/"):]).resolve()
+            if file.is_file() and base in file.parents and file.suffix == ".js":
+                return self.send_bytes(200, file.read_bytes(), "text/javascript")
         if route.startswith("/vendor/katex/"):
             base = (ENGINE / "node_modules" / "katex" / "dist").resolve()
             file = (base / route[len("/vendor/katex/"):]).resolve()
@@ -1822,6 +1963,12 @@ class Handler(BaseHTTPRequestHandler):
             if file.parent == STARTER_DIR.resolve() and file.suffix in PICTURES and file.is_file():
                 return self.send_bytes(200, file.read_bytes(), PICTURES[file.suffix], {"Cache-Control": "max-age=86400"})
             return self.send_bytes(404, b"not found", "text/plain")
+        if route.startswith("/mani/"):
+            file = (STUDIO / "mani" / Path(route).name).resolve()
+            if file.parent == (STUDIO / "mani").resolve() and file.suffix in {".js", ".svg"} and file.is_file():
+                kind = "image/svg+xml" if file.suffix == ".svg" else "text/javascript; charset=utf-8"
+                return self.send_bytes(200, file.read_bytes(), kind, {"Cache-Control": "max-age=86400"})
+            return self.send_bytes(404, b"not found", "text/plain")
         name = "index.html" if route in {"/", ""} else route.lstrip("/")
         file = STUDIO / name
         if name == "index.html" and file.is_file():
@@ -1834,6 +1981,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_bytes(404, b"not found", "text/plain")
 
     def do_POST(self):
+        STATE.touched = time.time()
         try:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -1843,6 +1991,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "Bad request"}, 400)
         route = urlparse(self.path).path
         try:
+            if route == "/api/bye":
+                STATE.clients.pop(parse_qs(urlparse(self.path).query).get("c", [""])[0][:40], None)
+                STATE.farewell = time.time()
+                return self.send_json({"ok": True})
             if route == "/api/prefs":
                 clean = {str(key): str(value) for key, value in body.items() if str(key).startswith("studio.") and len(str(value)) <= 500_000}
                 with PREFS_LOCK:
@@ -1868,12 +2020,14 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/record_event":
                 if STATE.path is None:
                     return self.send_json({"ok": False})
-                if body.get("kind") not in CLIENT_EVENTS:
+                items = body["list"] if isinstance(body.get("list"), list) else [body]
+                if not all(isinstance(item, dict) and item.get("kind") in CLIENT_EVENTS for item in items):
                     return self.send_json({"ok": False, "error": "Not a writing event"})
                 if ebfile.sidecars(STATE.path)["received.json"].is_file():
                     return self.send_json({"ok": True, "received": True})
-                record.append(STATE.path, {key: body.get(key) for key in ("kind", "words", "delta", "detail")})
-                anchor.nudge(STATE.path, body.get("kind"))
+                for item in items:
+                    record.append(STATE.path, {key: item.get(key) for key in ("kind", "words", "delta", "detail")})
+                    anchor.nudge(STATE.path, item.get("kind"))
                 return self.send_json({"ok": True})
             if route == "/api/words":
                 if STATE.path is None or not isinstance(body.get("source"), str):
@@ -1888,6 +2042,18 @@ class Handler(BaseHTTPRequestHandler):
                 got = ebfile.received(STATE.path)
                 stamps = {**got["verify"].get("stamps", anchor.blank("none")), "pending": False, "offline": False, "off": False} if got else anchor.report(STATE.path)
                 return self.send_json({**record.summary(STATE.path), "stamps": stamps, "received": got, "thumb": thumb_url(STATE.path)})
+            if route in {"/api/process_preview", "/api/process_export"}:
+                if STATE.path is None:
+                    raise ValueError("Open a document first")
+                if route == "/api/process_preview":
+                    return self.send_json(process.preview(STATE, body.get("parts"), numeric(body.get("dpi")) or PNG_DPI))
+                return self.send_json(process.export(STATE, body.get("parts"), str(body.get("path") or "")))
+            if route == "/api/process_doc":
+                if STATE.path is None:
+                    raise ValueError("Open a document first")
+                target = process.make(STATE.path, body.get("parts"))
+                STATE.open(target)
+                return self.send_json(STATE.snapshot())
             if route == "/api/record_story":
                 return self.send_json(record.story(STATE.path) if STATE.path else {"steps": [], "from": None})
             if route == "/api/eb_export":
@@ -1895,7 +2061,7 @@ class Handler(BaseHTTPRequestHandler):
                 if essay.suffix.lower() != ".txt" or not essay.is_file():
                     raise ValueError("Open a document first")
                 if ebfile.sidecars(essay)["received.json"].is_file():
-                    raise ValueError("A received file cannot be sealed again")
+                    raise ValueError("A file you received cannot be shared again")
                 chosen = str(body.get("target") or "").strip()
                 target = Path(chosen) if chosen else essay.with_suffix(ebfile.EXTENSION)
                 if chosen and (not target.is_absolute() or not target.parent.is_dir()):
@@ -1950,6 +2116,11 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/version_restore":
                 source = STATE.restore_version(body["name"], body.get("current", ""))
                 return self.send_json({"source": source, "versions": STATE.versions()})
+            if route == "/api/restore_copy":
+                made = STATE.restore_copy(body.get("source"), numeric(body.get("at"), 0))
+                if made is None:
+                    return self.send_json({"error": "Nothing to restore at this point"})
+                return self.send_json({**STATE.snapshot(), "made": made.name})
             if route == "/api/version_copy":
                 STATE.copy_version(body["name"])
                 return self.send_json(STATE.snapshot())
@@ -2013,6 +2184,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(STATE.snapshot())
             if route == "/api/report":
                 return self.send_json(report_details())
+            if route == "/api/client_error":
+                return self.send_json({"ok": client_error(body)})
             if route == "/api/update_download":
                 info = update.status(DATA / "update.json")
                 return self.send_json(UPDATER.start(info.get("installer"), info.get("latest", "")))
@@ -2068,33 +2241,25 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.import_file(body["name"], body["data"])
                 return self.send_json(STATE.snapshot())
             if route == "/api/export":
-                return self.send_json(STATE.export())
+                return self.send_json(STATE.export(str(body.get("pages") or "").strip() or None))
             if route == "/api/export_docx":
-                return self.send_json(STATE.export_docx())
-            if route == "/api/export_slides":
-                return self.send_json(STATE.export_slides(body.get("path"), body.get("theme"), body.get("density")))
-            if route == "/api/slides_preview":
-                return self.send_json(STATE.slides_preview(body.get("path"), body.get("theme"), body.get("density")))
+                return self.send_json(STATE.export_docx(body.get("comments") is not False))
             if route == "/api/copy_export":
                 source = STATE.work / "export" / Path(body["name"]).name
-                slides = body.get("kind") == "slides"
                 if not Path(str(body["path"])).is_absolute():
                     return self.send_json({"error": "Choose a folder that exists"})
                 try:
                     shutil.copyfile(source, body["path"])
-                    notes = source.with_name(f"{STATE.path.stem}.slides-notes.txt")
-                    if slides and notes.is_file():
-                        shutil.copyfile(notes, Path(body["path"]).with_name(f"{Path(body['path']).stem}.slides-notes.txt"))
                 except OSError:
                     return self.send_json({"error": f"Could not save {Path(body['path']).name}. Is it open in another app?"})
                 saved = load_links()
-                key = str(STATE.path) + ("#docx" if source.suffix.lower() == ".docx" else "#slides" if slides else "")
+                key = str(STATE.path) + ("#map" if body.get("kind") == "map" else "#docx" if source.suffix.lower() == ".docx" else "")
                 saved["links"][key] = str(Path(body["path"]).resolve())
                 save_links(saved)
                 return self.send_json({"ok": True})
             if route == "/api/export_target":
                 saved = load_links()
-                key = str(STATE.path) + (f"#{body.get('kind')}" if body.get("kind") in {"docx", "manicule", "slides"} else "")
+                key = str(STATE.path) + (f"#{body.get('kind')}" if body.get("kind") in {"docx", "manicule", "map"} else "")
                 last = saved["links"].get(key, "")
                 return self.send_json({"path": last, "folder": saved.get("folder", ""), "exists": bool(last) and Path(last).is_file()})
             if route == "/api/pdf_folder":
@@ -2110,10 +2275,30 @@ class Handler(BaseHTTPRequestHandler):
                 essay = Path(str(body.get("path") or "")).resolve()
                 if essay.suffix.lower() != ".txt" or not essay.is_file():
                     return self.send_json({"stale": True})
+                if body.get("board") is None:
+                    if body.get("settle"):
+                        maphistory.settle(essay)
+                    return self.send_json({"ok": True})
+                maphistory.observe(essay, board_clean(body.get("board")), lambda: load_board(essay))
                 save_board(essay, body.get("board"))
+                if body.get("settle"):
+                    maphistory.settle(essay)
                 return self.send_json({"ok": True})
+            if route == "/api/map_versions":
+                essay = Path(str(body.get("path") or "")).resolve()
+                if essay.suffix.lower() != ".txt" or not essay.is_file():
+                    return self.send_json({"stale": True})
+                maphistory.settle(essay)
+                return self.send_json({"versions": maphistory.versions(essay), "verify": maphistory.verify(essay)})
+            if route == "/api/map_export":
+                return self.send_json(map_export(body))
             if route == "/api/upload":
                 return self.send_json({"path": STATE.upload(body["name"], body["data"])})
+            if route == "/api/upload_url":
+                try:
+                    return self.send_json({"path": STATE.upload_url(body.get("url"))})
+                except (OSError, ValueError) as error:
+                    return self.send_json({"error": str(error) or "Not an image"})
             if re.fullmatch(r"/api/kit/[a-z]+/[a-z]+", route) and (STUDIO / f"kit_{route.split('/')[3]}.py").is_file():
                 import importlib
 
@@ -2193,16 +2378,39 @@ class Handler(BaseHTTPRequestHandler):
 
 
 WINDOWS = []
+LONGEST_QUIET = 150
+CLOSE_GRACE = 2
 
 
 def watch(server):
     while True:
-        time.sleep(3)
-        if any(process.poll() is None for process in WINDOWS):
-            continue
-        if STATE.seen and time.time() - STATE.last_ping > 150:
+        time.sleep(0.5)
+        if quiet():
+            for process in lingering():
+                process.terminate()
             server.shutdown()
             return
+
+
+def lingering():
+    if sys.platform != "darwin" or not STATE.farewell or STATE.clients:
+        return []
+    return [process for process in WINDOWS if process.poll() is None]
+
+
+def quiet(now=None):
+    now = time.time() if now is None else now
+    if any(process.poll() is None for process in WINDOWS) and not lingering():
+        STATE.empty = None
+        return False
+    for client, seen in list(STATE.clients.items()):
+        if now - seen > LONGEST_QUIET:
+            STATE.clients.pop(client, None)
+    if not STATE.seen or STATE.clients or now - STATE.anonymous <= LONGEST_QUIET:
+        STATE.empty = None
+        return False
+    STATE.empty = max(STATE.empty or now, STATE.touched)
+    return now - STATE.empty >= CLOSE_GRACE
 
 
 def launch_native(url):
@@ -2281,6 +2489,30 @@ def launch(url):
                 subprocess.Popen([str(candidate), f"--app={url}", "--start-maximized", "--disable-pinch", *SMOOTH])
                 return
     webbrowser.open(url)
+
+
+CLIENT_ERRORS = {"count": 0}
+
+
+def client_error(body):
+    if not isinstance(body, dict) or CLIENT_ERRORS["count"] >= 60:
+        return False
+    CLIENT_ERRORS["count"] += 1
+    message = " ".join(str(body.get("message", "")).split())[:300]
+    where = " ".join(str(body.get("where", "")).split())[:160]
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} page error: {message}{f' ({where})' if where else ''}\n"
+    stream = sys.stderr
+    if stream is not None and str(getattr(stream, "name", "")).endswith("studio.log"):
+        stream.write(line)
+        stream.flush()
+        return True
+    try:
+        DATA.mkdir(parents=True, exist_ok=True)
+        with open(DATA / "studio.log", "a", encoding="utf-8", errors="replace") as out:
+            out.write(line)
+    except OSError:
+        return False
+    return True
 
 
 def report_details():
@@ -2389,6 +2621,8 @@ class Server(ThreadingHTTPServer):
 
 def create(essay=None, port=0, host="127.0.0.1", watching=True):
     temps.tidy()
+    anchor.ENABLED = os.environ.get("MANICULE_STAMPS") != "off"
+    anchor.WANTED = load_prefs().get("studio.stamps") != "off"
     if essay:
         STATE.open(essay)
     server = Server((host, port), Handler)
@@ -2409,8 +2643,6 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     setup.ensure()
     DATA.mkdir(parents=True, exist_ok=True)
-    anchor.ENABLED = os.environ.get("MANICULE_STAMPS") != "off"
-    anchor.WANTED = load_prefs().get("studio.stamps") != "off"
     server, url = create(args.essay, args.port, args.host, not args.keep_running)
     print(f"Manicule: {url}", flush=True)
     if not args.no_window:

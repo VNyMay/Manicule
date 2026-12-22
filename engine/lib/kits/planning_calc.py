@@ -42,6 +42,7 @@ LOCALES = {
         "least": 5,
     },
     "it": {"group": ".", "point": ",", "after": True, "space": NBSP, "dates": "slash"},
+    "ar": {"group": ",", "point": ".", "after": False, "space": "", "dates": "ar"},
     "nl": {"group": ".", "point": ",", "after": False, "space": NBSP, "dates": "dash"},
     "pt": {
         "group": NBSP,
@@ -448,8 +449,19 @@ def parse_month(text, today=None):
     return None
 
 
+def month_label(month, locale="en", long=False):
+    from .script import MONTHS as NAMES
+
+    local = NAMES.get(locale_of(locale).split("-")[0])
+    if local:
+        return local[month - 1]
+    return MONTHS[month - 1] if long else MONTHS[month - 1][:3]
+
+
 def format_date(day, locale="en", long=False):
     style = LOCALES[locale_of(locale)]["dates"]
+    if style == "ar":
+        return f"{day.day} {month_label(day.month, locale)} {day.year}"
     if style == "en":
         name = MONTHS[day.month - 1] if long else MONTHS[day.month - 1][:3]
         return f"{day.day} {name} {day.year}"

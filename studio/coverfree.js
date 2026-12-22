@@ -944,7 +944,7 @@ function cvMmField(label, key, axis) {
   const whole = axis === 'x' ? page.w : page.h;
   const size = axis === 'x' ? 'w' : 'h';
   const current = key === 'x' || key === 'y' ? cvNum(box, key, 0) : cvNum(box, key, ((axis === 'x' ? bounds.width : bounds.height) / CV.scale / whole) * 100);
-  const input = h('input', { type: 'number', step: '0.5', class: 'num' });
+  const input = h('input', { type: 'number', step: '0.5', class: 'num', 'aria-label': `${label} in millimetres` });
   input.value = String(cvMm((current / 100) * whole));
   input.addEventListener('change', () => {
     const percent = ((Number(input.value) * 72) / 25.4 / whole) * 100;
@@ -954,133 +954,111 @@ function cvMmField(label, key, axis) {
   return h('label', { class: 'cvnum' }, h('span', { text: label }), input);
 }
 
-function cvInspect() {
-  const root = CV.inspector;
-  if (!root) return;
-  root.replaceChildren();
+function cvFlag(flag, label, title) {
   const box = CV.boxes[CV.sel];
-  if (!box) {
-    root.append(
-      CV.target && CV.target.kind === 'overlay' ? '' : section(
-        'Page',
-        line('Colour', colourPicker(CV.target ? CV.color : headerValue('cover-color'), (value) => {
-          if (CV.target) {
-            CV.color = value;
-            cvSave();
-          } else setHeader('cover-color', value);
-          cvDraw();
-        })),
+  const button = h('button', {
+    type: 'button',
+    class: `cvt round square ${box.p[flag] ? 'on' : ''} ${flag}`,
+    'aria-pressed': String(Boolean(box.p[flag])),
+    text: label,
+    title,
+    onclick: () => {
+      cvSet(flag, !box.p[flag]);
+      button.classList.toggle('on', Boolean(box.p[flag]));
+      button.setAttribute('aria-pressed', String(Boolean(box.p[flag])));
+    },
+  });
+  return button;
+}
+
+function cvTextRows(box) {
+  const capitals = h('input', { type: 'checkbox', 'aria-label': 'Capitals' });
+  capitals.checked = Boolean(box.p.upper);
+  capitals.addEventListener('change', () => cvSet('upper', capitals.checked));
+  return {
+    main: [
+      dropdown({
+        choices: [{ value: '', label: 'Document font' }, ...FONT_LIST],
+        value: box.p.font || '',
+        label: 'Font',
+        onPick: (value) => cvSet('font', value),
+      }),
+      h(
+        'div',
+        { class: 'cv-row' },
+        stepper({ value: cvNum(box, 'size', 12), min: 6, max: 140, step: 1, onChange: (value) => cvSet('size', value) }),
+        h('div', { class: 'cv-toggles' }, cvFlag('bold', 'B', 'Bold'), cvFlag('italic', 'I', 'Italic'), cvFlag('underline', 'U', 'Underline')),
       ),
-    );
-    return;
-  }
-  const isText = box.kind === 'text';
-  const isShape = box.kind === 'rect' || box.kind === 'ellipse';
-  const sections = [];
-  if (isText) {
-    sections.push(
-      {
-        id: 'text',
-        label: 'Text',
-        icon: 'textIcon',
-        kids: [
-          stackLine('Font', dropdown({
-            choices: [{ value: '', label: 'Document font' }, ...FONT_LIST],
-            value: box.p.font || '',
-            label: 'Font',
-            onPick: (value) => {
-              cvSet('font', value);
-              cvInspect();
-            },
-          })),
-          line('Size', stepper({ value: cvNum(box, 'size', 12), min: 6, max: 140, step: 1, onChange: (value) => cvSet('size', value) })),
-          h(
-            'div',
-            { class: 'cv-toggles' },
-            ...[
-              ['bold', 'B', 'Bold'],
-              ['italic', 'I', 'Italic'],
-              ['underline', 'U', 'Underline'],
-              ['upper', 'AA', 'Capitals'],
-            ].map(([flag, label, title]) => h('button', {
-              type: 'button',
-              class: `cvt round square ${box.p[flag] ? 'on' : ''} ${flag}`,
-              'aria-pressed': String(Boolean(box.p[flag])),
-              text: label,
-              title,
-              onclick: () => {
-                cvSet(flag, !box.p[flag]);
-                cvInspect();
-              },
-            })),
-          ),
-          segmented([
-            { value: 'left', icon: 'alignLeft', title: 'Left' },
-            { value: 'center', icon: 'alignCenter', title: 'Centre' },
-            { value: 'right', icon: 'alignRight', title: 'Right' },
-            { value: 'justify', icon: 'alignJustify', title: 'Justify' },
-          ], box.p.align || 'left', (value) => cvSet('align', value === 'left' ? '' : value)),
-          segmented([
-            { value: 'top', label: 'Top' },
-            { value: 'middle', label: 'Middle' },
-            { value: 'bottom', label: 'Bottom' },
-          ], box.p.valign || 'top', (value) => cvSet('valign', value === 'top' ? '' : value)),
-          line('Colour', colourPicker(box.p.color || '', (value) => cvSet('color', value))),
-          line('Spacing', stepper({ value: cvNum(box, 'spacing', 0), min: -2, max: 20, step: 0.5, onChange: (value) => cvSet('spacing', value || '') })),
-          line('Lines', stepper({ value: cvNum(box, 'line', 1.3), min: 0.8, max: 3, step: 0.1, onChange: (value) => cvSet('line', value) })),
-        ],
-      },
-      {
-        id: 'field',
-        label: 'Field',
-        icon: 'braces',
-        kids: [dropdown({
-          choices: [{ value: '', label: 'Insert field' }, ...cvFieldChoices()],
-          value: '',
-          label: 'Insert field',
-          keep: true,
-          onPick: (value) => {
-            if (!value) return;
-            cvSnapshot();
-            box.text = box.text ? `${box.text} {${value}}` : `{${value}}`;
-            cvSave();
-            cvDraw();
-          },
-        })],
-      },
-    );
-  }
-  if (isShape || box.kind === 'line') {
-    sections.push({
-      id: 'shape',
-      label: box.kind === 'line' ? 'Line' : 'Shape',
-      icon: 'shapes',
-      kids: [
-        line(box.kind === 'line' ? 'Colour' : 'Fill', colourPicker(box.kind === 'line' ? box.p.border || '' : box.p.bg || '', (value) => cvSet(box.kind === 'line' ? 'border' : 'bg', value))),
-        box.kind === 'line'
-          ? line('Thickness', stepper({ value: cvNum(box, 'bw', 1.5), min: 0.25, max: 30, step: 0.25, onChange: (value) => cvSet('bw', value) }))
-          : null,
-        isShape ? line('Border', colourPicker(box.p.border || '', (value) => cvSet('border', value))) : null,
-        isShape ? line('Border size', stepper({ value: cvNum(box, 'bw', 0), min: 0, max: 30, step: 0.5, onChange: (value) => cvSet('bw', value || '') })) : null,
-        box.kind === 'rect' ? line('Corners', stepper({ value: cvNum(box, 'radius', 0), min: 0, max: 200, step: 2, onChange: (value) => cvSet('radius', value || '') })) : null,
+      segmented([
+        { value: 'left', icon: 'alignLeft', title: 'Left' },
+        { value: 'center', icon: 'alignCenter', title: 'Centre' },
+        { value: 'right', icon: 'alignRight', title: 'Right' },
+        { value: 'justify', icon: 'alignJustify', title: 'Justify' },
+      ], box.p.align || 'left', (value) => cvSet('align', value === 'left' ? '' : value)),
+      colourPicker(box.p.color || '', (value) => cvSet('color', value)),
+    ],
+    more: [
+      line('Add', dropdown({
+        choices: [{ value: '', label: 'Title, author, date' }, ...cvFieldChoices()],
+        value: '',
+        label: 'Add a detail',
+        keep: true,
+        onPick: (value) => {
+          if (!value) return;
+          cvSnapshot();
+          box.text = box.text ? `${box.text} {${value}}` : `{${value}}`;
+          cvSave();
+          cvDraw();
+        },
+      })),
+      line('Capitals', capitals),
+      line('Letter spacing', stepper({ value: cvNum(box, 'spacing', 0), min: -2, max: 20, step: 0.5, onChange: (value) => cvSet('spacing', value || '') })),
+      line('Line height', stepper({ value: cvNum(box, 'line', 1.3), min: 0.8, max: 3, step: 0.1, onChange: (value) => cvSet('line', value) })),
+      line('Place', segmented([
+        { value: 'top', label: 'Top' },
+        { value: 'middle', label: 'Middle' },
+        { value: 'bottom', label: 'Bottom' },
+      ], box.p.valign || 'top', (value) => cvSet('valign', value === 'top' ? '' : value))),
+    ],
+  };
+}
+
+function cvShapeRows(box) {
+  if (box.kind === 'line') {
+    return {
+      main: [
+        colourPicker(box.p.border || '', (value) => cvSet('border', value)),
+        line('Thickness', stepper({ value: cvNum(box, 'bw', 1.5), min: 0.25, max: 30, step: 0.25, onChange: (value) => cvSet('bw', value) })),
       ],
-    });
+      more: [],
+    };
   }
-  if (box.kind === 'image') {
-    sections.push({
-      id: 'picture',
-      label: 'Picture',
-      icon: 'image',
-      kids: [segmented([
+  return {
+    main: [
+      stackLine('Fill', colourPicker(box.p.bg || '', (value) => cvSet('bg', value))),
+      box.kind === 'rect' ? line('Round corners', stepper({ value: cvNum(box, 'radius', 0), min: 0, max: 200, step: 2, onChange: (value) => cvSet('radius', value || '') })) : null,
+    ].filter(Boolean),
+    more: [
+      stackLine('Border', colourPicker(box.p.border || '', (value) => cvSet('border', value))),
+      line('Border size', stepper({ value: cvNum(box, 'bw', 0), min: 0, max: 30, step: 0.5, onChange: (value) => cvSet('bw', value || '') })),
+    ],
+  };
+}
+
+function cvImageRows(box) {
+  return {
+    main: [
+      segmented([
         { value: 'cover', label: 'Fill' },
         { value: 'contain', label: 'Fit' },
         { value: 'fill', label: 'Stretch' },
-      ], box.p.fit || 'cover', (value) => cvSet('fit', value)), h('button', {
+      ], box.p.fit || 'cover', (value) => cvSet('fit', value)),
+      h('button', {
         type: 'button',
-        class: 'pill ghost small',
-        html: `${icon('upload', 15)}<span>Change</span>`,
+        class: 'pill soft wide',
+        html: `${icon('upload', 16)}<span>Change image</span>`,
         onclick: async () => {
-          const [file] = (await chooseFiles({ accept: 'image/*', title: 'Change picture', purpose: 'cover', bytes: true })) || [];
+          const [file] = (await chooseFiles({ accept: 'image/*', title: 'Change image', purpose: 'cover', bytes: true })) || [];
           if (!file) return;
           const path = await upload(file);
           if (path) {
@@ -1090,36 +1068,66 @@ function cvInspect() {
             cvDraw();
           }
         },
-      })],
-    });
-  }
-  const opacity = h('input', { type: 'range', min: '0.05', max: '1', step: '0.05', class: 'cvrange', 'data-format': 'percent' });
+      }),
+    ],
+    more: [],
+  };
+}
+
+function cvPlaceRows(box) {
+  const opacity = h('input', { type: 'range', min: '0.05', max: '1', step: '0.05', class: 'cvrange', 'data-format': 'percent', 'aria-label': 'Opacity' });
   opacity.value = String(cvNum(box, 'opacity', 1));
   opacity.addEventListener('change', () => cvSet('opacity', Number(opacity.value) >= 1 ? '' : opacity.value));
-  sections.push({
-    id: 'place',
-    label: 'Place',
-    icon: 'frame',
-    kids: [
-      h('div', { class: 'cvgrid' }, cvMmField('X', 'x', 'x'), cvMmField('Y', 'y', 'y'), cvMmField('W', 'w', 'x'), cvMmField('H', 'h', 'y')),
-      line('Turn', stepper({ value: cvNum(box, 'rot', 0), min: -180, max: 180, step: 5, onChange: (value) => cvSet('rot', value || '') })),
-      line('See-through', opacity),
-    ],
-  });
-  const actions = h(
-    'div',
-    { class: 'cv-actions' },
-    h('button', { type: 'button', class: 'round', html: icon('up', 16), title: 'Bring forward', onclick: () => cvOrder(1) }),
-    h('button', { type: 'button', class: 'round', html: icon('down', 16), title: 'Send back', onclick: () => cvOrder(-1) }),
-    h('button', { type: 'button', class: 'round', html: icon('copy', 16), title: 'Duplicate', onclick: cvDuplicate }),
-    h('button', { type: 'button', class: 'round danger', html: icon('trash', 16), title: 'Delete', onclick: cvDelete }),
-  );
-  if (sections.length >= 3) {
-    root.append(sectionPanel(sections, { key: `cover-${box.kind}`, label: 'Text box', pinned: actions }));
+  return [
+    line('Opacity', opacity),
+    line('Rotate', stepper({ value: cvNum(box, 'rot', 0), min: -180, max: 180, step: 5, onChange: (value) => cvSet('rot', value || '') })),
+    h('div', { class: 'cvgrid', title: 'In millimetres' }, cvMmField('Left', 'x', 'x'), cvMmField('Top', 'y', 'y'), cvMmField('Width', 'w', 'x'), cvMmField('Height', 'h', 'y')),
+    h(
+      'div',
+      { class: 'cv-row even' },
+      h('button', { type: 'button', class: 'pill soft', html: `${icon('up', 16)}<span>Forward</span>`, title: 'Bring forward', onclick: () => cvOrder(1) }),
+      h('button', { type: 'button', class: 'pill soft', html: `${icon('down', 16)}<span>Back</span>`, title: 'Send back', onclick: () => cvOrder(-1) }),
+    ),
+  ];
+}
+
+const CV_TITLES = { text: 'Text', rect: 'Shape', ellipse: 'Shape', line: 'Line', image: 'Image' };
+
+function cvTitle() {
+  const box = CV.boxes[CV.sel];
+  return box ? CV_TITLES[box.kind] : CV.target ? 'Page' : 'Cover';
+}
+
+function cvInspect() {
+  const root = CV.inspector;
+  if (!root) return;
+  const head = root.previousElementSibling && root.previousElementSibling.querySelector('span');
+  if (head) head.textContent = cvTitle();
+  root.replaceChildren();
+  const box = CV.boxes[CV.sel];
+  if (!box) {
+    if (CV.target && CV.target.kind === 'overlay') return;
+    root.append(
+      h('div', { class: 'rows-face rows-main' }, stackLine('Colour', colourPicker(CV.target ? CV.color : headerValue('cover-color'), (value) => {
+        if (CV.target) {
+          CV.color = value;
+          cvSave();
+        } else setHeader('cover-color', value);
+        cvDraw();
+      }))),
+    );
     return;
   }
-  sections[sections.length - 1].kids.push(actions);
-  root.append(...sections.map((part) => section(part.label, ...part.kids)));
+  const rows = box.kind === 'text' ? cvTextRows(box) : box.kind === 'image' ? cvImageRows(box) : cvShapeRows(box);
+  root.append(
+    h('div', { class: 'rows-face rows-main cv-face' }, ...rows.main, blockMore(`cover-${box.kind}`, [...rows.more, ...cvPlaceRows(box)])),
+    h(
+      'div',
+      { class: 'cv-actions' },
+      h('button', { type: 'button', class: 'pill quiet', html: `${icon('copy', 16)}<span>Duplicate</span>`, onclick: cvDuplicate }),
+      h('button', { type: 'button', class: 'pill quiet cv-delete', html: `${icon('trash', 16)}<span>Delete</span>`, onclick: cvDelete }),
+    ),
+  );
 }
 
 function cvShapeMenu(anchor) {

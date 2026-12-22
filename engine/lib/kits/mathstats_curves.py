@@ -108,7 +108,7 @@ def draw_parametric(compiler, body, line):
     ystep = step_option(opts, "ystep", report, line.where)
     frame.axes("x", "y", opts.flag("grid", True), xstep, ystep, names_for(xstep), names_for(ystep))
     clip = frame.clip()
-    marks = [constant(part) for part in re.split(r"\s*[,;]\s*", opts.get("mark") or "") if part.strip()]
+    marks = [constant(part) for part in re.split(r"\s*[,;\u060c\u061b]\s*", opts.get("mark") or "") if part.strip()]
     if opts.get("mark") and None in marks:
         report.error(line.where, "'mark' needs values of t such as '0, pi/2'")
         marks = [m for m in marks if m is not None]
@@ -668,7 +668,7 @@ def draw_trig(compiler, body, line):
         return
     full = 360.0 if degrees else 2 * math.pi
     xr = span_of(opts.get("x")) or (0.0, full)
-    show = {part.strip() for part in (opts.get("show") or "amplitude, period, axis").lower().split(",") if part.strip()}
+    show = {part.strip() for part in (opts.get("show") or "amplitude, period, axis").lower().replace("\u060c", ",").split(",") if part.strip()}
     known = {"amplitude", "period", "axis", "max", "min", "maxima", "minima", "none"}
     for word in show - known:
         report.error(line.where, f"cannot show '{word}' (use amplitude, period, axis, max, min)")
@@ -928,7 +928,7 @@ def draw_seqplot(compiler, body, line):
     if terms is None:
         report.error(line.where, "a term could not be worked out (check the rule)")
         return
-    show = {p.strip() for p in (opts.get("show") or "terms").lower().split(",") if p.strip()}
+    show = {p.strip() for p in (opts.get("show") or "terms").lower().replace("\u060c", ",").split(",") if p.strip()}
     sums, total = [], 0.0
     for value in terms.values():
         total += value

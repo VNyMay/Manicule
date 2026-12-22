@@ -79,7 +79,8 @@ class Kit:
         if block.kind == "heading":
             self.out.append(band)
         else:
-            self.out.insert(start, band)
+            opened = [index for index in range(start, len(self.out)) if self.out[index].startswith('<section class="sec')]
+            self.out.insert(opened[0] + 1 if opened else start, band)
 
     def note_band(self, serials):
         self.note_bands += 1
@@ -183,7 +184,7 @@ class Kit:
         head, rest = self.split_options(body, known={"keywords", "title"})
         opts = Options.parse(head, self.report, line.where)
         title = opts.get("title") or args.strip() or "Abstract"
-        words = [w.strip() for w in (opts.get("keywords") or "").split(",") if w.strip()]
+        words = [w.strip() for w in (opts.get("keywords") or "").replace("\u060c", ",").split(",") if w.strip()]
         opts.finish({"keywords", "title"})
         inner = self.sub_html(rest, line)
         if words:

@@ -277,6 +277,7 @@ def main():
     root.destroy()
     try:
         outcome["worker"].join()
+        serve.anchor.drain()
     finally:
         LOCK.unlink(missing_ok=True)
         serve.shutil.rmtree(serve.STATE.work, ignore_errors=True)

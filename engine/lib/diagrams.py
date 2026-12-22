@@ -27,6 +27,25 @@ TINTS = ["#dfe9f3", "#f3e4d6", "#e0eedd", "#eadff0", "#f4dede", "#e1eeee", "#f2e
 CACHE = {}
 
 
+UNZOOMED = (
+    "const seenBox=Element.prototype.getBoundingClientRect;const seenZoom=parseFloat(getComputedStyle(document.body).zoom)||1;"
+    "const plain=(v)=>{const own=v/seenZoom,whole=Math.round(own);return Math.abs(own-whole)<0.05?whole:own;};"
+    "Element.prototype.getBoundingClientRect=function(){const r=seenBox.call(this);"
+    "return new DOMRect(plain(r.x),plain(r.y),plain(r.width),plain(r.height));};"
+)
+CROSSINGS = (
+    "const crossings=(svg)=>{const box=document.createElement('div');box.style.cssText='position:absolute;left:0;top:0;visibility:hidden;zoom:'+1/seenZoom;"
+    "box.innerHTML=svg;document.body.appendChild(box);let bad=0;try{const root=box.querySelector('svg');if(!root)return 0;"
+    "const nodes=[...root.querySelectorAll('g.node')].map(n=>seenBox.call(n)).filter(r=>r.width>2&&r.height>2);"
+    "for(const path of root.querySelectorAll('g.edgePaths path, path.relation, path.transition, path.relationshipLine')){"
+    "if(!path.getTotalLength)continue;const total=path.getTotalLength();const m=path.getScreenCTM();if(!total||!m)continue;"
+    "const pts=[];for(let k=0;k<=48;k++){const q=path.getPointAtLength(total*k/48);pts.push(new DOMPoint(q.x,q.y).matrixTransform(m));}"
+    "const near=(r,q,pad)=>q.x>r.left-pad&&q.x<r.right+pad&&q.y>r.top-pad&&q.y<r.bottom+pad;"
+    "for(const r of nodes){if(near(r,pts[0],10)||near(r,pts[48],10))continue;if(pts.some(q=>near(r,q,-3))){bad++;}}"
+    "}}finally{box.remove();}return bad;};"
+)
+
+
 def failed(result):
     if isinstance(result, dict):
         return "error" in result
@@ -161,7 +180,7 @@ def tree_source(body, direction, report, where):
 
 
 def render_mermaid(sources, font, font_css="", zoom=1.0):
-    return memo("mmd", sources, lambda items: draw_mermaid(items, font, font_css, zoom), font + str(len(font_css)) + str(zoom))
+    return memo("mmd", sources, lambda items: draw_mermaid(items, font, font_css, zoom), font + str(len(font_css)) + str(zoom) + "flow4")
 
 
 def draw_mermaid(sources, font, font_css="", zoom=1.0):
@@ -179,17 +198,26 @@ def draw_mermaid(sources, font, font_css="", zoom=1.0):
             f"<style>{font_css}body{{zoom:{zoom:.4f}}}</style><body>"
             f"<script src='{MERMAID.as_uri()}'></script><script>"
             f"const jobs={payload};"
-            "mermaid.initialize({startOnLoad:false,securityLevel:'loose',theme:'base',"
+            "const CFG={startOnLoad:false,securityLevel:'loose',theme:'base',"
             f"themeVariables:{json.dumps(theme)},"
-            "flowchart:{useMaxWidth:false,htmlLabels:true,curve:'basis',padding:10,nodeSpacing:34,rankSpacing:42},"
+            "flowchart:{useMaxWidth:false,htmlLabels:true,curve:'basis',padding:12,nodeSpacing:44,rankSpacing:58,wrappingWidth:220},"
             "sequence:{useMaxWidth:false},timeline:{useMaxWidth:false},gantt:{useMaxWidth:false},"
-            "er:{useMaxWidth:false,htmlLabels:false},state:{useMaxWidth:false,htmlLabels:false},class:{useMaxWidth:false,htmlLabels:false},"
+            "er:{useMaxWidth:false,htmlLabels:false,nodeSpacing:50,rankSpacing:75},state:{useMaxWidth:false,htmlLabels:false,nodeSpacing:50,rankSpacing:50},"
+            "class:{useMaxWidth:false,htmlLabels:false,nodeSpacing:50,rankSpacing:50},"
             "mindmap:{useMaxWidth:false,padding:14},journey:{useMaxWidth:false},pie:{useMaxWidth:false},"
-            "quadrantChart:{useMaxWidth:false},xyChart:{useMaxWidth:false},sankey:{useMaxWidth:false}});"
+            "quadrantChart:{useMaxWidth:false},xyChart:{useMaxWidth:false},sankey:{useMaxWidth:false}};"
+            "const roomy=(f)=>{const c=structuredClone(CFG);for(const k of ['flowchart','er','state','class']){c[k].nodeSpacing=Math.round(c[k].nodeSpacing*f);c[k].rankSpacing=Math.round(c[k].rankSpacing*f);}return c;};"
+            "const span=(svg)=>Number((/viewBox=\"[-\\d.]+ [-\\d.]+ ([\\d.]+)/.exec(svg)||[])[1])||0;"
+            f"{UNZOOMED}{CROSSINGS}"
             f"const FAM={json.dumps(font)};"
             "(async()=>{try{await Promise.all(['400','700','italic 400'].map(w=>document.fonts.load(w+' 16px \"'+FAM+'\"','Abc xyz 123')));}catch(e){}"
             "for(let i=0;i<jobs.length;i++){const p=document.createElement('pre');p.dataset.i=i;"
-            "try{const r=await mermaid.render('mmd'+i,jobs[i]);p.dataset.ok='1';p.textContent=r.svg;}"
+            "try{mermaid.initialize(CFG);let r=await mermaid.render('mmd'+i,jobs[i]);let best=crossings(r.svg);"
+            "for(const f of [1.5,2.1,2.8]){if(!best)break;mermaid.initialize(roomy(f));const t=await mermaid.render('mmd'+i+'x'+Math.round(f*10),jobs[i]);"
+            "const n=crossings(t.svg);if(n<best){best=n;r=t;}}"
+            "if(!best&&span(r.svg)>780){mermaid.initialize(roomy(0.7));const t=await mermaid.render('mmd'+i+'x7',jobs[i]);"
+            "if(!crossings(t.svg)&&span(t.svg)<span(r.svg))r=t;}"
+            "p.dataset.ok='1';p.dataset.cross=best;p.textContent=r.svg;}"
             "catch(e){p.dataset.ok='0';p.textContent=String((e&&e.message)||e);}"
             "document.body.appendChild(p);}document.title='done';})();"
             "</script>",
@@ -206,7 +234,7 @@ def draw_mermaid(sources, font, font_css="", zoom=1.0):
         dom = done.stdout.decode("utf-8", errors="replace")
         found = {
             int(m.group(1)): (m.group(2) == "1", html.unescape(m.group(3)))
-            for m in re.finditer(r'<pre data-i="(\d+)" data-ok="([01])">([\s\S]*?)</pre>', dom)
+            for m in re.finditer(r'<pre data-i="(\d+)" data-ok="([01])"(?: data-cross="\d+")?>([\s\S]*?)</pre>', dom)
         }
         return [found.get(i, (False, "the browser did not return this diagram")) for i in range(len(sources))]
     finally:

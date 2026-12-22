@@ -6,12 +6,84 @@
   gap: 0;
 }
 
+.menu-strip {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  padding-bottom: 6px;
+}
+
+.menu-strip:not(:last-child) {
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--line);
+}
+
+.list-row + .menu-strip {
+  margin-top: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.menu-tool {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
+  background: transparent;
+  color: var(--calm-ink);
+  cursor: pointer;
+}
+
+.menu-tool.on {
+  background: var(--clr-fill);
+  color: var(--clr-on-fill);
+}
+
+.menu-tool:active {
+  scale: 0.92;
+}
+
+.menu-tool:has(> .menu-tool-ink) > svg {
+  translate: 0 -3px;
+  scale: 0.94;
+}
+
+.menu-tool-ink {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 6px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.3);
+}
+
+@media (pointer: coarse) {
+  .menu-tool {
+    width: 44px;
+    height: 44px;
+  }
+
+  .menu-tool-ink {
+    left: 14px;
+    right: 14px;
+    bottom: 11px;
+  }
+}
+
 .frow,
 .menu .menu-list .list-row {
   gap: 10px;
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
-  font-size: 13.5px;
+  font-size: var(--type-body);
   font-weight: 450;
   line-height: 1.3;
 }
@@ -54,7 +126,7 @@
   margin-left: auto;
   padding-left: 20px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-small);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
@@ -64,10 +136,17 @@
   margin-left: 0;
 }
 
+.frow-next {
+  display: grid;
+  margin-left: auto;
+  color: var(--muted);
+  rotate: -90deg;
+}
+
 .frow-title {
   padding: 8px 10px 3px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--type-small);
   font-weight: 600;
   letter-spacing: 0.02em;
   user-select: none;
@@ -115,15 +194,15 @@
 }
 
 .frow.st-h1 span {
-  font-size: 16px;
+  font-size: var(--type-lead);
 }
 
 .frow.st-h2 span {
-  font-size: 15px;
+  font-size: var(--type-lead);
 }
 
 .frow.st-h3 span {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 .frow.st-quote span {
@@ -150,7 +229,7 @@
   padding-left: 20px;
   border: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-small);
   font-style: normal;
   font-weight: 400;
 }
@@ -178,7 +257,7 @@
   border: 1.6px solid currentColor;
   border-radius: 50%;
   corner-shape: round;
-  font-size: 10.5px;
+  font-size: var(--type-tiny);
   font-weight: 800;
   line-height: 1;
 }
@@ -189,7 +268,7 @@
 }
 
 .fpop-name {
-  font-size: 15px;
+  font-size: var(--type-lead);
 }
 
 @media (pointer: fine) {
@@ -197,6 +276,10 @@
     min-height: 34px;
     padding: 5px 10px;
   }
+}
+
+.frow.st-quote .frow-main {
+  color: var(--calm-ink);
 }
 
 .frow.st-quote:has(.frow-icon svg) .frow-main {

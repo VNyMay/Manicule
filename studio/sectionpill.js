@@ -249,11 +249,7 @@ function blockFlat(node) {
     const inner = node.querySelector(':scope > .more-body');
     return inner ? [...inner.children] : [];
   }
-  if (!node.classList.contains('sec') || node.classList.contains('cap-sec')) return [node];
-  if (node.querySelector(':scope > .rw-head')) {
-    node.classList.add('as-row');
-    return [node];
-  }
+  if (!node.classList.contains('sec') || node.classList.contains('cap-sec') || node.classList.contains('data-sec')) return [node];
   const title = node.querySelector(':scope > .group-title');
   if (!title) return [node];
   const loose = [...node.children].filter((kid) => kid !== title && !kid.matches('.line, .layout-live, .stackcol:empty, .stackcol:has(> .line)'));
@@ -273,6 +269,7 @@ function blockSplit(kids) {
   const main = [];
   const rare = [];
   kids.forEach((node) => (blockRare(node) ? rare : main).push(...blockFlat(node)));
+  main.flatMap((node) => [...node.querySelectorAll('.line[data-rare]')]).forEach((row) => rare.unshift(row));
   main.sort((a, b) => a.classList.contains('cap-sec') - b.classList.contains('cap-sec'));
   return { main, rare };
 }
@@ -298,60 +295,6 @@ function blockMore(kind, rare) {
   return h('div', { class: 'more rows-more' }, head, content);
 }
 
-function blockHead(text) {
-  return (String(text || '').match(/^\s*:::\s*([\w-]+)/) || [])[1] || '';
-}
-
-function blockCode(range) {
-  const before = linesOf(range);
-  const head = blockHead(before[0]);
-  const area = h('textarea', { class: 'mono rows-src', spellcheck: 'false', 'aria-label': 'Block text' });
-  area.value = before.join('\n');
-  area.addEventListener('input', () => {
-    const lines = area.value.split('\n');
-    const model = parseBlock(range.kind, lines);
-    const ok = model.kind !== 'raw' && blockHead(lines[0]) === head && (!head || /^\s*:::\s*$/.test(lines[lines.length - 1]));
-    area.classList.toggle('bad', !ok);
-    if (!ok || !S.panel || S.panel.range !== range) return;
-    S.panel.model = model;
-    setRangeLines(range, lines);
-    schedule(600);
-  });
-  return area;
-}
-
-function blockFlip(body) {
-  if (!S.panel) return;
-  const old = body.querySelector(':scope > .rows-face');
-  const before = old ? old.getBoundingClientRect().height : 0;
-  const rows = old ? [...old.querySelectorAll('.line, .sec.as-row')].map((row) => row.getBoundingClientRect().top) : [];
-  S.panel.code = !S.panel.code;
-  renderPanel();
-  const fresh = document.querySelector('#panel .panel-body.rowsview');
-  const face = fresh && fresh.querySelector(':scope > .rows-face');
-  if (!face) return;
-  const calm = typeof motionCalm === 'function' && motionCalm();
-  const after = face.getBoundingClientRect().height;
-  if (calm) {
-    face.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
-    return;
-  }
-  const ease = 'cubic-bezier(0.16, 1, 0.3, 1)';
-  face.animate([{ height: `${before}px`, overflow: 'hidden' }, { height: `${after}px`, overflow: 'hidden' }], { duration: 420, easing: ease });
-  if (S.panel.code) {
-    face.classList.add('morph-in');
-    setTimeout(() => face.classList.remove('morph-in'), 460);
-    face.animate([{ opacity: 0.4, transform: 'scale(0.985)' }, { opacity: 1, transform: 'none' }], { duration: 400, easing: ease });
-    return;
-  }
-  const top = face.getBoundingClientRect().top;
-  [...face.querySelectorAll('.line, .sec.as-row')].filter((row) => !row.closest('.rows-more')).forEach((row, index) => {
-    const from = rows[index] !== undefined ? rows[index] - top : 0;
-    const now = row.getBoundingClientRect().top - top;
-    row.animate([{ opacity: 0, filter: 'blur(2px)', transform: `translateY(${Math.max(-24, Math.min(24, (from - now) * 0.25))}px)` }, { opacity: 1, filter: 'blur(0px)', transform: 'none' }], { duration: 400, delay: Math.min(index, 8) * 18, easing: ease, fill: 'backwards' });
-  });
-}
-
 function blockPress(event) {
   const field = event.target.closest && event.target.closest('.rowsview input[type=text], .rowsview input[type=number], .rowsview textarea');
   if (!field || document.activeElement === field) return;
@@ -373,21 +316,8 @@ function blockRowsPanel() {
   const { main, rare } = blockSplit([...body.children]);
   body.replaceChildren();
   body.classList.add('rowsview');
-  const flip = h('button', {
-    type: 'button',
-    class: `round small rows-flip${S.panel.code ? ' on' : ''}`,
-    title: S.panel.code ? 'Back to the panel' : 'Block text',
-    'aria-label': S.panel.code ? 'Back to the panel' : 'Block text',
-    'aria-pressed': String(Boolean(S.panel.code)),
-    html: icon('code', 15),
-  });
-  flip.addEventListener('click', () => blockFlip(body));
-  if (S.panel.code) {
-    body.append(h('div', { class: 'rows-face rows-back' }, blockCode(S.panel.range)), h('div', { class: 'rows-foot' }, flip));
-    return;
-  }
   const face = h('div', { class: 'rows-face rows-main' }, ...main);
-  face.querySelectorAll('.chooser .pill, .km-find').forEach((button) => {
+  face.querySelectorAll('.chooser .pill:not(.table-edit-data), .km-find').forEach((button) => {
     const text = button.textContent.trim();
     if (!text) return;
     button.title = button.title || text;
@@ -395,7 +325,7 @@ function blockRowsPanel() {
     button.classList.add('only-icon');
   });
   if (rare.length) face.append(blockMore(kind, rare));
-  body.append(face, h('div', { class: 'rows-foot' }, flip));
+  body.append(face);
   const fresh = blockRowsPanel.seen !== S.panel.range;
   blockRowsPanel.seen = S.panel.range;
   if (!fresh || (typeof motionCalm === 'function' && motionCalm())) return;

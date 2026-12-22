@@ -25,6 +25,9 @@ HANDLES = {
     ".cpop-hue": "press.css",
     ".pb-track": "playback.css",
     ".tk-canvas": "think.css",
+    ".an-svg": "annotate.css",
+    ".ms-grab": "rows.css",
+    ".tk-past-view": "think.css",
 }
 
 STARTS = [
@@ -41,36 +44,51 @@ STARTS = [
     ("pickers.js", "surface.addEventListener('pointerdown'", ".cpop-area"),
     ("playback.js", "track.addEventListener('pointerdown'", ".pb-track"),
     ("think.js", "canvas.addEventListener('pointerdown', thinkDown)", ".tk-canvas"),
+    ("annotate.js", "svg.addEventListener('pointerdown'", ".an-svg"),
+    ("dataviews.js", "onpointerdown: (event) => drag(event, r)", ".ms-grab"),
+    ("think.js", "view.addEventListener('pointerdown', (event) => {", ".tk-past-view"),
 ]
 
 PRESSES = {
     "ai.js": 1,
+    "annotate.js": 1,
     "coverpage.js": 3,
     "evidence.js": 2,
     "feel.js": 1,
     "fields.js": 3,
     "filepicker.js": 1,
-    "files.js": 2,
+    "files.js": 5,
+    "flow-view.js": 1,
+    "furniture.js": 1,
     "hold.js": 1,
     "insert-items.js": 1,
+    "learn.js": 2,
     "lift.js": 1,
+    "mani.js": 2,
+    "mathkeys.js": 4,
     "modes.js": 1,
+    "optionfields.js": 1,
     "pager.js": 2,
+    "panels.js": 2,
     "pickers.js": 4,
     "presshit.js": 1,
     "proof-record.js": 1,
-    "sectionpill.js": 1,
-    "shell.js": 2,
-    "sources.js": 4,
+    "proof.js": 1,
+    "sectionpill.js": 2,
+    "sheet.js": 3,
+    "shell.js": 1,
+    "sources.js": 5,
     "studio.js": 3,
-    "think.js": 3,
+    "think.js": 4,
     "tier.js": 1,
     "touch.js": 1,
-    "ui.js": 2,
+    "tour.js": 1,
+    "ui.js": 4,
+    "xp.js": 1,
 }
 
 HOLDS = {
-    "flow-writing.js": ".flow-outline .ol",
+    "flow-writing.js": ".outline-list .ol",
     "tabs.js": ".tab-row",
     "files.js": ".fv-sheet .fp-card",
     "insert-items.js": "#palette.ins-vis .iv-card",
@@ -97,9 +115,21 @@ BLOCK = """((index) => {
 })"""
 
 CARD = """(() => {
-  const card = [...document.querySelectorAll('#palette .iv-card')].find((c) => c.getBoundingClientRect().height > 40 && c.getBoundingClientRect().top > 200);
-  const r = card.getBoundingClientRect();
-  return [r.left + r.width / 2, r.top + r.height / 2];
+  const view = document.querySelector('#palette .iv-scroll').getBoundingClientRect();
+  const spot = (c) => {
+    const r = c.getBoundingClientRect();
+    if (r.height <= 40) return null;
+    const x = r.left + r.width / 2;
+    const top = Math.max(r.top, view.top) + 12;
+    const bottom = Math.min(r.bottom, view.bottom) - 12;
+    for (let y = (top + bottom) / 2; y >= top; y -= 8) {
+      const hit = document.elementFromPoint(x, y);
+      if (hit && hit.closest('.iv-card') === c) return [x, y];
+    }
+    return null;
+  };
+  const spots = [...document.querySelectorAll('#palette .iv-card')].map(spot).filter(Boolean);
+  return spots.find((at) => at[1] > 200) || spots[0];
 })()"""
 
 PALETTE_TOP = "(() => { let el = document.querySelector('#palette .iv-card'); while (el && el.scrollHeight <= el.clientHeight + 2) el = el.parentElement; return el ? el.scrollTop : null; })()"
@@ -123,7 +153,7 @@ def pointerdowns():
     found = []
     for script in sorted(STUDIO.glob("*.js")):
         for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
-            if ("'pointerdown'" in line or "onpointerdown" in line) and "removeEventListener" not in line:
+            if ("'pointerdown'" in line or "onpointerdown" in line) and "removeEventListener" not in line and "new PointerEvent(" not in line:
                 found.append((script.name, number, line.strip()))
     return found
 
@@ -354,7 +384,7 @@ BAR_GLIDE = """(async () => {
   const base = Element.prototype.animate;
   Element.prototype.animate = function (frames, options) {
     const from = Array.isArray(frames) && frames[0] ? String(frames[0].transform || '') : '';
-    if (this.matches('#homeBtn, #helpBtn') && options && options.composite === 'add' && from.startsWith('translateX(')) seen.push([this.id, parseFloat(from.slice(11))]);
+    if (this.matches('#homeBtn, #searchBtn') && options && options.composite === 'add' && from.startsWith('translateX(')) seen.push([this.id, parseFloat(from.slice(11))]);
     return base.apply(this, arguments);
   };
   try {
@@ -365,7 +395,7 @@ BAR_GLIDE = """(async () => {
   return seen;
 })()"""
 
-HIDE_MARKS = "html:not(.home) #homeBtn .logo, html.home #helpBtn { display: none !important; }"
+HIDE_MARKS = "html:not(.home) #homeBtn .logo, html.home #searchBtn { display: none !important; }"
 
 
 def test_going_home_never_glides_a_hidden_bar_mark(app):
@@ -737,7 +767,7 @@ def test_mode_switch_holds_still_in_every_mode(app):
             app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 720, "deviceScaleFactor": 1, "mobile": False})
             time.sleep(1.2)
             frames = []
-            for mode in ("shape", "write", "proof", "write", "think", "write"):
+            for mode in ("proof", "write", "think", "write"):
                 frames += app.js(f"{SWITCH}('{mode}')")
                 time.sleep(0.4)
             seen[width] = round(max(frames) - min(frames), 2)
@@ -860,7 +890,7 @@ def test_phone_only_bits_stay_on_phones(app):
     check(not block and not plain, f"the phone block button belongs on phones only: tablet {block}, desktop {plain}")
     check(small["phone"] and small["block"], f"a phone should get its block button: {small}")
     check(not back["phone"] and not back["block"], f"turning a phone into a tablet should take the block button away: {back}")
-    check("'Appearance'" not in phone and "'App colours'" in phone, "the phone menu should say App colours like the rest of the app")
+    check("'Appearance'" not in phone and "'App colours'" not in phone and "'App settings'" in phone, "the phone menu should say App settings like the rest of the app")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 

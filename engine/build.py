@@ -13,6 +13,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.modules.setdefault("pymupdf.layout", None)
+sys.modules.setdefault("pymupdf4llm", None)
 
 from lib import fonts, setup  # noqa: E402  (stdlib only, so it can install the rest first)
 from lib.setup import browser, browser_flags  # noqa: E402
@@ -296,6 +298,22 @@ def settings_css(cfg, font):
 
 RTL_TEXT = re.compile(r"[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]")
 RTL_TAGS = re.compile(r"<(p|ul|ol|h[1-4]|td|th|blockquote|figcaption|dt|dd)(?=[\s>])(?![^>]*\bdir=)")
+ASSET_URL = re.compile(r"file:///[^\"'\s)<>&?#]+?\.(?:png|jpe?g|webp|gif|bmp|svg|tiff?|avif)(?=[\"'\s)<>&])", re.I)
+
+
+def fresh_assets(src):
+    from urllib.parse import unquote
+    from urllib.request import url2pathname
+
+    def stamp(match):
+        url = match.group(0)
+        try:
+            found = Path(url2pathname(unquote(url[len("file:"):]))).stat()
+        except (OSError, ValueError):
+            return url
+        return f"{url}?v={found.st_mtime_ns:x}{found.st_size:x}"
+
+    return ASSET_URL.sub(stamp, src)
 
 
 def rtl_faces():
@@ -309,20 +327,62 @@ def rtl_font_css():
     if not faces:
         return ""
     rules = (
-        "[dir=auto]{font-family:'EB Arabic',var(--font),Cambria,Georgia,serif}"
+        "[dir=auto],[dir=rtl]{font-family:'EB Arabic',var(--font),Cambria,Georgia,serif}"
         "h1[dir],h2[dir],h3[dir],h4[dir]{font-family:'EB Arabic',var(--hfont,var(--font)),Cambria,Georgia,serif}"
     )
     return f"\n{faces}\n{rules}\n"
 
 
+CAPTION = re.compile(r"<figcaption\b[^>]*>([\s\S]*?)</figcaption>")
+NAMELESS_SVG = re.compile(r"<svg\b(?![^>]*\baria-label=)([^>]*)>")
+NAMELESS_IMG = re.compile(r'<img\b(?![^>]*\balt="[^"]+")([^>]*?)(\s*/?)>')
+
+
+EMPTY_ALT = re.compile(r'\s+alt=""')
+
+
+def described(src):
+    out, at = [], 0
+    for found in re.finditer(r"<figure\b[^>]*>", src):
+        if found.start() < at:
+            continue
+        end = figure_end(src, found.start())
+        if end < 0:
+            continue
+        block = src[found.start() : end]
+        caption = CAPTION.search(block)
+        words = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", caption.group(1))).replace("$", "").split()) if caption else ""
+        if words:
+            name = html.escape(words, quote=True)
+
+            def named_svg(match):
+                if 'role="presentation"' in match.group(1):
+                    return match.group(0)
+                return "<svg" + match.group(1) + ' role="img" aria-label="' + name + '">'
+
+            def named_img(match):
+                return "<img" + EMPTY_ALT.sub("", match.group(1)) + ' alt="' + name + '"' + match.group(2) + ">"
+
+            block = NAMELESS_IMG.sub(named_img, NAMELESS_SVG.sub(named_svg, block))
+            opening = re.match(r"<figure\b[^>]*>", block).group(0)
+            if "aria-label=" not in opening:
+                role = ' role="group"' if re.search(r'class="[^"]*\btbl\b', opening) else ""
+                block = opening[:-1] + role + ' aria-label="' + name + '">' + block[len(opening) :]
+        out += [src[at : found.start()], block]
+        at = end
+    return "".join(out) + src[at:] if out else src
+
+
 def prepare(src, cfg, folder, font_css=""):
     latex = meta(src, "numbers", "text") == "latex"
     words = word_count(src)
-    count = f"${words:,}$".replace(",", "{,}") if latex else f"{words:,}"
+    count = f'<span class="tex-num">{words:,}</span>' if latex else f"{words:,}"
 
     src = src.replace("{{WORDS}}", count)
+    src = described(src)
     src = mark_section_words(src, cfg)
     src = legacy_code(src, folder)
+    src = fresh_assets(src)
     if RTL_TEXT.search(src):
         src = RTL_TAGS.sub(lambda match: f'<{match.group(1)} dir="auto"', src)
         font_css += rtl_font_css()
@@ -376,6 +436,67 @@ def render(source, target, mode, pages):
             ["node", HERE / "render.js", source, target, mode, pages],
             check=True,
         )
+
+
+def maths_problems(page):
+    work = Path(tempfile.mkdtemp())
+    source = work / "check.html"
+    source.write_text(page, encoding="utf-8")
+    try:
+        try:
+            text = WORKER.ask((source, work / "unused.html", "check", work / "pages.json"))
+        except Exception:
+            done = subprocess.run(["node", HERE / "render.js", source, work / "unused.html", "check", work / "pages.json"], capture_output=True, text=True, encoding="utf-8")
+            text = done.stdout.strip().splitlines()[-1] if done.returncode == 0 and done.stdout.strip() else "[]"
+        return json.loads(text)
+    except Exception:
+        return []
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def flat_tex(text):
+    return re.sub(r"\s+", "", html.unescape(text or ""))
+
+
+MATH_WORDS = (
+    (re.compile(r"Expected '\}', got 'EOF'|Unexpected end of input in a macro argument, expected '\}'"), "a { is never closed"),
+    (re.compile(r"Expected 'EOF', got '\}'"), "a } has no matching {"),
+    (re.compile(r"Undefined control sequence: (\\\w+)"), r"unknown command \1"),
+    (re.compile(r"Expected '\\right', got 'EOF'"), "a \\left has no \\right"),
+    (re.compile(r"No such environment: (\w+)"), r"unknown environment \1"),
+    (re.compile(r"Can't use function '\$' in math mode"), "a $ sits inside the formula"),
+)
+
+
+def math_words(message):
+    message = re.sub(r"\s+at (?:end of input|position \d+):.*$", "", message or "").strip()
+    for pattern, plain in MATH_WORDS:
+        found = pattern.search(message)
+        if found:
+            return found.expand(plain) if pattern.groups else plain
+    return message[:1].lower() + message[1:] if message else "cannot be read"
+
+
+def check_maths(page, compiler, report, essay):
+    from lib import util
+
+    if "$" not in page:
+        return
+    known = {}
+    for where, body in getattr(compiler, "formulas", []):
+        known.setdefault(flat_tex(body.lstrip("\ue000")), where)
+    lines = (compiler.source_text if compiler.source_text is not None else util.read_text(essay)).splitlines()
+    for problem in maths_problems(page):
+        flat = flat_tex(problem.get("tex"))
+        where = known.get(flat)
+        if where is None and flat:
+            hit = next((n for n, line in enumerate(lines, 1) if flat[:24] in re.sub(r"\s+", "", line)), None)
+            where = f"{Path(essay).name}:{hit}" if hit else Path(essay).name
+        shown = problem.get("tex", "").strip()
+        shown = shown if len(shown) <= 40 else shown[:37] + "..."
+        mark = "$$" if problem.get("display") else "$"
+        report.error(where or Path(essay).name, f"maths: {math_words(problem.get('message'))} in {mark}{shown}{mark}")
 
 
 def print_pdf(page, pdf):
@@ -466,14 +587,16 @@ def margin_of(cfg):
         return 25 * 72 / 25.4
 
 
+def is_mark(fill, blue):
+    return bool(fill) and len(fill) == 3 and abs(fill[2] - blue) < 0.0015 and fill[0] > 0.995 and fill[1] > 0.995
+
+
 def marked_rects(doc, blue):
     found = []
     for number, page in enumerate(doc):
         for drawing in page.get_drawings():
-            fill = drawing.get("fill")
-            if fill and len(fill) == 3 and abs(fill[2] - blue) < 0.0015:
-                if fill[0] > 0.995 and fill[1] > 0.995:
-                    found.append((number, drawing["rect"]))
+            if is_mark(drawing.get("fill"), blue):
+                found.append((number, drawing["rect"]))
     return sorted(found, key=lambda item: (item[0], item[1].y0))
 
 
@@ -558,6 +681,9 @@ def only_inside(src, number, clip, held):
     return holder
 
 
+NOTE_SPOTS = []
+
+
 def rebuild_page(doc, src, number, cuts, notes, margin):
     import pymupdf
 
@@ -586,6 +712,7 @@ def rebuild_page(doc, src, number, cuts, notes, margin):
             spot, rect = notes[serial - 1]
             target = pymupdf.Rect(rect.x0, cursor, rect.x1, cursor + rect.height)
             fresh.show_pdf_page(target, only_inside(src, spot, rect, held), 0, clip=rect)
+            NOTE_SPOTS.append([number, serial, round(cursor, 2), round(cursor + rect.height, 2)])
             cursor += rect.height
     return moves
 
@@ -648,20 +775,247 @@ def place_footnotes(raw, output, cfg, bands):
 
 
 PAGE_MEMO = {}
+FIGURE_OPEN = re.compile(r'<figure\b([^>]*)\sid="((?:fig|tbl)-[\w-]+)"[^>]*>')
+FIGURE_TAG = re.compile(r"<(/?)figure\b[^>]*>")
+NEXT_PARAGRAPH = re.compile(r"\s*(<p\b[^>]*>(?:(?!</?p\b)[\s\S])*</p>)")
+NEXT_HEADING = re.compile(r"(\s*</section>\s*<section class=\"sec flow\"[^>]*>\s*<h1\b[^>]*>[\s\S]*?</h1>|\s*<h([2-5])\b(?![^>]*\bbreak)[^>]*>[\s\S]*?</h\2>)")
+NEXT_FIGURE = re.compile(r"\s*<figure\b")
+XREF = re.compile(r'href="#((?:fig|tbl)-[\w-]+)"')
+
+
+def page_items(page):
+    import pymupdf
+
+    height = page.rect.height
+    found = []
+    for kind, box in page.get_bboxlog():
+        rect = pymupdf.Rect(box)
+        if rect.is_empty or rect.height > height * 0.6 or rect.y1 <= 0 or rect.y0 >= height:
+            continue
+        if "text" in kind and rect.height < 3:
+            continue
+        found.append(rect)
+    return found
+
+
+def pymupdf_rect(box):
+    import pymupdf
+
+    return pymupdf.Rect(box)
+
+
+def body_measure(page):
+    sizes, steps, lengths = [], [], []
+    for block in page.get_text("dict")["blocks"]:
+        last = None
+        for line in block.get("lines", []):
+            spans = [s for s in line["spans"] if s["text"].strip() and not s["text"].startswith("@@")]
+            if not spans:
+                continue
+            size = max(s["size"] for s in spans)
+            sizes.append(size)
+            lengths.append((line["bbox"][2] - line["bbox"][0], sum(len(s["text"]) for s in spans)))
+            if last is not None and 0 < line["bbox"][3] - last < size * 3:
+                steps.append(line["bbox"][3] - last)
+            last = line["bbox"][3]
+    if not steps or not lengths:
+        return None
+    steps.sort()
+    widest = max(w for w, _ in lengths)
+    full = sorted(n for w, n in lengths if w > widest * 0.9)
+    return steps[len(steps) // 2], full[len(full) // 2] if full else 80
+
+
+def figure_holes(raw, cfg, share=0.12):
+    import pymupdf
+
+    margin = margin_of(cfg)
+    holes = []
+    with pymupdf.open(raw) as doc:
+        for index in range(1, len(doc)):
+            if not any(re.fullmatch(r"(?:fig|tbl)-[\w-]+", key) for key in page_marks(doc[index])):
+                continue
+            page = doc[index]
+            marks = [w for w in page.get_text("words") if re.fullmatch(r"@@(?:fig|tbl)-[\w-]+@@", w[4])]
+            items = page_items(page)
+            top = min((b.y0 for b in items), default=page.rect.height)
+            mark = min(marks, key=lambda w: w[1])
+            if mark[1] > top + 14:
+                continue
+            before = doc[index - 1]
+            bottom = max((b.y1 for b in page_items(before)), default=0)
+            blank = before.rect.height - margin - bottom
+            measure = body_measure(before) if blank >= before.rect.height * share else None
+            if not measure:
+                continue
+            step, per_line = measure
+            holes.append((mark[4].strip("@"), blank, int(blank // step) * per_line))
+    return holes
+
+
+def figure_end(src, start):
+    depth = 0
+    for tag in FIGURE_TAG.finditer(src, start):
+        depth += -1 if tag.group(1) else 1
+        if depth == 0:
+            return tag.end()
+    return -1
+
+
+def plain_length(fragment):
+    return len(html.unescape(re.sub(r"<[^>]+>", "", fragment)).strip())
+
+
+def lift_text(src, holes, greedy=True, counts=None):
+    places = {match.group(2): match for match in FIGURE_OPEN.finditer(src)}
+    moves = {}
+    wanted = [(ident, None, room) for ident, _, room in holes] if counts is None else [(ident, count, 0) for ident, count in counts.items()]
+    for ident, count, room in sorted(wanted, key=lambda item: -places[item[0]].start() if item[0] in places else 0):
+        found = places.get(ident)
+        if not found or re.search(r"\bwrap\b", found.group(1)):
+            continue
+        end = figure_end(src, found.start())
+        if end < 0:
+            continue
+        taken, held, used, at, steps, group = [], [], 0, end, 0, {ident}
+        while count is None or steps < count:
+            unit = next_unit(src, at, places)
+            if not unit:
+                break
+            kind, block, stop, extra = unit
+            if kind == "figure":
+                if len(held) >= 2:
+                    break
+                held.append(block)
+                group.add(extra)
+                at, steps = stop, steps + 1
+                continue
+            later = [ref for ref in XREF.findall(block) if ref not in group and ref in places and found.start() < places[ref].start() < end]
+            size = plain_length(block) + extra
+            if later or (count is None and used + size > room and (taken or greedy)):
+                break
+            taken.append(block)
+            used += size
+            at, steps = stop, steps + 1
+            if count is None and used >= room:
+                break
+        if taken:
+            src = src[: found.start()] + "".join(taken) + src[found.start() : end] + "".join(held) + src[at:]
+            moves[ident] = steps
+    return src, moves
+
+
+def next_unit(src, at, places):
+    paragraph = NEXT_PARAGRAPH.match(src, at)
+    if paragraph:
+        return "text", paragraph.group(1), paragraph.end(), 0
+    heading = NEXT_HEADING.match(src, at)
+    if heading:
+        body = NEXT_PARAGRAPH.match(src, heading.end())
+        if body:
+            return "text", heading.group(1) + body.group(1), body.end(), 160
+        return None
+    if NEXT_FIGURE.match(src, at):
+        start = src.index("<figure", at)
+        opened = FIGURE_OPEN.match(src, start)
+        close = figure_end(src, start)
+        if opened and close > 0 and not re.search(r"\bwrap\b", opened.group(1)):
+            return "figure", src[start:close], close, opened.group(2)
+    return None
+
+
+def hole_total(raw, cfg):
+    return sum(blank for _, blank, _ in figure_holes(raw, cfg, 0.04))
+
+
+def page_count(raw):
+    import pymupdf
+
+    with pymupdf.open(raw) as doc:
+        return len(doc)
+
+
+LIFTS = {}
+STUCK = {}
+
+
+def settle_figures(src, raw, cfg, redo, memo=None):
+    if "<figure" not in src:
+        return src, raw
+    holes = figure_holes(raw, cfg)
+    if not holes:
+        return src, raw
+    shape = tuple(sorted((ident, round(blank / 24)) for ident, blank, _ in holes))
+    if memo and STUCK.get(memo) == shape:
+        return src, raw
+    best, best_raw = src, raw
+    score = None
+    seen = {src}
+    for number, greedy in enumerate((True, False)):
+        tried, moves = lift_text(src, holes, greedy)
+        if tried in seen:
+            continue
+        seen.add(tried)
+        score = score or (hole_total(raw, cfg), page_count(raw))
+        candidate = redo(tried, f"float{number}.pdf")
+        found = (hole_total(candidate, cfg), page_count(candidate))
+        if found[1] <= score[1] and found[0] < score[0] - 20:
+            best, best_raw, score = tried, candidate, found
+            if memo:
+                kept = LIFTS.setdefault(memo, {})
+                for ident, count in moves.items():
+                    kept[ident] = kept.get(ident, 0) + count
+                break
+    if memo and best == src:
+        STUCK[memo] = shape
+    return best, best_raw
+
+
+def lifted_before(src, memo):
+    counts = LIFTS.get(memo) if memo else None
+    if not counts or "<figure" not in src:
+        return src
+    return lift_text(src, [], counts=counts)[0]
+
+
+WRAP_OPEN = re.compile(r'<figure\b[^>]*\bclass="[^"]*\bwrap\b[^"]*"[^>]*>')
+
+
+def group_wraps(src):
+    out, at = [], 0
+    for found in WRAP_OPEN.finditer(src):
+        if found.start() < at:
+            continue
+        end = figure_end(src, found.start())
+        following = NEXT_PARAGRAPH.match(src, end) if end > 0 else None
+        if not following or plain_length(following.group(1)) > 1600:
+            continue
+        out += [src[at : found.start()], '<div class="wrapgroup">', src[found.start() : following.end()], "</div>"]
+        at = following.end()
+    return "".join(out) + src[at:] if out else src
 
 
 def paginate(src, work, page, raw, cfg, probe=True, memo=None):
     from lib.halos import settle
 
-    src = settle(src)
+    src = group_wraps(settle(src, fonts.parse_family(cfg.get("font") or meta(src, "font", "Cambria"))[0]))
     expanded, pages_file = work / "essay.html", work / "pages.json"
     bands = band_list(src)
+    if not bands:
+        src = lifted_before(src, memo)
     text, pages = src, {}
 
     def probe_pass(body):
         expanded.write_text(body, encoding="utf-8")
         render(expanded, page, "probe", pages_file)
         print_pdf(page, raw)
+
+    def both_pass(body, name="float.pdf"):
+        expanded.write_text(body, encoding="utf-8")
+        render(expanded, page, "both", pages_file)
+        out = work / name
+        print_pdf(page, out)
+        return out
 
     if bands:
         import pymupdf
@@ -694,6 +1048,14 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
             if found == pages:
                 break
             pages = found
+        lifted, settled = settle_figures(src, raw, cfg, both_pass, memo)
+        if lifted != src:
+            found = find_pages(settled)
+            if found != pages:
+                pages = found
+                pages_file.write_text(json.dumps(labelled(pages, cfg)))
+                settled = both_pass(lifted)
+            shutil.copy(settled, raw)
         PAGE_MEMO[memo] = pages
         return pages, Path(raw)
     elif probe:
@@ -702,6 +1064,20 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
         if memo:
             PAGE_MEMO[memo] = pages
     pages_file.write_text(json.dumps(labelled(pages, cfg)))
+    if not bands and "<figure" in text:
+        lifted, settled = settle_figures(text, both_pass(text, "both.pdf"), cfg, both_pass, memo)
+        if lifted != text:
+            text = lifted
+            if probe:
+                found = find_pages(settled)
+                if found != pages:
+                    pages = found
+                    if memo:
+                        PAGE_MEMO[memo] = pages
+                    pages_file.write_text(json.dumps(labelled(pages, cfg)))
+        if not probe:
+            shutil.copy(settled, raw)
+            return pages, Path(raw)
     expanded.write_text(text, encoding="utf-8")
     render(expanded, page, "final", pages_file)
     print_pdf(page, raw)
@@ -774,7 +1150,9 @@ def page_plan(total, first, continuous, cover, cfg, rules):
     starts = [i for i, words in rules.items() if "start" in words]
     if starts:
         begin = min(starts)
-    value = 1 - (0 if continuous else first)
+    from lib.furniture import number_start
+
+    value = number_start(cfg) - (0 if continuous else first)
     plan = []
     for i in range(total):
         words = rules.get(i, [])
@@ -940,12 +1318,15 @@ def number_pages(
 ):
     import pymupdf
 
+    from lib import pdffix, rtltext
     from lib.inline import plain
 
     cfg = cfg or {}
     font = pymupdf.Font(fontfile=str(font_file))
+    from lib.furniture import first_off, zones
+
     pattern, style, convert = page_format(cfg.get("page-number-format"))
-    header, footer = cfg.get("header", "").strip(), cfg.get("footer", "").strip()
+    header, footer, plain_number = zones(cfg, pattern)
     margin, grey = margin_of(cfg), (0.38, 0.38, 0.38)
     with pymupdf.open(pdf) as doc:
         total = len(doc)
@@ -965,12 +1346,12 @@ def number_pages(
             top, bottom = furniture_y(page, margin)
             room = page.rect.width - 2 * margin
             for text, kind, y in ((header, "header", top), (footer, "footer", bottom)):
-                skip = i == shown_pages[0] and cfg.get(f"{kind}-on-first", "yes").lower() in OFF
+                skip = i == shown_pages[0] and first_off(cfg, kind)
                 if text and not skip:
                     parts = fit_parts([fill_tokens(part, values) for part in parts_of(text)], font, 9.5, room)
                     for side, shown in zip(("left", "centre", "right"), parts):
                         stamp(page, shown, side, y, margin, font, font_file, 9.5, grey)
-            if numbered and not footer:
+            if numbered and plain_number and not (i == shown_pages[0] and first_off(cfg, "footer")):
                 shown = fill_tokens(pattern, {"n": plan[i]["text"], "pages": values["pages"]})
                 stamp(page, shown, "centre", bottom, margin, font, font_file, 10.5, (0.27, 0.27, 0.27))
         stamps = sorted((marks[key] - 1, text) for key, text in json.loads(cfg.get("@watermarks") or "{}").items() if marks and key in marks)
@@ -984,11 +1365,13 @@ def number_pages(
         doc.set_page_labels(plan_labels(plan))
         if names:
             doc.set_toc([[level, names.get(" ".join(name.split()), name), *rest] for level, name, *rest in doc.get_toc(simple=False)])
-        doc.set_metadata({"title": title, "author": values["author"], "creator": "", "producer": ""})
         if fast:
+            pdffix.finish(doc, title, values["author"])
             doc.save(output)
             return len(doc)
+        rtltext.fix(doc)
         doc.subset_fonts()
+        pdffix.finish(doc, title, values["author"])
         doc.save(output, garbage=3, deflate=True)
         return len(doc)
 
@@ -1002,10 +1385,55 @@ def compile_essay(essay):
     font_css = fonts.prepare(wanted, lambda message: report.warn(essay.name, message))
     page = f'<!doctype html>\n<html lang="{page_lang(compiler.cfg)}">\n{head}\n<body>\n{body}\n</body>\n</html>\n'
     page = compiler.run_jobs(page, fonts.parse_family(compiler.cfg["font"])[0], font_css)
+    check_maths(page, compiler, report, essay)
     return compiler.cfg, page, title, report, font_css
 
 
+SHARED = "manicule-shared.json"
+
+
+def pdf_pictures(doc):
+    import hashlib
+
+    found = {}
+    for xref in range(1, doc.xref_length()):
+        try:
+            if doc.xref_get_key(xref, "Subtype")[1] != "/Image" or "DCTDecode" not in doc.xref_get_key(xref, "Filter")[1]:
+                continue
+            raw = doc.xref_stream_raw(xref)
+        except Exception:
+            continue
+        if raw:
+            found.setdefault(hashlib.sha1(raw).hexdigest(), raw)
+    return found
+
+
+def restore_shared(folder, pdf):
+    import pymupdf
+
+    listed = Path(folder) / SHARED
+    if not listed.is_file():
+        return 0
+    try:
+        wanted = json.loads(listed.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    with pymupdf.open(pdf) as doc:
+        pictures = pdf_pictures(doc)
+    restored = 0
+    base = Path(folder).resolve()
+    for relative, digest in wanted.items():
+        target = (base / relative).resolve()
+        if base in target.parents and digest in pictures:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(pictures[digest])
+            restored += 1
+    listed.unlink(missing_ok=True)
+    return restored
+
+
 def embed_project(output, essay):
+    import hashlib
     import io
     import zipfile
 
@@ -1013,6 +1441,9 @@ def embed_project(output, essay):
 
     from lib import util
 
+    with pymupdf.open(output) as doc:
+        pictures = pdf_pictures(doc)
+    shared = {}
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
         bundle.write(essay, essay.name)
@@ -1022,10 +1453,19 @@ def embed_project(output, essay):
             except ValueError:
                 continue
             if used != essay and used.suffix.lower() != ".pdf" and used.stat().st_size < 60_000_000:
+                if used.suffix.lower() in {".jpg", ".jpeg"}:
+                    digest = hashlib.sha1(used.read_bytes()).hexdigest()
+                    if digest in pictures:
+                        shared[relative.as_posix()] = digest
+                        continue
                 bundle.write(used, relative.as_posix())
+        if shared:
+            bundle.writestr(SHARED, json.dumps(shared, indent=1))
+    joined = Path(output).with_name(Path(output).stem + ".joined.pdf")
     with pymupdf.open(output) as doc:
         doc.embfile_add("essay-project.zip", buffer.getvalue(), filename="essay-project.zip", desc="Manicule project")
-        doc.saveIncr()
+        doc.save(joined, garbage=3, deflate=True)
+    shutil.move(joined, output)
 
 
 def build(essay, output=None, check=False, keep=False):
@@ -1093,6 +1533,8 @@ def stamp_overlays(src, pages, output, work):
         return
     import pymupdf
 
+    from lib import pdffix
+
     sheets = "".join(f'<section class="cover cv cv-free ov-sheet">{inner}</section>' for _, inner in found)
     sheet = re.sub(r"(<body[^>]*>)[\s\S]*(</body>)", lambda m: m.group(1) + sheets + m.group(2), src, count=1)
     sheet = sheet.replace("</head>", "<style>html,body{background:transparent!important}</style></head>", 1)
@@ -1107,6 +1549,8 @@ def stamp_overlays(src, pages, output, work):
             target = pages[key] - 1
             if 0 <= target < len(doc) and index < len(layer):
                 doc[target].show_pdf_page(doc[target].rect, layer, index, overlay=True)
+        pdffix.fix_cmaps(doc)
+        pdffix.plain_hyphens(doc)
         doc.save(stamped, garbage=3, deflate=True)
     shutil.move(stamped, output)
 
@@ -1116,15 +1560,21 @@ def scan_page(page):
     if digest in SCANNED:
         return SCANNED[digest]
     marks, spots, panels, rules = [], [], [], []
+    lefts, floats = {}, {}
     for x0, y0, x1, y1, word, *_ in page.get_text("words"):
-        match = re.fullmatch(r"@@B(\d+)@@", word)
-        if match:
-            marks.append((int(match.group(1)), y0))
+        match = re.fullmatch(r"@@([BE])(\d+)@@", word)
+        if match and match.group(1) == "E":
+            floats[int(match.group(2))] = (x1, y1)
+        elif match:
+            marks.append((int(match.group(2)), y0))
+            lefts[int(match.group(2))] = x0
         elif y0 < page.rect.height - 48:
             spots.append((y0, y1))
     for info in page.get_image_info():
         spots.append((info["bbox"][1], info["bbox"][3]))
     for drawing in page.get_drawings():
+        if is_mark(drawing.get("fill"), BAND_BLUE):
+            continue
         rect = drawing["rect"]
         color = drawing.get("color") or ()
         note_rule = abs(rect.width - 0.28 * (page.rect.width - 2 * rect.x0)) < 1.5
@@ -1140,7 +1590,8 @@ def scan_page(page):
     note_top = min(rules) if rules else None
     if note_top is not None:
         spots = [spot for spot in spots if spot[0] < note_top - 1]
-    SCANNED[digest] = (marks, spots, panels, note_top)
+    wraps = {ident: (lefts[ident], *edge) for ident, edge in floats.items() if ident in lefts}
+    SCANNED[digest] = (marks, spots, panels, note_top, wraps)
     return SCANNED[digest]
 
 
@@ -1156,19 +1607,49 @@ def caption_edges(pdf, regions, idents):
             page = doc[span["page"]]
             if span["page"] not in drawn:
                 drawn[span["page"]] = [d["rect"] for d in page.get_drawings() if d["rect"].width > 30]
-            clip = pymupdf.Rect(0, span["y0"], page.rect.width, span["y1"])
+            left, right = span.get("x0", 0), span.get("x1", page.rect.width)
+            clip = pymupdf.Rect(left, span["y0"], right, span["y1"])
             words = sorted((w for w in page.get_text("words", clip=clip) if not w[4].startswith("@@")), key=lambda w: (w[1], w[0]))
             if not words:
                 continue
             first = words[0]
             text_end = max(w[3] for w in words if w[5] == first[5])
             lines = [w for w in words if w[1] > text_end - 0.5]
-            rules = [rect.y0 for rect in drawn[span["page"]] if text_end + 1.5 < rect.y0 < span["y1"]]
+            rules = [rect.y0 for rect in drawn[span["page"]] if text_end + 1.5 < rect.y0 < span["y1"] and rect.x0 < right and rect.x1 > left]
             table_top = min([*rules, *(w[1] for w in lines)] or [span["y1"]])
             if table_top - text_end < 2:
                 continue
             span["cap"] = round(text_end + min(4.0, (table_top - text_end) / 2), 2)
             span["grid"] = round(table_top, 2)
+
+
+def map_frames(pdf, regions, src):
+    import pymupdf
+
+    grids = {}
+    ident = None
+    for mark, grid in re.findall(r'@@B(\d+)@@|<svg [^>]*?data-geo="([^"]+)"', src):
+        if mark:
+            ident = int(mark)
+        elif ident is not None:
+            grids.setdefault(ident, grid)
+    if not grids:
+        return
+    with pymupdf.open(pdf) as doc:
+        for ident, grid in grids.items():
+            width, height = (float(part) for part in grid.split(":")[0].split(",")[2:4])
+            for span in regions.get(ident) or []:
+                page = doc[span["page"]]
+                frames = [
+                    drawing["rect"]
+                    for drawing in page.get_drawings()
+                    if drawing["rect"].width > 60 and drawing["rect"].y0 > span["y0"] - 2 and drawing["rect"].y1 < span["y1"] + 4 and abs(drawing["rect"].width / max(1, drawing["rect"].height) - width / height) < 0.02
+                ]
+                if not frames:
+                    continue
+                frame = max(frames, key=lambda rect: rect.width)
+                span["map"] = {"x": round(frame.x0, 2), "y": round(frame.y0, 2), "w": round(frame.width, 2), "h": round(frame.height, 2), "grid": grid}
+                break
 
 
 def studio_regions(pdf, margin=0):
@@ -1178,15 +1659,17 @@ def studio_regions(pdf, margin=0):
     boxes = []
     panels = []
     notes_at = []
+    floats = {}
     with pymupdf.open(pdf) as doc:
         sizes = [(page.rect.width, page.rect.height) for page in doc]
         for number, page in enumerate(doc):
-            marks, spots, backs, note_top = scan_page(page)
+            marks, spots, backs, note_top, wraps = scan_page(page)
             if margin:
                 low, high = margin - 2, page.rect.height - margin - 4
                 spots = [b for b in spots if b[1] > low and b[0] < high]
             notes_at.append(note_top)
-            found.extend((ident, number, y0) for ident, y0 in marks)
+            found.extend((ident, number, y0) for ident, y0 in marks if ident not in wraps)
+            floats.update({ident: [{"page": number, "y0": y0, "y1": wraps[ident][2], "t": y0, "x0": wraps[ident][0], "x1": wraps[ident][1]}] for ident, y0 in marks if ident in wraps})
             boxes.append(spots)
             panels.append(backs)
     found.sort(key=lambda item: (item[1], item[2]))
@@ -1258,6 +1741,7 @@ def studio_regions(pdf, margin=0):
             if moved != edge:
                 before["y1"] = moved
                 after["y0"] = moved
+    regions.update(floats)
     return sizes, regions, notes_at
 
 
@@ -1296,6 +1780,7 @@ def studio_build(essay, source, output):
     font_css = fonts.prepare(wanted, lambda message: report.warn(essay.name, message))
     page = f'<!doctype html>\n<html lang="{page_lang(compiler.cfg)}">\n{head}\n<body>\n{body}\n</body>\n</html>\n'
     page = compiler.run_jobs(page, fonts.parse_family(compiler.cfg["font"])[0], font_css)
+    check_maths(page, compiler, report, essay)
     if RTL_TEXT.search(body):
         font_css += "\n" + rtl_faces()
     result = {
@@ -1333,6 +1818,7 @@ def studio_build(essay, source, output):
         try:
             needs_pages = "<!--TOC-->" in src or "@PG:" in src or 'class="pn"' in src
             cfg = compiler.cfg
+            NOTE_SPOTS.clear()
             pages, raw = paginate(src, work, printable, raw, cfg, needs_pages, str(essay))
             pages = {k: v for k, v in pages.items() if not re.fullmatch(r"B\d+", k)}
             body_pages = [n for key, n in pages.items() if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-"))]
@@ -1352,10 +1838,11 @@ def studio_build(essay, source, output):
             for item in compiler.ranges:
                 if item["kind"] == "table" and item["id"] in bare and regions.get(item["id"]):
                     regions[item["id"]][0]["bare"] = True
+            map_frames(output, regions, src)
         finally:
             shutil.rmtree(work, ignore_errors=True)
         overlays = {key: number - 1 for key, number in pages.items() if key.startswith("ov-")}
-        result.update({"pdf": str(output), "pages": count, "words": words, "sizes": sizes, "regions": regions, "notes": notes, "overlays": overlays})
+        result.update({"pdf": str(output), "pages": count, "words": words, "sizes": sizes, "regions": regions, "notes": notes, "overlays": overlays, "footnotes": [list(spot) for spot in NOTE_SPOTS]})
         return result
     except Exception:
         if report.errors:

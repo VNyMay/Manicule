@@ -1,33 +1,63 @@
 const FLOW_FIND_KEY = new TT.PluginKey('flowFind');
 const FLOW_NUM_KEY = new TT.PluginKey('flowNum');
 
-function flowFindMatches(doc, term, caseSensitive) {
+function flowFindRx(term, caseSensitive, word = false, pattern = false) {
+  if (!term) return null;
+  let body = pattern ? term : term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!pattern) body = body.replace(/['\u2018\u2019]/g, "['\u2018\u2019]").replace(/["\u201c\u201d]/g, '["\u201c\u201d]').replace(/(?<=\d)[-\u2013](?=\d)/g, '[-\u2013]');
+  if (word) body = `(?<![\\p{L}\\p{N}_])(?:${body})(?![\\p{L}\\p{N}_])`;
+  try {
+    return new RegExp(body, caseSensitive ? 'gu' : 'giu');
+  } catch (error) {
+    return null;
+  }
+}
+
+function flowFindAll(rx, text) {
   const out = [];
-  if (!term) return out;
-  const fold = (value) => (caseSensitive ? value : [...value].map((ch) => {
-    const low = ch.toLowerCase();
-    return low.length === ch.length ? low : ch;
-  }).join(''));
-  const needle = fold(term);
+  if (!rx) return out;
+  rx.lastIndex = 0;
+  let hit = rx.exec(text);
+  while (hit) {
+    if (hit[0].length) out.push([hit.index, hit.index + hit[0].length, hit[0]]);
+    else rx.lastIndex += 1;
+    hit = rx.exec(text);
+  }
+  return out;
+}
+
+function flowChipFindText(node) {
+  if (node.type.name !== 'chip') return '';
+  const { kind, src, label } = node.attrs;
+  if (kind === 'note') return src.startsWith('^[') ? src.slice(2, -1).replace(/\\\]/g, ']') : '';
+  if (kind === 'cite' || kind === 'ref') return typeof flowChipLabel === 'function' ? flowChipLabel(kind, src, label) || '' : label || '';
+  return '';
+}
+
+function flowFindMatches(doc, term, caseSensitive, word = false, pattern = false) {
+  const out = [];
+  const rx = flowFindRx(term, caseSensitive, word, pattern);
+  if (!rx) return out;
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return true;
     let text = '';
     const at = [];
+    const chips = [];
     node.forEach((child, offset) => {
       if (child.isText) {
         for (let i = 0; i < child.text.length; i += 1) at.push(pos + 1 + offset + i);
         text += child.text;
       } else {
         at.push(pos + 1 + offset);
-        text += '￼';
+        text += '\ufffc';
+        const inner = flowChipFindText(child);
+        if (inner) chips.push([pos + 1 + offset, child.attrs.kind, inner]);
       }
     });
-    const hay = fold(text);
-    let index = hay.indexOf(needle);
-    while (index >= 0) {
-      out.push({ from: at[index], to: at[index + needle.length - 1] + 1 });
-      index = hay.indexOf(needle, index + Math.max(1, needle.length));
-    }
+    const found = flowFindAll(rx, text).filter(([a, b, hit]) => !hit.includes('\ufffc')).map(([a, b]) => ({ from: at[a], to: at[b - 1] + 1 }));
+    chips.forEach(([chipAt, kind, inner]) => flowFindAll(rx, inner).forEach(([a, b]) => found.push({ from: chipAt, to: chipAt + 1, chip: { kind, a, b } })));
+    found.sort((x, y) => x.from - y.from || (x.chip ? x.chip.a : -1) - (y.chip ? y.chip.a : -1));
+    out.push(...found);
     return false;
   });
   return out;
@@ -39,19 +69,19 @@ const FlowFind = () => TT.Extension.create({
     return [new TT.Plugin({
       key: FLOW_FIND_KEY,
       state: {
-        init: () => ({ term: '', cs: false, index: 0, matches: [], deco: TT.DecorationSet.empty }),
+        init: () => ({ term: '', cs: false, word: false, rx: false, index: 0, matches: [], deco: TT.DecorationSet.empty }),
         apply(tr, old, _, state) {
           const meta = tr.getMeta(FLOW_FIND_KEY);
           if (!meta && !tr.docChanged) return old;
           const next = { ...old, ...(meta || {}) };
-          next.matches = flowFindMatches(state.doc, next.term, next.cs);
+          next.matches = flowFindMatches(state.doc, next.term, next.cs, next.word, next.rx);
           if (meta && typeof meta.from === 'number') {
             const ahead = next.matches.findIndex((match) => match.from >= meta.from);
             next.index = ahead >= 0 ? ahead : 0;
           }
           delete next.from;
           if (next.index >= next.matches.length) next.index = 0;
-          next.deco = TT.DecorationSet.create(state.doc, next.matches.map((match, i) => TT.Decoration.inline(match.from, match.to, { class: i === next.index ? 'find-hit now' : 'find-hit' })));
+          next.deco = TT.DecorationSet.create(state.doc, next.matches.map((match, i) => (match.chip ? TT.Decoration.node : TT.Decoration.inline)(match.from, match.to, { class: `${i === next.index ? 'find-hit now' : 'find-hit'}${match.chip ? ' find-chip' : ''}` })));
           return next;
         },
       },
@@ -147,6 +177,25 @@ const FlowUnits = () => TT.Extension.create({
 
 const FLOW_PAGES_KEY = new TT.PluginKey('flowPages');
 
+function flowPagesFollow(tr, old) {
+  const set = old.map(tr.mapping, tr.doc);
+  let inserted = false;
+  tr.mapping.maps.forEach((map, index) => map.forEach((start, end, from, to) => {
+    if (start === end && to > from && !tr.docs[index].resolve(start).depth) inserted = true;
+  }));
+  if (!inserted) return set;
+  const left = [];
+  const moved = [];
+  old.find(undefined, undefined, (spec) => spec.holds).forEach((deco) => {
+    const stay = tr.mapping.map(deco.from, -1);
+    const next = tr.mapping.mapResult(deco.from, 1);
+    if (next.deleted || next.pos === stay || tr.doc.resolve(next.pos).depth) return;
+    left.push(...set.find(stay, stay, (spec) => spec.gapId === deco.spec.gapId));
+    moved.push(TT.Decoration.widget(next.pos, deco.type.toDOM, deco.spec));
+  });
+  return moved.length ? set.remove(left).add(tr.doc, moved) : set;
+}
+
 const FlowPages = () => TT.Extension.create({
   name: 'flowPages',
   addProseMirrorPlugins() {
@@ -154,7 +203,7 @@ const FlowPages = () => TT.Extension.create({
       key: FLOW_PAGES_KEY,
       state: {
         init: () => TT.DecorationSet.empty,
-        apply: (tr, old) => tr.getMeta(FLOW_PAGES_KEY) || old.map(tr.mapping, tr.doc),
+        apply: (tr, old) => tr.getMeta(FLOW_PAGES_KEY) || flowPagesFollow(tr, old),
       },
       props: {
         decorations(state) {
@@ -217,6 +266,11 @@ const FlowFocus = () => TT.Extension.create({
   addProseMirrorPlugins() {
     return [new TT.Plugin({
       props: {
+        handleScrollToSelection() {
+          if (!document.documentElement.classList.contains('focus-mode') || typeof focusTypewriter !== 'function') return false;
+          focusTypewriter();
+          return true;
+        },
         decorations(state) {
           if (!document.documentElement.classList.contains('focus-mode')) return null;
           const { $from } = state.selection;
@@ -237,7 +291,11 @@ function flowHeadingNumbers(doc) {
   let h1 = start.h1;
   let h2 = start.h2;
   let numbered = start.numbered;
-  if (FLOW.editor) FLOW.editor.view.dom.style.counterReset = `fdef fthm flem fprop fcor fex frem fnote ${start.notes}`;
+  const counters = `fdef fthm flem fprop fcor fex frem fnote ${start.notes}`;
+  if (FLOW.editor && FLOW.editor.view.dom.flowCounters !== counters) {
+    FLOW.editor.view.dom.style.counterReset = counters;
+    FLOW.editor.view.dom.flowCounters = counters;
+  }
   doc.forEach((node, offset) => {
     if (node.type.name !== 'heading' || node.attrs.level === 3) return;
     const title = node.textContent.trim().toLowerCase();
@@ -393,6 +451,7 @@ function flowExtensions() {
     FlowChip(),
     FlowChipText(),
     FlowFigure(),
+    FlowSources(),
     FlowCallout(),
     FlowKeys(),
     FlowFind(),
@@ -405,7 +464,10 @@ function flowExtensions() {
     FlowPages(),
     FlowSwipe(),
     FlowSmart(),
+    FlowPrinted(),
+    FlowPrint(),
     FlowSpell(),
+    FlowHyphen(),
     TT.Placeholder.configure({
       placeholder: ({ node, editor }) => {
         if (node.type.name === 'heading') return 'Heading';
@@ -462,9 +524,10 @@ function flowMount() {
         setTimeout(() => flowLinkMenu(link), 0);
         return false;
       },
-      handlePaste: (view, event, slice) => flowPasteFiles(event) || flowPastePlain(view, event) || flowPasteIntoList(view, slice),
+      handlePaste: (view, event, slice) => flowPasteFiles(event) || flowPasteRich(view, event) || flowPastePlain(view, event) || flowPasteIntoList(view, slice),
+      transformPastedText: (text, plain, view) => (view && view.state.selection.$from.parent.type.spec.code ? text : flowSmartText(text)),
       transformPasted: (slice, view) => (view && view.dragging ? slice : flowPastedIds(slice)),
-      transformPastedHTML: (html) => flowPasteCode(flowPasteTables(flowWordLists(html)))
+      transformPastedHTML: (html) => flowPasteCode(flowPasteTables(flowWordLists(flowPasteClean(html))))
         .replace(/<(\/?)h[4-6]\b/gi, '<$1h3')
         .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (whole, attrs, inner) => `<a${attrs.replace(/text-decoration(-line)?\s*:\s*underline[^;"']*;?/gi, '')}>${inner.replace(/text-decoration(-line)?\s*:\s*underline[^;"']*;?/gi, '').replace(/<\/?u>/gi, '')}</a>`)
         .replace(/color\s*:\s*(#1155cc|rgb\(17,\s*85,\s*204\)|#0563c1)\s*;?/gi, ''),
@@ -472,6 +535,7 @@ function flowMount() {
     },
     onUpdate: ({ transaction }) => {
       if (FLOW.handlePos != null && transaction) FLOW.handlePos = transaction.mapping.map(FLOW.handlePos, 1);
+      flowSpillMark(transaction);
       flowCommit();
       swipeFlowSoon(true);
       flowSlashCheck();
@@ -544,12 +608,17 @@ function flowCaretNear(x, y) {
   const { view } = FLOW.editor;
   const { doc } = view.state;
   const box = view.dom.getBoundingClientRect();
-  const last = doc.lastChild;
-  const lastDom = last ? view.nodeDOM(doc.content.size - last.nodeSize) : null;
+  let end = doc.content.size;
+  let last = doc.lastChild;
+  while (last && end > last.nodeSize && srcGuarded(last)) {
+    end -= last.nodeSize;
+    last = doc.resolve(end).nodeBefore;
+  }
+  const lastDom = last ? view.nodeDOM(end - last.nodeSize) : null;
   const floor = lastDom && lastDom.getBoundingClientRect ? lastDom.getBoundingClientRect().bottom : box.bottom;
   if (y >= floor) {
-    if (last && last.type.name === 'figureBlock') return flowAddLine(doc.content.size);
-    view.dispatch(view.state.tr.setSelection(TT.Selection.atEnd(doc)));
+    if (last && last.type.name === 'figureBlock') return flowAddLine(end);
+    view.dispatch(view.state.tr.setSelection(TT.Selection.findFrom(doc.resolve(end), -1) || TT.Selection.atEnd(doc)));
     view.focus();
     return;
   }
@@ -598,3 +667,4 @@ const FlowChipText = () => TT.Extension.create({
     };
   },
 });
+

@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 import anchor
+import maphistory
 import record
 
 STUDIO = Path(__file__).resolve().parent
@@ -80,6 +81,7 @@ def sidecars(essay):
         "evidence": essay.with_name(f"{essay.stem}.evidence"),
         "linked": essay.with_name(f"{essay.stem}.linked"),
         "record.jsonl": record.path_for(essay),
+        "maps.jsonl": essay.with_name(f"{essay.stem}.maps.jsonl"),
         "received.json": essay.with_name(f"{essay.stem}.received.json"),
     }
 
@@ -99,7 +101,7 @@ def received(essay):
     source = Path(str(note.get("from") or ""))
     checked = verify(source) if note.get("from") and source.is_file() else note.get("verify")
     if not isinstance(checked, dict):
-        checked = {"ok": False, "code": "", "reasons": ["The seal could not be checked"]}
+        checked = {"ok": False, "code": "", "reasons": ["This copy could not be checked"]}
     return {"name": str(note.get("name") or ""), "verify": checked}
 
 
@@ -141,7 +143,7 @@ def essay_title(text, fallback):
     engine()
     from lib.inline import plain
 
-    title = plain(match.group(1)) if match else ""
+    title = plain(match.group(1), math="text") if match else ""
     return title or fallback
 
 
@@ -246,7 +248,7 @@ def pack(essay_path, out_path, anyway=False):
     essay_sha = sha(raw)
     paths = sidecars(essay)
     if paths["received.json"].is_file():
-        raise ValueError("A received file cannot be sealed again")
+        raise ValueError("A file you received cannot be shared again")
     extra = dict(assets(essay, text))
     links, linked, problems = gather(essay, text, set(extra))
     if problems and not anyway:
@@ -266,6 +268,9 @@ def pack(essay_path, out_path, anyway=False):
     stamps = anchor.final(state["head"])
     board = paths["board.json"].read_bytes() if paths["board.json"].is_file() else dumps(BOARD)
     files = {"essay.txt": raw, "board.json": board, "record.jsonl": log, **extra}
+    maphistory.settle(essay)
+    if paths["maps.jsonl"].is_file():
+        files["maps.jsonl"] = paths["maps.jsonl"].read_bytes()
     manifest = {"format": "eb", "version": 1, "title": essay_title(text, essay.stem), "created": stamp(), "app": app_version()}
     if links:
         manifest["links"] = dict(sorted(links.items()))
@@ -320,6 +325,8 @@ def destination(name, stem):
         return f"{stem}.board.json"
     if name == "record.jsonl":
         return f"{stem}.record.jsonl"
+    if name == "maps.jsonl":
+        return f"{stem}.maps.jsonl"
     top, _, rest = name.partition("/")
     if top == "evidence" and rest:
         return f"{stem}.evidence/{rest}"
@@ -431,17 +438,17 @@ def verify(eb_path):
         if state and not state["ok"]:
             reasons.append(f"The writing record is broken at line {state['bad']}")
         if state and seal and (state["head"] != seal.get("head") or state["count"] != seal.get("events")):
-            reasons.append("The writing record does not match the seal")
+            reasons.append("The writing record does not match this copy")
         if seal and seal.get("code") not in record.codes(seal.get("head")):
-            reasons.append("The code does not match the seal")
+            reasons.append("The verification code does not match this copy")
         if essay is not None and seal:
             essay_sha = sha(essay)
             final = record.events(text)[-1:] if text else []
             detail = final[0].get("detail") if final else None
             if essay_sha != seal.get("essay_sha256"):
-                reasons.append("The document was edited after it was sealed")
+                reasons.append("The document was edited after it was shared")
             elif not isinstance(detail, dict) or detail.get("sealed") != essay_sha:
-                reasons.append("The seal is not the last entry in the writing record")
+                reasons.append("The writing record goes on after it was shared")
         sealed = seal.get("files") if isinstance(seal.get("files"), dict) else None
         if sealed is not None:
             for name, value in sealed.items():
@@ -453,14 +460,14 @@ def verify(eb_path):
                     continue
                 with bundle.open(name) as handle:
                     if sha_stream(handle) != value:
-                        reasons.append(f"{name} was changed after sealing")
-            reasons += [f"{name} was added after sealing" for name in sorted(names - set(sealed) - {"seal.json"})]
+                        reasons.append(f"{name} was changed after it was shared")
+            reasons += [f"{name} was added after it was shared" for name in sorted(names - set(sealed) - {"seal.json"})]
         elif seal:
-            reasons.append("The seal has no file list")
+            reasons.append("The list of files is missing")
         outside = [item for item in seal.get("stamps") or [] if isinstance(item, dict)] if isinstance(seal.get("stamps"), list) else []
         timed = anchor.assess(record.events(text) if text else [], bool(state and state["ok"]), outside)
         if timed["bad"] or any(item.get("head") != seal.get("head") for item in outside):
-            reasons.append("A timestamp does not verify")
+            reasons.append("A date confirmed online does not match")
     head = state["head"] if state else seal.get("head", "")
     code = seal.get("code") if seal.get("code") in record.codes(head) else record.code(head)
     return {"ok": not reasons, "code": code, "reasons": reasons, "stamps": timed}

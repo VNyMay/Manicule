@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from e2e import App, check
+from e2e import App, add_comment, check
 from hands import CTRL, SHIFT, SIZES, click, key, normal_window, window, write
 
 STUDIO = Path(__file__).resolve().parent.parent
@@ -48,6 +48,57 @@ def test_sheets_have_no_dead_font_shorthands():
 def test_sheets_have_no_glass():
     bad = [f"{name}: {selector.strip()}" for name in SHEETS for selector, body in rules(name) if "backdrop-filter" in body and not NOT_MINE.search(selector)]
     check(not bad, f"no backdrop blur in the Write area: {bad}")
+
+
+MIDDLES = """(() => {
+  const mid = (el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
+  return [mid(document.querySelector('#fbar')) - mid(document.querySelector('.flow-doc')), document.querySelector('#scroll').offsetWidth - document.querySelector('#scroll').clientWidth];
+})()"""
+
+
+def test_the_toolbar_sits_in_the_middle_of_the_page(app):
+    app.fresh()
+    app.settled(60)
+    states = (
+        ("nothing open", "0", "0"),
+        ("page settings", "openSettings('page'); 0", "closeSettings(); 0"),
+        ("outline", "toggleOutline(); 0", "toggleOutline(); 0"),
+        ("check", "document.getElementById('checkBtn').click(); 0", "document.getElementById('checkBtn').click(); 0"),
+    )
+    off = {}
+    for notes in (False, True):
+        if notes:
+            add_comment(app, "Newcomen", 4, 20, "Check the date")
+        for width, height, scale in SIZES:
+            window(app, width, height, scale)
+            for name, opens, shuts in states:
+                app.js(opens)
+                time.sleep(1.4)
+                gap, bar = app.js(MIDDLES)
+                if abs(gap) > 1:
+                    off[f"{name}{' with notes' if notes else ''} at {width}"] = round(gap, 1)
+                app.js(shuts)
+                time.sleep(0.8)
+    normal_window(app)
+    check(bar > 0, "this test needs a scrollbar that takes room")
+    check(not off, f"the toolbar is off the middle of the page by: {off}")
+
+
+def test_an_upright_tablet_keeps_the_toolbar_over_the_page(app):
+    try:
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 834, "height": 1194, "deviceScaleFactor": 1, "mobile": True})
+        app.fresh()
+        app.settled(60)
+        app.js("openSettings('page'); 0")
+        app.wait("document.documentElement.classList.contains('side-sheet')", 6, "the settings to rise from the bottom")
+        time.sleep(1.4)
+        gap = app.js(MIDDLES)[0]
+        app.js("closeSettings(); 0")
+    finally:
+        app.browser.send("Emulation.setTouchEmulationEnabled", {"enabled": False, "maxTouchPoints": 5})
+        normal_window(app)
+    check(abs(gap) <= 1, f"settings below the page should not push the toolbar aside: {gap}")
 
 
 def test_slash_escape_keeps_the_panel_and_stays_shut(app):
@@ -126,8 +177,8 @@ def test_picker_keeps_the_active_row_in_view(app):
     for _ in range(20):
         app.browser.key("ArrowDown")
     time.sleep(0.3)
-    seen = app.js("(() => { const list = document.querySelector('.fpick-rows'); const on = list.querySelector('.frow.on'); const a = list.getBoundingClientRect(); const b = on.getBoundingClientRect(); return { inside: b.top >= a.top - 1 && b.bottom <= a.bottom + 1, text: on.textContent }; })()")
-    check(seen["inside"] and seen["text"].startswith("Source 20"), f"the active picker row must stay visible: {seen}")
+    seen = app.js("(() => { const list = document.querySelector('.fpick-rows'); const on = list.querySelector('.frow.kb'); const a = list.getBoundingClientRect(); const b = on.getBoundingClientRect(); const hl = document.querySelector('.fpick-list > .menu-hl.on').getBoundingClientRect(); return { inside: b.top >= a.top - 1 && b.bottom <= a.bottom + 1, lit: Math.abs(hl.top - b.top) < 3, text: on.textContent }; })()")
+    check(seen["inside"] and seen["lit"] and seen["text"].startswith("Source 20"), f"the active picker row must stay visible and lit: {seen}")
     app.browser.key("Escape")
 
 
@@ -375,8 +426,6 @@ def test_a_document_opens_with_its_header_in_place(app):
         time.sleep(0.3)
         first = app.js(LOOK)
         check(first["rendered"] == 0, f"this check must run before the first render: {first}")
-        slide = app.js("shapeStandIn('midnight').querySelector('.sh-standin-col b').textContent")
-        check(slide.startswith("Steam Power"), f"the stand-in slide should show the document title, not the file name: {slide}")
         app.settled(60)
         later = app.js(LOOK)
         check(first["title"] == later["title"] and first["title"].startswith("Steam Power"), f"the title should be there before the first render: {first} then {later}")
@@ -557,6 +606,8 @@ def test_zooming_in_preview_keeps_your_place_in_write(app):
 STATIC = [test_sheets_have_no_dead_font_shorthands, test_sheets_have_no_glass]
 LIVE = [
     test_tabs_arrive_with_motion,
+    test_the_toolbar_sits_in_the_middle_of_the_page,
+    test_an_upright_tablet_keeps_the_toolbar_over_the_page,
     test_slash_escape_keeps_the_panel_and_stays_shut,
     test_slash_menu_rows_are_plain_and_the_highlight_glides,
     test_find_and_comment_buttons_answer_the_keyboard,

@@ -46,8 +46,10 @@ const PB_END = 0xe001;
 const PB_START = 0xe100;
 const PB_PRIVATE = new RegExp(`[${String.fromCharCode(0xe000)}-${String.fromCharCode(0xf8ff)}]`, 'g');
 const PB_TEXT = new Set(['para', 'heading', 'list', 'quote', 'text']);
-const PB_NAMES = { p: 'Pasted', c: 'Pasted, cited', x: 'Not recorded', b: 'Earlier text', o: 'Inserted' };
-const PB_OBJECTS = { fence: 'Code', math: 'Equation', image: 'Figure', pipetable: 'Table' };
+const PB_NAMES = { p: 'Pasted', c: 'Pasted and cited', x: 'Outside Manicule', b: 'Earlier text', o: 'Inserted', r: 'Restored', a: 'Started from an AI draft', u: 'Started from an AI outline' };
+const PB_OBJECTS = { fence: 'Code', math: 'Equation', image: 'Image', pipetable: 'Table' };
+const PB_PARAS = [6, 4, 7, 5, 8, 3, 6, 5];
+const PB_PER_LINE = 12;
 
 Object.assign(ICON_SET, {
   pbPlay: '<path d="M8.5 5.6v12.8a.6.6 0 0 0 .92.5l9.9-6.4a.6.6 0 0 0 0-1L9.42 5.1a.6.6 0 0 0-.92.5z"/>',
@@ -85,15 +87,17 @@ function pbAxis(data, points, steps) {
   if (!starts.length) starts.push(points.length ? points[0][0] : 0);
   const parts = starts.map((start) => ({ start, end: start, points: [] }));
   const owner = (t) => Math.max(0, pbFind(starts, t + PB_SLACK, (start) => start) - 1);
-  points.forEach((point) => {
-    const part = parts[owner(point[0])];
-    part.points.push(point);
-    part.end = Math.max(part.end, point[0]);
-  });
   steps.forEach((step) => {
     const part = parts[owner(step.t)];
     part.start = Math.min(part.start, step.t);
     part.end = Math.max(part.end, step.end);
+  });
+  points.forEach((point) => {
+    const part = parts[owner(point[0])];
+    const last = part.points[part.points.length - 1];
+    if (point[0] - part.end > PROOF_GAP || (last && point[0] > part.end && point[1] === last[1])) return;
+    part.points.push(point);
+    part.end = Math.max(part.end, point[0]);
   });
   parts.forEach((part, index) => {
     if (index && part.start <= parts[index - 1].end) part.start = parts[index - 1].end + 1;
@@ -303,7 +307,15 @@ function pbBuild(story, data) {
   PB.steps.forEach((step, index) => {
     if (!PB_NAMES[step.how] || (!step.ins && !step.del) || (step.how === 'o' && step.ins.length < 120)) return;
     if (step.how === 'b' && !pbBody(step.ins).trim()) return;
-    PB.moments.push({ index, t: step.end, how: step.how, text: step.how === 'b' ? pbBody(step.ins) : step.ins, gone: step.del });
+    const last = PB.moments[PB.moments.length - 1];
+    if (step.how === 'r' && last && last.how === 'r' && PB.steps[last.index].t === step.t) {
+      last.index = index;
+      last.t = step.end;
+      last.text += step.ins ? `${last.text ? '\n' : ''}${step.ins}` : '';
+      last.gone += step.del;
+      return;
+    }
+    PB.moments.push({ index, t: step.end, how: step.how, text: step.how === 'b' || step.how === 'a' || step.how === 'u' ? pbBody(step.ins) : step.ins, gone: step.del });
   });
   const stops = PB.steps.length ? PB.steps.map((step) => step.end) : PB.points.map((point) => point[0]);
   PB.stops = [...new Set([PB.axis.start, ...stops, PB.axis.end])].sort((a, b) => a - b);
@@ -489,6 +501,30 @@ function pbPaint(state, now) {
   PB.movedAt = now;
 }
 
+function pbParaEnd(k) {
+  let at = 0;
+  for (let i = 0; at <= k; i += 1) {
+    at += PB_PARAS[i % PB_PARAS.length];
+    if (at - 1 === k) return true;
+  }
+  return false;
+}
+
+function pbLines(words) {
+  const want = Math.min(180, Math.ceil(words / PB_PER_LINE));
+  const lines = PB.lines.children;
+  while (lines.length > want) lines[lines.length - 1].remove();
+  while (lines.length < want) {
+    const k = lines.length;
+    PB.lines.append(h('i', { class: k && pbParaEnd(k - 1) ? 'gap' : null }));
+  }
+  [...lines].forEach((line, k) => {
+    const width = k === want - 1 ? pbClamp((words - PB_PER_LINE * k) / PB_PER_LINE, 0.08, pbParaEnd(k) ? 0.45 + ((k * 37) % 40) / 100 : 1) : pbParaEnd(k) ? 0.45 + ((k * 37) % 40) / 100 : 1;
+    const shown = width.toFixed(3);
+    if (line.style.getPropertyValue('--w') !== shown) line.style.setProperty('--w', shown);
+  });
+}
+
 function pbMeasure() {
   PB.measure = false;
   const at = PB.doc.querySelector('.pb-at');
@@ -576,6 +612,10 @@ function pbDraw(now, dt) {
     PB.countEl.lastChild.textContent = words === 1 ? 'word' : 'words';
   }
   const state = pbState(PB.T);
+  if (state.text === null && words !== PB.drawn.lines) {
+    PB.drawn.lines = words;
+    pbLines(words);
+  }
   if (state.key !== PB.shown) {
     if (state.done > PB.done && PB.shown !== null) {
       for (let index = Math.max(PB.done, state.done - 8); index < state.done; index += 1) {
@@ -761,7 +801,7 @@ function pbTrackDraw() {
     const cx = x(moment.t);
     if (moment.how === 'x') return `<rect class="pb-dot x" x="${(cx - 4).toFixed(1)}" y="${lane - 4}" width="8" height="8" rx="1.5" transform="rotate(45 ${cx.toFixed(1)} ${lane})"/>`;
     if (moment.how === 'b' || moment.how === 'o') return `<circle class="pb-dot ${moment.how}" cx="${cx.toFixed(1)}" cy="${lane}" r="3.5"/>`;
-    return `<rect class="pf-paste${moment.how === 'c' ? ' cited' : ''}" x="${(cx - 5).toFixed(1)}" y="${lane - 4}" width="10" height="8" rx="2"/>`;
+    return `<rect class="pf-paste${moment.how === 'c' ? ' cited' : moment.how === 'r' ? ' restored' : moment.how === 'a' || moment.how === 'u' ? ' ai' : ''}" x="${(cx - 5).toFixed(1)}" y="${lane - 4}" width="10" height="8" rx="2"/>`;
   });
   const miles = ((PROOF.data && PROOF.data.milestones) || []).map((item) => `<circle class="pf-mile" cx="${x(item.t).toFixed(1)}" cy="${y(item.words).toFixed(1)}" r="4"/>`);
   PB.svgEl.setAttribute('viewBox', `0 0 ${wide} ${tall}`);
@@ -799,8 +839,26 @@ function pbLayout() {
   pbWake();
 }
 
+function pbSourceData(text) {
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (!lines.length || !lines.every((line) => /^(@[\w:.\-/]+|[a-z][\w-]*:\s.*|[a-z][\w-]*:)$/i.test(line))) return null;
+  if (!lines.some((line) => /^(type|author|title|url|accessed|site|doi|publisher|isbn):/i.test(line))) return null;
+  const title = lines.find((line) => /^title:/i.test(line));
+  const key = lines.find((line) => line.startsWith('@'));
+  return title ? title.replace(/^title:\s*/i, '') : key ? key.slice(1) : '';
+}
+
 function pbRow(moment, index) {
   const step = PB.steps[moment.index];
+  const source = moment.how === 'o' ? pbSourceData(moment.text) : null;
+  if (source !== null) {
+    return h(
+      'button',
+      { type: 'button', class: `list-row pb-moment pb-o pb-src next`, 'data-step': moment.index, style: `--i:${Math.min(index, 12)}`, onclick: () => pbSeek(step.end, 520, moment.index) },
+      h('span', { class: 'pb-row' }, h('b', { text: 'Source details' }), h('small', { text: `${proofDay(step.t)}, ${proofTime(step.t)}` })),
+      source ? h('span', { class: 'pb-quote', text: source }) : null,
+    );
+  }
   const said = moment.text.replace(/\s+/g, ' ').trim();
   const plain = histFriendly(moment.text.replace(/^\s*:::.*$/gm, '')).replace(/\s+/g, ' ').trim() || said;
   const size = said ? proofCount(moment.how === 'b' ? pbWords(step.end) : histWordsOf(`---\n${moment.text}`) || 0, 'word') : `${proofCount(moment.gone, 'character')} removed`;
@@ -809,7 +867,7 @@ function pbRow(moment, index) {
     'button',
     { type: 'button', class: `list-row pb-moment pb-${moment.how} next`, 'data-step': moment.index, style: `--i:${Math.min(index, 12)}`, onclick: () => pbSeek(step.end, 520, moment.index) },
     h('span', { class: 'pb-row' }, h('b', { text: PB_NAMES[moment.how] }), h('small', { text: days ? `${proofDay(step.t)}, ${proofTime(step.t)}` : proofTime(step.t) })),
-    said ? h('span', { class: 'pb-quote', text: plain.slice(0, 240) }) : null,
+    said ? mathFill(h('span', { class: 'pb-quote' }), mathHas(plain) ? plain : plain.slice(0, 240)) : null,
     h('em', { text: size }),
   );
 }
@@ -821,6 +879,7 @@ function pbMount() {
   PB.speedEl = h('div', { class: 'pb-speeds' }, h('i', { class: 'pb-thumb' }), ...speeds);
   PB.playEl = h('button', { type: 'button', class: 'round large solid pb-play', title: 'Play (Space)', 'aria-label': 'Play', html: `${icon('pbPlay', 20)}${icon('pbPause', 20)}`, onclick: () => pbPlay(!PB.playing) });
   PB.countEl = h('div', { class: 'pb-count' }, h('b', { text: '0' }), h('span', { text: 'words' }));
+  PB.restoreEl = h('button', { type: 'button', class: 'pill soft wide pb-restore', html: `${icon('copy', 15)}<span>Restore as a new document</span>`, onclick: () => pbRestoreCopy(pbText(), PB.T) });
   PB.sessionEl = h('small', { hidden: true });
   PB.whenEl = h('span');
   PB.svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -832,8 +891,9 @@ function pbMount() {
   PB.track = h('div', { class: 'pb-track', tabindex: '0', role: 'slider', 'aria-label': 'Playback position', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, PB.svgEl, PB.ghostEl, PB.headEl, PB.tipEl);
   PB.doc = h('div', { class: 'flow-doc pb-doc' });
   PB.caretEl = h('i', { class: 'pb-caret' });
-  const none = PB.from === null ? 'Text not recorded' : `Text recorded from ${proofShort(PB.from)}, ${proofTime(PB.from)}`;
-  PB.sheet = h('div', { class: 'pb-sheet' }, PB.doc, PB.caretEl, h('div', { class: 'pb-note', text: none }));
+  PB.lines = h('div', { class: 'pb-lines', 'aria-hidden': 'true' });
+  const since = PB.from === null ? null : h('span', { text: `Text recorded from ${proofShort(PB.from)}, ${proofTime(PB.from)}` });
+  PB.sheet = h('div', { class: 'pb-sheet' }, PB.doc, PB.lines, PB.caretEl, h('div', { class: 'pb-note' }, h('b', { text: 'Words only' }), since));
   PB.view = h('div', { class: 'pb-view' }, PB.sheet);
   const deck = h(
     'div',
@@ -856,8 +916,9 @@ function pbMount() {
   PB.side = h(
     'aside',
     { class: 'pf-share pb-side' },
-    h('div', { class: 'pf-head' }, h('h3', {}, 'Not typed', PB.rows.length ? h('span', { class: 'pb-total', text: String(PB.rows.length) }) : null), h('button', { type: 'button', class: 'round pf-close', title: 'Back (Esc)', html: icon('close', 16), onclick: () => pbClose() })),
+    h('div', { class: 'pf-head' }, h('h3', {}, 'Not typed', PB.rows.some((row) => !row.classList.contains('pb-src')) ? h('span', { class: 'pb-total', text: String(PB.rows.filter((row) => !row.classList.contains('pb-src')).length) }) : null)),
     PB.listEl,
+    PB.restoreEl,
   );
   PB.root = h('section', { class: 'pb pb-enter' }, PB.view, deck);
   PB.view.addEventListener(
@@ -937,6 +998,37 @@ async function pbOpen(at) {
     PB.root.classList.remove('pb-enter');
     if (!PB.seek && !PB.scrub && PB.T < PB.axis.end - 1) pbPlay(true);
   }, 620);
+}
+
+function pbText() {
+  if (!PB.steps.length) return null;
+  const state = pbAt(pbFind(PB.steps, PB.T, (step) => step.end));
+  return typeof state.text === 'string' && state.text.trim() ? state.text : null;
+}
+
+async function pbRestoreCopy(text, at) {
+  if (PB.busy) return;
+  if (text === null) {
+    toast('Only the word count was recorded here', true);
+    return;
+  }
+  pbPlay(false);
+  PB.busy = true;
+  try {
+    if (typeof settle === 'function') await settle();
+    if (typeof saveNow === 'function') await saveNow();
+    const state = await api('/api/restore_copy', { source: text, at: Math.round(at) }).catch(() => null);
+    if (!state || state.error) {
+      toast((state && state.error) || 'Could not restore', true);
+      return;
+    }
+    pbClose();
+    load(state);
+    if (typeof modeSet === 'function') modeSet('write');
+    toast(`Opened ${state.made.replace(/\.txt$/, '')}`, 'ok');
+  } finally {
+    PB.busy = false;
+  }
 }
 
 function pbDrop() {

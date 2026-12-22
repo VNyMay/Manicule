@@ -13,14 +13,48 @@ const tw = (s, size = FS) => String(s).length * size * 0.54;
 const r2 = (n) => Math.round(n * 100) / 100;
 const clip = (s, px) => (tw(s) <= px ? String(s) : `${String(s).slice(0, Math.max(1, Math.floor(px / (FS * 0.54)) - 1)).trimEnd()}…`);
 
-function fmt(v) {
-  if (v === 0) return '0';
+const SUPER = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+const minus = (text) => text.replace(/-/g, '−');
+
+function power(v, digits) {
+  const [m, e] = v.toExponential(digits).split('e');
+  const exponent = String(parseInt(e, 10)).replace(/[-\d]/g, (c) => SUPER[c]);
+  const mantissa = parseFloat(m);
+  return minus(mantissa === 1 ? `10${exponent}` : mantissa === -1 ? `-10${exponent}` : `${m.replace(/\.?0+$/, '')} × 10${exponent}`);
+}
+
+function places(v) {
+  if (!Number.isFinite(v) || Number.isInteger(v)) return 0;
+  const text = String(parseFloat(Math.abs(v).toPrecision(10)));
+  if (text.includes('e')) return Math.min(12, -Math.floor(Math.log10(Math.abs(v))) + 3);
+  return (text.split('.')[1] || '').length;
+}
+
+function fmt(v, digits) {
+  if (!Number.isFinite(v)) return '';
+  if (v === 0) return digits ? (0).toFixed(digits) : '0';
   const a = Math.abs(v);
-  if (a >= 1e6 || a < 1e-3) {
-    const [m, e] = v.toExponential(3).split('e');
-    return `${parseFloat(m)}e${parseInt(e, 10)}`.replace(/-/g, '−');
-  }
-  return String(parseFloat(v.toPrecision(10))).replace(/-/g, '−');
+  if (a >= 1e15 || (a < 1e-4 && (digits === undefined || digits > 6))) return power(v, digits === undefined ? 3 : Math.min(3, digits));
+  const shown = digits === undefined ? places(v) : digits;
+  const grouped = a >= 10000;
+  return minus(v.toLocaleString('en-US', { minimumFractionDigits: shown, maximumFractionDigits: shown, useGrouping: grouped }));
+}
+
+function axisFmt(ticks) {
+  const finite = ticks.filter(Number.isFinite);
+  const logged = finite.length > 1 && finite.every((t) => t > 0) && finite.every((t, i) => i === 0 || Math.abs(Math.log10(t / finite[i - 1]) - 1) < 1e-9);
+  if (logged && (finite[finite.length - 1] >= 1e5 || finite[0] < 1e-3)) return (t) => power(t, 0);
+  const digits = Math.min(8, Math.max(0, ...finite.map(places)));
+  const huge = finite.some((t) => Math.abs(t) >= 1e15);
+  return (t) => (huge ? power(t, 2) : fmt(t, digits));
+}
+
+function labelFmt(values, axis) {
+  const finite = values.filter(Number.isFinite);
+  const step = axis && axis.ticks && axis.ticks.length > 1 ? Math.abs(axis.ticks[1] - axis.ticks[0]) : 0;
+  const axisDigits = step ? places(parseFloat(step.toPrecision(6))) : 2;
+  const digits = Math.min(Math.max(0, ...finite.map(places)), axisDigits + 1);
+  return (v) => fmt(v, digits);
 }
 
 function niceStep(range, target) {
@@ -177,19 +211,21 @@ function legend(items, width, y0, kinds) {
 
 function axes(ctx, xs, ys, spec) {
   const { left, top, pw, ph } = ctx;
+  const yshow = ctx.ylabels || axisFmt(ys.ticks);
+  const xshow = ctx.xlabels || axisFmt(xs.ticks);
   let out = '';
   const gridOn = spec.grid !== false;
   ys.ticks.forEach((t) => {
     const y = r2(top + ys.map(t));
     if (gridOn) out += `<line x1="${left}" y1="${y}" x2="${left + pw}" y2="${y}" stroke="${GRID}" stroke-width="0.8"/>`;
     out += `<line x1="${left - 4}" y1="${y}" x2="${left}" y2="${y}" stroke="${INK}" stroke-width="1"/>`;
-    out += `<text x="${left - 8}" y="${y + 4}" text-anchor="end" fill="${INK}">${ctx.ylabels ? ctx.ylabels(t) : fmt(t)}</text>`;
+    out += `<text x="${left - 8}" y="${y + 4}" text-anchor="end" fill="${INK}">${yshow(t)}</text>`;
   });
   xs.ticks.forEach((t) => {
     const x = r2(left + xs.map(t));
     if (gridOn && spec.xgrid !== false) out += `<line x1="${x}" y1="${top}" x2="${x}" y2="${top + ph}" stroke="${GRID}" stroke-width="0.8"/>`;
     out += `<line x1="${x}" y1="${top + ph}" x2="${x}" y2="${top + ph + 4}" stroke="${INK}" stroke-width="1"/>`;
-    out += `<text x="${x}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}">${ctx.xlabels ? ctx.xlabels(t) : fmt(t)}</text>`;
+    out += `<text x="${x}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}">${xshow(t)}</text>`;
   });
   out += `<line x1="${left}" y1="${top}" x2="${left}" y2="${top + ph}" stroke="${INK}" stroke-width="1.2"/>`;
   out += `<line x1="${left}" y1="${top + ph}" x2="${left + pw}" y2="${top + ph}" stroke="${INK}" stroke-width="1.2"/>`;
@@ -330,16 +366,17 @@ function xyChart(spec, index) {
     ? legend(style.map((s) => ({ ...s, line: kind !== 'scatter' || spec.lines, mark: (spec.markers === false) ? undefined : (kind === 'scatter' || spec.markers || (kind === 'line' && series[0].x.length <= 30)) ? s.mark : undefined })), W - 20, 0, 'line')
     : { svg: '', height: 0 };
 
-  const ylabels = (t) => fmt(t);
-  const left = 14 + (spec.ylabel ? 18 : 0) + Math.max(...[spec.ymin, spec.ymax, ylo, yhi].filter((v) => v !== undefined).map((v) => tw(fmt(v)))) + 12;
   const top = 10;
   const bottom = 24 + (spec.xlabel ? 20 : 0) + (showLegend ? leg.height + 8 : 0);
-  const pw = W - left - 14, ph = H - top - bottom;
+  const ph = H - top - bottom;
+  const ys = spec.ylog ? logScale(Math.max(ylo, 1e-12), yhi, ph, spec.ymin, spec.ymax, true)
+    : linearScale(ylo, yhi, ph, spec.ymin, spec.ymax, Math.max(3, Math.floor(ph / 42)), true);
+  const ylabels = axisFmt(ys.ticks);
+  const left = 14 + (spec.ylabel ? 18 : 0) + Math.max(...ys.ticks.map((t) => tw(ylabels(t)))) + 12;
+  const pw = W - left - 14;
   const xs = spec.xlog ? logScale(Math.max(xlo, 1e-12), xhi, pw, spec.xmin, spec.xmax, false)
     : categories ? { min: xlo, max: xhi, ticks: categories.map((_, i) => i), map: (v) => ((v - xlo) / (xhi - xlo)) * pw }
       : linearScale(xlo, xhi, pw, spec.xmin !== undefined ? spec.xmin : padded ? xlo : undefined, spec.xmax !== undefined ? spec.xmax : padded ? xhi : undefined, Math.max(3, Math.floor(pw / 70)), false, series.every((s) => s.x.every((v) => v === null || v === undefined || Number.isInteger(v))));
-  const ys = spec.ylog ? logScale(Math.max(ylo, 1e-12), yhi, ph, spec.ymin, spec.ymax, true)
-    : linearScale(ylo, yhi, ph, spec.ymin, spec.ymax, Math.max(3, Math.floor(ph / 42)), true);
   const ctx = { left, top, pw, ph, ylabels, xlabels: categories ? (t) => esc(categories[t]) : null };
 
   const bleed = 7;
@@ -426,6 +463,8 @@ function barChart(spec, index) {
   const gap = spec.gap !== undefined ? spec.gap : 0.28;
   const barW = (band * (1 - gap)) / m;
   const zero = valueAxis.map(valueAxis.min <= 0 && valueAxis.max >= 0 ? 0 : valueAxis.min);
+  const tickShow = axisFmt(valueAxis.ticks);
+  const show = labelFmt(series.flatMap((s) => s.y), valueAxis);
 
   let out = `<defs><clipPath id="${id}"><rect x="${left}" y="${top - 2}" width="${pw}" height="${ph + 4}"/></clipPath></defs>`;
   const ctx = { left, top, pw, ph };
@@ -444,7 +483,7 @@ function barChart(spec, index) {
       const x = r2(left + valueAxis.map(t));
       out += `<line x1="${x}" y1="${top}" x2="${x}" y2="${top + ph}" stroke="${GRID}" stroke-width="0.8"/>`;
       out += `<line x1="${x}" y1="${top + ph}" x2="${x}" y2="${top + ph + 4}" stroke="${INK}"/>`;
-      out += `<text x="${x}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}">${fmt(t)}</text>`;
+      out += `<text x="${x}" y="${top + ph + 18}" text-anchor="middle" fill="${INK}">${tickShow(t)}</text>`;
     });
     out += `<line x1="${left}" y1="${top}" x2="${left}" y2="${top + ph}" stroke="${INK}" stroke-width="1.2"/>`;
     out += `<line x1="${left}" y1="${top + ph}" x2="${left + pw}" y2="${top + ph}" stroke="${INK}" stroke-width="1.2"/>`;
@@ -468,7 +507,7 @@ function barChart(spec, index) {
           const cx = start + barW / 2, a = top + valueAxis.map(v - e), b = top + valueAxis.map(v + e), cap = Math.min(5, barW / 4);
           if (Number.isFinite(a) && Number.isFinite(b)) out += `<path d="M${r2(cx)} ${r2(a)}V${r2(b)}M${r2(cx - cap)} ${r2(a)}h${r2(cap * 2)}M${r2(cx - cap)} ${r2(b)}h${r2(cap * 2)}" stroke="${INK}" stroke-width="1.1" fill="none"/>`;
         }
-        if (spec.labels) out += `<text x="${r2(start + barW / 2)}" y="${r2(v < 0 ? y0 + h + (FS - 1) * 0.75 + 4 : y0 - 4)}" text-anchor="middle" fill="${INK}" font-size="${FS - 1}">${fmt(v)}</text>`;
+        if (spec.labels) out += `<text x="${r2(start + barW / 2)}" y="${r2(v < 0 ? y0 + h + (FS - 1) * 0.75 + 4 : y0 - 4)}" text-anchor="middle" fill="${INK}" font-size="${FS - 1}">${show(v)}</text>`;
       } else {
         const x0 = Math.min(left + pos, left + zero), w = Math.abs(pos - zero);
         out += `<rect x="${r2(x0)}" y="${r2(start)}" width="${r2(w)}" height="${r2(barW)}" fill="${barColor(spec, style, k, i)}"/>`;
@@ -477,7 +516,7 @@ function barChart(spec, index) {
           const cy = start + barW / 2, a = left + valueAxis.map(v - e), b = left + valueAxis.map(v + e), cap = Math.min(5, barW / 4);
           if (Number.isFinite(a) && Number.isFinite(b)) out += `<path d="M${r2(a)} ${r2(cy)}H${r2(b)}M${r2(a)} ${r2(cy - cap)}v${r2(cap * 2)}M${r2(b)} ${r2(cy - cap)}v${r2(cap * 2)}" stroke="${INK}" stroke-width="1.1" fill="none"/>`;
         }
-        if (spec.labels) out += `<text x="${r2(v < 0 ? x0 - 4 : x0 + w + 4)}" y="${r2(start + barW / 2 + 4)}"${v < 0 ? ' text-anchor="end"' : ''} fill="${INK}" font-size="${FS - 1}">${fmt(v)}</text>`;
+        if (spec.labels) out += `<text x="${r2(v < 0 ? x0 - 4 : x0 + w + 4)}" y="${r2(start + barW / 2 + 4)}"${v < 0 ? ' text-anchor="end"' : ''} fill="${INK}" font-size="${FS - 1}">${show(v)}</text>`;
       }
     });
   });

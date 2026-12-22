@@ -389,7 +389,7 @@ class Kit:
 
     def dir_journeymap(self, args, body, line):
         opts, rest = read_block(self, body, line, JOURNEY_KEYS)
-        stages = [s.strip() for s in (opts.get("stages") or "").split(",") if s.strip()]
+        stages = [s.strip() for s in (opts.get("stages") or "").replace("\u060c", ",").split(",") if s.strip()]
         rows = []
         for ln in rest:
             name, colon, content = ln.text.strip().partition(":")
@@ -399,7 +399,7 @@ class Kit:
                     f"write 'Row: stage one; stage two' (found '{ln.text.strip()[:40]}')",
                 )
                 continue
-            values = [part.strip() for part in content.split(";")]
+            values = [part.strip() for part in content.replace("\u061b", ";").split(";")]
             rows.append({"name": name.strip(), "values": values, "ln": ln})
         if not rows:
             opts.finish(JOURNEY_KEYS)
@@ -521,7 +521,7 @@ class Kit:
 
     def dir_comparison(self, args, body, line):
         opts, rest = read_block(self, body, line, COMPARE_KEYS)
-        names = [n.strip() for n in (opts.get("columns") or "").split(",") if n.strip()]
+        names = [n.strip() for n in (opts.get("columns") or "").replace("\u060c", ",").split(",") if n.strip()]
         star = (opts.get("highlight") or "").strip().lower()
         entries = [cells(ln.text) for ln in rest]
         if not entries:
@@ -569,7 +569,7 @@ class Kit:
     def dir_pricing(self, args, body, line):
         opts, rest = read_block(self, body, line, PRICING_KEYS)
         money = money_of(self, opts)
-        plans = [n.strip() for n in (opts.get("plans") or "").split(",") if n.strip()]
+        plans = [n.strip() for n in (opts.get("plans") or "").replace("\u060c", ",").split(",") if n.strip()]
         star = (opts.get("highlight") or "").strip().lower()
         per = (opts.get("per") or "").strip()
         opts.finish(PRICING_KEYS)
@@ -715,7 +715,7 @@ class Kit:
     def dir_decisionmatrix(self, args, body, line):
         opts, rest = read_block(self, body, line, DECIDE_KEYS)
         place = locale_of("", language(self))
-        names = [n.strip() for n in (opts.get("options") or "").split(",") if n.strip()]
+        names = [n.strip() for n in (opts.get("options") or "").replace("\u060c", ",").split(",") if n.strip()]
         given = (opts.get("scale") or "").strip()
         scale = int(given) if given.isdigit() and int(given) > 0 else None
         if given and scale is None:

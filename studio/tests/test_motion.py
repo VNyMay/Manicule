@@ -193,6 +193,8 @@ def test_write_and_preview_cross_fade(app):
 
 def test_toast_eases_new_words_in_place(app):
     app.fresh()
+    app.js("(() => { const node = document.getElementById('toast'); if (node && !node.hidden) conceal(node); })()")
+    app.wait("(() => { const node = document.getElementById('toast'); return !node || node.hidden; })()", 5, "an earlier toast to leave")
     first = app.js("(() => { toast('One thing'); const node = document.getElementById('toast'); return { swap: node.classList.contains('swap'), text: node.textContent }; })()")
     check(first == {"swap": False, "text": "One thing"}, f"a fresh toast should arrive on its own motion: {first}")
     time.sleep(0.5)
@@ -554,7 +556,7 @@ def test_held_bar_shows_no_document_controls(app):
   document.documentElement.classList.add('bar-hold');
   const out = [];
   document.querySelectorAll('#bar *').forEach((el) => {
-    if (!el.getClientRects().length || el.closest('#winctl, #helpBtn, #homeBtn') || el.children.length) return;
+    if (!el.getClientRects().length || el.closest('#winctl, #searchBtn, #homeBtn') || el.children.length) return;
     let seen = 1;
     for (let at = el; at && at !== document.body; at = at.parentElement) seen *= Number(getComputedStyle(at).opacity);
     if (seen > 0.05 && getComputedStyle(el).visibility !== 'hidden') out.push(el.id || el.className.baseVal || el.className || el.tagName);

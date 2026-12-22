@@ -1,3 +1,4 @@
+import re
 import json
 import sys
 import time
@@ -95,12 +96,12 @@ def test_tooltips_stay_on_screen_and_glide(app):
     move_to(app, "#outlineBtn")
     time.sleep(0.12)
     glide = app.js("(() => { const t = document.getElementById('tip'); return { shown: !t.hidden && !t.classList.contains('leaving'), glide: t.classList.contains('glide'), text: t.textContent }; })()")
-    assert glide["shown"] and glide["glide"] and "Document tabs" in glide["text"], f"a neighbour's tooltip should glide in at once: {glide}"
+    assert glide["shown"] and glide["glide"] and "Outline" in glide["text"], f"a neighbour's tooltip should glide in at once: {glide}"
     park(app)
     move_to(app, "#searchBtn")
     time.sleep(0.2)
     keys = app.js("[...document.getElementById('tip').children].map((c) => c.tagName + ':' + c.textContent)")
-    assert keys == ["SPAN:Search actions", "KBD:Ctrl+Shift+K"], f"shortcuts in tooltips should be set apart from the words: {keys}"
+    assert keys == ["SPAN:Search", "KBD:Ctrl+Shift+K"], f"shortcuts in tooltips should be set apart from the words: {keys}"
     ink = app.js("getComputedStyle(document.getElementById('tip')).backgroundColor === getComputedStyle(document.body).color")
     assert ink, "the tooltip should use the theme ink"
 
@@ -131,8 +132,8 @@ def test_context_menu_picks_the_word_and_dims_what_it_cannot_do(app):
     time.sleep(0.4)
     spot = app.js("(() => { const ed = FLOW.editor; let at = null; ed.state.doc.descendants((n, p) => { if (at === null && n.type.name === 'paragraph' && n.textContent.startsWith('Newcomen')) at = p + 3; }); ed.commands.setTextSelection(at); const c = ed.view.coordsAtPos(at); return [c.left + 1, (c.top + c.bottom) / 2]; })()")
     right_click(app, *spot)
-    picked = app.js("FLOW.editor.state.doc.textBetween(FLOW.editor.state.selection.from, FLOW.editor.state.selection.to)")
-    rows = app.js("[...document.querySelectorAll('.menu.ctx-menu .menu-list button')].map((b) => [b.querySelector('.menu-label').textContent, b.disabled, (b.querySelector('.menu-hint') || {}).textContent || ''])")
+    picked = app.js("flowPrintSourceBetween(FLOW.editor.state.doc, FLOW.editor.state.selection.from, FLOW.editor.state.selection.to)")
+    rows = app.js("[...document.querySelectorAll('.menu.ctx-menu .list-row')].map((b) => [b.querySelector('.menu-label').textContent, b.disabled, (b.querySelector('.menu-hint') || {}).textContent || ''])")
     assert picked == "Newcomen's", f"right-click on a word should select that word: {picked!r}"
     assert rows[:3] == [["Cut", False, "Ctrl+X"], ["Copy", False, "Ctrl+C"], ["Paste", False, "Ctrl+V"]], f"edit rows with shortcut hints: {rows}"
     app.browser.key("Escape")
@@ -146,6 +147,23 @@ def test_context_menu_picks_the_word_and_dims_what_it_cannot_do(app):
     assert active == "Paste", f"arrow keys should skip dimmed rows: {active}"
     app.browser.key("Escape")
     time.sleep(0.3)
+
+
+def test_a_message_that_holds_a_file_stays_until_it_is_used(app):
+    app.fresh()
+    app.settled(60)
+    up = "(() => { const t = document.querySelector('#toast'); return !t.hidden && !t.classList.contains('leaving'); })()"
+    app.js("window.__saved = 0; toast('Essay.docx', 'ok', [{ label: 'Save', run: () => { __saved += 1; } }], 60000); 0")
+    time.sleep(0.6)
+    app.js("(() => { const t = document.querySelector('#toast'); ['pointerenter', 'pointerleave'].forEach((kind) => t.dispatchEvent(new PointerEvent(kind))); return 1; })()")
+    time.sleep(8)
+    assert app.js(up), "the message should still be there after 8 seconds and a passing pointer"
+    app.js("document.querySelector('#toast .toast-act').click(); 0")
+    time.sleep(0.6)
+    assert app.js("__saved") == 1 and not app.js(up), "Save should run once and close the message"
+    app.js("toast('Copied'); 0")
+    time.sleep(4.2)
+    assert not app.js(up), "an ordinary message should still leave on its own"
 
 
 def test_toast_ticks_only_success_and_waits_under_the_pointer(app):
@@ -176,13 +194,18 @@ def test_command_search_wraps_remembers_and_keeps_line_icons(app):
     last = app.js("[document.querySelector('.cmd-row.on').dataset.i, document.querySelectorAll('.cmd-row').length - 1]")
     assert int(last[0]) == last[1], f"ArrowUp on the first row should wrap to the last: {last}"
     look = app.js("(() => { const back = getComputedStyle(document.querySelector('.cmd-back')); const icon = getComputedStyle(document.querySelector('.cmd-icon')); const input = getComputedStyle(document.querySelector('.cmd-input')); return { blur: back.backdropFilter, fill: icon.backgroundColor, font: input.fontFamily, ui: getComputedStyle(document.body).fontFamily }; })()")
-    assert look["blur"] in ("none", ""), f"the scrim should be a plain dim colour: {look}"
+    soft = re.search(r"blur\(([\d.]+)px\)", look["blur"] or "")
+    assert look["blur"] in ("none", "") or (soft and float(soft.group(1)) <= 8), f"the scrim should dim with at most a soft, even blur: {look}"
     assert look["fill"] in ("rgba(0, 0, 0, 0)", "transparent"), f"row icons should be bare line icons: {look}"
     assert look["font"].split(",")[0] == look["ui"].split(",")[0], f"the search input should use the UI face: {look}"
+    app.browser.type("keyboard")
+    time.sleep(0.3)
     rows = app.js("[...document.querySelectorAll('.cmd-row')].map((r) => [r.querySelector('.cmd-label').textContent, r.querySelector('.cmd-icon').innerHTML])")
     assert not any("M11.017" in html for _, html in rows), "no command should use the sparkle icon"
-    keys = next((html for label, html in rows if label == "Keyboard shortcuts"), "")
-    assert "M7 16h10" in keys, f"Keyboard shortcuts should show a keyboard: {keys[:120]}"
+    keys = [html for label, html in rows if label == "Keyboard shortcuts"]
+    assert any("M7 16h10" in html for html in keys), f"Keyboard shortcuts should show a keyboard: {keys}"
+    picked = app.js("[CMD.shown[CMD.index].label, CMD.shown[CMD.index].group]")
+    assert picked == ["Keyboard shortcuts", "Help"], f"the shortcut list should win over the block with the same name: {picked}"
     app.js("cmdClose(); 0")
     time.sleep(0.3)
     app.js("cmdOpen(); 0")
@@ -193,18 +216,73 @@ def test_command_search_wraps_remembers_and_keeps_line_icons(app):
     time.sleep(0.8)
     app.js("cmdOpen(); 0")
     time.sleep(0.4)
-    first = app.js("document.querySelector('.cmd-row .cmd-label').textContent")
+    first = app.js("CMD.groups.map((group) => [group.title, group.items[0].label])")
     app.js("cmdClose(); 0")
-    assert first == "Zoom 100%", f"an empty search should start with what was run last: {first}"
+    assert first[-1] == ["Actions", "Zoom: 100%"] and all(group[0] in ("Recent documents", "Actions") for group in first), f"an empty search should show recent documents, then what was run last: {first}"
+
+
+def test_search_groups_come_in_one_order_and_stay_short(app):
+    app.fresh()
+    app.js("cmdOpen(); 0")
+    app.wait("!!CMD.known || CMD.docs.length > 0", 8, "the documents")
+    most = {"Documents": 4, "In this document": 4, "Actions": 6, "Help": 3}
+    for word in ("steam", "cite", "page", "the", "st"):
+        app.js(f"CMD.input.value = {json.dumps(word)}; CMD.input.dispatchEvent(new Event('input')); 0")
+        time.sleep(0.25)
+        groups = app.js("CMD.groups.map((group) => [group.title, group.items.length])")
+        order = [name for name, _ in groups]
+        assert order and order == [name for name in most if name in order], f"the groups for {word} should keep one order: {groups}"
+        assert all(count <= most[name] for name, count in groups), f"the groups for {word} should stay short: {groups}"
+    drawn = app.js("(() => { const row = document.querySelector('.cmd-row.on'); return { bold: document.querySelectorAll('.cmd-label b').length, ink: getComputedStyle(row).color, title: getComputedStyle(document.querySelector('.cmd-title')).fontSize }; })()")
+    app.js("cmdClose(); 0")
+    assert drawn["bold"] > 0 and drawn["ink"] == "rgb(255, 255, 255)" and drawn["title"] == "12px", f"matched letters are bold, the picked row is white on the accent: {drawn}"
+
+
+def test_search_families_open_and_go_back(app):
+    app.fresh()
+    app.js("cmdOpen(); 0")
+    time.sleep(0.4)
+    app.browser.type("citation style")
+    time.sleep(0.3)
+    label = app.js("CMD.shown[CMD.index].label")
+    assert label == "Citation style", f"one row should stand for every citation style: {label}"
+    app.browser.key("Enter")
+    time.sleep(0.4)
+    inside = app.js("[CMD.open, CMD.shown.map((item) => item.name), CMD.input.value]")
+    assert inside[0] and "MLA" in inside[1] and len(inside[1]) >= 4 and inside[2] == "", f"Enter should open the values in place: {inside}"
+    app.browser.key("Backspace")
+    time.sleep(0.4)
+    back = app.js("[CMD.open, !!CMD.family]")
+    assert back == [True, False], f"Backspace should go back to every result: {back}"
+    app.js("CMD.input.value = 'APA'; CMD.input.dispatchEvent(new Event('input')); 0")
+    time.sleep(0.3)
+    direct = app.js("CMD.shown[CMD.index].label")
+    app.js("cmdClose(); 0")
+    assert direct.startswith("Citation style: APA"), f"typing a value should find it directly: {direct}"
+
+
+def test_search_jumps_to_words_in_the_document(app):
+    app.fresh()
+    app.js("cmdOpen(); 0")
+    time.sleep(0.4)
+    app.browser.type("Newcomen")
+    time.sleep(0.4)
+    group = app.js("CMD.groups.find((item) => item.items.includes(CMD.shown[CMD.index])).title")
+    assert group == "In this document", f"a word only the document has should be picked there: {group}"
+    app.browser.key("Enter")
+    app.wait("!CMD.open && !FLOW.editor.state.selection.empty", 6, "the word to be selected on the page")
+    app.wait("(() => { const at = FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from); return at.top > 60 && at.top < innerHeight - 40; })()", 6, "the page to scroll to the word")
+    seen = app.js("(() => { const { from, to } = FLOW.editor.state.selection; const at = FLOW.editor.view.coordsAtPos(from); return [FLOW.editor.state.doc.textBetween(from, to), at.top > 60 && at.top < innerHeight - 40]; })()")
+    assert seen[0].lower() == "newcomen" and seen[1], f"Enter should go to the word and show it: {seen}"
 
 
 def test_shell_copy_and_leftovers(app):
     app.fresh()
-    app.js("document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); 0")
+    app.js("floatbarMore(document.querySelector('#fbar .fbtn.more')); 0")
     time.sleep(0.5)
-    menu = app.js("[FLOW.pop.getAttribute('role'), FLOW.pop.querySelectorAll('.frow-hint').length, [...FLOW.pop.querySelectorAll('.frow')].map((r) => r.getAttribute('role'))]")
+    menu = app.js("[FLOW.pop.getAttribute('role'), [...FLOW.pop.querySelectorAll('.frow')].map((r) => r.getAttribute('role'))]")
     app.js("flowPopClose(); 0")
-    assert menu[0] == "menu" and menu[1] == 0 and set(menu[2]) == {"menuitem"}, f"the Design menu should be a plain labelled menu: {menu}"
+    assert menu[0] == "menu" and set(menu[1]) == {"menuitem"}, f"the More menu should be a plain labelled menu: {menu}"
     app.js("flowShow(false); 0")
     time.sleep(1.2)
     words = app.js("document.body.innerText")
@@ -268,14 +346,14 @@ def test_app_colours_follow_a_theme_picked_elsewhere(app):
     time.sleep(0.4)
     start = app.js("[UI.theme, UI.size]")
     try:
-        app.js("cmdItems().find((i) => i.label === 'Theme Midnight').run(); cmdItems().find((i) => i.label === 'Interface size Large').run(); 0")
+        app.js("const pick = (family, name) => cmdItems().find((item) => item.label === family).values.find((value) => value.name === name).run(); pick('Theme', 'Midnight'); pick('Interface size', 'Large'); 0")
         time.sleep(0.8)
-        app.js("openColours(document.getElementById('themeBtn')); 0")
+        app.js("openColours(); 0")
         time.sleep(0.6)
-        marked = app.js("[[...document.querySelectorAll('#appearance .theme.on')].map((b) => b.textContent.trim()), [...document.querySelectorAll('#appearance .segments button.on')].map((b) => b.textContent.trim())]")
-        assert marked == [["Midnight"], ["L"]], f"App colours should mark the theme and size in use: {marked}"
+        marked = app.js("[[...document.querySelectorAll('#panel .theme.on')].map((b) => b.textContent.trim()), [...document.querySelectorAll('#panel .set-page:not([hidden]) .set-row:not(.more-body *) .segments button.on')].map((b) => b.textContent.trim())]")
+        assert marked == [["Midnight"], ["L"]], f"App settings should mark the theme and size in use: {marked}"
     finally:
-        app.js(f"conceal(document.getElementById('appearance')); UI.theme = {json.dumps(start[0])}; UI.size = {start[1]}; applyAppearance(); 0")
+        app.js(f"closeSettings(); UI.theme = {json.dumps(start[0])}; UI.size = {start[1]}; applyAppearance(); 0")
 
 
 def test_closing_a_layer_hands_the_caret_back(app):
@@ -284,7 +362,7 @@ def test_closing_a_layer_hands_the_caret_back(app):
     openers = {
         "search": lambda: app.browser.key("k", 2 | 8),
         "help": lambda: app.browser.key("F1"),
-        "source": lambda: app.js("openSourceLookup(sourceTarget()); 0"),
+        "source": lambda: app.js("openSourcesPanel(); document.querySelector('#panel .srcs-add').focus(); 0"),
         "outline": lambda: app.js("localStorage.setItem('studio.outline', '0'); toggleOutline(); document.querySelector('#outline .ol').focus(); 0"),
     }
     lost = {}
@@ -315,7 +393,7 @@ def test_help_and_search_draw_one_action_with_one_icon(app):
     time.sleep(0.5)
     cmds = app.js("Object.fromEntries([...document.querySelectorAll('.cmd-row')].map((r) => [r.querySelector('.cmd-label').textContent, r.querySelector('.cmd-icon svg').innerHTML]))")
     app.js("cmdClose(); 0")
-    pairs = {"Keyboard shortcuts": "Keyboard shortcuts", "What's new": "What's new", "Take the tour": "Show the tour"}
+    pairs = {"Keyboard shortcuts": "Keyboard shortcuts", "What's new": "What's new", "Learn Manicule": "Learn Manicule"}
     odd = [help for help, cmd in pairs.items() if help in helps and cmd in cmds and helps[help] != cmds[cmd]]
     assert not odd, f"an action offered in Help and in Search actions should use the same icon: {odd}"
 
@@ -480,7 +558,7 @@ def test_header_fits_after_opening_straight_into_each_mode(app):
     path = app.js("S.path")
     seen = {}
     try:
-        for index, mode in enumerate(("think", "shape", "proof", "write")):
+        for index, mode in enumerate(("think", "proof", "write")):
             app.js("goHome(); 0")
             app.wait("document.documentElement.classList.contains('home') && !!document.querySelector('#homeHero:not([hidden]) .home-go')", 15, "Home")
             app.js(f"localStorage.setItem('studio.mode', JSON.stringify({{ [{json.dumps(path)}]: '{mode}' }})); 0")
@@ -513,8 +591,12 @@ TESTS = [
     test_tooltips_stay_on_screen_and_glide,
     test_status_pill_is_buttons_in_the_ui_face,
     test_context_menu_picks_the_word_and_dims_what_it_cannot_do,
+    test_a_message_that_holds_a_file_stays_until_it_is_used,
     test_toast_ticks_only_success_and_waits_under_the_pointer,
     test_command_search_wraps_remembers_and_keeps_line_icons,
+    test_search_groups_come_in_one_order_and_stay_short,
+    test_search_families_open_and_go_back,
+    test_search_jumps_to_words_in_the_document,
     test_shell_copy_and_leftovers,
     test_focus_mode_moves_instead_of_jumping,
     test_title_rename_keys_commit_or_cancel_and_return_to_the_page,

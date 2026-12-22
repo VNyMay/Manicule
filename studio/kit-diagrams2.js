@@ -101,7 +101,7 @@ registerKit({
       label: '2 by 2 matrix',
       iconPath: 'M4 20V4M4 20h16M8 4h12v12H8zM14 4v12M8 10h12',
       words: 'quadrant matrix two by two 2x2 grid eisenhower priority effort impact four boxes',
-      bodyTitle: 'Quadrants, in reading order',
+      bodyTitle: 'Boxes',
       hint: 'Do first: deadline tomorrow\nSchedule: exercise\nDelegate: emails\nDrop: scrolling',
       options: [
         { key: 'x-axis', label: 'Across', type: 'text', placeholder: 'Urgency' },
@@ -212,10 +212,10 @@ registerKit({
     },
     {
       kind: 'mermaid',
-      label: 'Mermaid code',
+      label: 'Mermaid diagram',
       icon: 'code',
       words: 'mermaid code diagram source gitgraph c4 architecture kanban sankey timeline xychart pie block packet requirement',
-      bodyTitle: 'Mermaid code',
+      bodyTitle: 'Diagram',
       hint: 'flowchart LR\n  A --> B',
       options: [{ key: 'look', label: 'Look', type: 'choice', choices: D2_LOOK }],
       template: [':::mermaid', 'caption: Drafts of the report.', '---', 'gitGraph', '  commit id: "Outline"', '  branch draft', '  commit id: "First draft"', '  commit id: "Comments"', '  checkout main', '  merge draft id: "Final"', ':::'],
@@ -271,7 +271,7 @@ globalThis.diagrams2RowKinds = () => {
       sample: { type: 'item', depth: 1, role: 'But', text: 'It takes family time' },
     }),
     cycle: named('Stage', 'Note', 'Stage', { type: 'item', name: 'Runoff', detail: 'water flows downhill' }),
-    process: named('Step', 'Notes; more notes', 'Step', { type: 'item', name: 'Launch', detail: 'release to everyone' }),
+    process: named('Step', 'Notes', 'Step', { type: 'item', name: 'Launch', detail: 'release to everyone' }),
     levels: named('Level', 'Note', 'Level', { type: 'item', name: 'Base', detail: 'the foundation' }),
     concentric: named('Ring', 'Note', 'Ring', { type: 'item', name: 'World', detail: 'global events' }),
     hub: named('Spoke', 'Note', 'Spoke', { type: 'item', name: 'Banks', detail: 'loans' }),
@@ -284,20 +284,21 @@ globalThis.diagrams2RowKinds = () => {
       build: (item) => item.text.trim(),
       add: [{ type: 'item', label: 'Step' }, { type: 'link', label: 'Arrow word' }],
       sample: { type: 'item', text: 'Prices fall' },
-      extraTypes: { link: { cls: 'arrow', fields: [{ key: 'label', placeholder: 'so', grow: 1 }] } },
+      extraTypes: { link: { cls: 'arrow', fields: [{ sep: 'Arrow says' }, { key: 'label', placeholder: 'so', grow: 1 }] } },
       readExtra: (line) => (/^\s*(->|=>)/.test(line) ? { type: 'link', label: line.trim().replace(/^(->|=>)\s*/, '') } : null),
       writeExtra: (item) => `-> ${item.label.trim()}`.trimEnd(),
     }),
     quadrants: boxKind({ inline: true, titlePlaceholder: 'Do first', pointPlaceholder: 'Point', addBox: 'Box', sample: [{ type: 'point', depth: 1, text: 'Inbox zero', mark: '- ' }] }),
     swimlane: regexKind({
-      fields: [{ key: 'lane', placeholder: 'Who', grow: 1, label: 'Lane' }, { key: 'step', placeholder: 'Step', grow: 2, label: 'Step' }],
+      fields: [{ key: 'lane', placeholder: 'Who', grow: 1, label: 'Lane' }, { key: 'step', placeholder: 'Step', grow: 2, label: 'Step' }, { key: 'answer', placeholder: 'yes', grow: 1, label: 'Answer', optional: true }],
       pattern: (text) => {
         const at = text.indexOf(':');
-        return at > 0 ? { lane: text.slice(0, at).trim(), step: text.slice(at + 1).trim() } : null;
+        const found = text.slice(at + 1).trim().match(/^(?:\[([^\]]+)\]\s*)?(.*)$/);
+        return at > 0 ? { lane: text.slice(0, at).trim(), step: found[2], answer: (found[1] || '').trim() } : null;
       },
-      build: (item) => `${item.lane.trim()}: ${item.step.trim()}`,
+      build: (item) => `${item.lane.trim()}: ${item.answer.trim() ? `[${item.answer.trim()}] ` : ''}${item.step.trim()}`,
       add: [{ type: 'item', label: 'Step' }, { type: 'link', label: 'Extra arrow' }],
-      sample: { type: 'item', lane: 'Customer', step: 'Leave a review' },
+      sample: { type: 'item', lane: 'Customer', step: 'Leave a review', answer: '' },
       extraTypes: { link: { fields: [{ key: 'from', placeholder: 'From step', grow: 2 }, { key: 'label', placeholder: 'label', size: 's', optional: true }, { sep: '\u2192' }, { key: 'to', placeholder: 'To step', grow: 2 }] } },
       readExtra: (line) => {
         const match = line.trim().match(/^(.+?)\s+-(?:([^>]*?)-)?>\s+(.+)$/);
@@ -353,197 +354,25 @@ if (typeof ROW_KINDS !== 'undefined') Object.assign(ROW_KINDS, globalThis.diagra
 
 if (typeof HELP !== 'undefined') {
   Object.assign(HELP, {
-    orgchart: ['An organisation chart of people and the teams under them.', 'Write each person as Name: Role, and indent their team under them.'],
-    familytree: ['A family tree of couples and their children.', 'Write a couple as Ann (1950) + Bob, then indent their children under them.'],
-    argument: ['An argument map: a claim with its reasons, objections and evidence.', 'Write the claim, then indent Because:, But:, However: and Evidence: lines under the point they answer.'],
-    cycle: ['Stages that repeat in a loop, with arrows round a circle.', 'Write one stage per line, like Evaporation: the sun heats water.'],
-    process: ['Steps in order as joined arrows, with notes under each.', 'Write one step per line, like Plan: set goals; gather data.'],
-    chain: ['A chain of causes and effects that wraps onto new rows.', 'Write one step per line. A line like -> so labels the next arrow.'],
-    levels: ['A pyramid, upside-down pyramid or stack of levels.', 'Write one level per line, top first, like Esteem: respect.'],
-    concentric: ['Circles inside circles, from the centre outwards.', 'Write the centre first, then each ring, like Family: parents, siblings.'],
-    hub: ['A centre with spokes to the things around it.', 'Set the centre, then write one spoke per line.'],
-    quadrants: ['A 2 by 2 matrix with two axes and four titled boxes.', 'Write the four boxes in reading order, like Do first: deadline; boiler.'],
-    continuum: ['Positions placed along a line between two ends.', 'Name the ends, then write each item with a position from 0 to 100.'],
-    ladder: ['Steps that rise like a staircase.', 'Write one step per line, lowest first, like Beginner: learns the basics.'],
-    storyarc: ['The arc of a plot, rising to a climax and falling.', 'Write one stage per line, like Climax: the trial verdict.'],
-    swimlane: ['A process split into lanes by who does each step.', 'Write each step as Lane: Step, in order.'],
-    tchart: ['Two to four columns of points side by side, like pros and cons.', 'Write each column title ending in a colon, with points under it.'],
-    kanban: ['A board of task cards in columns.', 'Write each column title ending in a colon, with a card per line.'],
-    flowchart: ['A flowchart written as an outline, with yes and no branches.', 'Write one step per line and indent the answers under a question.'],
-    conceptmap: ['Ideas joined by labelled links.', 'Write one link per line, like Plants -> Oxygen: release.'],
-    blockdiagram: ['Blocks in named groups, joined by arrows.', 'Write groups like Backend: API, Worker, then links like API -> Database.'],
-    mermaid: ['Any diagram written in Mermaid code.', 'Type Mermaid code, like flowchart LR then A --> B.'],
-  });
-}
-
-if (typeof GUIDE !== 'undefined') {
-  Object.assign(GUIDE, {
-    orgchart: {
-      intro: 'Write one person per line as Name: Role. Indent a team under its leader.',
-      items: [
-        ['Maria Lopez: Chief Executive', 'A person and their role.'],
-        ['  Sam Okafor: Finance', 'Indented: reports to the line above.'],
-        ['Direction', 'Down, or Across for a left-to-right tree.'],
-      ],
-      tips: ['Long teams hang in a column under their leader so the chart fits the page.', 'Leave out the role for a plain hierarchy.'],
-      example: 'Maria Lopez: Chief Executive\n  Sam Okafor: Finance\n    Priya Shah: Accounts\n  Lena Novak: Operations',
-    },
-    familytree: {
-      intro: 'Write a person or a couple per line. Indent children under their parents.',
-      items: [
-        ['Ann (1950) + Bob (1948)', 'A couple, joined by a double line. Dates go in brackets.'],
-        ['  Cara (1975)', 'A child of the couple above.'],
-        ['  Cara (1975) + Dev', 'A child and their partner. Put the family member first.'],
-      ],
-      example: 'Ann (1950) + Bob (1948)\n  Cara (1975) + Dev\n    Eli (2001)\n  Finn (1978)',
-    },
-    argument: {
-      intro: 'Write the claim first. Indent each reason or objection under the point it answers.',
-      items: [
-        ['Claim: ...', 'The main point.'],
-        ['Because: ...', 'A reason that supports the line above (or + ...).'],
-        ['But: ...', 'An objection to the line above (or - ...).'],
-        ['However: ...', 'A rebuttal of an objection.'],
-        ['Evidence: ...', 'Facts, data or a source behind a reason.'],
-      ],
-      tips: ['Reasons are green, objections red and rebuttals amber, with their names printed, so the map reads in black and white too.'],
-      example: 'Claim: Cities should ban cars from the centre\n  Because: Air quality improves\n    Evidence: Madrid cut NO2 by a fifth\n  But: Shops lose customers\n    However: Footfall rose in most trials',
-    },
-    cycle: {
-      intro: 'Write one stage per line in order. The last stage leads back to the first.',
-      items: [
-        ['Evaporation: the sun heats water', 'A stage with a short note.'],
-        ['Centre', 'Text printed in the middle of the circle.'],
-      ],
-      example: 'Evaporation: the sun heats water\nCondensation: vapour forms clouds\nPrecipitation: rain falls\nCollection: water gathers in seas',
-    },
-    process: {
-      intro: 'Write one step per line in order, with notes after a colon separated by ;',
-      items: [['Plan: set goals; gather data', 'A step and two notes printed under it.']],
-      tips: ['Two to eight steps fit across the page.'],
-      example: 'Plan: set goals\nDo: carry it out\nCheck: measure results\nAct: improve',
-    },
-    chain: {
-      intro: 'Write one cause or effect per line in order. Rows wrap to fit the page.',
-      items: [
-        ['-> so', 'A line starting with -> puts a word on the next arrow.'],
-        ['Every arrow says', 'One word for every arrow, like leads to.'],
-      ],
-      example: 'Interest rates rise\n-> so\nBorrowing costs more\nFirms invest less',
-    },
-    levels: {
-      intro: 'Write one level per line, top first. Notes after a colon print beside the level.',
-      items: [
-        ['Esteem: respect and recognition', 'A level and its note.'],
-        ['Shape', 'Pyramid, Upside down (like the inverted pyramid of news writing) or Stack.'],
-      ],
-      tips: ['A name too wide for the narrow top is printed beside it.'],
-      example: 'Self-actualisation: reaching potential\nEsteem: respect\nLove and belonging: friendship\nSafety: security\nPhysiological: food, water',
-    },
-    concentric: {
-      intro: 'Write the centre first, then each ring outwards. Notes after a colon print beside the circles.',
-      items: [['Family: parents, siblings', 'A ring and its note.']],
-      example: 'Child\nFamily: parents, siblings\nSchool: teachers, friends\nSociety: culture and laws',
-    },
-    hub: {
-      intro: 'Set the centre, then write one spoke per line.',
-      items: [
-        ['Government: laws and taxes', 'A spoke with a short note.'],
-        ['Arrows', 'None, Inward (influences), Outward (effects) or Both ways.'],
-      ],
-      example: 'Customers\nSuppliers\nGovernment: laws and taxes',
-    },
-    quadrants: {
-      intro: 'Write the four boxes in reading order: top left, top right, bottom left, bottom right. Points after a colon are separated by ;',
-      items: [
-        ['Do first: deadline; boiler', 'A box title and its points.'],
-        ['Across  /  Up', 'The axis names.'],
-        ['Across ends  /  Up ends', 'The words at each end, like Low, High.'],
-      ],
-      example: 'Quick wins: new menu\nBig bets: new branch\nFill-ins: tidy store\nMoney pits: own farm',
-    },
-    continuum: {
-      intro: 'Name the two ends, then write each item with its position from 0 (left) to 100 (right).',
-      items: [
-        ['Liberalism: 50', 'An item half way along.'],
-        ['Liberalism', 'Leave out every number to space the items evenly in order.'],
-        ['Range', 'In More options: another scale, like 1, 10.'],
-      ],
-      example: 'Socialism: 15\nLiberalism: 50\nConservatism: 70',
-    },
-    ladder: {
-      intro: 'Write one step per line, lowest first, with a note after a colon.',
-      items: [['Engineer: designs systems', 'A step and its note.']],
-      example: 'Beginner: learns the basics\nPractitioner: works alone\nExpert: teaches others',
-    },
-    storyarc: {
-      intro: 'Write one stage per line in order. Notes after a colon print under the arc.',
-      items: [
-        ['Climax: the trial verdict', 'The peak. Turning point, crisis and peak also mark it.'],
-        ['peak: Stage name', 'In More options: choose another stage as the peak.'],
-      ],
-      example: 'Exposition: the setting\nRising action: trouble starts\nClimax: the turning point\nFalling action: the fallout\nResolution: the ending',
-    },
-    swimlane: {
-      intro: 'Write each step as Lane: Step, in order. Each step follows the one before.',
-      items: [
-        ['Shop: In stock?', 'A question is drawn with pointed ends.'],
-        ['Warehouse: [yes] Pack and send', 'Words in square brackets label the arrow into the step.'],
-        ['In stock? -no-> Place order', 'An extra arrow between two steps, with a label.'],
-      ],
-      example: 'Customer: Place order\nShop: In stock?\nWarehouse: [yes] Pack and send\nCustomer: Receive parcel',
-    },
-    tchart: {
-      intro: 'Write each column title ending in a colon, then one point per line under it.',
-      items: [
-        ['Pros:', 'A column title.'],
-        ['- Cheap to run', 'A point in that column.'],
-        ['Arrow between (switch)', 'An arrow from the first column to the second, for before and after.'],
-      ],
-      example: 'Pros:\n- Cheap\n- Fast\nCons:\n- Fragile',
-    },
-    kanban: {
-      intro: 'Write each column title ending in a colon, then one card per line under it.',
-      items: [['To do:', 'A column. Its card count prints beside the title.']],
-      example: 'To do:\n- Write tests\nDoing:\n- New home page\nDone:\n- Sign-up form',
-    },
-    flowchart: {
-      intro: 'Write one step per line. Under a question ending in ?, indent each answer with the step it leads to.',
-      items: [
-        ['Is it raining?', 'A question, drawn as a diamond.'],
-        ['  yes: Take an umbrella', 'An answer and the step it leads to.'],
-        ['  no: -> Wake up', 'An answer that jumps back to an earlier step.'],
-        ['End', 'Start, End and Stop are drawn rounded.'],
-      ],
-      tips: ['Branches join again at the next unindented step.'],
-      example: 'Wake up\nIs it raining?\n  yes: Take an umbrella\n  no: Wear sunglasses\nLeave the house',
-    },
-    conceptmap: {
-      intro: 'Write one link per line: the first idea, an arrow, the second idea and what joins them.',
-      items: [
-        ['Plants -> Oxygen: release', 'A labelled arrow.'],
-        ['Plants -release-> Oxygen', 'The same link written another way.'],
-        ['Sun -- Earth', 'A line with no arrow head.'],
-      ],
-      example: 'Sun -> Plants: gives energy to\nPlants -> Oxygen: release\nAnimals -> Plants: eat',
-    },
-    blockdiagram: {
-      intro: 'Write each group with its blocks, then the links between blocks or groups.',
-      items: [
-        ['Backend: API, Worker', 'A group of blocks.'],
-        ['Web app -> API: HTTPS', 'A labelled arrow.'],
-        ['API <-> Cache', 'Arrows both ways.'],
-      ],
-      example: 'Frontend: Web app\nBackend: API, Worker\nWeb app -> API: HTTPS',
-    },
-    mermaid: {
-      intro: 'Type any Mermaid diagram. It is drawn in the document font and colours.',
-      items: [
-        ['flowchart LR', 'Flowcharts, also sequenceDiagram, gitGraph, timeline, mindmap, C4Context, architecture-beta, block-beta, kanban, sankey-beta, xychart-beta, packet-beta and more.'],
-        ['Look', 'Clean, or Sketch for a hand-drawn look where the diagram type has one.'],
-      ],
-      example: 'flowchart LR\n  A[Idea] --> B{Good?}\n  B -->|yes| C[Build]\n  B -->|no| A',
-      links: [['Mermaid syntax', 'https://mermaid.js.org/intro/syntax-reference.html']],
-    },
+    orgchart: ['An organisation chart of people and the teams under them.', 'Press + Person. Tab moves someone under their leader.'],
+    familytree: ['A family tree of couples and their children.', 'Press + Person. Tab moves a child under its parents.'],
+    argument: ['An argument map: a claim with its reasons, objections and evidence.', 'Type the claim, then press + Point and pick reason, objection or evidence.'],
+    cycle: ['Stages that repeat in a loop, with arrows round a circle.', 'Press + Stage for each stage, in order.'],
+    process: ['Steps in order as joined arrows, with notes under each.', 'Press + Step and add notes under it.'],
+    chain: ['A chain of causes and effects that wraps onto new rows.', 'Press + Step for each step, and + Arrow word to name an arrow.'],
+    levels: ['A pyramid, upside-down pyramid or stack of levels.', 'Press + Level, starting at the top.'],
+    concentric: ['Circles inside circles, from the centre outwards.', 'Press + Ring, starting in the centre.'],
+    hub: ['A centre with spokes to the things around it.', 'Type the centre, then press + Spoke.'],
+    quadrants: ['A 2 by 2 matrix with two axes and four titled boxes.', 'Type the title of each box and press + Point under it.'],
+    continuum: ['Positions placed along a line between two ends.', 'Name the two ends, then press + Item and place it from 0 to 100.'],
+    ladder: ['Steps that rise like a staircase.', 'Press + Step, starting at the bottom.'],
+    storyarc: ['The arc of a plot, rising to a climax and falling.', 'Press + Stage and pick which part of the story it is.'],
+    swimlane: ['A process split into lanes by who does each step.', 'Press + Step and say who does it.'],
+    tchart: ['Two to four columns of points side by side, like pros and cons.', 'Name each column, then press + Point under it.'],
+    kanban: ['A board of task cards in columns.', 'Name each column, then press + Card under it.'],
+    flowchart: ['A flowchart written as an outline, with yes and no branches.', 'Press + Step, or + Answer under a question.'],
+    conceptmap: ['Ideas joined by labelled links.', 'Press + Link and say how the two ideas are joined.'],
+    blockdiagram: ['Blocks in named groups, joined by arrows.', 'Press + Group and list its blocks, then + Link to join them.'],
+    mermaid: ['A diagram drawn from a short script.', 'Pick one from Examples, then change the words.'],
   });
 }

@@ -168,7 +168,7 @@ def read_pins(job):
             number = int(found.group(1))
             pins[number] = found.group(2).strip()
         else:
-            for item in [x.strip() for x in raw.split(",")] if "," in raw else [raw]:
+            for item in [x.strip() for x in raw.replace("\u060c", ",").split(",")] if "," in raw else [raw]:
                 number += 1
                 pins[number] = item
     return pins
@@ -269,7 +269,7 @@ def count_refs(refs):
 def build_bom(job, args):
     rows = []
     for ln in job.lines:
-        cells = split_row(ln.text) if "|" in ln.text else [c.strip() for c in ln.text.split(",")]
+        cells = split_row(ln.text) if "|" in ln.text else [c.strip() for c in ln.text.replace("\u060c", ",").split(",")]
         if all(re.fullmatch(r":?-+:?", c.replace(" ", "")) for c in cells if c) and any(cells):
             continue
         rows.append(cells)

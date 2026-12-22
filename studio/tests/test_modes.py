@@ -9,7 +9,7 @@ sys.path.insert(0, str(HERE))
 from e2e import App, check  # noqa: E402
 
 STUDIO = HERE.parent
-SHEETS = ("think.css", "shape.css", "proof.css", "playback.css", "history.css", "modes.css", "sectionpill.css")
+SHEETS = ("think.css", "proof.css", "playback.css", "history.css", "modes.css", "sectionpill.css")
 
 
 def enter(app, mode):
@@ -42,9 +42,8 @@ def test_mode_sheets_keep_yellow_for_the_primary_action(app):
 
 def test_escape_in_history_keeps_the_mode(app):
     app.fresh()
-    app.js("localStorage.setItem('studio.shape.format', 'slides'); 0")
     try:
-        for mode in ("proof", "shape", "think"):
+        for mode in ("proof", "think"):
             enter(app, mode)
             open_history(app)
             app.browser.key("Escape")
@@ -107,14 +106,10 @@ def test_proof_opens_when_the_pointer_wobbles_over_it(app):
 
 def test_bar_holds_still_between_modes(app):
     app.fresh()
-    app.js("localStorage.setItem('studio.shape.format', 'slides'); 0")
     spots = {}
     try:
-        for mode in ("write", "think", "shape", "proof", "write"):
+        for mode in ("write", "think", "proof", "write"):
             enter(app, mode)
-            if mode == "shape":
-                app.wait("document.querySelector('#export').dataset.kind === 'slides'", 10, "the slides export label")
-                time.sleep(0.8)
             box = app.js("(() => { const m = document.getElementById('modeSwitch').getBoundingClientRect(); const t = document.querySelector('#bar .title-wrap').getBoundingClientRect(); return [Math.round(m.left), Math.round(t.width)]; })()")
             spots.setdefault(mode, []).append(box)
         lefts = {box[0] for boxes in spots.values() for box in boxes}
@@ -142,20 +137,6 @@ def test_title_never_breaks_inside_a_word(app):
             size(app, width, 760)
             check(app.js(fits), f"at {width}px the title wraps to two lines only when every word fits on a line")
     finally:
-        size(app, 1280, 760)
-
-
-def test_shape_stacks_its_panels_in_a_narrow_window(app):
-    app.fresh()
-    app.js("localStorage.setItem('studio.shape.format', 'slides'); 0")
-    try:
-        size(app, 820, 900)
-        enter(app, "shape")
-        time.sleep(0.6)
-        frame = app.js("document.querySelector('#shape .sh-frame:not(.sh-ghost)').getBoundingClientRect().width / innerWidth")
-        check(frame > 0.6, f"in a narrow window the slide should take most of the width, not sit squeezed between the side panels: {frame:.2f}")
-    finally:
-        app.js("modeSet('write'); 0")
         size(app, 1280, 760)
 
 
@@ -198,10 +179,10 @@ def test_proof_ledger_is_calm_tiles_and_settles_quickly(app):
     app.fresh()
     written(app)
     app.js("closeProof(); modeSet('proof'); 0")
-    app.wait("!!document.querySelector('#proof.pf-enter .pf-ledger') && !!document.querySelector('#proof .pf-share .pf-in')", 15, "the Proof view")
+    app.wait("!!document.querySelector('#proof.pf-enter .pf-ledger') && !!document.querySelector('#proof .pf-share .pf-rec')", 15, "the Proof view")
     try:
         timing = app.js(
-            "[...document.querySelectorAll('#proof :is(.pf-in, .pf-row, .pf-fact)')].map((el) => { const s = getComputedStyle(el); return [el.className, parseFloat(s.animationDelay) * 1000 + parseFloat(s.animationDuration) * 1000]; })"
+            "[...document.querySelectorAll('#proof :is(.pf-rec, .pf-row, .pf-fact)')].map((el) => { const s = getComputedStyle(el); return [el.className, parseFloat(s.animationDelay) * 1000 + parseFloat(s.animationDuration) * 1000]; })"
         )
         slow = [item for item in timing if item[1] > 700]
         check(timing and not slow, f"Proof rows should all be in place within 700ms of opening: {slow}")
@@ -259,7 +240,6 @@ TESTS = [
     test_proof_opens_when_the_pointer_wobbles_over_it,
     test_bar_holds_still_between_modes,
     test_title_never_breaks_inside_a_word,
-    test_shape_stacks_its_panels_in_a_narrow_window,
     test_history_keeps_restore_in_reach_when_narrow,
     test_section_pill_shows_no_tip_for_the_open_section,
     test_proof_ledger_is_calm_tiles_and_settles_quickly,

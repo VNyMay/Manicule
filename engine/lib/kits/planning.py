@@ -41,6 +41,7 @@ from .planning_base import (
     status_of,
     table,
 )
+from .script import doc_writing, term
 from .planning_calc import (
     DAY_INDEX,
     DAYS,
@@ -51,6 +52,7 @@ from .planning_calc import (
     format_date,
     format_duration,
     locale_of,
+    month_label,
     parse_clock,
     parse_date,
     parse_duration,
@@ -126,12 +128,15 @@ PRIORITY = {
 }
 
 
-def day_name(index, length=3):
-    return DAYS[index][:length]
+def day_name(index, length=3, place="en"):
+    from .script import DAYS as LOCAL
+
+    local = LOCAL.get(str(place).split("-")[0])
+    return local[index] if local else DAYS[index][:length]
 
 
-def nice_month(year, month):
-    return f"{MONTHS[month - 1]} {year}"
+def nice_month(year, month, place="en"):
+    return f"{month_label(month, place, True)} {year}"
 
 
 def clock_style(opts, place):
@@ -250,7 +255,7 @@ class Kit:
             for day in range(span[0], span[1] + 1):
                 events.setdefault(day, []).append((what.strip(), day != span[0]))
         weeks = calendar.Calendar(firstweekday=first).monthdayscalendar(year, number)
-        heads = "".join(f"<th>{day_name((first + k) % 7)}</th>" for k in range(7))
+        heads = "".join(f"<th>{day_name((first + k) % 7, 3, place)}</th>" for k in range(7))
         body_rows = []
         for week in weeks:
             tds = []
@@ -268,7 +273,7 @@ class Kit:
                     f'<td{f" class={chr(34)}{chr(32).join(cls)}{chr(34)}" if cls else ""}><div class="pl-cal-d">{day}</div>{notes}</td>'
                 )
             body_rows.append(f"<tr>{''.join(tds)}</tr>")
-        name = self.inline(title, line) if title else esc(nice_month(year, number))
+        name = self.inline(title, line) if title else esc(nice_month(year, number, place))
         skip(
             self,
             f'<div class="pl-cal"><div class="pl-cal-title">{name}</div><table class="pl-cal-grid rows-{len(weeks)}">'
@@ -315,7 +320,7 @@ class Kit:
         opts, rest = read_block(self, body, line, TIMETABLE_KEYS)
         place = place_of(self)
         twelve = clock_style(opts, place)
-        names = [n.strip() for n in (opts.get("columns") or "").split(",") if n.strip()]
+        names = [n.strip() for n in (opts.get("columns") or "").replace("\u060c", ",").split(",") if n.strip()]
         step_text = (opts.get("step") or "").strip()
         title = (opts.get("title") or "").strip()
         opts.finish(TIMETABLE_KEYS)
@@ -336,7 +341,7 @@ class Kit:
                 )
                 continue
             what = cells(found.group(4))
-            for col in [c.strip() for c in found.group(1).split(",") if c.strip()]:
+            for col in [c.strip() for c in found.group(1).replace("\u060c", ",").split(",") if c.strip()]:
                 entries.append(
                     {
                         "col": col,
@@ -662,14 +667,14 @@ class Kit:
             ahead = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
             centre = (x + px(ahead)) / 2
             if k % every == 0 and left + 8 < centre < right - 8:
-                name = MONTHS[month.month - 1][:3] + (
+                name = month_label(month.month, place) + (
                     f" {month.year}" if month.month == 1 or k == 0 else ""
                 )
                 parts.append(text(centre, mid + 14, name, 9, "middle", fill=GREY))
         if today:
             x = px(today)
             parts.append(line(x, 6, x, mid + 20 + rows_down * block, deep, 0.9, "3 2"))
-            parts.append(text(x, 4, "Today", 9.5, "middle", "bold", deep))
+            parts.append(text(x, 4, term(doc_writing(self), "Today"), 9.5, "middle", "bold", deep))
         for day, what, x, side, level in placed:
             done = today is not None and day <= today
             reach = 16 + level * block
@@ -712,7 +717,7 @@ class Kit:
 
     def dir_roadmap(self, args, body, line):
         opts, rest = read_block(self, body, line, ROADMAP_KEYS)
-        names = [n.strip() for n in (opts.get("periods") or "").split(",") if n.strip()]
+        names = [n.strip() for n in (opts.get("periods") or "").replace("\u060c", ",").split(",") if n.strip()]
         lanes, current, raw = [], None, []
         for ln in rest:
             title = section_of(ln.text)
@@ -1141,7 +1146,7 @@ class Kit:
 
     def dir_raci(self, args, body, line):
         opts, rest = read_block(self, body, line, RACI_KEYS)
-        roles = [r.strip() for r in (opts.get("roles") or "").split(",") if r.strip()]
+        roles = [r.strip() for r in (opts.get("roles") or "").replace("\u060c", ",").split(",") if r.strip()]
         if not rest:
             opts.finish(RACI_KEYS)
             return

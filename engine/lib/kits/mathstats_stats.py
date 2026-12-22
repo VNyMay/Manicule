@@ -273,7 +273,7 @@ def draw_cumfreq(compiler, body, line):
         reads += [("Q₁", total / 4), ("Q₃", 3 * total / 4)]
     for found in re.findall(r"(?:percentile|p)\s*(\d+(?:\.\d+)?)", show):
         reads.append((f"P{num(float(found))}", total * float(found) / 100))
-    for part in re.split(r"\s*[,;]\s*", opts.get("read") or ""):
+    for part in re.split(r"\s*[,;\u060c\u061b]\s*", opts.get("read") or ""):
         if part.strip():
             value = constant(part)
             if value is None or not 0 <= value <= total:
@@ -287,7 +287,7 @@ def draw_cumfreq(compiler, body, line):
         canvas.line(left, frame.py(target), frame.px(x), frame.py(target), canvas.accent, 1, "4 3")
         canvas.line(frame.px(x), frame.py(target), frame.px(x), bottom, canvas.accent, 1, "4 3")
         mtext(canvas, frame.px(x) + 3, bottom - 8, num(x, places), 9, "start", canvas.accent, halo=True)
-    for part in re.split(r"\s*[,;]\s*", opts.get("at") or ""):
+    for part in re.split(r"\s*[,;\u060c\u061b]\s*", opts.get("at") or ""):
         if part.strip():
             value = constant(part)
             if value is None or not xs[0] <= value <= xs[-1]:
@@ -355,7 +355,7 @@ def draw_freqtable(compiler, body, line):
         text = ln.text.strip()
         if not text or text.startswith(("%%", "//")):
             continue
-        items += [part.strip() for part in re.split(r"\s*[,;]\s*|\s+(?=[-+]?\d)", text) if part.strip()]
+        items += [part.strip() for part in re.split(r"\s*[,;\u060c\u061b]\s*|\s+(?=[-+]?\d)", text) if part.strip()]
     if not items:
         report.error(line.where, "freqtable needs data such as '3, 4, 4, 5, 6'")
         return
@@ -445,7 +445,7 @@ def draw_twoway(compiler, body, line):
 
     opts = Options.parse(head, compiler.report, line.where)
     report = compiler.report
-    names = [n.strip() for n in (opts.get("columns") or "").split(",") if n.strip()]
+    names = [n.strip() for n in (opts.get("columns") or "").replace("\u060c", ",").split(",") if n.strip()]
     data = []
     for ln in rest:
         text = ln.text.strip()
@@ -614,7 +614,7 @@ def draw_regression(compiler, body, line):
         if value is not None:
             lines.append(f"R^2 = {num(value, places)}")
     predictions = []
-    for part in re.split(r"\s*[,;]\s*", opts.get("predict") or ""):
+    for part in re.split(r"\s*[,;\u060c\u061b]\s*", opts.get("predict") or ""):
         if part.strip() and fit:
             value = constant(part)
             if value is None or fit[0](value) is None:
@@ -747,7 +747,7 @@ def draw_summary(compiler, body, line):
     if not groups:
         report.error(line.where, "summarystats needs numbers such as '4, 7, 7, 9, 12'")
         return
-    wanted = [w.strip() for w in (opts.get("show") or DEFAULT_STATS).lower().replace("σ", "sdp").split(",") if w.strip()]
+    wanted = [w.strip() for w in (opts.get("show") or DEFAULT_STATS).lower().replace("σ", "sdp").replace("\u060c", ",").split(",") if w.strip()]
     known = {key for key, _ in STATS}
     for word in wanted:
         if word not in known:
@@ -803,9 +803,9 @@ def draw_probdist(compiler, body, line):
         name, colon, values = text.partition(":")
         key = name.strip().lower()
         if key in {"x", "value", "values"}:
-            xs_text = [v.strip() for v in values.split(",") if v.strip()]
+            xs_text = [v.strip() for v in values.replace("\u060c", ",").split(",") if v.strip()]
         elif key in {"p", "p(x = x)", "p(x=x)", "probability", "probabilities"}:
-            ps_text = [v.strip() for v in values.split(",") if v.strip()]
+            ps_text = [v.strip() for v in values.replace("\u060c", ",").split(",") if v.strip()]
         elif colon:
             xs_text.append(name.strip())
             ps_text.append(values.strip())
@@ -1140,7 +1140,7 @@ def draw_chitest(compiler, body, line):
 
     opts = Options.parse(head, compiler.report, line.where)
     report = compiler.report
-    names = [n.strip() for n in (opts.get("columns") or "").split(",") if n.strip()]
+    names = [n.strip() for n in (opts.get("columns") or "").replace("\u060c", ",").split(",") if n.strip()]
     data = []
     for ln in rest:
         text = ln.text.strip()
@@ -1398,7 +1398,7 @@ def outcome_list(text, default):
         if b < a or b - a > 19:
             return None
         return [str(v) for v in range(a, b + 1)]
-    items = [t.strip() for t in text.split(",") if t.strip()]
+    items = [t.strip() for t in text.replace("\u060c", ",").split(",") if t.strip()]
     return items if 1 < len(items) <= 20 else None
 
 
@@ -1439,7 +1439,7 @@ def draw_samplespace(compiler, body, line):
                 chosen = {k for k, z in values.items() if test(z)}
             else:
                 report.error(line.where, f"cannot read 'shade: {shade}' (write 'sum = 7', 'sum > 8', 'even' or 'doubles')")
-    names = [n.strip() for n in (opts.get("labels") or "First, Second").split(",")]
+    names = [n.strip() for n in (opts.get("labels") or "First, Second").replace("\u060c", ",").split(",")]
     names = (names + ["", ""])[:2]
     size = min(30, 300 / max(len(a), len(b)))
     width = 60 + size * (len(b) + 1)

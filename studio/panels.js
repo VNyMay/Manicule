@@ -1,4 +1,4 @@
-const PLACES = { countries: [], regions: [], loaded: false };
+const PLACES = { countries: [], regions: [], cities: [], loaded: false };
 const openLayers = new WeakSet();
 let moreOpen = false;
 
@@ -8,6 +8,7 @@ async function loadPlaces() {
     const data = await (await fetch('/api/places')).json();
     PLACES.countries = data.countries || [];
     PLACES.regions = data.regions || [];
+    PLACES.cities = data.cities || [];
     PLACES.loaded = true;
     if (S.panel && S.panel.range.kind === 'map') renderPanel();
   } catch (error) {
@@ -95,6 +96,16 @@ function captionLabelWord(kind) {
   return ['table', 'pipetable'].includes(kind) ? 'Table' : ['code', 'fence', 'run'].includes(kind) ? 'Listing' : 'Figure';
 }
 
+function captionBuilt(model) {
+  const here = S.panel && S.panel.range;
+  const id = rowGet(model, 'id').trim();
+  const labels = S.labels || {};
+  if (id) return ['fig', 'tbl', 'code'].map((kind) => labels[`${kind}:${id}`]).find(Boolean) || '';
+  if (!here || here.start === undefined) return '';
+  const found = (S.unnamed || []).find((item) => item.line >= here.start && item.line <= here.end);
+  return found && found.label ? found.label : '';
+}
+
 function captionNumber(model) {
   const here = S.panel && S.panel.range;
   const word = captionLabelWord(model.kind);
@@ -111,13 +122,13 @@ function captionNumber(model) {
 
 function captionLabelChip(model, area) {
   const word = captionLabelWord(model.kind);
-  let number = '';
+  let name = '';
   try {
-    number = captionNumber(model);
+    name = captionBuilt(model) || `${word} ${captionNumber(model)}`.trim();
   } catch (error) {
-    number = '';
+    name = word;
   }
-  const text = h('span', { text: `${word}${number ? ` ${number}` : ''}:` });
+  const text = h('span', { text: `${name}:` });
   const chip = h('button', { type: 'button', class: `cap-label${captionLabelled(model) ? ' on' : ''}`, title: 'Label' }, text);
   chip.setAttribute('aria-pressed', String(captionLabelled(model)));
   chip.addEventListener('mousedown', (event) => event.preventDefault());
@@ -169,7 +180,9 @@ function captionSection(model, { source = true } = {}) {
   sides.inert = !on;
   const toggle = line('Caption', ctl);
   toggle.classList.add('cap-switch');
-  return h('div', { class: 'sec cap-sec' }, toggle, field, source ? textLine('Source', model, 'source') : null);
+  const from = source ? textLine('Source', model, 'source') : null;
+  if (from && !rowGet(model, 'source')) from.dataset.rare = 'yes';
+  return h('div', { class: 'sec cap-sec' }, toggle, field, from);
 }
 
 const MORE_OPTIONS = {
@@ -331,195 +344,37 @@ async function tableEditData(model, range) {
 
 function panelGrid(model, range) {
   const grid = parseGrid(model.body);
-  const width = Math.max(0, ...grid.rows.map((row) => row.length));
-  if (!grid.rows.length || grid.rows.length > 12 || width > 4) return null;
-  return miniSheet(grid, () => {
+  const save = () => {
     model.body = serializeGrid(grid);
     commitPanel(600);
     if (typeof refreshSheet === 'function' && typeof SHEET !== 'undefined' && SHEET.range === range) refreshSheet();
-  });
+  };
+  const open = () => dataDialog('Data', () => gridEditor(grid, save, { full: true }), { wide: true, onClose: () => {
+    if (S.panel && S.panel.model === model) renderPanel();
+  } });
+  return gridEditor(grid, save, { onWide: open });
 }
 
-function miniSheet(grid, emit) {
-  const box = h('div', { class: 'msheet' });
-  const hi = h('span', { class: 'ms-hi', 'aria-hidden': 'true' });
-  const calm = () => typeof motionCalm === 'function' && motionCalm();
-  const numeric = (c) => {
-    const filled = grid.rows.slice(1).map((row) => String(row[c] || '').trim()).filter(Boolean);
-    return filled.length > 0 && filled.every((text) => /^[-+]?[\d.,]+\s*%?$/.test(text));
-  };
-  const wide = () => Math.max(1, ...grid.rows.map((row) => row.length));
-  const glide = (cell) => {
-    if (!cell) {
-      hi.classList.remove('on');
-      return;
-    }
-    const outer = box.getBoundingClientRect();
-    const r = cell.getBoundingClientRect();
-    const k = box.offsetWidth ? outer.width / box.offsetWidth : 1;
-    hi.style.transform = `translate(${(r.left - outer.left) / k}px, ${(r.top - outer.top) / k}px)`;
-    hi.style.width = `${r.width / k}px`;
-    hi.style.height = `${r.height / k}px`;
-    hi.classList.add('on');
-  };
-  const focusCell = (r, c) => {
-    const cell = box.querySelector(`input[data-r="${r}"][data-c="${c}"]`);
-    if (cell) cell.focus();
-  };
-  const grow = (r) => {
-    const row = box.querySelector(`.ms-row[data-r="${r}"]`);
-    if (row && !calm()) row.animate([{ height: '0px', opacity: 0 }, { height: `${row.offsetHeight}px`, opacity: 1 }], { duration: 280, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
-  };
-  const addRow = (at) => {
-    grid.rows.splice(at, 0, Array(wide()).fill(''));
-    draw();
-    grow(at);
-    emit();
-    focusCell(at, 0);
-  };
-  const paste = (r, c, text) => {
-    const lines = text.replace(/\r/g, '').replace(/\n+$/, '').split('\n').map((line) => line.split('\t'));
-    lines.forEach((cells, i) => {
-      while (grid.rows.length <= r + i) grid.rows.push(Array(wide()).fill(''));
-      cells.forEach((value, j) => {
-        grid.rows.forEach((row, k) => {
-          while (row.length <= c + j) row.push(k === 0 ? `Column ${row.length + 1}` : '');
-        });
-        if (grid.sep) while (grid.sep.length < wide()) grid.sep.push('---');
-        grid.rows[r + i][c + j] = value.replace(/\|/g, '/').trim();
-      });
-    });
-    draw();
-    emit();
-    focusCell(r, c);
-  };
-  const drag = (event, from) => {
-    event.preventDefault();
-    const rows = [...box.querySelectorAll('.ms-row:not(.head)')];
-    const row = rows[from - 1];
-    if (!row) return;
-    let to = from;
-    row.classList.add('lifted');
-    const move = (next) => {
-      const y = next.clientY;
-      to = 1 + rows.filter((item) => item !== row && item.getBoundingClientRect().top + item.offsetHeight / 2 < y).length;
-      const shift = y - row.getBoundingClientRect().top - row.offsetHeight / 2;
-      row.style.translate = `0 ${shift + (parseFloat(row.style.translate.split(' ')[1]) || 0)}px`;
-      rows.forEach((item, index) => {
-        if (item === row) return;
-        const at = index + 1;
-        const push = from < to && at > from && at <= to ? -row.offsetHeight : from > to && at >= to && at < from ? row.offsetHeight : 0;
-        item.style.translate = push ? `0 ${push}px` : '';
-      });
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      rows.forEach((item) => {
-        item.style.translate = '';
-      });
-      row.classList.remove('lifted');
-      if (to === from) return;
-      const [taken] = grid.rows.splice(from, 1);
-      grid.rows.splice(to, 0, taken);
-      draw();
-      emit();
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  const draw = () => {
-    const w = wide();
-    grid.rows = grid.rows.map((row) => [...row, ...Array(w - row.length).fill('')]);
-    const lines = grid.rows.map((row, r) => {
-      const line = h('div', { class: `ms-row${r === 0 ? ' head' : ''}`, 'data-r': String(r) });
-      const grab = r === 0 ? h('span', { class: 'ms-grab', 'aria-hidden': 'true' }) : h('button', { type: 'button', class: 'ms-grab', tabindex: '-1', title: 'Drag to move', 'aria-label': 'Move row' });
-      if (r > 0) grab.addEventListener('pointerdown', (event) => drag(event, r));
-      line.append(grab);
-      row.forEach((value, c) => {
-        const cell = h('input', { type: 'text', class: `ms-cell${numeric(c) ? ' num' : ''}`, spellcheck: 'false', 'data-r': String(r), 'data-c': String(c), 'aria-label': r === 0 ? `Column ${c + 1} name` : `Row ${r}, ${grid.rows[0][c] || `column ${c + 1}`}` });
-        cell.value = value;
-        cell.addEventListener('focus', () => glide(cell));
-        cell.addEventListener('input', () => {
-          grid.rows[r][c] = cell.value.replace(/\|/g, '/');
-          box.querySelectorAll(`input[data-c="${c}"]`).forEach((item) => item.classList.toggle('num', numeric(c)));
-          emit();
-        });
-        cell.addEventListener('keydown', (event) => {
-          if (event.key === 'Tab' && !event.shiftKey && r === grid.rows.length - 1 && c === w - 1) {
-            event.preventDefault();
-            addRow(grid.rows.length);
-          } else if (event.key === 'Enter') {
-            event.preventDefault();
-            if (r === grid.rows.length - 1) addRow(grid.rows.length);
-            else focusCell(r + 1, c);
-          }
-        });
-        cell.addEventListener('paste', (event) => {
-          const text = (event.clipboardData || window.clipboardData).getData('text/plain');
-          if (!/[\t\n]/.test(text.trim())) return;
-          event.preventDefault();
-          paste(r, c, text);
-        });
-        const wrap = h('div', { class: 'ms-c' }, cell);
-        if (r === 0 && w > 1) {
-          const drop = h('button', { type: 'button', class: 'ms-hcut', tabindex: '-1', html: icon('close', 10), title: 'Remove column', 'aria-label': `Remove column ${c + 1}` });
-          drop.addEventListener('click', () => {
-            grid.rows.forEach((items) => items.splice(c, 1));
-            if (grid.sep) grid.sep.splice(c, 1);
-            draw();
-            emit();
-          });
-          wrap.append(drop);
-        }
-        line.append(wrap);
-      });
-      if (r === 0) line.append(h('span', { class: 'ms-cut', 'aria-hidden': 'true' }));
-      else {
-        const cut = h('button', { type: 'button', class: 'ms-cut', tabindex: '-1', html: icon('close', 11), title: 'Remove row', 'aria-label': 'Remove row', disabled: grid.rows.length < 3 });
-        cut.addEventListener('click', () => {
-          grid.rows.splice(r, 1);
-          draw();
-          emit();
-        });
-        line.append(cut);
-      }
-      if (r > 0) {
-        const add = h('button', { type: 'button', class: 'ms-ins', tabindex: '-1', html: icon('plus', 11), title: 'Add a row here', 'aria-label': 'Add a row here' });
-        add.addEventListener('click', () => addRow(r + 1));
-        line.append(add);
-      }
-      return line;
-    });
-    const col = h('button', { type: 'button', class: 'ms-col', tabindex: '-1', html: icon('plus', 11), title: 'Add a column', 'aria-label': 'Add a column' });
-    col.addEventListener('click', () => {
-      grid.rows.forEach((row, r) => row.push(r === 0 ? `Column ${w + 1}` : ''));
-      if (grid.sep) grid.sep.push('---');
-      draw();
-      emit();
-      focusCell(0, w);
-    });
-    box.style.setProperty('--cols', String(w));
-    box.replaceChildren(hi, ...lines, col);
-    hi.classList.remove('on');
-  };
-  box.addEventListener('focusout', (event) => {
-    if (!box.contains(event.relatedTarget)) glide(null);
+function dataFileChooser(model, range) {
+  const src = rowGet(model, 'src');
+  const chooser = fileChooser({
+    value: src,
+    accept: '.csv,.tsv,.xlsx,.json',
+    onPick: (path) => {
+      rowSet(model, 'src', path);
+      commitPanel(150);
+      renderPanel();
+    },
   });
-  draw();
-  return box;
-}
-
-function tableEditCells(range) {
-  if (typeof openSheet !== 'function') return;
-  if (typeof SHEET === 'undefined' || !SHEET.root || SHEET.range !== range) {
-    openSheet(range);
-    return;
+  const edit = fileUrl(src) && /\.(csv|tsv|txt)$/i.test(src)
+    ? h('button', { type: 'button', class: 'pill ghost small table-edit-data', html: `${icon('table', 15)}<span>Edit data</span>`, onclick: () => tableEditData(model, range) })
+    : null;
+  const tools = chooser.querySelector('.chooser-text');
+  if (edit && tools) {
+    chooser.querySelector('.thumb').remove();
+    tools.append(edit);
   }
-  const td = SHEET.root.querySelector('td[data-r="1"][data-c="0"]:not(.merged-in)') || SHEET.root.querySelector('td[data-r]:not(.merged-in)');
-  if (!td) return;
-  td.scrollIntoView({ block: 'nearest' });
-  moveTo(Number(td.dataset.r), Number(td.dataset.c));
+  return chooser;
 }
 
 function tablePanel(model, body, range) {
@@ -530,23 +385,7 @@ function tablePanel(model, body, range) {
     { value: 'striped', label: 'Striped', art: LOOK_ART.striped },
     { value: 'minimal', label: 'Minimal', art: LOOK_ART.minimal },
   ];
-  if (src) {
-    const chooser = fileChooser({
-      value: src,
-      accept: '.csv,.tsv,.xlsx,.json',
-      onPick: (path) => {
-        rowSet(model, 'src', path);
-        commitPanel(150);
-        renderPanel();
-      },
-    });
-    const edit = fileUrl(src) && /\.(csv|tsv|txt)$/i.test(src)
-      ? h('button', { type: 'button', class: 'pill ghost small table-edit-data', html: `${icon('table', 15)}<span>Edit data</span>`, onclick: () => tableEditData(model, range) })
-      : null;
-    const tools = chooser.querySelector('.chooser-text');
-    if (edit && tools) tools.append(edit);
-    body.append(section('Data', chooser));
-  }
+  if (src) body.append(section('Data', dataFileChooser(model, range)));
   body.append(onTab(section(
     'Look',
     cards(looks, rowGet(model, 'style') || 'classic', (value) => {
@@ -692,8 +531,8 @@ function chartPanel(model, body, range) {
     renderPanel();
     if (typeof openSheet === 'function') openSheet(S.panel.range);
   }, 4)), 'content');
-  body.append(typeSection);
   const src = rowGet(model, 'src');
+  const xAxis = [];
   if (type === 'function') {
     const formulas = model.rows.filter((row) => row.key === 'f');
     const list = h('div', { class: 'stackcol' });
@@ -717,21 +556,12 @@ function chartPanel(model, body, range) {
       commitPanel(250);
       renderPanel();
     } }));
-    body.append(section('Formulas', list, textLine('Range of x', model, 'domain', { placeholder: '-6..6' })));
+    body.append(section('Formulas', list), typeSection, section(null, textLine('Range of x', model, 'domain', { placeholder: '-6..6' })));
   } else {
     const dataBody = [];
-    if (src) {
-      dataBody.push(fileChooser({
-        value: src,
-        accept: '.csv,.tsv,.xlsx,.json',
-        onPick: (path) => {
-          rowSet(model, 'src', path);
-          commitPanel(150);
-          renderPanel();
-        },
-      }));
-    } else if (model.body.some((item) => item.trim())) {
-      dataBody.push(panelGrid(model, range) || h('div', { class: 'inline-row' }, h('button', { type: 'button', class: 'pill ghost small chart-edit-data', html: `${icon('table', 15)}<span>Edit data</span>`, onclick: () => tableEditCells(range) })));
+    if (src) dataBody.push(dataFileChooser(model, range));
+    else if (model.body.some((item) => item.trim())) {
+      if (document.documentElement.classList.contains('phone')) dataBody.push(panelGrid(model, range));
     } else {
       dataBody.push(h('div', { class: 'inline-row' },
         fileChooser({ value: '', accept: '.csv,.tsv,.xlsx,.json', label: 'Choose data file', onPick: (path) => {
@@ -748,7 +578,11 @@ function chartPanel(model, body, range) {
       ));
     }
     const holder = h('div', { class: 'stackcol' });
-    body.append(section('Data', ...dataBody, holder));
+    const across = h('div', { class: 'stackcol' });
+    if (dataBody.length && !src && model.body.some((item) => item.trim())) body.append(h('div', { class: 'sec data-sec', 'aria-label': 'Data' }, ...dataBody));
+    else if (dataBody.length) body.append(section('Data', ...dataBody));
+    body.append(typeSection, holder);
+    xAxis.push(across);
     const paint = (header) => {
       const xcol = rowGet(model, 'x');
       const xField = header.length
@@ -765,7 +599,8 @@ function chartPanel(model, body, range) {
           rowSet(model, 'x', value);
           commitPanel(500);
         });
-      holder.replaceChildren(line('X axis', h('div', { class: 'field' }, xField)), stackLine('Values', yPicker(model, header, xcol || header[0])));
+      across.replaceChildren(line('X axis', h('div', { class: 'field' }, xField)));
+      holder.replaceChildren(...(header.length === 2 && !rowGet(model, 'y') ? [] : [stackLine('Values', yPicker(model, header, xcol || header[0]))]));
     };
     if (src) {
       paint([]);
@@ -808,7 +643,7 @@ function chartPanel(model, body, range) {
   body.append(
     onTab(section('Labels', ...titles), 'content'),
     captionSection(model),
-    onTab(section('Show', ...show), 'more'),
+    onTab(section('Show', ...xAxis, ...show), 'more'),
     ...(science.length ? [section('Uncertainty', ...science)] : []),
     section('Shape', segmented([
       { value: '', label: 'Auto' },
@@ -868,14 +703,13 @@ const LAYER_TYPES = {
   geojson: { name: 'Shapes file', icon: 'shapes' },
 };
 const LAYER_KEYS = Object.keys(LAYER_TYPES);
-const LAYER_TEMPLATES = {
-  point: 'Cairo | Cairo',
-  route: 'Cairo -> Alexandria | Route',
-  line: '30.0, 31.0; 30.1, 31.2 | Line',
-  area: '30.0, 31.0; 30.0, 31.3; 30.2, 31.2 | Study area',
-  circle: 'Cairo | 50 km | Zone',
-  label: '30.0, 31.0 | Label text',
-  highlight: 'Egypt | color=#c0392b',
+const LAYER_STARTS = {
+  route: (at) => `${at(0.3, 0.6)} -> ${at(0.7, 0.4)}`,
+  line: (at) => `${at(0.3, 0.6)}; ${at(0.7, 0.4)}`,
+  area: (at) => `${at(0.4, 0.35)}; ${at(0.62, 0.4)}; ${at(0.6, 0.62)}; ${at(0.38, 0.58)} | Study area`,
+  circle: (at) => `${at(0.5, 0.5)} | 50 km`,
+  label: (at) => `${at(0.5, 0.4)} | Text`,
+  highlight: (at, model) => `${rowGet(model, 'focus').split(',')[0].trim() || 'Egypt'} | color=#c0392b`,
 };
 const FILE_LAYERS = { points: 'classes=5', shade: 'classes=5', flows: '', geojson: '' };
 
@@ -942,6 +776,181 @@ function shapeIcons() {
   return SHAPES.map((shape) => ({ value: shape, icon: `shape${shape.charAt(0).toUpperCase()}${shape.slice(1)}`, title: shape.charAt(0).toUpperCase() + shape.slice(1) }));
 }
 
+function mapShown() {
+  const range = S.panel && S.panel.range;
+  const host = range && typeof flowDomFor === 'function' ? flowDomFor(range.uid) : null;
+  if (!host) return null;
+  const piece = [...host.querySelectorAll('.fb-map')].find((node) => node.mapFrame);
+  if (piece) {
+    const { x, y, w, h: tall, left, top, scale, grid } = piece.mapFrame;
+    const box = piece.getBoundingClientRect();
+    const k = (scale * box.width) / parseFloat(piece.style.width);
+    return { host, left: box.left + (x - left) * k, top: box.top + (y - top) * k, width: w * k, height: tall * k, grid: mapGrid(piece, grid) };
+  }
+  const svg = host.querySelector('svg[data-geo]');
+  if (!svg || !svg.dataset.geo) return null;
+  const box = svg.getBoundingClientRect();
+  const grid = mapGrid(svg, svg.dataset.geo);
+  return { host, left: box.left, top: box.top, width: box.width, height: (box.width * grid.height) / grid.width, grid };
+}
+
+function mapGrid(node, whole) {
+  if (node.mapGrid) return node.mapGrid;
+  const [size, text] = whole.split(':');
+  const [cols, rows, width, height] = size.split(',').map(Number);
+  const spots = text.split(';').map((pair) => (pair ? pair.split(',').map(Number) : null));
+  node.mapGrid = { cols, rows, width, height, spots };
+  return node.mapGrid;
+}
+
+function mapSpot(grid, across, down) {
+  if (across < 0 || down < 0 || across > 1 || down > 1) return '';
+  const x = across * grid.cols;
+  const y = down * grid.rows;
+  const c = Math.min(grid.cols - 1, Math.floor(x));
+  const r = Math.min(grid.rows - 1, Math.floor(y));
+  const corner = (dc, dr) => grid.spots[(r + dr) * (grid.cols + 1) + c + dc];
+  const four = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+  if (four.some((spot) => !spot)) return '';
+  const [a, b, d, e] = four.map(([lon, lat]) => [lon - four[0][0] > 180 ? lon - 360 : lon - four[0][0] < -180 ? lon + 360 : lon, lat]);
+  const mix = (at) => (a[at] * (1 - (x - c)) + b[at] * (x - c)) * (1 - (y - r)) + (d[at] * (1 - (x - c)) + e[at] * (x - c)) * (y - r);
+  const lon = ((mix(0) + 540) % 360) - 180;
+  const digits = Math.abs(b[0] - a[0]) < 0.4 ? 4 : Math.abs(b[0] - a[0]) < 4 ? 3 : 2;
+  return `${Number(mix(1).toFixed(digits))}, ${Number(lon.toFixed(digits))}`;
+}
+
+function mapPress(event) {
+  const input = document.activeElement;
+  if (!input || !input.matches || !input.matches('#panel .place-in')) return;
+  const shown = mapShown();
+  if (!shown || !shown.host.contains(event.target) || event.target.closest('button, .fb-bar')) return;
+  const spot = mapSpot(shown.grid, (event.clientX - shown.left) / shown.width, (event.clientY - shown.top) / shown.height);
+  event.preventDefault();
+  event.stopPropagation();
+  if (!spot || event.type !== 'pointerdown') return;
+  input.value = spot;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const next = input.closest('.rw-row') && input.closest('.rw-row').querySelector('.rw-in:not(.place-in)');
+  if (next) next.focus();
+}
+
+['pointerdown', 'mousedown', 'click'].forEach((name) => document.addEventListener(name, mapPress, true));
+document.addEventListener('focusin', (event) => document.documentElement.classList.toggle('map-aim', Boolean(event.target.matches && event.target.matches('#panel .place-in'))));
+document.addEventListener('focusout', () => document.documentElement.classList.remove('map-aim'));
+
+function placeMatches(text) {
+  const words = text.trim().toLowerCase();
+  if (words.length < 2) return [];
+  const all = [...PLACES.cities, ...PLACES.countries];
+  const starts = all.filter((name) => name.toLowerCase().startsWith(words));
+  return starts.length > 7 ? starts.slice(0, 8) : [...starts, ...all.filter((name) => name.toLowerCase().includes(` ${words}`))].slice(0, 8);
+}
+
+function placeInput(value, onInput, name = 'Place') {
+  const list = h('datalist', { id: `places-${placeInput.count = (placeInput.count || 0) + 1}` });
+  const input = h('input', { type: 'text', class: 'rw-in place-in', spellcheck: 'false', autocomplete: 'off', list: list.id, placeholder: 'Search or click the map', 'aria-label': name });
+  input.value = value;
+  input.addEventListener('input', () => {
+    list.replaceChildren(...placeMatches(input.value).map((text) => h('option', { value: text })));
+    onInput(input.value);
+  });
+  return h('div', { class: 'place-field' }, input, list);
+}
+
+function placeCell(item, field, ctx) {
+  const cell = placeInput(item[field.key] || '', (value) => {
+    item[field.key] = value;
+    ctx.changed(false);
+  }, field.label);
+  cell.querySelector('input').dataset.k = field.key;
+  return cell;
+}
+
+const MARK_LAYERS = new WeakMap();
+
+function markCell(item, field, ctx) {
+  const layer = () => {
+    if (!MARK_LAYERS.has(item)) MARK_LAYERS.set(item, { layer: { kind: 'point', target: '', fields: [], style: [] }, row: null });
+    return MARK_LAYERS.get(item).layer;
+  };
+  const button = h('button', { type: 'button', class: 'mark-look', title: 'Marker style', 'aria-label': 'Marker style' });
+  const paint = () => {
+    const shape = styleGet(layer(), 'shape', 'circle');
+    button.innerHTML = icon(`shape${shape.charAt(0).toUpperCase()}${shape.slice(1)}`, 14);
+    button.style.color = styleGet(layer(), 'color') || '#c0392b';
+  };
+  const put = (key, value) => {
+    styleSet(layer(), key, value);
+    paint();
+    ctx.changed(false);
+  };
+  button.addEventListener('click', () => {
+    const row = button.closest('.rw-row');
+    const old = row.querySelector('.mark-tools');
+    if (old) {
+      growOut(old, () => old.remove());
+      return;
+    }
+    const tools = h('div', { class: 'mark-tools' },
+      colourPicker(styleGet(layer(), 'color'), (value) => put('color', value)),
+      segmented(shapeIcons(), styleGet(layer(), 'shape', 'circle'), (value) => put('shape', value === 'circle' ? '' : value)),
+      line('Size', slider({ min: 3, max: 14, value: Number(styleGet(layer(), 'size', 5)), onInput: (value) => put('size', value) })),
+      line('Label', dropdown({ choices: LABEL_SIDES, value: styleGet(layer(), 'label'), onPick: (value) => put('label', value) })));
+    row.append(tools);
+    growIn(tools);
+  });
+  paint();
+  return button;
+}
+
+const MARK_SPEC = {
+  types: { item: { fields: [{ key: 'look', kind: 'mark', size: 'xs' }, { key: 'target', label: 'Place', kind: 'place', grow: 1 }, { key: 'name', label: 'Label', placeholder: 'Label', grow: 1 }] } },
+  add: [{ type: 'item', label: 'Marker' }],
+  blank: () => ({ type: 'item', target: '', name: '' }),
+};
+
+function mapMarkers(model) {
+  const items = model.rows.filter((row) => row.key === 'point').map((row) => {
+    const layer = parseLayer('point', row.value);
+    const item = { type: 'item', target: layer.target, name: layer.fields[0] || '' };
+    MARK_LAYERS.set(item, { layer, row, was: serializeLayer(layer) });
+    return item;
+  });
+  return rowsEditor({ items, spec: MARK_SPEC, model, onChange: (structural) => {
+    const rows = items.filter((item) => item.target.trim()).map((item) => {
+      if (!MARK_LAYERS.has(item)) MARK_LAYERS.set(item, { layer: { kind: 'point', target: '', fields: [], style: [] }, row: null });
+      const held = MARK_LAYERS.get(item);
+      held.layer.target = item.target.replace(/\|/g, ' ').trim();
+      held.layer.fields[0] = item.name.replace(/\|/g, ' ').trim();
+      const now = serializeLayer(held.layer);
+      if (!held.row) held.row = { key: 'point', value: now };
+      else if (now !== held.was) held.row.value = now;
+      held.was = now;
+      return held.row;
+    });
+    const first = model.rows.findIndex((row) => row.key === 'point');
+    const spots = model.rows.filter((row) => row.key === 'point').length;
+    if (spots === rows.length) {
+      let at = 0;
+      model.rows = model.rows.map((row) => (row.key === 'point' ? rows[(at += 1) - 1] : row));
+    } else {
+      const rest = model.rows.filter((row) => row.key !== 'point');
+      rest.splice(first < 0 ? rest.length : model.rows.slice(0, first).length, 0, ...rows);
+      model.rows = rest;
+    }
+    commitPanel(structural ? 150 : 600);
+  } });
+}
+
+function placeList(values, onChange, label) {
+  const items = values.map((target) => ({ type: 'item', target }));
+  return rowsEditor({ items, spec: {
+    types: { item: { fields: [{ key: 'target', kind: 'place', grow: 1 }] } },
+    add: [{ type: 'item', label }],
+    blank: () => ({ type: 'item', target: '' }),
+  }, model: { rows: [] }, onChange: () => onChange(items.map((item) => item.target.trim()).filter(Boolean)) });
+}
+
 function layerFields(layer, ctx) {
   const { save, again, model } = ctx;
   const style = (key, fallback) => styleGet(layer, key, fallback);
@@ -956,14 +965,19 @@ function layerFields(layer, ctx) {
     while (layer.fields.length && layer.fields[layer.fields.length - 1] === '') layer.fields.pop();
     save(600);
   }));
-  const targetField = (label, placeholder = '') => line(label, plainInput(layer.target, (value) => {
+  const targetField = (label) => line(label, h('div', { class: 'field' }, placeInput(layer.target, (value) => {
     layer.target = value;
     save(700);
-  }, placeholder));
+  }, label)));
+  const targetList = (label, add, split, join) => stackLine(label, placeList(layer.target.split(split).map((part) => part.trim()).filter(Boolean), (values) => {
+    layer.target = values.join(join);
+    save(600);
+  }, add));
   const dataFile = (accept) => {
     if (layer.target.toLowerCase() === 'here') {
-      return stackLine('Typed table', dataGrid(model.body.length ? model.body : ['| Name | Value |', '|---|---|', '| A | 1 |'], (lines) => {
-        model.body = lines;
+      const grid = parseGrid(model.body.length ? model.body : ['| Name | Value |', '|---|---|', '| A | 1 |']);
+      return stackLine('Table', gridEditor(grid, () => {
+        model.body = serializeGrid(grid);
         save(700);
       }));
     }
@@ -991,15 +1005,6 @@ function layerFields(layer, ctx) {
     return line(label, holder);
   };
   switch (layer.kind) {
-    case 'point':
-      return [
-        targetField('Place', 'Cairo or 30.04, 31.23'),
-        nameField(0),
-        colour(),
-        line('Size', slider({ min: 3, max: 14, value: Number(style('size', 5)), onInput: (value) => put('size', value) })),
-        stackLine('Shape', segmented(shapeIcons(), style('shape', 'circle'), (value) => put('shape', value === 'circle' ? '' : value))),
-        line('Label', dropdown({ choices: LABEL_SIDES, value: style('label'), onPick: (value) => put('label', value) })),
-      ];
     case 'points':
       return [
         dataFile('.csv,.tsv,.xlsx,.json'),
@@ -1010,35 +1015,9 @@ function layerFields(layer, ctx) {
         stackLine('Shape', segmented(shapeIcons(), style('shape', 'circle'), (value) => put('shape', value === 'circle' ? '' : value))),
         line('Key title', plainInput(style('legend'), (value) => put('legend', value))),
       ];
-    case 'route': {
-      const stops = layer.target.split(/\s*(?:->|→|=>)\s*/).filter((item) => item !== '');
-      const list = h('div', { class: 'stackcol' });
-      const write = () => {
-        layer.target = stops.join(' -> ');
-        save(600);
-      };
-      stops.forEach((stop, index) => {
-        list.append(h(
-          'div',
-          { class: 'inline-row' },
-          plainInput(stop, (value) => {
-            stops[index] = value;
-            write();
-          }, 'Place'),
-          h('button', { type: 'button', class: 'round small danger', html: icon('close', 13), title: 'Remove stop', disabled: stops.length < 3, onclick: () => {
-            stops.splice(index, 1);
-            write();
-            again();
-          } }),
-        ));
-      });
-      list.append(h('button', { type: 'button', class: 'pill ghost small', html: `${icon('plus', 14)}<span>Stop</span>`, onclick: () => {
-        stops.push('');
-        write();
-        again();
-      } }));
+    case 'route':
       return [
-        stackLine('Stops', list),
+        targetList('Stops', 'Stop', /\s*(?:->|→|=>)\s*/, ' -> '),
         nameField(0),
         colour(),
         line('Width', slider({ min: 1, max: 6, step: 0.5, value: Number(style('width', 2)), decimals: 1, onInput: (value) => put('width', value) })),
@@ -1046,10 +1025,9 @@ function layerFields(layer, ctx) {
         yesNoToggle('Arrow', style('arrow') !== 'no', (on) => put('arrow', on ? '' : 'no')),
         yesNoToggle('Mark stops', style('stops') === 'yes', (on) => put('stops', on ? 'yes' : '')),
       ];
-    }
     case 'line':
       return [
-        targetField('Points', 'lat, lon; lat, lon'),
+        targetList('Points', 'Point', ';', '; '),
         nameField(0),
         colour(),
         line('Width', slider({ min: 1, max: 6, step: 0.5, value: Number(style('width', 2)), decimals: 1, onInput: (value) => put('width', value) })),
@@ -1057,7 +1035,7 @@ function layerFields(layer, ctx) {
       ];
     case 'area':
       return [
-        targetField('Corners', 'lat, lon; lat, lon; ...'),
+        targetList('Corners', 'Corner', ';', '; '),
         nameField(0),
         colour(),
         line('Fill', slider({ min: 0.05, max: 0.8, step: 0.05, value: Number(style('opacity', 0.22)), decimals: 2, onInput: (value) => put('opacity', value) })),
@@ -1070,7 +1048,7 @@ function layerFields(layer, ctx) {
         save(500);
       };
       return [
-        targetField('Place', 'Cairo'),
+        targetField('Place'),
         line('Radius', h('div', { class: 'inline-row' }, stepper({ value: radius.value, min: 1, max: 5000, step: 5, onChange: (value) => {
           radius.value = value;
           write();
@@ -1084,7 +1062,7 @@ function layerFields(layer, ctx) {
     }
     case 'label':
       return [
-        targetField('Position', 'lat, lon or a place'),
+        targetField('Place'),
         nameField(0, 'Text'),
         colour('Colour'),
         line('Size', slider({ min: 8, max: 22, value: Number(style('size', 11)), onInput: (value) => put('size', value) })),
@@ -1133,8 +1111,8 @@ function layerFields(layer, ctx) {
     case 'geojson':
       return [
         dataFile('.geojson,.json'),
-        line('Names from', plainInput(style('label'), (value) => put('label', value), 'property')),
-        line('Shade by', plainInput(style('value'), (value) => put('value', value), 'property')),
+        line('Name', plainInput(style('label'), (value) => put('label', value), 'Automatic')),
+        line('Colour by', plainInput(style('value'), (value) => put('value', value), 'One colour')),
         colour(),
       ];
     default:
@@ -1169,24 +1147,36 @@ function layerCard(model, row, index) {
       class: 'layer-title',
       html: `<span class="layer-icon">${icon(type.icon, 16)}</span><span class="layer-name">${type.name}</span><span class="layer-sub">${layerSummary(layer).replace(/</g, '&lt;')}</span>${icon('chevron', 15)}`,
       onclick: () => {
-        if (openLayers.has(row)) openLayers.delete(row);
-        else openLayers.add(row);
+        if (openLayers.has(row)) {
+          openLayers.delete(row);
+          growOut(card.querySelector('.layer-body'), again);
+          return;
+        }
+        openLayers.add(row);
+        openLayers.fresh = row;
         again();
       },
     }),
-    h('button', { type: 'button', class: 'round small danger', html: icon('trash', 14), title: 'Remove layer', onclick: () => {
+    h('button', { type: 'button', class: 'rw-cut', html: icon('close', 11), title: 'Remove', 'aria-label': 'Remove', onclick: () => {
       model.rows.splice(model.rows.indexOf(row), 1);
       commitPanel(250);
-      again();
+      if (motionCalm()) again();
+      else growOut(card, again);
     } }),
   );
   card.append(head);
-  if (open) card.append(h('div', { class: 'layer-body' }, ...layerFields(layer, { save, again, model })));
+  if (!open) return card;
+  const inside = h('div', { class: 'layer-body' }, ...layerFields(layer, { save, again, model }));
+  card.append(inside);
+  if (openLayers.fresh === row) requestAnimationFrame(() => growIn(inside));
+  openLayers.fresh = null;
   return card;
 }
 
 async function addLayer(model, kind) {
-  let value = LAYER_TEMPLATES[kind];
+  const svg = mapShown();
+  const at = (x, y) => (svg && mapSpot(svg, x, y)) || `${Number((30 - y).toFixed(2))}, ${Number((31 + x).toFixed(2))}`;
+  let value = LAYER_STARTS[kind] ? LAYER_STARTS[kind](at, model) : undefined;
   if (value === undefined) {
     const accept = kind === 'geojson' ? '.geojson,.json' : '.csv,.tsv,.xlsx,.json';
     const [file] = (await chooseFiles({ accept, title: 'Add map data', purpose: 'data', bytes: true })) || [];
@@ -1198,6 +1188,7 @@ async function addLayer(model, kind) {
   const row = { key: kind, value };
   model.rows.push(row);
   openLayers.add(row);
+  openLayers.fresh = row;
   commitPanel(250);
   renderPanel();
 }
@@ -1208,7 +1199,7 @@ function mapPanel(model, body, range) {
   const choices = [...PLACES.regions.map((r) => r.charAt(0).toUpperCase() + r.slice(1)), ...PLACES.countries];
   body.append(
     section(
-      'Where',
+      'Place',
       tagPicker(focus, choices, (value) => {
         rowSet(model, 'focus', value);
         commitPanel(250);
@@ -1217,10 +1208,10 @@ function mapPanel(model, body, range) {
     ),
     onTab(section(
       null,
-      line('Zoom to', plainInput(rowGet(model, 'center'), (value) => {
+      line('Zoom to', h('div', { class: 'field' }, placeInput(rowGet(model, 'center'), (value) => {
         rowSet(model, 'center', value);
         commitPanel(700);
-      }, 'a place')),
+      }, 'Zoom to'))),
       line('Area width', plainInput(rowGet(model, 'span'), (value) => {
         rowSet(model, 'span', value);
         commitPanel(700);
@@ -1234,7 +1225,7 @@ function mapPanel(model, body, range) {
     { value: 'topo', label: 'Terrain', art: BASE_ART.topo },
     { value: 'light', label: 'Light', art: BASE_ART.light },
   ];
-  const baseSection = section('Base map', cards(bases, rowGet(model, 'basemap') || 'world', (value) => {
+  const baseSection = section('Style', cards(bases, rowGet(model, 'basemap') || 'world', (value) => {
     rowSet(model, 'basemap', value === 'world' ? '' : value);
     commitPanel(150);
   }, 3));
@@ -1287,19 +1278,20 @@ function mapPanel(model, body, range) {
     yesNoLine('Key', model, 'legend', { defaultOn: true }),
   );
   const showSection = section('Show', ...showRows);
-  const layerRows = model.rows.filter((row) => LAYER_KEYS.includes(row.key));
+  const layerRows = model.rows.filter((row) => row.key !== 'point' && LAYER_KEYS.includes(row.key));
   const layers = h('div', { class: 'layers' });
   layerRows.forEach((row, index) => layers.append(layerCard(model, row, index)));
-  layers.append(dropdown({
-    choices: LAYER_KEYS.map((key) => ({ value: key, label: LAYER_TYPES[key].name })),
+  const markers = mapMarkers(model);
+  markers.querySelector('.rw-foot').append(dropdown({
+    choices: LAYER_KEYS.filter((key) => key !== 'point').map((key) => ({ value: key, label: LAYER_TYPES[key].name })),
     value: '',
-    label: 'Add layer',
+    label: 'Other',
     keep: true,
-    className: 'add',
-    leading: icon('plus', 15),
+    className: 'rw-more-kinds',
+    leading: icon('plus', 14),
     onPick: (key) => addLayer(model, key),
   }));
-  body.append(onTab(section('Layers', layers), 'content'), baseSection, detailSection);
+  body.append(h('div', { class: 'sec data-sec', 'aria-label': 'Markers' }, markers, layerRows.length ? layers : null), baseSection, detailSection);
   body.append(
     captionSection(model),
     showSection,
@@ -1337,19 +1329,9 @@ const PROJECTION_CHOICES = [
   { value: 'transverse-mercator', label: 'Transverse Mercator' },
 ];
 
-const DIAGRAM_HINTS = {
-  flow: 'Start -> Step -> End',
-  tree: 'Root\n  Branch\n    Leaf',
-  mindmap: 'Centre\n  Idea\n  Idea',
-  timeline: '2000: Event\n2010: Event',
-  diagram: 'graph TD\n  A --> B',
-};
-
 function diagramPanel(model, body, range) {
   const kind = range.kind;
-  const hint = DIAGRAM_HINTS[kind] || 'Mermaid notation';
-  if (typeof rowSpec === 'function' && rowSpec(kind)) body.append(rowsSection(model, kind, ROW_TITLES[kind] || 'Content', { placeholder: hint }));
-  else body.append(section('Content', bodyArea(model, { label: '', placeholder: hint, mono: true, rows: 9 })));
+  body.append(blockData(model, (MERMAID_KINDS.includes(kind) || kind === 'diagram') && !dataKnown(kind) ? 'mermaid' : kind, ROW_TITLES[kind] || 'Content'));
   if (kind === 'timeline') body.append(section(null, textLine('Title', model, 'title')));
   body.append(captionSection(model));
   if (['flow', 'tree'].includes(kind)) {
@@ -1368,9 +1350,8 @@ function diagramPanel(model, body, range) {
 function gridPanel(model, body, range) {
   const kind = range.kind;
   const names = { grid: 'Boxes', swot: 'Boxes', figures: 'Images' };
-  const hints = { grid: 'Title:\n- point', swot: 'Strengths:\n- point\nWeaknesses:\n- point', figures: 'images/one.png | First\nimages/two.png | Second' };
   body.append(
-    typeof rowSpec === 'function' && rowSpec(kind) ? rowsSection(model, kind, names[kind], { placeholder: hints[kind], rows: 8 }) : section('Content', bodyArea(model, { label: names[kind], placeholder: hints[kind], mono: true, rows: 8 })),
+    blockData(model, kind, names[kind]),
     section(null, line('Columns', stepper({ value: Number(rowGet(model, 'cols', kind === 'figures' ? 2 : 2)), min: 1, max: 4, onChange: (value) => {
       rowSet(model, 'cols', String(value));
       commitPanel(250);
@@ -1382,18 +1363,17 @@ function gridPanel(model, body, range) {
 }
 
 function moleculePanel(model, body, range) {
-  const area = h('textarea', { spellcheck: 'false', rows: 3, class: 'mono', placeholder: 'CC(=O)Oc1ccccc1C(=O)O' });
-  area.value = rowGet(model, 'smiles');
-  area.addEventListener('input', () => {
-    rowSet(model, 'smiles', area.value.replace(/\s+/g, ''));
+  const state = { text: rowGet(model, 'smiles') };
+  const structure = textView(state, () => {
+    rowSet(model, 'smiles', state.text.replace(/\s+/g, ''));
     commitPanel(700);
-  });
+  }, { editor: { label: 'Structure', picks: TEXT_PICKS.molecule, exact: true }, model });
   const colour = rowGet(model, 'color', 'yes');
   const stereo = rowGet(model, 'stereo', 'no');
   body.append(
+    h('div', { class: 'sec data-sec', 'aria-label': 'Structure' }, structure),
     section(
-      'Structure',
-      stackLine('', area),
+      null,
       line('Colours', switchField(!/^(no|off|false)$/i.test(colour), (on) => {
         rowSet(model, 'color', on ? '' : 'no');
         commitPanel(150);
@@ -1421,9 +1401,14 @@ function musicPanel(model, body, range) {
         renderPanel();
       },
     })));
-  } else body.append(section('Score', bodyArea(model, { label: '', placeholder: 'X:1\nK:C\nCDEF|GABc|', mono: true, rows: 8 })));
+  } else body.append(bodyText(model, 'Notes', { picks: TEXT_PICKS.music, exact: true }));
   body.append(captionSection(model), layoutSection(model, 'diagram', range));
   moreSection(body, model, 'music', ['src', 'caption', 'source', 'width', 'align', 'wrap']);
+}
+
+function bodyText(model, label, more = {}) {
+  const made = { editor: textKind({ label, ...more }), state: { text: model.body.join('\n') } };
+  return h('div', { class: 'sec data-sec is-text', 'aria-label': label }, dataEditorNode(made, model, '', label));
 }
 
 let mathliveReady = null;
@@ -1462,35 +1447,102 @@ function mathStartTex(lines) {
   }
 }
 
+function mathField(value, onInput, label) {
+  const field = document.createElement('math-field');
+  field.className = 'mf-field';
+  field.setAttribute('math-virtual-keyboard-policy', 'manual');
+  field.setAttribute('aria-label', label);
+  field.value = value;
+  field.addEventListener('input', () => onInput(field.value.replace(/\\placeholder(?:\[[^\]]*\])?\{[^{}]*\}/g, '')));
+  return field;
+}
+
 function mathEditor(model) {
   const lines = model.body.filter((line) => line.trim());
-  const code = bodyArea(model, { label: '', placeholder: 'E = mc^2', mono: true, rows: 5 });
-  const area = code.querySelector('textarea');
-  if (lines.length > 1) return code;
+  const text = lines.join('\n');
   const holder = h('div', { class: 'mf-holder' });
-  let field = null;
-  const paint = () => {
-    code.hidden = Boolean(field);
+  if (/(^|[^\\])%/.test(text)) {
+    holder.append(dataLost('math', model));
+    return holder;
+  }
+  const whole = /\\begin|\\\\|&/.test(text);
+  const parts = (whole || !lines.length ? [lines] : lines.map((line) => [line])).map((group) => ({ tex: mathStartTex(group) }));
+  const list = h('div', { class: 'mf-list' });
+  const shapes = typeof mathShapes === 'function' ? mathShapes() : null;
+  let aimed = null;
+  const aim = (field) => {
+    if (!shapes || aimed === field) return;
+    aimed = field;
+    shapes.attach(field);
   };
-  area.addEventListener('input', () => {
-    if (field) field.value = mathStartTex(model.body);
-  });
+  const save = () => {
+    const kept = parts.map((part) => part.tex).filter((tex) => tex.trim());
+    model.body = kept.length ? kept : [''];
+    commitPanel(500);
+  };
+  const cuts = () => list.classList.toggle('many', parts.length > 1);
+  const drop = (part, node) => {
+    const at = parts.indexOf(part);
+    if (at < 0 || parts.length < 2) return;
+    parts.splice(at, 1);
+    save();
+    cuts();
+    const gone = () => node.remove();
+    node.inert = true;
+    if (rowsCalm()) gone();
+    else node.animate([{ height: `${node.offsetHeight}px`, minHeight: '0px', opacity: 1 }, { height: '0px', minHeight: '0px', marginBottom: '-6px', opacity: 0 }], { duration: 180, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }).finished.then(gone, gone);
+    const near = [...list.children].filter((item) => item !== node)[Math.max(0, at - 1)];
+    if (near) near.querySelector('math-field').focus();
+  };
+  const lineOf = (part) => {
+    const node = h('div', { class: 'mf-line' });
+    const field = mathField(part.tex, (tex) => {
+      part.tex = tex;
+      save();
+    }, 'Equation');
+    field.addEventListener('focus', () => aim(field));
+    field.addEventListener('keydown', (event) => {
+      if (whole) return;
+      if (event.key === 'Enter' && !/\\begin/.test(field.value)) {
+        event.preventDefault();
+        event.stopPropagation();
+        add(part);
+      } else if (event.key === 'Backspace' && !field.value && parts.length > 1) {
+        event.preventDefault();
+        event.stopPropagation();
+        drop(part, node);
+      }
+    }, true);
+    node.append(field, h('button', { type: 'button', class: 'rw-cut', tabindex: '-1', title: 'Remove', 'aria-label': 'Remove', html: icon('close', 11), onclick: () => drop(part, node) }));
+    return node;
+  };
+  const add = (after = parts[parts.length - 1]) => {
+    const part = { tex: '' };
+    const at = parts.indexOf(after) + 1;
+    parts.splice(at, 0, part);
+    const node = lineOf(part);
+    list.insertBefore(node, [...list.children].filter((item) => !item.inert)[at] || null);
+    cuts();
+    if (!rowsCalm()) growIn(node);
+    node.querySelector('math-field').focus();
+  };
+  list.append(...parts.map(() => h('div', { class: 'mf-line' })));
+  holder.append(list);
   loadMathlive().then(() => {
-    field = document.createElement('math-field');
-    field.className = 'mf-field';
-    field.setAttribute('math-virtual-keyboard-policy', 'manual');
-    field.value = mathStartTex(lines);
-    field.addEventListener('input', () => {
-      const tex = field.value.replace(/\\placeholder(?:\[[^\]]*\])?\{[^{}]*\}/g, '');
-      model.body = [tex];
-      area.value = tex;
-      commitPanel(500);
-    });
-    holder.prepend(field);
-    paint();
-  }).catch(() => paint());
-  paint();
-  holder.append(code);
+    list.replaceChildren(...parts.map(lineOf));
+    cuts();
+    const first = list.querySelector('math-field');
+    const foot = h('div', { class: 'rw-foot' });
+    if (!whole) foot.append(h('button', { type: 'button', class: 'rw-add', html: `${icon('plus', 14)}<span>Line</span>`, onclick: () => add() }));
+    if (shapes) {
+      holder.prepend(shapes);
+      aim(first);
+      foot.append(shapes.querySelector('.mf-next'));
+    }
+    holder.append(foot);
+    if (!text && FLOW.fresh && Date.now() < FLOW.fresh) first.focus();
+    FLOW.fresh = 0;
+  }).catch(() => holder.replaceChildren(dataLost('math', model)));
   return holder;
 }
 
@@ -1510,7 +1562,7 @@ function mathPanel(model, body, range) {
   }, 'Automatic')));
   tag.hidden = !numbered;
   body.append(
-    section('Equation', mathEditor(model)),
+    section(null, mathEditor(model)),
     section(
       null,
       line('Numbered', switchField(numbered, (on) => {
@@ -1562,7 +1614,7 @@ function codePanel(model, body, range) {
         renderPanel();
       },
     })), section('Code', ...parts));
-  } else body.append(section('Code', bodyArea(model, { label: '', placeholder: 'print("hello")', mono: true, rows: 10 }), ...parts));
+  } else body.append(bodyText(model, 'Code', { exact: true }), section(null, ...parts));
   body.append(captionSection(model, { source: false }));
   moreSection(body, model, range.kind, ['numbers', 'highlight', 'caption', 'src']);
 }
@@ -1573,7 +1625,7 @@ function calloutPanel(model, body, range) {
   body.append(calloutKindSection(model, range));
   if (calloutTitled(model.name)) body.append(section(null, calloutTitleLine(model)));
   if (isProse(range) && !range.uid) body.append(section(null, proseHint()));
-  else body.append(section('Text', bodyArea(model, { label: '', placeholder: 'Write it here', rows: 7 })));
+  else body.append(bodyText(model, 'Text'));
 }
 
 function spacerPanel(model, body) {

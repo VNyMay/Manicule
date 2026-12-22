@@ -336,7 +336,7 @@ def windrose(doc, body, line_):
     keys = FIGURE_KEYS | {"bands", "calm", "unit"}
     opts, rows = options(doc, body, line_, keys)
     unit = (opts.get("unit") or "%").strip()
-    bands = [part.strip() for part in re.split(r"\s*[|,]\s*", opts.get("bands") or "") if part.strip()]
+    bands = [part.strip() for part in re.split(r"\s*[|,\u060c]\s*", opts.get("bands") or "") if part.strip()]
     calm = parse_number(opts.get("calm") or "") if opts.get("calm") else None
     data = {}
     for ln in rows:

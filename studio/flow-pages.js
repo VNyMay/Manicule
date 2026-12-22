@@ -6,33 +6,50 @@ function flowLang(value) {
   return FLOW_LANGS[text] || 'en';
 }
 
+function flowPaper(size) {
+  const mm = Math.round(size / (72 / 25.4)) * (72 / 25.4);
+  const inch = Math.round(size / 18) * 18;
+  const best = Math.abs(mm - size) <= Math.abs(inch - size) ? mm : inch;
+  return Math.abs(best - size) < 1 ? best : size;
+}
+
 function flowStyle() {
   if (!FLOW.root) return;
   const set = S.settings || {};
-  const page = S.pages[0] || { w: 595.28, h: 841.89 };
+  const page = S.pages[0] || flowLastPage() || { w: 595.28, h: 841.89 };
   const margin = marginPt();
   const size = parseFloat(set['font-size']) || 11;
   const zoom = size / 12;
   const scale = FLOW_L;
   const root = FLOW.root;
-  if (FLOW.editor) FLOW.editor.view.dom.lang = flowLang(set.language);
-  root.style.setProperty('--pt', `${scale}px`);
-  root.style.setProperty('--u', `${scale * zoom}px`);
-  root.style.setProperty('--sheet-w', `${page.w * scale}px`);
-  root.style.setProperty('--sheet-h', `${page.h * scale}px`);
-  root.style.setProperty('--pad', `${margin * scale}px`);
-  root.style.setProperty('--doc-font', docFont());
-  root.style.setProperty('--lh', String(parseFloat(set['line-spacing']) || 1.8));
-  root.style.setProperty('--flow-accent', set.accent || '#1f4e79');
-  root.classList.toggle('cite-notes', /^(chicago-notes|chicago-nb|chicago-notes-bibliography|notes|footnotes)$/i.test(String(set.citations || '').trim()));
+  const lang = flowLang(set.language);
+  if (FLOW.editor && FLOW.editor.view.dom.lang !== lang) FLOW.editor.view.dom.lang = lang;
+  if (typeof flowHyphSync === 'function') flowHyphSync();
   const heading = String(set['heading-font'] || '').trim();
-  root.style.setProperty('--head-font', heading ? `"${heading.split(',')[0].trim()}",${docFont()}` : docFont());
+  const vars = {
+    '--pt': `${scale}px`,
+    '--u': `${scale * zoom}px`,
+    '--sheet-w': `${flowPaper(page.w) * scale}px`,
+    '--sheet-h': `${page.h * scale}px`,
+    '--pad': `${margin * scale}px`,
+    '--doc-font': docFont(),
+    '--lh': String(parseFloat(set['line-spacing']) || 1.8),
+    '--flow-accent': set.accent || '#1f4e79',
+    '--head-font': heading ? `"${heading.split(',')[0].trim()}",${docFont()}` : docFont(),
+  };
+  Object.entries(vars).forEach(([name, value]) => {
+    if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
+  });
+  const notes = /^(chicago-notes|chicago-nb|chicago-notes-bibliography|notes|footnotes)$/i.test(String(set.citations || '').trim());
+  if (root.classList.contains('cite-notes') !== notes) root.classList.toggle('cite-notes', notes);
   let tag = document.getElementById('flow-look');
   if (!tag) {
     tag = h('style', { id: 'flow-look' });
     document.head.append(tag);
   }
-  tag.textContent = flowLookCss(set, zoom);
+  const look = flowLookCss(set, zoom);
+  if (tag.textContent !== look) tag.textContent = look;
+  FLOW.sizes = null;
   flowPaintBar();
 }
 
@@ -131,6 +148,7 @@ function flowAfterRender(sent) {
   flowStyle();
   flowRenumber();
   FLOW.lastRects = sent === S.source ? rectsOf : null;
+  FLOW.rectsSource = sent;
   flowFrontPages(blocks, rectsOf);
   flowMarkers();
   flowRevealInserted();
@@ -169,26 +187,68 @@ function flowZoom() {
 }
 
 function flowSeenZoom() {
+  if (FLOW.seenZoom) return FLOW.seenZoom;
   const width = FLOW.zoomer ? parseFloat(getComputedStyle(FLOW.zoomer).width) : 0;
   const seen = width > 0 ? FLOW.zoomer.getBoundingClientRect().width / width : 0;
-  return seen > 0 ? seen : flowZoom();
+  FLOW.seenZoom = seen > 0 ? seen : flowZoom();
+  queueMicrotask(() => {
+    FLOW.seenZoom = 0;
+  });
+  return FLOW.seenZoom;
 }
 
 function flowZoomBox() {
   if (!FLOW.zoomer) return;
+  FLOW.seenZoom = 0;
   const zoom = flowZoom();
   FLOW.zoomer.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
   FLOW.zoomer.style.setProperty('--doc-zoom', zoom);
   FLOW.zoomBox.style.width = `${FLOW.zoomer.offsetWidth * zoom}px`;
+  if (FLOW.bar) FLOW.bar.style.setProperty('--page-w', `${FLOW.zoomer.offsetWidth * zoom}px`);
   FLOW.zoomBox.style.height = `${FLOW.zoomer.offsetHeight * zoom}px`;
+  flowRoom();
   if (FLOW.replace) FLOW.replace();
   swipeFlowSoon();
+}
+
+function flowLastPage(path = S.path) {
+  try {
+    const kept = JSON.parse(localStorage.getItem(`manicule.front:${path}`) || 'null');
+    return kept && kept.w > 0 && kept.h > 0 ? kept : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function flowKeepPage(count) {
+  if (!S.path || !S.pages[0]) return;
+  try {
+    localStorage.setItem(`manicule.front:${S.path}`, JSON.stringify({ front: tabsEdges().first ? count : 0, w: S.pages[0].w, h: S.pages[0].h }));
+  } catch (error) {
+    return;
+  }
+}
+
+function flowFrontWait() {
+  if (!FLOW.front || tabsPageless() || !tabsEdges().first) return;
+  const kept = flowLastPage();
+  const page = kept || { w: 595.28, h: 841.89 };
+  const count = kept ? kept.front : (typeof coverIsOn === 'function' && coverIsOn() ? 1 : 0) + (frontContentsOn() ? 1 : 0);
+  const sheets = Array.from({ length: count }, () => {
+    const sheet = h('div', { class: 'flow-page-sheet waiting' });
+    sheet.style.width = `${page.w * FLOW_L}px`;
+    sheet.style.height = `${page.h * FLOW_L}px`;
+    return sheet;
+  });
+  FLOW.front.replaceChildren(...sheets);
+  FLOW.front.hidden = !sheets.length;
 }
 
 function flowFrontPages(blocks, rectsOf) {
   const firstBody = rectsOf.reduce((low, rects) => (rects.length ? Math.min(low, rects[0].page) : low), Infinity);
   const count = Number.isFinite(firstBody) ? firstBody : 0;
   FLOW.frontCount = count;
+  flowKeepPage(count);
   if (tabsPageless() || !tabsEdges().first) {
     FLOW.front.replaceChildren();
     FLOW.front.hidden = true;
@@ -277,6 +337,22 @@ function frontSwitch(key, on, write) {
   return button;
 }
 
+function flowGapAt(gap) {
+  return gap.page * 100000 + (gap.y0 || 0);
+}
+
+function flowFloats(node) {
+  return node.type.name === 'figureBlock' && Boolean(flowWraps(node.attrs.src));
+}
+
+const FLOW_BESIDE = new Set(['paragraph', 'bulletList', 'orderedList', 'blockquote']);
+
+const FLOW_BETWEEN = new Set(['pagebreak', 'blank', 'overlay', 'numbering']);
+
+function flowBetween(node) {
+  return node.type.name === 'figureBlock' && FLOW_BETWEEN.has(((node.attrs.src || '').match(/^\s*:::\s*([\w-]+)/) || [])[1]);
+}
+
 function flowPageLayout() {
   const rectsOf = FLOW.lastRects;
   if (!rectsOf || !S.pages.length) return null;
@@ -295,24 +371,59 @@ function flowPageLayout() {
   const seen = new Set();
   const ends = {};
   const tops = {};
+  const lifts = [];
+  const where = (rect) => rect.page * 100000 + rect.y0;
+  let fence = null;
+  entries.forEach((entry) => {
+    const rect = entry.rects[0];
+    if (!rect) return;
+    if (entry.node.type.name === 'figureBlock' && !flowFloats(entry.node)) {
+      fence = fence === null ? where(rect) : Math.min(fence, where(rect));
+      return;
+    }
+    if (fence !== null && entry.node.type.name !== 'figureBlock' && where(rect) < fence - 1) {
+      entry.lifted = true;
+      lifts.push({ offset: entry.offset, page: rect.page, y0: rect.y0 });
+      return;
+    }
+    fence = null;
+  });
   let firstTop = null;
   entries.forEach((entry, index) => {
     entry.rects.forEach((rect, i) => {
+      if (entry.lifted) {
+        ends[rect.page] = Math.max(ends[rect.page] || 0, rect.y1);
+        return;
+      }
       ends[rect.page] = Math.max(ends[rect.page] || 0, rect.y1);
       if (!(rect.page in tops)) tops[rect.page] = rect.y0;
       if (rect.page === first && firstTop === null) firstTop = rect.y0;
       if (rect.page > first && !seen.has(rect.page)) {
         let lead = index;
-        while (i === 0 && lead > 0 && !entries[lead - 1].rects.length && entries[lead - 1].node.type.name === 'figureBlock') lead -= 1;
+        while (i === 0 && lead > 0 && !entries[lead - 1].rects.length && flowBetween(entries[lead - 1].node)) lead -= 1;
         breaks.push({ page: rect.page, offset: entries[lead].offset, node: entry.node, part: i, rects: entry.rects, y0: rect.y0, skip: index - lead });
       }
       seen.add(rect.page);
     });
   });
+  const nudges = [];
+  const firsts = new Set();
+  let prev = null;
+  entries.forEach((entry) => {
+    const rect = entry.rects[0];
+    if (!rect || entry.lifted) return;
+    const last = prev && prev.rects[prev.rects.length - 1];
+    if (!firsts.has(rect.page)) {
+      firsts.add(rect.page);
+      if (rect.page === first && !flowFloats(entry.node)) nudges.push({ offset: entry.offset, page: rect.page, y0: rect.y0 });
+    } else if (last && last.page === rect.page && rect.y0 > last.y0 && !flowFloats(entry.node) && !flowFloats(prev.node)) nudges.push({ offset: entry.offset, page: rect.page, y0: rect.y0, room: Math.max(0, rect.y0 - last.y1) });
+    entry.rects.forEach((item) => firsts.add(item.page));
+    prev = entry;
+  });
   const edges = tabsEdges();
   const used = entries.flatMap((entry) => entry.rects.map((rect) => rect.page));
   const last = edges.last || !used.length ? S.pages.length - 1 : Math.max(...used);
-  return { first, last, breaks, ends, tops, firstTop: firstTop === null ? marginPt() : firstTop, cutTop: !edges.first, cutBottom: !edges.last };
+  return { first, last, breaks, nudges, lifts, ends, tops, firstTop: firstTop === null ? marginPt() : firstTop, cutTop: !edges.first, cutBottom: !edges.last };
 }
 
 function flowSheetPage(index) {
@@ -374,9 +485,10 @@ function flowMarkers() {
   const view = FLOW.editor.view;
   const indexOf = new Map();
   view.state.doc.forEach((node, offset, index) => indexOf.set(offset, index));
-  const sign = `${layout.breaks.map((item) => `${indexOf.get(item.offset)}:${item.page}:${item.part}:${item.skip}`).join(',')}|${FLOW_L}|${S.pages.length}`;
+  const sign = `${layout.breaks.map((item) => `${indexOf.get(item.offset)}:${item.page}:${item.part}:${item.skip}`).join(',')}|${layout.nudges.map((item) => indexOf.get(item.offset)).join(',')}|${layout.lifts.map((item) => indexOf.get(item.offset)).join(',')}|${FLOW_L}|${S.pages.length}`;
   const sameText = Boolean(FLOW.pageNodes) && layout.breaks.every((item, i) => item.part === 0 || item.node.type.name === 'figureBlock' || FLOW.pageNodes[i] === item.node);
   FLOW.pageInfo = layout;
+  FLOW.lifts = layout.lifts;
   FLOW.pageNodes = layout.breaks.map((item) => item.node);
   const alive = FLOW.gaps && FLOW.gaps.every((gap) => gap.kind === 'piece' || gap.el.isConnected);
   if (sign === FLOW.pageSign && sameText && alive) {
@@ -385,52 +497,152 @@ function flowMarkers() {
         gap.page = layout.last;
         return;
       }
-      const item = layout.breaks[gap.bi];
+      const item = gap.kind === 'nudge' ? layout.nudges[gap.ni] : layout.breaks[gap.bi];
       if (!item) return;
       gap.page = item.page;
       gap.y0 = item.y0;
+      gap.room = item.room || 0;
     });
   } else {
     FLOW.pageSign = sign;
-    view.dispatch(view.state.tr.setMeta(FLOW_PAGES_KEY, TT.DecorationSet.empty).setMeta('addToHistory', false));
-    const gaps = [];
-    const deco = [];
-    layout.breaks.forEach((item, bi) => {
-      if (item.part > 0 && item.node.type.name === 'figureBlock') {
-        gaps.push({ el: h('div', { class: 'pg-gap piece', contenteditable: 'false' }), page: item.page, y0: item.y0, kind: 'piece', uid: item.node.attrs.uid, part: item.part, bi });
-        return;
-      }
-      if (item.part === 0) {
-        const el = h('div', { class: 'pg-gap', contenteditable: 'false' });
-        gaps.push({ el, page: item.page, y0: item.y0, kind: 'block', bi, skip: item.skip });
-        deco.push(TT.Decoration.widget(item.offset, el, { side: -1, key: `pg${item.page}`, ignoreSelection: true }));
-        return;
-      }
-      const pos = flowSplitPos(item);
-      if (pos === null) {
-        const next = item.offset + item.node.nodeSize;
-        if (next >= view.state.doc.content.size) return;
-        const el = h('div', { class: 'pg-gap', contenteditable: 'false' });
-        gaps.push({ el, page: item.page, y0: item.y0, kind: 'block', bi });
-        deco.push(TT.Decoration.widget(next, el, { side: -1, key: `pg${item.page}`, ignoreSelection: true }));
-        return;
-      }
-      const el = h('span', { class: 'pg-gap inline', contenteditable: 'false' });
-      gaps.push({ el, page: item.page, y0: item.y0, kind: 'inline', bi });
-      deco.push(TT.Decoration.widget(pos, el, { side: -1, key: `pg${item.page}i`, ignoreSelection: true }));
-    });
-    const end = h('div', { class: 'pg-gap end', contenteditable: 'false' });
-    gaps.push({ el: end, page: layout.last, kind: 'end' });
-    deco.push(TT.Decoration.widget(view.state.doc.content.size, end, { side: 1, key: 'pgend', ignoreSelection: true }));
-    FLOW.gaps = gaps;
-    view.dispatch(view.state.tr.setMeta(FLOW_PAGES_KEY, TT.DecorationSet.create(view.state.doc, deco)).setMeta('addToHistory', false));
+    flowPagesRebuild(layout);
   }
   flowFitPages();
 }
 
+const FLOW_NODE_IDS = new WeakMap();
+const FLOW_SPLIT_CACHE = new WeakMap();
+let FLOW_NODE_NEXT = 0;
+let FLOW_GAP_NEXT = 0;
+
+function flowNodeId(node) {
+  let id = FLOW_NODE_IDS.get(node);
+  if (!id) {
+    FLOW_NODE_NEXT += 1;
+    id = FLOW_NODE_NEXT;
+    FLOW_NODE_IDS.set(node, id);
+  }
+  return id;
+}
+
+function flowSplitCached(item, measure, width) {
+  const view = FLOW.editor.view;
+  const before = item.rects.slice(0, item.part).reduce((sum, rect) => sum + Math.max(0, rect.y1 - rect.y0), 0);
+  const prev = view.state.doc.resolve(item.offset).nodeBefore;
+  const stamp = [item.part, before.toFixed(2), width(), typeof FLOW_HYPH !== 'undefined' ? FLOW_HYPH.name : '', document.fonts.status, prev ? prev.type.name : ''].join('|');
+  let known = FLOW_SPLIT_CACHE.get(item.node);
+  if (known && known.has(stamp)) {
+    const rel = known.get(stamp);
+    return rel === null ? null : item.offset + rel;
+  }
+  measure();
+  const pos = flowSplitPos(item);
+  if (!known) {
+    known = new Map();
+    FLOW_SPLIT_CACHE.set(item.node, known);
+  }
+  known.set(stamp, pos === null ? null : pos - item.offset);
+  return pos;
+}
+
+function flowPagesRebuild(layout) {
+  const view = FLOW.editor.view;
+  const doc = view.state.doc;
+  const old = new Map();
+  const pieces = new Map();
+  (FLOW.gaps || []).forEach((gap) => {
+    if (gap.kind === 'piece') pieces.set(`${gap.uid}:${gap.part}`, gap);
+    else if (gap.ident && gap.gapId && gap.el.isConnected && !old.has(gap.ident)) old.set(gap.ident, gap);
+  });
+  const keep = new Set();
+  const add = [];
+  const gaps = [];
+  const set = FLOW_PAGES_KEY.getState(view.state);
+  const placed = new Map(set.find(undefined, undefined, (spec) => spec.gapId).map((deco) => [deco.spec.gapId, deco.from]));
+  const names = new Map();
+  const seen = new Map();
+  doc.forEach((node, offset) => {
+    const id = flowNodeId(node);
+    const count = seen.get(id) || 0;
+    seen.set(id, count + 1);
+    names.set(offset, `${id}.${count}`);
+  });
+  const name = (offset) => names.get(offset) || `@${offset}`;
+  const take = (ident, make, fields, pos) => {
+    const was = old.get(ident);
+    if (was && !keep.has(was.gapId) && placed.get(was.gapId) === pos) {
+      keep.add(was.gapId);
+      old.delete(ident);
+      Object.assign(was, fields);
+      gaps.push(was);
+      return;
+    }
+    FLOW_GAP_NEXT += 1;
+    const gapId = `g${FLOW_GAP_NEXT}`;
+    const made = make(gapId);
+    add.push(made.deco);
+    gaps.push(Object.assign({ el: made.el, ident, gapId }, fields));
+  };
+  const widget = (tag, cls, pos, side) => (gapId) => {
+    const el = h(tag, { class: cls, contenteditable: 'false' });
+    return { el, deco: TT.Decoration.widget(pos, el, { side, key: gapId, gapId, holds: side < 0 && tag === 'div', ignoreSelection: true }) };
+  };
+  let measuring = false;
+  let known = null;
+  const width = () => {
+    if (known === null) known = view.dom.clientWidth;
+    return known;
+  };
+  const measure = () => {
+    if (measuring) return;
+    measuring = true;
+    view.dom.classList.add('pg-measuring');
+  };
+  try {
+    layout.breaks.forEach((item, bi) => {
+      if (item.part > 0 && item.node.type.name === 'figureBlock') {
+        const was = pieces.get(`${item.node.attrs.uid}:${item.part}`);
+        pieces.delete(`${item.node.attrs.uid}:${item.part}`);
+        gaps.push(Object.assign(was || { el: h('div', { class: 'pg-gap piece', contenteditable: 'false' }) }, { page: item.page, y0: item.y0, kind: 'piece', uid: item.node.attrs.uid, part: item.part, bi }));
+        return;
+      }
+      if (item.part === 0) {
+        take(`b:${name(item.offset)}:${item.skip}`, widget('div', 'pg-gap', item.offset, -1), { page: item.page, y0: item.y0, kind: 'block', bi, skip: item.skip }, item.offset);
+        return;
+      }
+      const pos = flowSplitCached(item, measure, width);
+      if (pos === null) {
+        const next = item.offset + item.node.nodeSize;
+        if (next >= doc.content.size) return;
+        take(`a:${name(item.offset)}:${item.part}`, widget('div', 'pg-gap', next, -1), { page: item.page, y0: item.y0, kind: 'block', bi, skip: 0 }, next);
+        return;
+      }
+      take(`i:${name(item.offset)}:${item.part}:${pos - item.offset}`, widget('span', 'pg-gap inline', pos, -1), { page: item.page, y0: item.y0, kind: 'inline', bi }, pos);
+    });
+  } finally {
+    if (measuring) view.dom.classList.remove('pg-measuring');
+  }
+  layout.nudges.forEach((item, ni) => {
+    const beside = FLOW_BESIDE.has((doc.nodeAt(item.offset) || doc).type.name);
+    take(`n:${name(item.offset)}`, widget('div', `pg-gap nudge${beside ? ' beside' : ''}`, item.offset, -1), { page: item.page, y0: item.y0, room: item.room || 0, kind: 'nudge', ni }, item.offset);
+  });
+  pieces.forEach((gap) => gap.el.remove());
+  const lifts = [];
+  layout.lifts.forEach((item, li) => {
+    const node = doc.nodeAt(item.offset);
+    if (node) lifts.push(TT.Decoration.node(item.offset, item.offset + node.nodeSize, { class: 'pg-lift', 'data-lift': String(li) }, { lift: true }));
+  });
+  gaps.sort((a, b) => flowGapAt(a) - flowGapAt(b));
+  take('end', widget('div', 'pg-gap end', doc.content.size, 1), { page: layout.last, kind: 'end' }, doc.content.size);
+  const drop = set.find(undefined, undefined, (spec) => spec.lift || (spec.gapId && !keep.has(spec.gapId)));
+  FLOW.gaps = gaps;
+  if (!drop.length && !add.length && !lifts.length) return;
+  view.dispatch(view.state.tr.setMeta(FLOW_PAGES_KEY, set.remove(drop).add(doc, [...add, ...lifts])).setMeta('addToHistory', false));
+}
+
 function flowFitPages(typing = false) {
   const info = FLOW.pageInfo;
-  if (!info || !FLOW.gaps || !FLOW.sheet || !FLOW.on || !S.pages.length || !S.pages[info.last]) return;
+  if (!info || !FLOW.gaps || !FLOW.sheet || !FLOW.on || !S.pages.length || !S.pages[info.last] || !flowSeen()) return;
   const scale = FLOW_L;
   const zoom = flowSeenZoom();
   FLOW.sheet.style.paddingTop = `${Math.max(0, info.firstTop) * scale}px`;
@@ -447,6 +659,9 @@ function flowFitPages(typing = false) {
     if (caret !== null) above = new Set(FLOW.gaps.filter((gap) => gap.kind !== 'end' && gap.el.isConnected && gap.el.getBoundingClientRect().bottom < caret - 4));
   }
   let settled = false;
+  let shifted = false;
+  let ending = null;
+  const batch = [];
   FLOW.gaps.forEach((gap) => {
     const el = gap.el;
     if (settled) return;
@@ -460,11 +675,14 @@ function flowFitPages(typing = false) {
       if (el.nextElementSibling !== piece) piece.before(el);
     }
     if (!el.isConnected || above.has(gap)) return;
+    if (gap.kind === 'nudge' && typing) return;
     if (gap.kind === 'end') {
-      const top = at(el.getBoundingClientRect().top - sheetTop());
-      const page = S.pages[gap.page] || S.pages[S.pages.length - 1];
-      const room = Math.max(24, flowPageTop(gap.page) + page.h * scale * flowPageK(gap.page) - top);
-      if (Math.abs(room - (parseFloat(el.style.height) || 0)) > 0.01) el.style.height = `${room}px`;
+      ending = () => {
+        const top = at(el.getBoundingClientRect().top - sheetTop());
+        const page = S.pages[gap.page] || S.pages[S.pages.length - 1];
+        const room = Math.max(24, flowPageTop(gap.page) + page.h * scale * flowPageK(gap.page) - top);
+        if (Math.abs(room - (parseFloat(el.style.height) || 0)) > 0.01) el.style.height = `${room}px`;
+      };
       return;
     }
     const target = flowGapTarget(gap);
@@ -472,22 +690,111 @@ function flowFitPages(typing = false) {
     if (typing) {
       const old = parseFloat(el.style.height) || 0;
       const next = Math.max(0, old + target - follower());
-      if (Math.abs(next - old) > 0.5) el.style.height = `${next}px`;
+      if (Math.abs(next - old) > 0.5) {
+        el.style.height = `${next}px`;
+        shifted = true;
+      }
       if (next > 0.5) settled = true;
       return;
     }
-    flowFitGap(gap);
+    batch.push(gap);
   });
-  flowSpill();
+  if (!typing && FLOW.editor) {
+    const pre = new Map();
+    FLOW_PAGES_KEY.getState(FLOW.editor.state).find(undefined, undefined, (spec) => spec.spill).forEach((deco) => {
+      const height = parseFloat(deco.spec.el.style.height) || 0;
+      pre.set(deco.spec.el, height);
+      if (height > 0.5) flowSpillHeight(deco.spec.el, 0);
+    });
+    FLOW.spillPre = pre;
+    batch.forEach((gap) => {
+      if (gap.kind === 'piece' && gap.el.style.paddingTop) gap.el.style.paddingTop = '';
+    });
+  }
+  flowPlaceLifts();
+  flowFitBatch(batch);
+  flowPlaceLifts();
+  if (ending) ending();
+  const range = typing ? FLOW.spillRange : null;
+  FLOW.spillRange = null;
+  flowSpill(range);
+  if (!typing && flowPlaceLifts(true)) {
+    flowFitBatch(batch);
+    flowSpill(range);
+    flowPlaceLifts();
+  }
+  if (typing && shifted) flowSpillFollow();
   const sign = JSON.stringify([info.first, info.last, FLOW.spillLast, info.tops, info.ends, FLOW_L, S.pages.slice(info.first, info.last + 1).map((page) => [page.url, page.w, page.h])]);
   if (sign !== FLOW.paintSign || !FLOW.marks.childElementCount) {
     FLOW.paintSign = sign;
     flowPaintPages();
   }
+  const dom = FLOW.editor && FLOW.editor.view.dom;
+  FLOW.fitSize = !typing && dom ? `${dom.offsetWidth}x${dom.offsetHeight}` : null;
+}
+
+function flowLifted(el) {
+  if (!el.classList.contains('pg-lift')) return false;
+  const lift = (FLOW.lifts || [])[Number(el.dataset.lift)];
+  return Boolean(lift) && !lift.down;
+}
+
+function flowPlaceLifts(last = false) {
+  let dropped = false;
+  const lifts = FLOW.lifts || [];
+  const view = FLOW.editor && FLOW.editor.view;
+  const rules = [];
+  if (lifts.length && view && FLOW.sheet) {
+    const zoom = flowSeenZoom();
+    const sheetTop = FLOW.sheet.getBoundingClientRect().top;
+    const y = (value) => (value - sheetTop) / zoom;
+    let below = -Infinity;
+    const pager = flowSpillPager();
+    lifts.forEach((lift, li) => {
+      const el = view.dom.querySelector(`:scope > [data-lift="${li}"]`);
+      if (lift.down || !el || !el.offsetParent) return;
+      const hostTop = y(el.offsetParent.getBoundingClientRect().top);
+      let before = el.previousElementSibling;
+      while (before && (before.classList.contains('pg-gap') || flowLifted(before) || before.classList.contains('fb'))) before = before.previousElementSibling;
+      const target = flowGapTarget(lift);
+      let floor = before ? Math.max(below, y(before.getBoundingClientRect().bottom)) : below;
+      if (before && floor > target + FLOW_PUSHED) floor += parseFloat(getComputedStyle(before).marginBottom) || 0;
+      const want = Math.max(target, floor);
+      const ends = want + el.getBoundingClientRect().height / zoom;
+      let after = before ? before.nextElementSibling : null;
+      while (after && (after.classList.contains('pg-gap') || flowLifted(after))) after = after.nextElementSibling;
+      const roof = Math.min(pager.box(pager.at(want)).bottom, after ? y(after.getBoundingClientRect().top) : Infinity);
+      if (last && want > target + 1 && ends > roof + FLOW_SPILL_TOL) {
+        lift.down = true;
+        dropped = true;
+        return;
+      }
+      rules.push(`.flow-doc > [data-lift="${li}"]{position:absolute;left:0;right:0;margin:0;top:${(want - hostTop).toFixed(2)}px}`);
+      below = ends;
+    });
+  }
+  let tag = document.getElementById('flow-lifts');
+  if (!tag) {
+    tag = h('style', { id: 'flow-lifts' });
+    document.head.append(tag);
+  }
+  const text = rules.join('\n');
+  if (tag.textContent !== text) tag.textContent = text;
+  return dropped;
 }
 
 function flowGapTarget(gap) {
   return flowPageTop(gap.page) + (gap.kind === 'piece' ? gap.y0 - 2 : gap.y0) * FLOW_L * flowPageK(gap.page);
+}
+
+function flowSeen() {
+  return Boolean(FLOW.sheet && FLOW.sheet.getClientRects().length);
+}
+
+function flowNear(el, side) {
+  let near = el[side];
+  while (near && (flowLifted(near) || !near.getClientRects().length)) near = near[side];
+  return near;
 }
 
 function flowGapFollower(gap) {
@@ -495,22 +802,73 @@ function flowGapFollower(gap) {
   const top = FLOW.sheet.getBoundingClientRect().top;
   const zoom = flowSeenZoom();
   if (gap.kind === 'inline') return (el.getBoundingClientRect().bottom - top) / zoom;
-  let next = el.nextElementSibling;
-  for (let left = gap.skip || 0; next && left > 0; next = next.nextElementSibling) if (next.classList.contains('fb')) left -= 1;
+  let next = flowNear(el, 'nextElementSibling');
+  for (let left = gap.skip || 0; next && left > 0; next = flowNear(next, 'nextElementSibling')) if (next.classList.contains('fb')) left -= 1;
   return ((next ? next.getBoundingClientRect().top : el.getBoundingClientRect().bottom) - top) / zoom;
 }
 
-function flowFitGap(gap) {
-  const el = gap.el;
-  const target = flowGapTarget(gap);
-  el.style.height = '0px';
-  let height = Math.max(0, target - flowGapFollower(gap));
-  el.style.height = `${height}px`;
-  const miss = target - flowGapFollower(gap);
-  if (Math.abs(miss) > 0.5) {
-    height = Math.max(0, height + miss);
-    el.style.height = `${height}px`;
+function flowFloorOf(gap, prev) {
+  const floor = prev.getBoundingClientRect().bottom;
+  if (gap.classList.contains('beside')) return floor;
+  for (let el = prev, left = 12; el && left > 0; el = el.previousElementSibling, left -= 1) {
+    if (el.classList.contains('wraps')) return Math.max(floor, el.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(el).marginBottom) || 0) * flowSeenZoom());
   }
+  return floor;
+}
+
+const FLOW_PUSHED = 6;
+const FLOW_FAR = 48;
+const FLOW_TIGHT = 0.6;
+
+function flowPushing() {
+  const open = FLOW.sheet.querySelector('.fb > .sheet');
+  if (!open) return () => false;
+  const after = (one, other) => Boolean(one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const stop = FLOW.gaps.find((gap) => gap.kind !== 'nudge' && gap.el.isConnected && after(open, gap.el) && (parseFloat(gap.el.style.height) || 0) > 0.5);
+  return (gap) => after(open, gap.el) && (!stop || after(gap.el, stop.el));
+}
+
+function flowFitBatch(list) {
+  if (!flowSeen()) return;
+  const zoom = flowSeenZoom();
+  const size = (el) => (parseFloat(el.style.height) || 0) + (parseFloat(el.style.marginTop) || 0) + (parseFloat(el.style.marginBottom) || 0);
+  const plan = list.filter((gap) => gap.el.isConnected && (gap.kind !== 'nudge' || FLOW.rectsSource === S.source)).map((gap) => ({ gap }));
+  for (let pass = 0; pass < 4 && plan.length; pass += 1) {
+    const top = FLOW.sheet.getBoundingClientRect().top;
+    plan.forEach((item) => {
+      const prev = item.gap.kind === 'nudge' ? flowNear(item.gap.el, 'previousElementSibling') : null;
+      item.old = size(item.gap.el);
+      item.follow = flowGapFollower(item.gap);
+      item.floor = prev ? (flowFloorOf(item.gap.el, prev) - top) / zoom : -Infinity;
+    });
+    let shift = 0;
+    let moved = false;
+    const pushing = flowPushing();
+    plan.forEach((item) => {
+      const nudge = item.gap.kind === 'nudge';
+      const target = flowGapTarget(item.gap);
+      const over = item.floor + shift - target;
+      const pushed = nudge && (over > FLOW_FAR || (over > FLOW_PUSHED && pushing(item.gap)));
+      const keep = nudge ? Math.max(0, Math.min(item.follow - item.floor - item.old, (item.gap.room || 0) * FLOW_L * flowPageK(item.gap.page))) * FLOW_TIGHT : 0;
+      const want = Math.max(target, item.floor + shift + keep);
+      let next = pushed ? 0 : item.old + want - (item.follow + shift);
+      if (!nudge) next = Math.max(0, next);
+      item.next = next;
+      shift += next - item.old;
+      if (Math.abs(next - item.old) > 0.5) moved = true;
+    });
+    if (!moved) return;
+    plan.forEach((item) => {
+      if (Math.abs(item.next - item.old) <= 0.01) return;
+      const el = item.gap.el;
+      el.style.height = `${Math.max(0, item.next)}px`;
+      if (item.gap.kind === 'nudge') el.style[el.classList.contains('beside') ? 'marginTop' : 'marginBottom'] = `${Math.min(0, item.next)}px`;
+    });
+  }
+}
+
+function flowFitGap(gap) {
+  flowFitBatch([gap]);
 }
 
 function flowPaintPages() {
@@ -559,4 +917,5 @@ function flowPaintPages() {
   FLOW.marks.replaceChildren(...sheets);
   if (FLOW.sheet) FLOW.sheet.classList.toggle('paged', sheets.length > 0);
   if (FLOW.notes && FLOW.notes.length) flowNotesPlace();
+  if (typeof furnPaint === 'function') furnPaint();
 }

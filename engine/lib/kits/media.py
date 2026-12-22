@@ -427,7 +427,7 @@ class Kit:
         opts, _ = self.media_opts(body, line, PAIR_KEYS)
         before, after = (opts.get("before") or "").strip(), (opts.get("after") or "").strip()
         style = self.media_choice(opts, "style", {"side", "split"}, "side", line)
-        names = [part.strip() for part in (opts.get("labels") or "Before, After").split(",")]
+        names = [part.strip() for part in (opts.get("labels") or "Before, After").replace("\u060c", ",").split(",")]
         if len(names) != 2:
             self.report.error(line.where, "labels must be two words separated by a comma, like Before, After")
             names = ["Before", "After"]

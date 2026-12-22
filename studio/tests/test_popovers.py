@@ -8,8 +8,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e import App
 
 SETTLE = 0.55
-SURFACES = ".menu, .fmenu, .fpop, .cpop, #palette"
-SKIP = ".pg-arrow, .pg-step, .tab-twist, .rw-tool, .hv-fold, .more-head, .layer-head, .nf-cal-nav, .fp-crumb-sep, .view-opt"
+SURFACES = ".menu, .fmenu, .fpop, .cpop, #palette, .fv-sheet"
+SKIP = ".set-link, .pg-arrow, .pg-step, .tab-twist, .rw-tool, .hv-fold, .more-head, .layer-head, .nf-cal-nav, .fp-crumb-sep, .view-opt"
 
 FIND = """((scopes, skip) => {
   const chevron = (el) => [...el.querySelectorAll('svg path')].some((p) => p.getAttribute('d') === 'm6 9 6 6 6-6');
@@ -36,7 +36,7 @@ SNAP = """((n) => {
   const el = document.querySelector(`[data-pt="${n}"]`);
   if (!el) return null;
   const state = el.closest('.numbox, .fsplit') || el;
-  const svg = [...state.querySelectorAll('svg')].find((s) => [...s.querySelectorAll('path')].some((p) => p.getAttribute('d') === 'm6 9 6 6 6-6'));
+  const svg = [...state.querySelectorAll('svg')].find((s) => s.getClientRects().length && [...s.querySelectorAll('path')].some((p) => p.getAttribute('d') === 'm6 9 6 6 6-6'));
   let turn = 0;
   let moving = null;
   for (let node = svg; node && node !== state.parentElement; node = node.parentElement) {
@@ -47,7 +47,12 @@ SNAP = """((n) => {
       here += Math.atan2(m.b, m.a) * 180 / Math.PI;
     }
     if (style.rotate && style.rotate !== 'none') here += parseFloat(style.rotate) || 0;
-    if (Math.abs(here) > 1 && !moving) moving = `${style.transitionProperty}|${style.transitionDuration}|${style.transitionTimingFunction}`;
+    if (Math.abs(here) > 1 && !moving) {
+      const parts = style.transitionProperty.split(', ');
+      const at = Math.max(0, parts.findIndex((name) => name === 'transform' || name === 'rotate' || name === 'all'));
+      const pick = (list) => list[at %% list.length];
+      moving = `${parts[at]}|${pick(style.transitionDuration.split(', '))}|${pick(style.transitionTimingFunction.split(/, (?![^(]*\\))/))}`;
+    }
     turn += here;
   }
   const open = [...document.querySelectorAll(%s)].filter((node) => !node.hidden && !node.classList.contains('leaving') && node.getBoundingClientRect().height > 0).length;
@@ -113,18 +118,23 @@ class Run:
 
     def pick_current(self):
         return self.js("""(() => {
-          const hit = [...document.querySelectorAll('.menu button.on, .fmenu .frow.on, .fpop-item.on')].find((b) => b.getBoundingClientRect().height > 0 && !b.closest('.leaving'));
+          const hit = [...document.querySelectorAll('.menu:not(.xp-sheet) button.on, .fmenu .frow.on, .fpop-item.on')].find((b) => b.getBoundingClientRect().height > 0 && !b.closest('.leaving'));
           if (!hit) return null;
           hit.scrollIntoView({ block: 'nearest' });
           const r = hit.getBoundingClientRect();
           return [r.left + r.width / 2, r.top + r.height / 2];
         })()""")
 
+    def covered(self):
+        return self.js(f"(() => {{ const e = document.elementFromPoint({self.last[0]}, {self.last[1]}); return Boolean(e && e.closest('[aria-modal=true]')); }})()")
+
     def trigger(self, label, n, panel):
         self.click_at(n)
         self.expect_open(label, n, "first click")
-        self.click_at(n)
-        self.expect_shut(label, n, "second click on the trigger", panel)
+        modal = self.covered()
+        if not modal:
+            self.click_at(n)
+            self.expect_shut(label, n, "second click on the trigger", panel)
         self.reset(panel)
         self.click_at(n)
         self.expect_open(label, n, "open before Escape")
@@ -132,11 +142,12 @@ class Run:
         time.sleep(SETTLE)
         self.expect_shut(label, n, "Escape", panel)
         self.reset(panel)
-        self.click_at(n)
-        self.expect_open(label, n, "open before outside click")
-        self.outside(panel)
-        self.expect_shut(label, n, "outside click", panel)
-        self.reset(panel)
+        if not modal:
+            self.click_at(n)
+            self.expect_open(label, n, "open before outside click")
+            self.outside(panel)
+            self.expect_shut(label, n, "outside click", panel)
+            self.reset(panel)
         self.click_at(n)
         spot = self.pick_current()
         if spot:
@@ -149,7 +160,7 @@ class Run:
         self.reset(panel)
 
     def reset(self, panel):
-        self.js("(() => { closeMenu(); closeFontPop(); closeColourPop(); flowPopClose(); const p = document.getElementById('palette'); if (p && !p.hidden) conceal(p, true); })()")
+        self.js("(() => { closeMenu(); closeFontPop(); closeColourPop(); flowPopClose(); xpClose(); filesClose(); const p = document.getElementById('palette'); if (p && !p.hidden) conceal(p, true); })()")
         time.sleep(0.3)
         if panel and not self.js("Boolean(S.settingsOpen)"):
             self.js(f"openSettings({json.dumps(panel)})")
@@ -168,9 +179,11 @@ def test_every_popover_trigger_toggles_and_flips(app):
     app.fresh()
     run = Run(app)
     tried = []
-    for part in ("essay", "page", "headings", "contents"):
+    for part in ("page", "cover", "headings", "contents"):
         app.js(f"openSettings({json.dumps(part)})")
         time.sleep(0.8)
+        app.js("document.querySelectorAll('#panel .set-page:not([hidden]) .more-head[aria-expanded=false]').forEach((head) => head.click())")
+        time.sleep(0.6)
         tried += run.scope("#panel", part)
     app.js("closeSettings()")
     time.sleep(0.8)

@@ -1,0 +1,198 @@
+:root {
+  --kit-top: 72px;
+  --kit-foot: 60px;
+  --kit-pad: 22px;
+  --kit-close: 32px;
+}
+
+html:not(.phone, .home) body :is(#panel, #checkSheet, #outline) {
+  top: var(--kit-top);
+  max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - var(--kit-top) - var(--kit-foot));
+}
+
+html:not(.phone) body :is(#panel > .panel-head, #checkSheet > .panel-head, #appearance > .panel-head, #outline .outline-head, .tk-inbox-head, .pf-head, .src-head, .hv-head) {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 16px 14px 8px var(--kit-pad);
+  border: 0;
+  background: none;
+  color: var(--calm-ink);
+  font: 700 var(--type-title) / 1.2 var(--f-ui);
+  letter-spacing: -0.01em;
+}
+
+html:not(.phone) body :is(#panel > .panel-head, #checkSheet > .panel-head, #appearance > .panel-head, #outline .outline-head) > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+html:not(.phone) body :is(#think .tk-inbox-name, #proof .pf-head h3, .src-title) {
+  color: var(--calm-ink);
+  font: 700 var(--type-title) / 1.2 var(--f-ui);
+  letter-spacing: -0.01em;
+}
+
+html:not(.phone) body #think .tk-inbox {
+  padding: 0 12px 16px;
+}
+
+html:not(.phone) body #think .tk-inbox .tk-inbox-head {
+  padding: 16px 2px 8px 10px;
+}
+
+html:not(.phone) body #proof .pf-share {
+  padding: 0 var(--kit-pad) var(--kit-pad);
+}
+
+html:not(.phone) body #proof .pf-share > .pf-head {
+  margin-bottom: -10px;
+  padding: 16px 0 8px;
+}
+
+@media (pointer: fine) {
+  html:not(.phone) body :is(#panel > .panel-head, #checkSheet > .panel-head, #appearance > .panel-head, #outline .outline-head, .tk-inbox-head, .pf-head, .src-head, .hv-head) .round {
+    --b-bg: var(--calm-surface);
+    --b-bg-hover: var(--calm-surface);
+    --b-bg-press: var(--calm-soft);
+    --b-ink: var(--calm-ink-3);
+    --b-ink-hover: var(--calm-accent);
+    width: var(--kit-close);
+    height: var(--kit-close);
+    border-radius: 50%;
+    corner-shape: round;
+    box-shadow: var(--calm-knob);
+  }
+
+  html:not(.phone) body :is(#panel > .panel-head, #checkSheet > .panel-head, #appearance > .panel-head, #outline .outline-head, .tk-inbox-head, .pf-head, .src-head, .hv-head) .round:not(:disabled):hover {
+    box-shadow: 0 0 0 1px var(--calm-line-2), 0 6px 14px -8px rgb(var(--calm-shadow) / 0.45);
+  }
+
+  html:not(.phone) body :is(#panel > .panel-head, #checkSheet > .panel-head, #outline .outline-head, .tk-inbox-head, .pf-head, .src-head, .hv-head) .round > svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.check-head-tools,
+#outline .outline-head .tabs-tools {
+  gap: 8px;
+}
+
+html:not(.phone, .home) body #bar :is(#designBtn, #sourcesBtn, #checkBtn).on {
+  --b-bg: var(--kit-on);
+  --b-bg-hover: var(--kit-on);
+  --b-bg-press: var(--kit-on);
+  --b-ink: var(--kit-on-ink);
+  --b-ink-hover: var(--kit-on-ink);
+  background: var(--kit-on);
+  color: var(--kit-on-ink);
+}
+
+@media (hover: hover) {
+  html:not(.phone, .home) body #bar :is(#designBtn, #sourcesBtn, #checkBtn).on:hover {
+    --b-bg-hover: color-mix(in srgb, var(--kit-on-ink) 12%, var(--kit-on));
+    background: color-mix(in srgb, var(--kit-on-ink) 12%, var(--kit-on));
+  }
+}
+
+html body {
+  --kit-on: var(--calm-surface);
+  --kit-on-ink: var(--clr-ink);
+}
+
+html.flow-mode:not(.phone, .home) body #fbar[data-floating] {
+  top: 56px;
+  height: 48px;
+  padding: 0 6px;
+  justify-content: center;
+  border-radius: 0 0 var(--corner-xl) var(--corner-xl);
+  corner-shape: var(--corner-shape);
+  background-image: none;
+  box-shadow:
+    0 1px 0 rgb(var(--shadow) / 0.12),
+    0 10px 18px -14px rgb(var(--shadow) / 0.6);
+  transform-origin: 50% 0;
+}
+
+html body #bar {
+  background-size:
+    calc(120px / var(--ui)) calc(120px / var(--ui)),
+    calc(120px / var(--ui)) calc(120px / var(--ui)),
+    calc(24px / var(--ui)) calc(24px / var(--ui)),
+    calc(24px / var(--ui)) calc(24px / var(--ui));
+}
+
+body :is(.drop:not(.zoom), .numbox) :is(.drop-chevron, .numbox-arrow) svg,
+body .font-drop:not(.fpick) > svg:last-child {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+body .numbox-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+  color: var(--calm-ink-3);
+  opacity: 1;
+}
+
+body .font-drop:not(.fpick) > svg:last-child,
+body .drop:not(.zoom, .add) > .drop-chevron {
+  color: var(--calm-ink-3);
+  opacity: 1;
+}
+
+body .drop:not(.zoom, .add) {
+  padding-right: 10px;
+}
+
+body .fpick.size .numbox-in {
+  width: 32px;
+  padding-left: 4px;
+}
+
+body .fpick.size .numbox-arrow {
+  width: 27px;
+}
+
+body .fpick.size .numbox-arrow svg {
+  width: 15px;
+  height: 15px;
+  opacity: 1;
+}
+
+html:not(.phone) body :is(#panel, #checkSheet, #aiHub) .line > .field:has(> input.nf-toggle:only-child) {
+  justify-self: end;
+  width: auto;
+}
+
+html:not(.phone) body :is(#panel, #checkSheet, #aiHub) .line:not(.stack):has(> .field > input.nf-toggle:only-child) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ol-num,
+.ol-words,
+.tk-count,
+.check-count {
+  font-variant-numeric: tabular-nums;
+}
+
+html:not(.phone, .home) body #checkSheet {
+  width: 396px;
+}
+
+html:not(.phone) body .set-row:has(> .field > input.nf-toggle:only-child) {
+  display: flex;
+  justify-content: space-between;
+}
+
+html:not(.phone) body .set-row > .field:has(> input.nf-toggle:only-child) {
+  flex: none;
+  width: auto;
+}

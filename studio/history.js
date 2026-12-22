@@ -316,10 +316,6 @@ function histGroups() {
   return groups;
 }
 
-function histFind(name) {
-  return HIST.items.find((item) => item.name === name) || null;
-}
-
 function histMeta(words, added, removed) {
   const count = Number(words) || 0;
   const meta = h('span', { class: 'hv-meta' }, h('span', { text: `${count.toLocaleString()} ${count === 1 ? 'word' : 'words'}` }));

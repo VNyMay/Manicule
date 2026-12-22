@@ -224,7 +224,7 @@ def run_phone(desk, play, browser, device):
         pad.js(SWIPE, ["#phoneSheet", 260])
         pad.settle("#phoneSheet", gone=True)
 
-        for label, css in [("Check", "#checkSheet"), ("Document tabs", "#outline"), ("Export as", "body > .menu"), ("Design", "body > .fmenu"), ("Help", "#helpSheet > .keys-card")]:
+        for label, css in [("Check", "#checkSheet"), ("Outline", "#outline"), ("Export", "body > .xp-sheet"), ("Design", "#panel"), ("Help", "#helpSheet > .keys-card")]:
             pad.tap_on("#phoneMore")
             pad.settle("#phoneSheet")
             spot = pad.js(
@@ -419,6 +419,9 @@ def strip_phone(route):
 
 
 def stable(page, **options):
+    page.evaluate("() => document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))")
+    page.evaluate("() => { if (typeof modeThumbNow === 'function') modeThumbNow(); }")
+    time.sleep(0.8)
     last = None
     for _ in range(8):
         shot = page.screenshot(animations="disabled", caret="hide", **options)

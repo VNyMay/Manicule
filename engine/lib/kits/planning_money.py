@@ -279,7 +279,7 @@ class Kit:
     def dir_budget(self, args, body, line):
         opts, rest = read_block(self, body, line, BUDGET_KEYS)
         money = money_of(self, opts)
-        names = [n.strip() for n in (opts.get("columns") or "").split(",") if n.strip()]
+        names = [n.strip() for n in (opts.get("columns") or "").replace("\u060c", ",").split(",") if n.strip()]
         names = (names + ["Budget", "Actual"])[:2]
         groups, current = [], None
         for ln in rest:
@@ -674,7 +674,7 @@ class Kit:
             out.append(
                 f'<div class="pl-party-name{" pl-seller" if seller else ""}">{self.inline(name, line)}</div>'
             )
-        for part in re.split(r"\s*[|,]\s*", (address or "").strip()):
+        for part in re.split(r"\s*[|,\u060c]\s*", (address or "").strip()):
             if part:
                 out.append(f"<div>{self.inline(part, line)}</div>")
         for part in cells(details or ""):
@@ -889,7 +889,7 @@ class Kit:
         money = money_of(self, opts)
         years = [
             y.strip()
-            for y in (opts.get("years") or opts.get("columns") or "").split(",")
+            for y in (opts.get("years") or opts.get("columns") or "").replace("\u060c", ",").split(",")
             if y.strip()
         ]
         example = "Revenue" if table_ is PNL else "Current assets"

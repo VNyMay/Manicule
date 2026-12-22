@@ -512,7 +512,7 @@ def block_source(doc, opts, line, rest):
             continue
         name, colon, members = text.partition(":")
         if colon and name.strip():
-            groups.append((name.strip(), [m.strip() for m in members.split(",") if m.strip()]))
+            groups.append((name.strip(), [m.strip() for m in members.replace("\u060c", ",").split(",") if m.strip()]))
             continue
         if "->" in text:
             doc.report.error(ln.where, f"cannot read '{text[:50]}' (write 'Web app -> API: HTTPS')")

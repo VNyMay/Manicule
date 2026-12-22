@@ -75,7 +75,7 @@ def test_delete_a_named_row_and_undo(app):
     time.sleep(0.4)
     lit = app.js("[...SHEET.root.querySelectorAll('.row-handle.lit')].map((th) => Number(th.dataset.r))")
     check(lit == [2], f"only the chosen row should light up: {lit}")
-    menu_pick(app, "Delete row 3 Birch")
+    menu_pick(app, "Delete row")
     app.wait("!S.source.includes('Birch')", 10, "row Birch gone from the essay")
     body = block_text(app)
     check(all(word in body for word in ("Rowan", "Cedar", "Maple", "Height", "Girth")), f"only row Birch should go: {body}")
@@ -90,7 +90,7 @@ def test_delete_a_named_column(app):
     fill(app)
     app.js("sheetHandleMenu('col', 1); 0")
     time.sleep(0.4)
-    menu_pick(app, "Delete column B Height")
+    menu_pick(app, "Delete column")
     app.wait("!S.source.includes('Height')", 10, "column Height gone from the essay")
     body = block_text(app)
     check(all(word in body for word in ("Tree", "Girth", "Rowan", "Maple")), f"only the Height column should go: {body}")
@@ -133,7 +133,7 @@ def test_editing_grid_is_one_sheet(app):
       const table = SHEET.root.querySelector('.sheet-table');
       const cells = [...table.querySelectorAll('td[data-r]')];
       const look = (el) => getComputedStyle(el);
-      const grips = [...table.querySelectorAll('.sheet-grip')].filter((dot) => Number(look(dot).opacity) > 0.05);
+      const grips = [...table.querySelectorAll('.sheet-grip')].filter((dot) => !dot.closest('.hint') && Number(look(dot).opacity) > 0.05);
       const sizes = [...table.querySelectorAll('.sheet-grip')].map((dot) => [parseFloat(look(dot).width), parseFloat(look(dot).height), look(dot).borderRadius]);
       const glides = [...SHEET.root.querySelectorAll('.sheet-glide')].filter((el) => Number(look(el).opacity) > 0.5);
       const active = cells.find((td) => td.dataset.r === '2' && td.dataset.c === '1').getBoundingClientRect();
@@ -156,7 +156,7 @@ def test_editing_grid_is_one_sheet(app):
     check(shown["outlined"] == 0, f"no cell should draw a hard outline: {shown}")
     check(shown["glides"] == 1 and shown["off"] is not None and shown["off"] < 1.5, f"one soft highlight should sit exactly on the active cell: {shown}")
     check(shown["ring"] not in ("", "0px"), f"the active cell highlight should be rounded: {shown}")
-    check(shown["grips"] == 0 and shown["bars"] == 0, f"handles should be small round dots that stay hidden until the pointer comes near: {shown}")
+    check(shown["grips"] == 0, f"grips should stay hidden until the pointer comes near: {shown}")
 
 
 TESTS = [

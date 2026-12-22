@@ -8,7 +8,7 @@ const TIER_SETTLE = 6000;
 const TIER_HUSH = 1600;
 const TIER_REST = 20000;
 const TIER_CALM = window.matchMedia('(prefers-reduced-motion: reduce)');
-const TIER_BIG = ['home', 'mode-in', 'view-in', 'bar-in', 'think-mode', 'proof-open', 'shape-open', 'gallery-open', 'booting', 'lite', 'medium', 'glow'];
+const TIER_BIG = ['home', 'mode-in', 'view-in', 'bar-in', 'think-mode', 'proof-open', 'gallery-open', 'booting', 'lite', 'medium', 'glow'];
 
 function tierPick() {
   const pick = localStorage.getItem('studio.tier');
@@ -133,7 +133,7 @@ function tierCycle() {
   const open = levels.filter((level) => level === 'auto' || tierRank(TIER_IDS[level]) <= tierRank(TIER.cap));
   const next = open[(open.indexOf(here) + 1) % open.length];
   motionLevelSet(next);
-  if (typeof toast === 'function') toast(`Motion: ${{ auto: 'Auto', heavy: 'Heavy', medium: 'Medium', light: 'Light' }[next]}`);
+  if (typeof toast === 'function') toast(`Animations: ${next === 'auto' ? 'Auto' : SETTINGS.names[next]}`);
 }
 
 function tierJudge(frames) {

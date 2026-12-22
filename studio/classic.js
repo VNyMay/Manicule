@@ -41,6 +41,7 @@ function classicMarkOpened(path) {
 }
 
 function classicWhen(ms) {
+  if (typeof homeAgo === 'function') return homeAgo(ms / 1000);
   const date = new Date(ms);
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -82,11 +83,11 @@ function classicCard(state, path, index = 0) {
   const info = essayInfo(state, path);
   const name = info.title || (path.split(/[\\/]/).pop() || '').replace(/\.(txt|pdf)$/i, '');
   const thumb = h('span', { class: `ch-thumb${info.thumb ? '' : ' empty'}` }, info.thumb ? h('img', { src: info.thumb, alt: '', draggable: 'false', loading: index < CLASSIC.eager ? 'eager' : 'lazy' }) : null);
-  const open = h('button', { type: 'button', class: 'ch-open', title: name, 'aria-label': name }, thumb);
+  const open = h('button', { type: 'button', class: 'ch-open', title: mathFlat(name), 'aria-label': mathFlat(name) }, thumb);
   const when = h('span', { class: 'ch-when sheet-where', title: path, html: `${icon('file', 15)}<span></span>` });
   when.querySelector('span').textContent = classicStamp(path, info);
   const more = h('button', { type: 'button', class: 'ch-more round small', title: 'More', 'aria-label': 'More', html: icon('more', 18) });
-  const card = h('div', { class: `ch-card${S.recentPick && S.recentPick.has(path) ? ' picked' : ''}`, 'data-path': path }, open, h('div', { class: 'ch-foot' }, h('span', { class: 'ch-name', text: name }), when, more));
+  const card = h('div', { class: `ch-card${S.recentPick && S.recentPick.has(path) ? ' picked' : ''}`, 'data-path': path }, open, h('div', { class: 'ch-foot' }, mathFill(h('span', { class: 'ch-name' }), name), when, more));
   card.addEventListener('click', (event) => {
     if (event.target.closest('.ch-more, input')) return;
     if (S.recentPick || event.ctrlKey || event.shiftKey || event.metaKey) {
@@ -134,7 +135,7 @@ function classicTools(state) {
 }
 
 function classicGrid(state, paths, empty) {
-  return paths.length ? h('div', { class: 'ch-grid' }, ...paths.map((path, index) => classicCard(state, path, index))) : h('div', { class: 'ch-empty', text: empty });
+  return paths.length ? h('div', { class: 'ch-grid' }, ...paths.map((path, index) => classicCard(state, path, index))) : h('div', { class: 'ch-empty' }, h('p', { text: empty }), ...(state.recent && state.recent.length ? [] : homeHelp()));
 }
 
 function classicHome(state) {
@@ -155,7 +156,7 @@ function classicHome(state) {
     box.replaceChildren(h('section', { class: `ch-recent ch-found${list ? ' ch-list' : ''}`, 'aria-label': 'Documents' }, h('div', { class: 'ch-wrap' }, classicGrid(state, paths, S.recentQuery ? 'No documents match' : 'No documents yet'))));
     return;
   }
-  const all = h('button', { type: 'button', class: 'pill quiet small ch-all', html: `<span>All templates</span>${icon('chevron', 14)}` });
+  const all = h('button', { type: 'button', class: 'pill quiet small ch-all', html: `<span>Show all</span>${icon('arrow', 15)}` });
   all.addEventListener('click', () => openGallery());
   const band = h(
     'section',
@@ -232,11 +233,6 @@ function classicBack() {
   const back = classicStore('studio.designBack')[S.path || S.name];
   const keys = back && back.keys && typeof back.keys === 'object' ? back.keys : {};
   return { look: back && typeof back.look === 'string' && back.look.toLowerCase() !== 'classic' ? back.look : '', keys };
-}
-
-function classicDesignLabel() {
-  if (classicLook() !== 'classic') return 'Classic design';
-  return `${{ document: 'Document', compact: 'Compact' }[classicBack().look.trim().toLowerCase()] || 'Standard'} design`;
 }
 
 function classicDesign() {

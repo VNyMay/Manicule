@@ -767,8 +767,8 @@ def test_panels_round_trip_and_never_show_only_raw_text(app):
         try { renderPanel(); } catch (error) { bad.push(`${kind}: ${error.message}`); return; }
         const panel = document.querySelector('#panel');
         const hasBody = template.lines.includes('---') || model.body.length;
-        if (hasBody && !panel.querySelector('.rw .rw-row:not(.rw-labels)')) bad.push(`${kind}: no row editor`);
-        if (hasBody && panel.querySelector('.rw-sec textarea, .sec > textarea') && !panel.querySelector('.rw')) bad.push(`${kind}: only raw text`);
+        if (hasBody && !panel.querySelector('.data-sec :is(.rw-row, .ms-row)')) bad.push(`${kind}: no row editor`);
+        if (panel.querySelector('.data-lost')) bad.push(`${kind}: the editor cannot read the example`);
       });
       S.panel = null;
       closePanel();
@@ -812,7 +812,7 @@ def test_inserting_a_block_starts_empty_and_fills_from_the_panel(app):
     )
     time.sleep(0.4)
     app.js(
-        "(() => { const row = [...document.querySelectorAll('#panel .rw-row:not(.rw-labels)')].pop(); const inputs = row.querySelectorAll('input'); const put = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; put(inputs[0], 'Venue'); put(inputs[1], '1200'); put(inputs[2], '1350'); })()"
+        "(() => { const row = [...document.querySelectorAll('#panel .rw-row')].pop(); const inputs = row.querySelectorAll('.rw-in'); const put = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }; put(inputs[0], 'Venue'); put(inputs[1], '1200'); put(inputs[2], '1350'); })()"
     )
     app.wait(
         "/:::budget\\n((id: [\\w-]+\\n)?---\\n)?Venue \\| 1200 \\| 1350\\n:::/.test(S.source)",

@@ -212,7 +212,7 @@ def share(width):
 
 
 def words(content):
-    parts = content.split(",") if "," in content else content.split()
+    parts = content.replace("\u060c", ",").split(",") if "," in content else content.split()
     return [part.strip() for part in parts if part.strip()]
 
 

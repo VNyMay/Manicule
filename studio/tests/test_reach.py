@@ -38,7 +38,7 @@ MENU = f"""((whole) => {{
   const name = {NAME};
   const menu = [...document.querySelectorAll('.fmenu, .menu')].find((node) => !node.classList.contains('leaving') && !node.hidden && node.getClientRects().length);
   if (!menu) return null;
-  return [...menu.querySelectorAll('.frow, .menu-list .list-row')].filter((row) => !row.hidden).map((row) => [name(row), seen(row) && (!whole || inView(row))]);
+  return [...menu.querySelectorAll('.frow, .menu-list .list-row, .menu-tool, .xp-kind')].filter((row) => !row.hidden).map((row) => [name(row), seen(row) && (!whole || inView(row))]);
 }})"""
 
 SCOPE = f"""((css, rows) => {{
@@ -49,6 +49,34 @@ SCOPE = f"""((css, rows) => {{
   return [...root.querySelectorAll(rows)].map((row) => [name(row), seen(row)]).filter(([label]) => label);
 }})"""
 
+SEARCHED = f"""(() => {{
+  const seen = {SEEN};
+  const out = [];
+  CMD.items.filter((item) => item.group !== 'Go to').flatMap((item) => (item.values || [item]).map((value) => [value, item])).forEach(([item, family]) => {{
+    CMD.input.value = item.label.replace(':', '');
+    CMD.input.dispatchEvent(new Event('input'));
+    const rows = [...CMD.list.querySelectorAll('.cmd-row')];
+    out.push([item.label, CMD.shown.some((found, at) => [item.label, family.label].includes(found.label) && rows[at] && seen(rows[at]))]);
+  }});
+  return out;
+}})()"""
+
+TILES = f"""(() => {{
+  const seen = {SEEN};
+  const search = document.querySelector('#palette .palette-search');
+  const type = (text) => {{
+    search.value = text;
+    search.dispatchEvent(new Event('input'));
+  }};
+  const out = insertItems().filter((item) => !insertPlain(item)).map((item) => {{
+    type(item.label);
+    const hit = [...document.querySelectorAll('#palette .iv-results :is(.iv-card, .iv-chip)')].find((b) => b.title === item.label);
+    return [item.label, Boolean(hit) && seen(hit)];
+  }});
+  type('');
+  return out;
+}})()"""
+
 SETTINGS = f"""(() => {{
   const seen = {SEEN};
   const nav = document.querySelector('#panel .set-nav');
@@ -58,6 +86,7 @@ SETTINGS = f"""(() => {{
     nav.show(tab.dataset.section);
     out.push(['tab: ' + tab.textContent.trim(), seen(tab)]);
     const page = document.querySelector(`#set-page-${{tab.dataset.section}}`);
+    page.querySelectorAll('.more-body').forEach((body) => {{ body.hidden = false; }});
     page.querySelectorAll('.set-row').forEach((row) => {{
       if (row.hidden) return;
       const label = row.querySelector(':scope > label');
@@ -73,7 +102,7 @@ def gather(app):
     found = {}
 
     def menu(what, opener, whole=True):
-        app.js("(() => { closeMenu(); flowPopClose(); })(); 0")
+        app.js("(() => { closeMenu(); flowPopClose(); if (typeof xpClose === 'function') xpClose(); })(); 0")
         time.sleep(0.3)
         app.js(opener)
         time.sleep(0.9)
@@ -91,19 +120,27 @@ def gather(app):
     scope("top bar", "#bar", "button")
     scope("toolbar", "#fbar", "button")
     scope("dock", "#dock", "button")
-    menu("design", "document.querySelector('#designBtn').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); 0")
     menu("export", "openExportMenu(); 0")
+    app.js("xpPick('pdf'); document.querySelectorAll('.xp-sheet .more-head[aria-expanded=false]').forEach((head) => head.click()); 0")
+    time.sleep(0.9)
+    app.js("document.querySelectorAll('.xp-sheet .more-head[aria-expanded=false]').forEach((head) => head.click()); 0")
+    time.sleep(0.6)
+    scope("export pdf", ".xp-sheet .xp-opts", "label")
     menu("toolbar more", "floatbarMore(document.querySelector('#fbar .fbtn.more')); 0")
     menu("block", "(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'heading' && n.textContent.startsWith('Evaluation')) at = p; }); flowBlockMenu(at, FLOW.editor.view.nodeDOM(at)); })(); 0", whole=False)
+    app.js("(() => { const row = [...document.querySelectorAll('.fmenu:not(.leaving) .frow')].find((r) => r.textContent.trim() === 'More'); row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); })(); 0")
+    time.sleep(0.9)
+    found["block more"] = app.js(f"{MENU}(false)")
     app.caret_to_paragraph("Newcomen")
     menu("text block", "(() => { let at = null; FLOW.editor.state.doc.forEach((n, p) => { if (at === null && n.type.name === 'paragraph' && n.textContent.startsWith('Newcomen')) at = p; }); flowBlockMenu(at, FLOW.editor.view.nodeDOM(at)); })(); 0")
     app.caret_to_paragraph("Newcomen")
     menu("right click", "(() => { const p = [...document.querySelectorAll('.flow-doc p')].find((x) => x.textContent.includes('Newcomen')); const r = p.getBoundingClientRect(); p.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 8 })); })(); 0")
-    app.js("(() => { closeMenu(); flowPopClose(); })(); 0")
+    app.js("(() => { closeMenu(); flowPopClose(); if (typeof xpClose === 'function') xpClose(); })(); 0")
     time.sleep(0.3)
     app.js("cmdOpen(); 0")
     time.sleep(0.8)
-    scope("command menu", ".cmd-box", ".cmd-row")
+    found["search"] = app.js(SEARCHED)
+    check(found["search"], "search should list its actions")
     app.js("cmdClose(); 0")
     time.sleep(0.5)
     app.js("flowAddMenu(document.querySelector('#fbar .fpick.addmenu')); 0")
@@ -111,13 +148,9 @@ def gather(app):
     scope("insert head", "#palette .palette-head", "button, input")
     found["insert"] = app.js(f"(() => {{ const seen = {SEEN}; return [...document.querySelectorAll('#palette .iv-sec:not(.iv-results) :is(.iv-card, .iv-chip)')].filter((b) => b.closest('.iv-sec').dataset.family !== 'For you').map((b) => [b.closest('.iv-sec').dataset.family + ': ' + b.title, b.getBoundingClientRect().width > 1 && getComputedStyle(b).visibility !== 'hidden']); }})()")
     check(found["insert"], "the Insert menu should list its items")
+    found["insert search"] = app.js(TILES)
     app.js("conceal(document.getElementById('palette')); 0")
     time.sleep(0.6)
-    app.js("openColours(document.getElementById('designBtn') || document.getElementById('themeBtn')); 0")
-    time.sleep(0.8)
-    scope("app colours", "#appearance", "button")
-    app.js("conceal(document.getElementById('appearance')); 0")
-    time.sleep(0.5)
     for part, what in (("appearance", "settings"), ("page", "design sheet")):
         app.js(f"openSettings({json.dumps(part)}); 0")
         time.sleep(0.9)

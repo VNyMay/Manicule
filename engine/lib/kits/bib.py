@@ -203,6 +203,10 @@ class Kit:
             text = re.sub(r'\s+(<span class="cn">)', r"\1", text)
             text = re.sub(r'(<span class="cn"><sup class="fnr"[^>]*>(?:<a [^>]*>)?\d+(?:</a>)?</sup></span>)([.,;:?!])', r"\2\1", text)
         shown = list(entries.values()) if self.bib_all else cited
+        if self.bib_all:
+            for e in sorted((e for e in shown if e not in cited), key=lambda e: e.sort_key()):
+                order.setdefault(e.key, len(order) + 1)
+                e.number = order[e.key]
         if style == "ieee":
             shown = sorted(shown, key=lambda e: e.number or 10**6)
         else:

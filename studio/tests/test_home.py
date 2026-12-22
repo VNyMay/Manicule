@@ -71,7 +71,9 @@ def test_first_run_has_a_blank_page_and_one_primary_action(app):
     check(len(seen["cta"]) == 1 and seen["cta"][0].startswith("Start writing"), f"first run should have one yellow Start writing: {seen}")
     check(seen["sample"], f"the sample link should sit with the first-run page, not under the storage line: {seen}")
     check(seen["last"] == "storageLine", f"the storage line should be the last thing on Home: {seen}")
-    check(seen["tiles"][0] == "Blank" and "All templates" in seen["tiles"] and "Open a file" in seen["tiles"], f"tiles: {seen}")
+    check(len(seen["tiles"]) == 6 and "Blank" not in seen["tiles"], f"the big page is the blank document, the row below holds templates only: {seen}")
+    ways = app.js("[...document.querySelectorAll('#homeHero .home-foot button, .home-start .recent-head button')].filter((el) => el.getClientRects().length).map((el) => el.textContent.trim())")
+    check([way.replace("Enter", "") for way in ways] == ["Start writing", "Show me how", "Open the sample", "Files", "Draft with AI", "Show all"], f"every way to start should be on the first Home once: {ways}")
     stub(app, {"/api/new": {"error": "Error: stubbed"}})
     app.js("document.activeElement && document.activeElement.blur && document.activeElement.blur(); 0")
     app.browser.key("Enter")
@@ -297,7 +299,7 @@ def test_home_area_rules(app):
     app.js("helpClose(); flowShortcuts(); 0")
     time.sleep(0.6)
     title = app.js("(() => { const t = document.querySelector('.keys-title'); if (!t) return null; const s = getComputedStyle(t); return [s.textTransform, s.fontSize, s.letterSpacing]; })()")
-    check(title is None or (title[0] == "none" and title[1] == "13.5px"), f"shortcut group titles should not be letter-spaced capitals: {title}")
+    check(title is None or (title[0] == "none" and title[1] == "14px"), f"shortcut group titles should not be letter-spaced capitals: {title}")
     app.browser.key("Escape")
     time.sleep(0.4)
     bad = []
@@ -323,17 +325,17 @@ def test_help_highlight_follows_an_open_answer(app):
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0] - 6, "y": spot[1] - 2})
     app.browser.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": spot[0], "y": spot[1]})
     time.sleep(0.6)
-    sizes = "(() => { const row = document.querySelector('#helpSheet .help-q'); const hl = document.querySelector('#helpSheet .help-list > .menu-hl'); return [Math.round(row.getBoundingClientRect().height), Math.round(hl.getBoundingClientRect().height), hl.classList.contains('on')]; })()"
+    sizes = "(() => { const row = document.querySelector('#helpSheet .help-q'); const q = row.querySelector('summary'); const hl = document.querySelector('#helpSheet .help-list > .menu-hl'); return [Math.round(row.getBoundingClientRect().height), Math.round(q.getBoundingClientRect().height), Math.round(hl.getBoundingClientRect().height), hl.classList.contains('on')]; })()"
     shut = app.js(sizes)
-    check(shut[2] and abs(shut[0] - shut[1]) <= 2, f"the highlight should cover the question under the pointer: {shut}")
+    check(shut[3] and abs(shut[1] - shut[2]) <= 2, f"the highlight should cover the question under the pointer: {shut}")
     app.browser.click(*spot)
     time.sleep(0.9)
     opened = app.js(sizes)
-    check(opened[0] > shut[0] + 10 and abs(opened[0] - opened[1]) <= 2, f"the highlight should grow with an open answer: {opened} after {shut}")
+    check(opened[0] > shut[0] + 10 and abs(opened[1] - opened[2]) <= 2, f"an open answer should grow its row while the highlight stays on the question line: {opened} after {shut}")
     app.browser.click(*spot)
     time.sleep(0.9)
     closed = app.js(sizes)
-    check(abs(closed[0] - shut[0]) <= 2 and abs(closed[0] - closed[1]) <= 2, f"the highlight should shrink back when the answer closes: {closed}")
+    check(abs(closed[0] - shut[0]) <= 2 and abs(closed[1] - closed[2]) <= 2, f"the row should shrink back when the answer closes: {closed}")
     app.js("helpClose(); 0")
     time.sleep(0.4)
 
@@ -371,29 +373,164 @@ def test_show_all_has_a_close_button(app):
     app.js("homeLibrary().then(() => { S.showAll = true; showStart(S.startState); }); 0")
     app.wait("document.getElementById('start').classList.contains('home-all')", 8, "the All documents view")
     time.sleep(0.5)
-    seen = app.js("(() => { const b = document.getElementById('recentClose'); return [b.hidden, b.getClientRects().length, [...document.querySelectorAll('#recent .sheet-more-all span')].map((s) => s.textContent)]; })()")
-    check(not seen[0] and seen[1] > 0, f"All documents should show a close button: {seen}")
-    check(seen[2] == ["Back to home"], f"the way back should say where it goes: {seen[2]}")
+    seen = app.js("(() => { const b = document.getElementById('recentClose'); return [b.hidden, b.getClientRects().length, b.getBoundingClientRect().left, document.querySelectorAll('#recent .sheet-more-all').length]; })()")
+    check(not seen[0] and seen[1] > 0 and seen[3] == 0, f"All documents should show one close button and no second way back: {seen}")
+    app.js("(() => { const box = document.getElementById('recentSearch'); box.value = 'zzzz'; box.dispatchEvent(new Event('input')); })(); 0")
+    app.wait("!!document.querySelector('#recent .recent-empty')", 8, "the empty search")
+    left = app.js("(() => { const b = document.getElementById('recentClose'); return b.hidden ? null : b.getBoundingClientRect().left; })()")
+    check(left is not None and abs(left - seen[2]) < 1, f"the close button should stay where it is while searching: {seen[2]} then {left}")
     app.js("document.getElementById('recentClose').click(); 0")
     app.wait("!document.getElementById('start').classList.contains('home-all')", 8, "home after closing All documents")
     check(app.js("document.getElementById('recentClose').hidden"), "the close button should leave with the view")
+
+
+FIRST_CARD = """(() => {
+  const cards = [...document.querySelectorAll('#recent > *')].filter((card) => card.getClientRects().length);
+  const size = (card) => { const r = card.querySelector('.home-stack > .home-sheet').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
+  const card = document.querySelector('#recent > .home-new');
+  return {
+    first: cards[0] === card,
+    name: card.querySelector('.sheet-title').textContent,
+    under: card.querySelector('.sheet-where').textContent,
+    sizes: [...new Set(cards.map((item) => size(item).join('x')))],
+    extras: card.querySelectorAll('.home-ribbon, .home-stack-sheet').length,
+    plus: card.querySelector('svg').getAttribute('width'),
+    blanks: document.querySelectorAll('#startTiles [data-template=""]').length,
+  };
+})()"""
+
+
+def test_new_document_is_the_first_page_in_recent(app):
+    app.fresh()
+    home(app)
+    try:
+        app.js("showStart({ ...S.startState, recent: [S.startState.recent[0], 'C:/x/Second.txt', 'C:/x/Third.txt'] }); 0")
+        time.sleep(1.2)
+        seen = app.js(FIRST_CARD)
+        check(seen["first"] and seen["name"] == "New document" and seen["under"] == "Ctrl N", f"New document should lead the Recent row: {seen}")
+        check(len(seen["sizes"]) == 1 and seen["extras"] == 0 and seen["plus"] == "28", f"it should be one plain page the size of the others: {seen}")
+        check(seen["blanks"] == 0, f"the template row should not repeat the blank page: {seen}")
+        app.js("document.getElementById('recentBox').scrollIntoView({ block: 'end', behavior: 'instant' }); 0")
+        time.sleep(0.4)
+        click(app, "document.querySelector('#recent > .home-new')")
+        app.wait("!document.documentElement.classList.contains('home') && FLOW.on && !!FLOW.editor && /^Untitled document/.test(S.name || '')", 15, "one click to open a blank page")
+    finally:
+        app.js("fetch('/api/state').then((reply) => reply.json()).then((state) => { S.startState = state; }); 0")
+        time.sleep(0.6)
+
+
+def test_one_document_puts_new_document_before_the_templates(app):
+    app.fresh()
+    home(app)
+    one = app.js("S.startState.recent[0]")
+    try:
+        look_show_all(app, [one], [one])
+        seen = app.js("({ box: document.getElementById('recentBox').hidden, tiles: [...document.querySelectorAll('#startTiles .home-tile')].map((tile) => tile.textContent.trim()), files: document.getElementById('openEssay').getClientRects().length })")
+        check(seen["box"] and seen["tiles"][0] == "New document" and len(seen["tiles"]) == 6 and seen["files"], f"with one document the template row should start with New document and keep Files: {seen}")
+        look_show_all(app, [one], [one, str(Path(one).with_name("Another one.txt"))])
+        seen = app.js("({ box: document.getElementById('recentBox').hidden, first: document.querySelector('#startTiles .home-tile').textContent.trim(), card: document.querySelectorAll('#recent > .home-new').length })")
+        check(not seen["box"] and seen["first"] != "New document" and seen["card"] == 1, f"New document should be offered once: {seen}")
+    finally:
+        app.js(UNSTUB)
+        app.js("HOME.paths = null; showStart(S.startState); 0")
+
+
+def test_the_welcome_can_be_skipped_and_never_comes_back(app):
+    app.fresh()
+    home(app)
+    app.js("['studio.themed', 'studio.welcomed', 'studio.who', 'studio.who-skipped', 'studio.toured', 'studio.learn'].forEach((key) => localStorage.removeItem(key)); showStart({ ...S.startState, recent: [] }); pickTheme(); 0")
+    try:
+        app.wait("!!document.querySelector('#welcomeSheet .welcome-skip')", 8, "the welcome with a Skip")
+        time.sleep(0.6)
+        click(app, "document.querySelector('#welcomeSheet .welcome-skip')")
+        app.wait("!document.getElementById('welcomeSheet')", 6, "the welcome to leave")
+        time.sleep(1.2)
+        seen = app.js("({ over: document.querySelectorAll('.learn-offer, .tour, .keys-back').length, card: [...document.querySelectorAll('#learnCard')].filter((el) => el.getClientRects().length).length, go: document.querySelectorAll('#homeHero .home-go').length, how: document.querySelectorAll('#homeHero .home-learn').length })")
+        check(seen == {"over": 0, "card": 0, "go": 1, "how": 1}, f"after Skip nothing should cover Home or ask again, lessons are one button: {seen}")
+        app.js("welcomeAsk(); 0")
+        time.sleep(0.4)
+        check(not app.js("!!document.getElementById('welcomeSheet')"), "a skipped question should not come back at the next start")
+        app.browser.key("Enter")
+        app.wait("!document.documentElement.classList.contains('home') && FLOW.on && !!FLOW.editor && FLOW.editor.view.hasFocus()", 15, "Enter to start a blank page")
+        for char in "My first line":
+            key(app, char)
+            time.sleep(0.05)
+        time.sleep(0.8)
+        seen = app.js("({ text: FLOW.editor.state.doc.textContent, over: document.querySelectorAll('.learn-offer, .tour, .keys-back').length })")
+        check(seen["text"] == "My first line" and seen["over"] == 0, f"the first words should land on an uncovered page: {seen}")
+    finally:
+        app.js("localStorage.removeItem('studio.who-skipped'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.welcomed', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.toured', '1'); 0")
+
+
+def test_the_first_letters_survive_a_slow_computer(app):
+    app.fresh()
+    home(app)
+    time.sleep(0.5)
+    try:
+        app.browser.send("Emulation.setCPUThrottlingRate", {"rate": 8})
+        click(app, "[...document.querySelectorAll('#startTiles .home-tile, .home-new, #newBtn')].find((el) => el.getClientRects().length)")
+        app.wait("!document.documentElement.classList.contains('home') && FLOW.on && !!FLOW.editor && FLOW.editor.view.hasFocus()", 40, "a blank page with the caret in it")
+        for char in "My first line":
+            key(app, char)
+            time.sleep(0.02)
+        app.wait("FLOW.editor.state.doc.textContent.endsWith('line')", 20, "the words to arrive")
+        said = app.js("FLOW.editor.state.doc.textContent")
+        check(said == "My first line", f"letters typed while the page settles should be kept: {said}")
+    finally:
+        app.browser.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+
+
+def test_a_choice_in_the_welcome_leads_straight_to_the_first_page(app):
+    app.fresh()
+    home(app)
+    app.js("['studio.themed', 'studio.welcomed', 'studio.who', 'studio.who-skipped', 'studio.toured', 'studio.learn'].forEach((key) => localStorage.removeItem(key)); showStart({ ...S.startState, recent: [] }); pickTheme(); 0")
+    try:
+        app.wait("!!document.querySelector('#welcomeSheet .welcome-choice')", 8, "the welcome")
+        time.sleep(0.5)
+        app.js("document.querySelector('.welcome-choice[data-who=work]').click(); 0")
+        app.wait("!document.getElementById('welcomeSheet') && localStorage.getItem('studio.who') === 'work'", 6, "the choice to be kept")
+        time.sleep(1)
+        seen = app.js("({ over: document.querySelectorAll('.learn-offer, .tour, .keys-back').length, title: document.querySelector('#homeHero .home-title').textContent, tile: document.querySelector('#startTiles .home-tile').textContent.trim() })")
+        check(seen == {"over": 0, "title": "Your first page", "tile": "Letter"}, f"one answer should lead to the first page, with fitting templates: {seen}")
+        app.js("window.__learned = 0; window.__course = learnCourse; learnCourse = () => { window.__learned += 1; }; document.querySelector('#homeHero .home-learn').click(); learnCourse = window.__course; 0")
+        check(app.js("window.__learned") == 1, "Show me how should start the lessons")
+    finally:
+        app.js("localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.toured', '1'); whoRefresh(); showStart(S.startState); 0")
+
+
+def test_templates_used_last_come_back_first(app):
+    app.fresh()
+    home(app)
+    try:
+        app.js("localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.templatesUsed', JSON.stringify(['letter', 'tok-essay'])); openGallery(); 0")
+        app.wait("document.querySelectorAll('#gallery .g-section').length >= 4", 10, "the gallery")
+        time.sleep(0.8)
+        first = app.js("(() => { const section = document.querySelector('#gallery .g-section'); return [section.dataset.group, ...[...section.querySelectorAll('.g-card')].map((card) => card.dataset.template)]; })()")
+        check(first == ["Recent", "", "letter", "tok-essay"], f"Blank and the templates used last should lead: {first}")
+        jumps = app.js("[...document.querySelectorAll('#gallery .g-jump button')].map((button) => [button.dataset.to, button.classList.contains('on')])")
+        check(jumps[0] == ["Recent", True] and [jump[0] for jump in jumps[1:]] == ["Core", "Subjects", "Languages", "General"], f"the control should name every group: {jumps}")
+        app.js("document.querySelector('#gallery .g-jump button[data-to=Languages]').click(); 0")
+        app.wait("document.querySelector('#gallery .g-jump button.on').dataset.to === 'Languages' && document.getElementById('gallery').scrollTop > 100", 6, "the control to go to Languages")
+        app.js("document.getElementById('gallery').scrollTo({ top: 0, behavior: 'instant' }); 0")
+        app.wait("document.querySelector('#gallery .g-jump button.on').dataset.to === 'Recent'", 6, "the control to follow the scroll back")
+    finally:
+        app.js("closeGallery(); localStorage.removeItem('studio.templatesUsed'); 0")
+        time.sleep(0.5)
 
 
 def test_home_can_change_colours(app):
     app.fresh()
     check(app.js("!document.getElementById('coloursBtn') || !document.getElementById('coloursBtn').getClientRects().length"), "the colours button is for the home screen, a document has Design")
     home(app)
-    check(app.js("document.getElementById('coloursBtn').getClientRects().length") > 0, "home should offer App colours")
+    check(app.js("document.getElementById('coloursBtn').getClientRects().length") > 0, "home should offer App settings")
     spot = app.js("(() => { const r = document.getElementById('coloursBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(*spot)
-    app.wait("!document.getElementById('appearance').hidden && !document.getElementById('appearance').classList.contains('leaving')", 5, "the colours panel")
-    check(app.js("document.getElementById('appearance').classList.contains('mg')"), "the colours panel should grow from its button")
-    time.sleep(0.5)
-    on_top = app.js("(() => { const r = document.getElementById('appearance').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && !!el.closest('#appearance'); })()")
-    check(on_top, "the colours panel should sit above the home screen, not behind it")
-    time.sleep(0.5)
+    app.wait("S.settingsOpen && !!document.querySelector('#panel .set-page[data-section=appearance]:not([hidden]) .theme')", 5, "App settings")
+    time.sleep(0.6)
+    on_top = app.js("(() => { const r = document.getElementById('panel').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && !!el.closest('#panel'); })()")
+    check(on_top, "App settings should sit above the home screen, not behind it")
     app.browser.click(*spot)
-    app.wait("document.getElementById('appearance').hidden || document.getElementById('appearance').classList.contains('leaving')", 5, "the colours panel to close")
+    app.wait("!S.settingsOpen", 5, "App settings to close")
     time.sleep(0.4)
 
 
@@ -471,7 +608,8 @@ def test_stacks_follow_the_page_count_and_ribbons_clear_the_titles(app):
     real = app.js("S.startState.recent[0]")
     try:
         app.js(f"(() => {{ const all = JSON.parse(localStorage.getItem('studio.peek') || '{{}}'); Object.assign(all, {json.dumps(store)}); localStorage.setItem('studio.peek', JSON.stringify(all)); showStart({{ ...S.startState, recent: [{json.dumps(real)}, ...{json.dumps(list(paths.values()))}] }}); }})(); 0")
-        time.sleep(1.6)
+        window_size(app, 1440, 900)
+        time.sleep(1.2)
         seen = app.js(STACKS)
         hero_pages = app.js("peekRead(S.startState.recent[0]).pages")
         check(seen["hero"]["edges"] == min(hero_pages - 1, 10) and seen["hero"]["sheets"] == seen["hero"]["edges"], f"the hero stack should be as deep as its pages: {hero_pages} pages, {seen['hero']}")
@@ -485,13 +623,13 @@ def test_stacks_follow_the_page_count_and_ribbons_clear_the_titles(app):
                 check(card["where"].startswith(f"{pages} {'page' if pages == 1 else 'pages'}"), f"{name} should say its real page count: {card['where']!r}")
             else:
                 check("page" not in card["where"], f"an unknown page count must never be shown: {card['where']!r}")
-        ribbons_clear(seen, "at 1280x760")
-        for width, height in ((1700, 1000), (1920, 1080), (900, 760), (640, 760), (420, 820)):
+        ribbons_clear(seen, "at 1440x900")
+        for width, height in ((1280, 760), (1700, 1000), (1920, 1080), (900, 760), (640, 760), (420, 820)):
             window_size(app, width, height)
             ribbons_clear(app.js(STACKS), f"at {width}x{height}")
         window_size(app, 390, 844)
-        app.js("document.documentElement.classList.add('phone'); 0")
-        time.sleep(0.5)
+        app.js("document.documentElement.classList.add('phone'); homeTurned(); 0")
+        time.sleep(0.8)
         phone = app.js(STACKS)
         ribbons_clear(phone, "on a phone")
         check(len(phone["cards"]) == 3 and max(card["width"] for card in phone["cards"]) <= phone["hero"]["width"], f"a phone should show one compact row of stacks, none larger than the hero: {phone}")
@@ -907,7 +1045,7 @@ def test_show_all_appears_only_when_home_hides_a_document(app):
     seen = look_show_all(app, [one], [one, other])
     check(seen["link"] and seen["box"] and seen["text"] == "Show all 2", f"a document Home does not show should be reachable: {seen}")
     title = app.js("document.querySelector('#recentBox .recent-title').textContent")
-    check(title == "Your documents", f"an empty Recent row should not be titled Recent: {title}")
+    check(title == "Documents", f"a row without recent documents should not be titled Recent: {title}")
     seen = look_show_all(app, [], [one, other])
     check(not seen["link"] and not seen["box"], f"a first run must not show a documents row: {seen}")
     seen = app.js("showStart({ ...S.startState, recent: [] }); ({ cached: (HOME.paths || []).length, link: document.getElementById('homeAll').getClientRects().length > 0, box: !document.getElementById('recentBox').hidden })")
@@ -1602,6 +1740,12 @@ TESTS = [
     test_help_highlight_follows_an_open_answer,
     test_template_group_folds_with_motion,
     test_show_all_has_a_close_button,
+    test_new_document_is_the_first_page_in_recent,
+    test_one_document_puts_new_document_before_the_templates,
+    test_the_welcome_can_be_skipped_and_never_comes_back,
+    test_the_first_letters_survive_a_slow_computer,
+    test_a_choice_in_the_welcome_leads_straight_to_the_first_page,
+    test_templates_used_last_come_back_first,
     test_home_can_change_colours,
     test_cursor_light_hugs_the_tilted_page,
     test_cursor_light_stays_on_the_tile_paper,

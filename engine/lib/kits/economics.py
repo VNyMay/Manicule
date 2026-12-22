@@ -729,7 +729,7 @@ def draw_externality(kind, gap, values, accent):
 
 def lorenz_shares(content, report, where):
     values = [
-        parse_number(p) for p in re.split(r"\s*[,;]\s*", content.strip()) if p.strip()
+        parse_number(p) for p in re.split(r"\s*[,;\u060c\u061b]\s*", content.strip()) if p.strip()
     ]
     if len(values) < 2 or None in values or any(v < 0 for v in values):
         report.error(

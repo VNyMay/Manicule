@@ -37,6 +37,22 @@ function flowSpillAt(pos) {
   return { pos: $pos.before(depth), block: true };
 }
 
+function flowSpillLead(pos, line) {
+  const view = FLOW.editor.view;
+  let at = pos;
+  for (let before = view.state.doc.resolve(at).nodeBefore; before && !before.isText; before = view.state.doc.resolve(at).nodeBefore) {
+    const dom = view.nodeDOM(at - before.nodeSize);
+    const rect = dom && dom.getClientRects && dom.getClientRects()[0];
+    if (!rect || rect.top > line.b || rect.bottom <= line.t + 1) break;
+    at -= before.nodeSize;
+  }
+  if (at !== pos) return at;
+  const $pos = view.state.doc.resolve(pos);
+  const next = $pos.nodeAfter;
+  const tied = $pos.nodeBefore && !$pos.nodeBefore.isText && next && next.isText && /^\s/.test(next.text);
+  return tied ? pos + 1 : pos;
+}
+
 function flowSpillUnits(el, offset, y) {
   const view = FLOW.editor.view;
   const whole = (dom, place, pad = 0) => {
@@ -89,7 +105,7 @@ function flowSpillUnits(el, offset, y) {
           else hi = mid;
         }
         try {
-          return flowSpillAt(view.posAtDOM(text, lo));
+          return flowSpillAt(flowSpillLead(view.posAtDOM(text, lo), own));
         } catch (error) {
           return null;
         }
@@ -122,6 +138,25 @@ function flowSpillBad(units, pager) {
   return null;
 }
 
+function flowSpillPieces(el, node, y, pager) {
+  const crops = el.classList.contains('fb') ? [...el.querySelectorAll('.fb-view > .fb-crop')] : [];
+  let moved = false;
+  crops.slice(1).forEach((piece, index) => {
+    const gap = FLOW.gaps.find((item) => item.kind === 'piece' && item.uid === node.attrs.uid && item.part === index + 1);
+    if (!gap || !gap.el.isConnected) return;
+    const old = parseFloat(gap.el.style.paddingTop) || 0;
+    const rect = piece.getBoundingClientRect();
+    const inset = 2 * FLOW_L;
+    const unit = { top: y(rect.top) - old + inset, bottom: y(rect.bottom) - old - inset };
+    const bad = flowSpillBad([unit], pager);
+    const next = bad ? Math.max(0, bad.shift) : 0;
+    if (Math.abs(next - old) <= 0.5) return;
+    gap.el.style.paddingTop = `${next}px`;
+    moved = true;
+  });
+  return moved;
+}
+
 function flowSpillAdd(place) {
   const view = FLOW.editor.view;
   FLOW_SPILL_ID += 1;
@@ -133,7 +168,35 @@ function flowSpillAdd(place) {
   return { from: place.pos, el, block: place.block };
 }
 
-function flowSpill() {
+function flowSpillMark(tr) {
+  if (!tr || !tr.docChanged) return;
+  let from = Infinity;
+  let to = -Infinity;
+  const old = FLOW.spillRange;
+  if (old) {
+    from = tr.mapping.map(old.from, -1);
+    to = tr.mapping.map(old.to, 1);
+  }
+  tr.mapping.maps.forEach((map, index) => {
+    const rest = tr.mapping.slice(index + 1);
+    map.forEach((oldStart, oldEnd, newStart, newEnd) => {
+      from = Math.min(from, rest.map(newStart, -1));
+      to = Math.max(to, rest.map(newEnd, 1));
+    });
+  });
+  if (from <= to) FLOW.spillRange = { from, to };
+}
+
+function flowSpillSpan(range) {
+  if (!range || !FLOW.editor) return null;
+  const doc = FLOW.editor.state.doc;
+  const clamp = (pos) => Math.max(0, Math.min(pos, doc.content.size));
+  const first = doc.resolve(clamp(range.from)).index(0);
+  const last = doc.resolve(clamp(range.to)).index(0);
+  return { first: Math.max(0, first - 1), last: last + 1 };
+}
+
+function flowSpill(range = null) {
   const info = FLOW.pageInfo;
   if (!info || !FLOW.gaps || !FLOW.editor || !FLOW.sheet) return;
   const view = FLOW.editor.view;
@@ -142,15 +205,30 @@ function flowSpill() {
   const pager = flowSpillPager();
   const renderer = new Map(FLOW.gaps.filter((gap) => gap.kind !== 'end').map((gap) => [gap.el, gap]));
   let spills = FLOW_PAGES_KEY.getState(view.state).find(undefined, undefined, (spec) => spec.spill).map((deco) => ({ from: deco.from, el: deco.spec.el, block: deco.spec.block }));
+  const span = FLOW.spillTops ? flowSpillSpan(range) : null;
   const used = new Set();
   const seen = [...(FLOW.spillSeen || [])];
   const lost = seen.filter((el) => !spills.some((spill) => spill.el === el) && parseFloat(el.style.height) > 0.5);
   let dirty = lost.length > 0 || seen.length > 0 || spills.length > 0;
   let changed = lost.length > 0;
-  const before = new Map(spills.map((spill) => [spill.el, parseFloat(spill.el.style.height) || 0]));
-  spills.forEach((spill) => {
-    if (before.get(spill.el) > 0.5) flowSpillHeight(spill.el, 0);
+  const pre = range === null ? FLOW.spillPre : null;
+  FLOW.spillPre = null;
+  let refitDue = pre ? lost.length > 0 : dirty;
+  const before = new Map(spills.map((spill) => [spill.el, pre && pre.has(spill.el) ? pre.get(spill.el) : parseFloat(spill.el.style.height) || 0]));
+  const reset = (list) => list.forEach((spill) => {
+    if (before.get(spill.el) > 0.5 && (parseFloat(spill.el.style.height) || 0) > 0.5) {
+      flowSpillHeight(spill.el, 0);
+      refitDue = true;
+    }
   });
+  if (!span) reset(spills);
+  if (!span) FLOW.spillTops = new WeakMap();
+  const tops = FLOW.spillTops;
+  const keep = (list) => list.forEach((spill) => {
+    if (FLOW.spillSeen && FLOW.spillSeen.has(spill.el)) used.add(spill.el);
+  });
+  const done = [];
+  let stopped = false;
   const later = new Map();
   const leads = new Set();
   FLOW.gaps.forEach((gap) => {
@@ -163,26 +241,30 @@ function flowSpill() {
     }
   });
   const refit = (el) => {
-    const around = [];
-    for (let prev = el.previousElementSibling; prev && prev.classList.contains('pg-gap'); prev = prev.previousElementSibling) around.unshift(prev);
-    [...around, ...el.querySelectorAll('.pg-gap')].forEach((gapEl) => {
-      const gap = renderer.get(gapEl);
-      if (!gap || !gap.el.isConnected) return;
-      flowFitGap(gap);
-      if (!gap.skip) return;
-      let next = gap.el.nextElementSibling;
-      for (let left = gap.skip; next && left > 0; next = next.nextElementSibling) if (next.classList.contains('fb')) left -= 1;
-      if (next) later.set(next, gap);
-    });
+    const around = new Set();
+    for (let prev = el.previousElementSibling; prev && prev.classList.contains('pg-gap'); prev = prev.previousElementSibling) around.add(prev);
+    const list = [...renderer.values()].filter((gap) => gap.el.isConnected && (around.has(gap.el) || gap.el === el || el.contains(gap.el) || Boolean(el.compareDocumentPosition(gap.el) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    flowFitBatch(list);
+    refitDue = false;
   };
   const nodes = [];
   view.state.doc.forEach((node, offset) => nodes.push([node, offset]));
-  nodes.forEach(([node, offset]) => {
+  nodes.forEach(([node, offset], index) => {
     let el = view.nodeDOM(offset);
-    if (!el || el.nodeType !== 1) return;
+    if (!el || el.nodeType !== 1 || flowLifted(el)) return;
     const mine = spills.filter((spill) => spill.from >= offset && spill.from < offset + node.nodeSize);
-    if (later.has(el)) flowFitGap(later.get(el));
-    if (dirty) refit(el);
+    if (stopped || (span && index < span.first)) {
+      keep(mine);
+      return;
+    }
+    if (span && index > span.last && !later.has(el) && tops.has(el) && Math.abs(y(el.getBoundingClientRect().top) - tops.get(el)) < 0.5) {
+      stopped = true;
+      keep(mine);
+      return;
+    }
+    if (span) reset(mine);
+    done.push(el);
+    if (refitDue) refit(el);
     for (let guard = 0; guard < 60 && !leads.has(el); guard += 1) {
       if (!mine.some((spill) => used.has(spill.el))) {
         const rect = el.getBoundingClientRect();
@@ -201,16 +283,28 @@ function flowSpill() {
         el = view.nodeDOM(offset);
         if (!el || el.nodeType !== 1) break;
       }
-      let height = Math.max(0, (parseFloat(spill.el.style.height) || 0) + bad.shift);
+      const had = parseFloat(spill.el.style.height) || 0;
+      let height = Math.max(0, had + bad.shift);
+      let stuck = false;
       flowSpillHeight(spill.el, height);
       for (let fix = 0; fix < 2; fix += 1) {
         const again = flowSpillUnits(el, offset, y)[bad.index];
         const miss = again ? bad.goal.start - again.top : 0;
+        stuck = Math.abs(bad.shift) > 1 && Math.abs(miss - bad.shift) < 0.5;
+        if (stuck) break;
         if (Math.abs(miss) <= 0.5) break;
         height = Math.max(0, height + miss);
         flowSpillHeight(spill.el, height);
       }
+      if (stuck) {
+        flowSpillHeight(spill.el, had);
+        break;
+      }
       used.add(spill.el);
+      refit(el);
+    }
+    if (flowSpillPieces(el, node, y, pager)) {
+      changed = true;
       refit(el);
     }
     mine.forEach((spill) => {
@@ -224,9 +318,13 @@ function flowSpill() {
   FLOW.spillSeen = used;
   const stale = FLOW_PAGES_KEY.getState(view.state).find(undefined, undefined, (spec) => spec.spill && !used.has(spec.el));
   if (stale.length) view.dispatch(view.state.tr.setMeta(FLOW_PAGES_KEY, FLOW_PAGES_KEY.getState(view.state).remove(stale)).setMeta('addToHistory', false));
+  FLOW.spillDone = done.length;
+  done.forEach((el) => {
+    if (el.isConnected) tops.set(el, y(el.getBoundingClientRect().top));
+  });
   const end = FLOW.gaps.find((gap) => gap.kind === 'end');
   const was = FLOW.spillLast || 0;
-  if (end && end.el.isConnected) {
+  if (end && end.el.isConnected && !stopped) {
     const reach = pager.at(y(end.el.getBoundingClientRect().top) - 1);
     if (dirty || was || reach > end.page) {
       end.el.style.height = '0px';

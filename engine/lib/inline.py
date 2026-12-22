@@ -144,6 +144,45 @@ def pull_notes(text, doc, where, keep):
     return "".join(out)
 
 
+OPENERS = set(" \t\n\r\u00a0([{\u2014\u2013\u00ab\u2018\u201c\u2039/-" + HARD_BREAK)
+ELIDED = re.compile(r"(\d\ds?|tis|twas|em|cause|n)\b", re.I)
+
+
+def curl(text, store=()):
+    out, before, at = [], "", 0
+    while at < len(text):
+        char = text[at]
+        if char == "<":
+            end = text.find(">", at)
+            if end != -1:
+                out.append(text[at : end + 1])
+                at = end + 1
+                continue
+        if char in "\x00\x01":
+            end = text.find(char, at + 1)
+            end = end if end != -1 else at
+            held = text[at + 1 : end]
+            shown = store[int(held)] if char == "\x00" and held.isdigit() and int(held) < len(store) else "a"
+            out.append(text[at : end + 1])
+            if not re.fullmatch(r"<[^<>]*>", shown):
+                before = "a"
+            at = end + 1
+            continue
+        if char in "\"'":
+            opening = before == "" or before in OPENERS
+            following = text[at + 1 : at + 1 + 4]
+            if char == '"':
+                char = "\u201c" if opening and following[:1] not in ("", " ") else "\u201d"
+            elif opening and ELIDED.match(following) and (not re.match(r"\w+'", text[at + 1 : at + 12]) or re.match(r"n'(?!\w)", following, re.I)):
+                char = "\u2019"
+            else:
+                char = "\u2018" if opening and following[:1] not in ("", " ") else "\u2019"
+        out.append(char)
+        before = char
+        at += 1
+    return "".join(out)
+
+
 def render_inline(text, doc=None, where=""):
     store = []
 
@@ -158,9 +197,12 @@ def render_inline(text, doc=None, where=""):
         if match.group("code"):
             return keep(f'<code class="inline">{escape(match.group("cbody").strip())}</code>')
         mode = doc.cfg.get("math-input", "auto") if doc is not None else "auto"
+        body = clean_math(match.group("dbody" if match.group("dm") else "mbody"), mode)
+        if doc is not None and hasattr(doc, "formulas"):
+            doc.formulas.append((where, body))
         if match.group("dm"):
-            return keep("$$" + clean_math(match.group("dbody"), mode) + "$$")
-        return keep("$" + clean_math(match.group("mbody"), mode) + "$")
+            return keep("$$" + body + "$$")
+        return keep("$" + body + "$")
 
     if doc is not None and hasattr(doc, "note_marker"):
         text = pull_notes(text, doc, where, keep)
@@ -218,6 +260,8 @@ def render_inline(text, doc=None, where=""):
         return f"\x01{kind}:{ident}\x01"
 
     text = REF.sub(reference, text)
+    if doc is None or str(doc.cfg.get("smart-quotes", "yes")).strip().lower() not in {"no", "off", "false", "0"}:
+        text = curl(text, store)
     text = text.replace(HARD_BREAK, "<br>")
 
     for _ in range(4):
@@ -309,14 +353,28 @@ def display_inline(text, names=None, sized=False):
     return " ".join(rendered.split())
 
 
-def plain(text, names=None):
+def plain(text, names=None, math=None):
     held = []
 
     def hold(value):
         held.append(value)
         return f"\x00{len(held) - 1}\x00"
 
+    def shown(tex):
+        if math == "keep":
+            return f"${tex}$"
+        if math == "text":
+            from lib.mathtext import tex_text
+
+            return tex_text(tex)
+        return tex
+
     text = without_notes(str(text or ""))
+    if math:
+        text = text.replace("\\$", hold("\\$" if math == "keep" else "$"))
+        text = CODE.sub(lambda match: hold(match.group(2).strip()), text)
+        text = DISPLAY_MATH.sub(lambda match: hold(shown(match.group(1).strip())), text)
+        text = INLINE_MATH.sub(lambda match: hold(shown(match.group(1))), text)
     text = ESCAPED.sub(lambda match: hold(match.group(1)), text)
     text = CODE.sub(lambda match: hold(match.group(2).strip()), text)
     text = DISPLAY_MATH.sub(lambda match: hold(match.group(1).strip()), text)

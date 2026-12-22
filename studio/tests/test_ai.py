@@ -140,7 +140,7 @@ def test_paste_from_ai_is_recorded_as_a_paste():
         check(record.verify(record.path_for(path))["ok"], "the record chain is valid")
         summary = record.summary(path)
         text = path.read_text(encoding="utf-8")
-        check(summary["typed"] == 0 and summary["pasted"] == len(text) and summary["pastes"] == 1 and summary["outside"] == 0, f"AI text is pasted, never typed: {summary}")
+        check(summary["typed"] == 0 and summary["pasted"] == 0 and summary["ai_chars"] == len(text) and summary["pastes"] == 0 and summary["ai"] == 1 and summary["outside"] == 0, f"an AI start is counted on its own, never as typed or pasted: {summary}")
         check(bytes(record.final(events)) == record.units(text), "replaying the record gives the document")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -183,7 +183,7 @@ def test_hub_copy_drag_and_slot_fill(app):
     app.js("document.getElementById('aiStart').click(); 0")
     app.wait("aiShown() && document.querySelectorAll('#aiHub .ai-kinds > button').length >= 10", 10, "the AI hub")
     app.js("document.querySelector('#aiHub .ai-kinds button[data-kind=report]').click(); 0")
-    app.wait("!!AIHUB.made.report && document.querySelector('#aiHub .ai-name').textContent === 'Manicule Report guide.txt'", 10, "the Report guide card")
+    app.wait("!!AIHUB.made.report && document.querySelector('#aiHub .ai-name').textContent === 'Report prompt'", 10, "the Report guide card")
     drag = app.js(
         "(() => { const card = document.querySelector('#aiHub .ai-card'); const dt = new DataTransfer();"
         " card.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true }));"
@@ -195,8 +195,7 @@ def test_hub_copy_drag_and_slot_fill(app):
     check("Manicule Report guide.txt" in served[0] and served[1] > 10000, f"the drag URL serves the file: {served}")
     copied = app.js("api('/api/ai_copy_file', { id: 'report' })")
     check(copied.get("ok") or sys.platform != "win32", f"Copy file works: {copied}")
-    app.js("document.querySelectorAll('#aiHub .ai-tabs button')[1].click(); 0")
-    app.wait("!!document.querySelector('#aiHub .ai-reply')", 5, "the Paste reply tab")
+    app.wait("!!document.querySelector('#aiHub .ai-step[data-step=\"3\"] .ai-reply')", 5, "the paste step")
     app.js(f"(() => {{ const area = document.querySelector('#aiHub .ai-reply'); area.value = {json.dumps(REPLY)}; area.dispatchEvent(new Event('input')); }})()")
     app.wait("AIHUB.checked && !document.querySelector('#aiHub .ai-create').disabled", 10, "the reply to be checked")
     check(app.js("AIHUB.checked.slots.length") == 2, "two picture slots found")

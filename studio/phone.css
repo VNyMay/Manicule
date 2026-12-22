@@ -26,7 +26,7 @@ html.phone body #bar {
   align-items: center;
 }
 
-html.phone body #bar :is(#outlineBtn, #searchBtn, #helpBtn, #coloursBtn, #modeSwitch, #status, #coverBtn, #themeBtn, #designBtn, #sourcesBtn, #checkBtn, #exportMore, #fileTag, .bar-sep, .tk-sep) {
+html.phone body #bar :is(#outlineBtn, #searchBtn, #coloursBtn, #homeHelpBtn, #modeSwitch, #status, #coverBtn, #themeBtn, #designBtn, #sourcesBtn, #checkBtn, #exportMore, #fileTag, .bar-sep, .tk-sep) {
   display: none !important;
 }
 
@@ -79,7 +79,7 @@ html.phone body #bar #title {
   height: 44px;
   min-height: 44px;
   padding: 0 6px;
-  font-size: 17px;
+  font-size: var(--type-title);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -392,7 +392,7 @@ html.phone #phoneSheet .ps-head {
 html.phone #phoneSheet .ps-title {
   overflow: hidden;
   font-family: var(--f-ui);
-  font-size: 15px;
+  font-size: var(--type-lead);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -525,7 +525,7 @@ html.phone body #bar .title-wrap::before {
 }
 
 html.phone body #bar .title-wrap :is(.title-view, #title) {
-  font-size: 16.5px;
+  font-size: var(--type-lead);
 }
 
 html.phone body #bar .title-wrap .title-view,
@@ -534,7 +534,7 @@ html.phone body #bar .title-wrap.two .title-view {
   inset: 0;
   top: auto;
   padding: 0 6px;
-  font-size: 16.5px;
+  font-size: var(--type-lead);
   line-height: 44px;
   white-space: nowrap;
   overflow: hidden;
@@ -565,7 +565,6 @@ html.phone #palette.ins-vis .iv-grid {
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 }
 
-html.phone #shape,
 html.phone #proof {
   inset: var(--phone-bar) 0 0 0 !important;
   flex-direction: column;
@@ -575,36 +574,12 @@ html.phone #proof {
   overflow-y: auto;
 }
 
-html.phone :is(#shape, #proof) > * {
+html.phone :is(#proof) > * {
   flex: none;
   width: auto !important;
   min-width: 0 !important;
   max-width: 100% !important;
   margin-inline: 0 !important;
-}
-
-html.phone #shape .sh-centre {
-  flex: none;
-  height: min(58dvh, 520px);
-  padding: 8px 0;
-  gap: 14px;
-}
-
-html.phone #shape .sh-frame {
-  max-width: 100%;
-}
-
-html.phone #shape .sh-formats {
-  display: flex;
-  flex-direction: row;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-html.phone #shape .sh-format {
-  flex: 1 0 auto;
-  min-height: 48px;
 }
 
 html.phone #think {
@@ -678,7 +653,7 @@ html.phone #start .hero {
 }
 
 html.phone .home-hello {
-  font-size: 38px;
+  font-size: var(--type-hero);
 }
 
 html.phone .home-hero {
@@ -705,6 +680,10 @@ html.phone .home-hero.first .home-desk {
   margin: 0 auto;
 }
 
+html.phone .home-hero.first .home-foot {
+  margin-top: 0;
+}
+
 html.phone #start .home-hero .home-info {
   display: block;
   margin-bottom: 0;
@@ -716,11 +695,11 @@ html.phone #start .home-hero :is(.home-last, .home-foot) {
 
 html.phone .home-kick {
   padding-top: 4px;
-  font-size: 11.5px;
+  font-size: var(--type-small);
 }
 
 html.phone .home-meta {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 html.phone .home-last {
@@ -729,11 +708,11 @@ html.phone .home-last {
 }
 
 html.phone .home-quote {
-  font-size: 15.5px;
+  font-size: var(--type-lead);
 }
 
 html.phone .home-title {
-  font-size: 24px;
+  font-size: var(--type-head);
 }
 
 html.phone .home-foot {
@@ -784,11 +763,11 @@ html.phone #start:not(.home-all) #recent button.sheet.stacked .home-stack {
 
 html.phone #start:not(.home-all) #recent button.sheet.stacked .sheet-title {
   margin-top: calc(10 * var(--dy) + var(--tail) + 6px);
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 html.phone #start:not(.home-all) #recent button.sheet.stacked .sheet-where {
-  font-size: 12px;
+  font-size: var(--type-small);
 }
 
 html.phone #start.home-all #recent:not(.as-list) {
@@ -801,8 +780,19 @@ html.phone #start .home-start {
   margin-top: 30px;
 }
 
+html.phone #start .home-start .recent-head {
+  min-height: 0;
+}
+
 html.phone #start #startTiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 18px 14px;
+}
+
+html.phone #start #startTiles .home-tile-page {
+  width: auto;
 }
 
 html.phone #start #startTiles > .home-tile:not(.more) {
@@ -810,9 +800,10 @@ html.phone #start #startTiles > .home-tile:not(.more) {
 }
 
 html.phone #start .home-links {
+  display: flex;
   flex: 1 1 100%;
-  align-self: stretch;
-  margin: 0;
+  flex-direction: column;
+  gap: 4px;
 }
 
 html.phone #start .home-links > * {
@@ -1030,6 +1021,16 @@ html.phone.flow-mode body #flow .fb-crop {
   zoom: var(--phone-crop, 1);
 }
 
+html.phone.flow-mode body #flow .fb.wraps {
+  float: none;
+  width: auto;
+  margin: calc(6 * var(--u)) -10px calc(14 * var(--u));
+}
+
+html.phone.flow-mode body #flow .fb.wraps .fb-crop {
+  zoom: calc(var(--phone-crop, 1) * var(--wrap-grow, 1));
+}
+
 html.phone.flow-mode body #flow .fb-size {
   display: none;
 }
@@ -1136,7 +1137,7 @@ html.phone.flow-mode body #scroll .note-rail .note-quote {
 
 html.phone.flow-mode body #scroll .note-rail :is(.note-body, .note-reply-box) {
   min-height: 44px;
-  font-size: 16px;
+  font-size: var(--type-lead);
 }
 
 html.phone.flow-mode body #flow .flow-doc .note-mark {
@@ -1221,7 +1222,7 @@ html.phone.flow-mode body #scroll .note-rail .note-dot::after {
 }
 
 html.phone.flow-mode body #scroll .note-rail :is(.note-quote, .note-when) {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 html.phone:not(.home) body :is(#dock, #statusPill) {
@@ -1262,12 +1263,31 @@ html.phone body .page .cover-toggle::after {
   inset: -9px -6px;
 }
 
-html.phone body .welcome-foot .welcome-link {
-  min-height: 44px;
-  padding-inline: 16px;
+html.phone body .check-head-tools .round,
+html.phone body #checkSheet > .panel-head .round.round {
+  width: 44px;
+  height: 44px;
 }
 
-html.phone body #appearance .segments button {
+html.phone body .welcome-card {
+  display: block;
+  padding-inline: 0;
+}
+
+html.phone body .welcome-main {
+  padding: 0 26px;
+}
+
+html.phone body .welcome-show {
+  display: none;
+}
+
+html.phone body .welcome-looks .welcome-look {
+  width: 44px;
+  height: 44px;
+}
+
+html.phone body #panel .set-page .segments button {
   height: 44px;
 }
 
@@ -1291,17 +1311,17 @@ html.phone body .tour > .tour-note.phone.dock-top {
 }
 
 html.phone body .tour > .tour-note.phone.welcome .tour-title {
-  font-size: 24px;
+  font-size: var(--type-head);
 }
 
 html.phone body .tour > .tour-note.phone .tour-text {
-  font-size: 15px;
+  font-size: var(--type-lead);
 }
 
 html.phone body .tour > .tour-note.phone .tour-foot .pill {
   min-height: 44px;
   padding-inline: 18px;
-  font-size: 15px;
+  font-size: var(--type-lead);
 }
 
 html.phone.phone-wide body .tour > .tour-note.phone {
@@ -1460,7 +1480,7 @@ html.phone.phone-wide #start .hero {
 }
 
 html.phone.phone-wide .home-hello {
-  font-size: 28px;
+  font-size: var(--type-big);
 }
 
 html.phone.phone-wide .home-hero {
@@ -1490,7 +1510,7 @@ html.phone.phone-wide #start .hero {
 }
 
 html.phone.phone-wide .home-title {
-  font-size: 22px;
+  font-size: var(--type-head);
   overflow-wrap: anywhere;
 }
 
@@ -1523,7 +1543,7 @@ html.phone.phone-edit body #fbar[data-floating] .fpick.addmenu {
   border-radius: var(--corner-4xl);
   corner-shape: var(--corner-shape);
   background-clip: padding-box;
-  font-size: 15px;
+  font-size: var(--type-lead);
   box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.16) !important;
 }
 
@@ -1538,7 +1558,7 @@ html.phone.phone-edit body #fbar[data-floating] .fbtn svg {
 }
 
 html.phone.phone-edit body #fbar[data-floating] .fpick:is(.style, .font) {
-  font-size: 15px;
+  font-size: var(--type-lead);
 }
 
 html.phone #aiHub .ai-card .ai-actions .pill,
@@ -1547,5 +1567,5 @@ html.phone body .tour > .tour-note.phone .tour-foot .pill {
   min-height: 44px;
   border: 4px solid transparent !important;
   background-clip: padding-box;
-  font-size: 15px;
+  font-size: var(--type-lead);
 }

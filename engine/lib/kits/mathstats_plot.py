@@ -78,7 +78,7 @@ RELATION = r"(<=|>=|<|>|≤|≥)"
 def show_set(opts, report, where):
     text = (opts.get("show") or "").lower()
     found = set()
-    for part in re.split(r"\s*[,;]\s*|\s+and\s+", text):
+    for part in re.split(r"\s*[,;\u060c\u061b]\s*|\s+and\s+", text):
         part = part.strip()
         if not part or part in {"none", "no", "nothing"}:
             continue

@@ -15,10 +15,9 @@ KINDS = """
 const fs = require('fs');
 const kinds = [];
 global.HELP = {};
-global.GUIDE = {};
 global.registerKit = (spec) => spec.kinds.forEach((k) => kinds.push({ kind: k.kind, group: spec.group, label: k.label, lines: k.template, words: k.words }));
 eval(fs.readFileSync('kit-sciences.js', 'utf8'));
-process.stdout.write(JSON.stringify({ kinds, help: Object.keys(HELP), guide: Object.keys(GUIDE) }));
+process.stdout.write(JSON.stringify({ kinds, help: Object.keys(HELP) }));
 """
 EXPECT = {
     "periodictable": ["Og", "[294]", "relative atomic mass", "Lanthanoids"],
@@ -109,7 +108,7 @@ def test_every_block_builds_and_prints_the_right_content():
     kinds = {item["kind"]: item for item in data["kinds"]}
     check(len(kinds) >= 30, f"the kit should offer at least 30 blocks: {len(kinds)}")
     check(set(kinds) == set(EXPECT), f"every block needs a content check: {sorted(set(kinds) ^ set(EXPECT))}")
-    check(set(data["help"]) >= set(kinds) and set(data["guide"]) >= set(kinds), "every block needs help and a guide entry")
+    check(set(data["help"]) >= set(kinds), "every block needs help")
     for kind in kinds:
         check((ROOT / "studio" / "previews" / f"{kind}.webp").is_file(), f"{kind} has no preview picture")
     with tempfile.TemporaryDirectory() as folder:
@@ -220,7 +219,7 @@ def test_panels_round_trip_the_source(app):
         try { renderPanel(); } catch (error) { bad.push(`${kind}: ${error.message}`); return; }
         const panel = document.querySelector('#panel');
         if (panel.querySelector('.row label[title]')) bad.push(`${kind}: raw key row`);
-        if (rowSpec(kind) && !panel.querySelector('.rw-sec, .rw-list, .rw-row, [class*=rw-]')) bad.push(`${kind}: rows editor missing`);
+        if (rowSpec(kind) && (!panel.querySelector('.data-sec') || panel.querySelector('.data-lost'))) bad.push(`${kind}: rows editor missing`);
         const back = serializeBlock(model);
         const norm = (list) => list.map((l) => l.replace(/\\s+/g, ' ').trim()).filter(Boolean).join('|');
         if (norm(back) !== norm(lines)) bad.push(`${kind}: ${norm(lines)} -> ${norm(back)}`);

@@ -65,7 +65,7 @@ def section_of(text):
 
 
 def items_of(text):
-    return [part.strip() for part in re.split(r"\s*;\s*", text) if part.strip()]
+    return [part.strip() for part in re.split(r"\s*[;\u061b]\s*", text) if part.strip()]
 
 
 def canon(word, table):
@@ -133,11 +133,21 @@ def table(doc, opts, line_, head, rows, kind, numbered=True, keys=TABLE_PART, fo
     breakable = " breakable" if len(rows) > 14 else ""
     ident = f' id="{anchor}"' if anchor else ""
     tag = "figure" if numbered else "div"
+    head = local_heads(doc, head)
     doc.emit(
         f'<{tag} class="tbl pl pl-k-{kind}{breakable}"{ident}>{cap}'
         f'<table class="data pl-t">{head}<tbody>{"".join(rows)}</tbody></table>'
         f"{foot}{source}</{tag}>"
     )
+
+
+def local_heads(doc, head):
+    from .script import TERMS, doc_writing, term
+
+    how = doc_writing(doc)
+    if how.lang not in TERMS:
+        return head
+    return re.sub(r"(<th\b[^>]*>)([^<]+)(</th>)", lambda found: found.group(1) + term(how, found.group(2).strip()) + found.group(3), head)
 
 
 def head_row(names, classes=None):

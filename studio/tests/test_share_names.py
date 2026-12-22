@@ -296,7 +296,7 @@ def test_received_file_shows_its_seal_and_is_never_written():
         check("error" in again and not (TEMP / "Again.manicule").exists() and record.path_for(landed).read_bytes() == log, f"a received file must not be sealed again: {again}")
         opened = post(base, "/api/open", {"path": str(bent)})
         shown = post(base, "/api/record", {})
-        check(shown["received"] and not shown["received"]["verify"]["ok"] and "edited after it was sealed" in " ".join(shown["received"]["verify"]["reasons"]), f"a broken seal must be reported: {shown.get('received')}")
+        check(shown["received"] and not shown["received"]["verify"]["ok"] and "edited after it was shared" in " ".join(shown["received"]["verify"]["reasons"]), f"a broken seal must be reported: {shown.get('received')}")
     finally:
         server.shutdown()
         server.server_close()
@@ -379,7 +379,7 @@ def app_single_character_paste_is_not_flagged(app):
     check(pasted and pasted[-1]["detail"]["chars"] == 1, f"the paste should still be in the record as written: {pasted}")
     app.js("openProof()")
     app.wait("!!document.querySelector('#proof .pf-ledger')", 10, "the Proof view")
-    facts = app.js("[...document.querySelectorAll('#proof .pf-ledger .pf-fact')].map((f) => f.textContent)")
+    facts = app.js("[...document.querySelectorAll('#proof .pf-rest span')].map((f) => f.textContent)")
     check(not any("paste" in fact for fact in facts), f"a single pasted character should not count as a paste: {facts}")
     check(app.js("document.querySelectorAll('#proof .pf-paste, #proof .pf-chip.loose').length") == 0, "no paste markers or uncited badges for one character")
     app.js("closeProof(); 0")

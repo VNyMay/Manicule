@@ -1,0 +1,317 @@
+html body {
+  --clr-accent: var(--calm-accent, var(--accent));
+  --clr-surface: var(--calm-surface, var(--surface));
+  --clr-tint: color-mix(in srgb, var(--clr-accent) 15%, var(--clr-surface));
+  --clr-tint-hover: color-mix(in srgb, var(--clr-accent) 22%, var(--clr-surface));
+  --clr-tint-press: color-mix(in srgb, var(--clr-accent) 30%, var(--clr-surface));
+  --clr-well: color-mix(in srgb, var(--clr-accent) 9%, var(--clr-surface));
+  --clr-zone: color-mix(in srgb, var(--clr-accent) 6%, var(--clr-surface));
+  --clr-ring: color-mix(in srgb, var(--clr-accent) 26%, var(--clr-surface));
+  --clr-ink: color-mix(in srgb, var(--clr-accent) 72%, var(--calm-ink, var(--text)));
+  --calm-soft: var(--clr-tint);
+  --calm-hover: color-mix(in srgb, var(--clr-accent) 8%, var(--clr-surface));
+  --calm-press: color-mix(in srgb, var(--clr-accent) 14%, var(--clr-surface));
+}
+
+:is([data-theme='dark'], [data-theme='ink'], [data-theme='midnight'], [data-theme='graphite']) body {
+  --clr-tint: color-mix(in srgb, var(--clr-accent) 26%, var(--clr-surface));
+  --clr-tint-hover: color-mix(in srgb, var(--clr-accent) 34%, var(--clr-surface));
+  --clr-tint-press: color-mix(in srgb, var(--clr-accent) 42%, var(--clr-surface));
+  --clr-well: color-mix(in srgb, var(--clr-accent) 14%, var(--clr-surface));
+  --clr-zone: color-mix(in srgb, var(--clr-accent) 5%, var(--clr-surface));
+  --clr-ink: color-mix(in srgb, var(--clr-accent) 55%, #ffffff);
+  --calm-hover: color-mix(in srgb, var(--clr-accent) 14%, var(--clr-surface));
+  --calm-press: color-mix(in srgb, var(--clr-accent) 22%, var(--clr-surface));
+}
+
+[data-theme='contrast'] body {
+  --clr-tint: color-mix(in srgb, var(--clr-accent) 18%, var(--clr-surface));
+  --clr-ink: var(--clr-accent);
+}
+
+.pill.soft {
+  --b-bg: var(--clr-tint);
+  --b-bg-hover: var(--clr-tint-hover);
+  --b-bg-press: var(--clr-tint-press);
+  --b-ink: var(--clr-ink);
+  --b-ink-hover: var(--clr-ink);
+}
+
+:is(.pill, .round):not(:disabled, .busy):active {
+  scale: 0.97;
+}
+
+:root {
+  --b-move:
+    background-color 100ms ease,
+    color 100ms ease,
+    border-color 100ms ease,
+    box-shadow 160ms var(--ease-out),
+    translate 200ms var(--ease-spring),
+    scale 120ms var(--ease-out),
+    opacity 120ms ease;
+}
+
+.fp-back,
+.fv-back,
+.an-back,
+.keys-back,
+.src-back,
+.sview-back,
+.cmd-back {
+  background: rgb(var(--shadow) / 0.36);
+  backdrop-filter: blur(6px) saturate(1.08);
+  -webkit-backdrop-filter: blur(6px) saturate(1.08);
+}
+
+html.lite :is(.fp-back, .fv-back, .an-back, .keys-back, .src-back, .sview-back, .cmd-back) {
+  background: rgb(var(--shadow) / 0.42);
+}
+
+.fp-place.list-row.on,
+.list-row.on {
+  background-color: var(--clr-tint);
+  color: var(--calm-ink, var(--text));
+}
+
+.fp-place.list-row.on svg,
+.list-row.on svg {
+  color: var(--clr-accent);
+}
+
+.fp-place-glow {
+  background: var(--clr-tint);
+}
+
+.fp-folder-back {
+  fill: color-mix(in srgb, var(--clr-accent) 62%, var(--clr-surface));
+}
+
+.fp-folder-sheet {
+  stroke: color-mix(in srgb, var(--clr-accent) 45%, var(--clr-surface));
+}
+
+.fp-folder-front {
+  fill: var(--clr-accent);
+}
+
+.fp-thumb:not(.folder) {
+  background: var(--clr-well);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--clr-accent) 12%, transparent);
+}
+
+.fp-preview {
+  background: var(--clr-zone);
+  border-left-color: var(--clr-ring);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments {
+  background: var(--clr-well);
+  box-shadow: inset 0 0 0 1px var(--clr-ring);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments button.on {
+  color: var(--clr-ink);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments button.on svg {
+  color: var(--clr-accent);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments .seg-thumb {
+  background: var(--clr-surface);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--clr-accent) 30%, transparent),
+    0 2px 6px -2px rgb(var(--calm-shadow, var(--shadow)) / 0.28);
+}
+
+.help-show.pill {
+  --b-bg: var(--clr-fill);
+  --b-bg-hover: color-mix(in srgb, var(--clr-fill) 88%, #000000);
+  --b-bg-press: color-mix(in srgb, var(--clr-fill) 80%, #000000);
+  --b-ink: var(--clr-on-fill);
+  --b-ink-hover: var(--clr-on-fill);
+  --b-line: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  margin: 0 0 16px 26px;
+  padding: 0 16px 0 12px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-weight: 600;
+  font-size: var(--type-body);
+  box-shadow: 0 3px 8px -4px color-mix(in srgb, var(--clr-accent) 70%, transparent);
+}
+
+.help-show.pill svg {
+  width: 16px;
+  height: 16px;
+  color: currentColor;
+}
+
+.report-details > summary {
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
+  transition: background-color 140ms var(--calm-ease, ease);
+}
+
+@media (hover: hover) {
+  html:not([data-hover-still]) .report-details > summary:hover {
+    background: var(--calm-hover);
+  }
+
+  html:not([data-hover-still]) div.learn-tip:hover {
+    box-shadow:
+      0 0 0 1px var(--clr-ring),
+      0 10px 24px -14px rgb(var(--calm-shadow, var(--shadow)) / 0.5);
+    translate: 0 -1px;
+  }
+}
+
+div.learn-tip {
+  transition:
+    box-shadow 180ms var(--calm-ease, ease),
+    translate 180ms var(--calm-ease, ease),
+    scale 120ms var(--calm-ease, ease);
+}
+
+div.learn-tip:active {
+  scale: 0.985;
+}
+
+#proof.pd-focus > .pf-share {
+  opacity: 0.32;
+  filter: saturate(0.6);
+  pointer-events: none;
+  transition:
+    opacity 220ms var(--calm-ease, ease),
+    filter 220ms var(--calm-ease, ease);
+}
+
+#proof > .pf-share {
+  transition:
+    opacity 220ms var(--calm-ease, ease),
+    filter 220ms var(--calm-ease, ease);
+}
+
+.pd-sheet .pd-part .xp-chip {
+  width: 36px;
+  height: 36px;
+}
+
+.pd-sheet .pd-part .xp-chip svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+  shape-rendering: geometricPrecision;
+}
+
+.list-row {
+  transition:
+    background-color 100ms ease,
+    color 100ms ease,
+    scale 120ms var(--ease-out);
+}
+
+html[data-theme='aqua'] body {
+  --calm-ink-3: #5e5e63;
+  --muted: #5e5e63;
+}
+
+html[data-theme='paper'] body {
+  --muted: #66593f;
+}
+
+html[data-theme='dark'] body {
+  --calm-ink-3: #b9b9be;
+  --muted: #b4b4b9;
+}
+
+html body {
+  --clr-fill: var(--clr-accent);
+  --clr-on-fill: #ffffff;
+}
+
+html[data-theme='aqua'] body {
+  --clr-fill: color-mix(in srgb, var(--clr-accent) 86%, #000000);
+}
+
+html[data-theme='dark'] body {
+  --clr-fill: color-mix(in srgb, var(--clr-accent) 80%, #000000);
+}
+
+html[data-theme='ink'] body {
+  --clr-on-fill: #10142e;
+}
+
+.fp-place.list-row.on,
+.fp-places:has(.fp-place-glow.shown) .fp-place.list-row.on,
+.list-row.on:not(.xp-kind, .pd-part, .menu .list-row, .has-glide > .list-row) {
+  background-color: var(--clr-fill);
+  color: var(--clr-on-fill);
+}
+
+.fp-place.list-row.on svg,
+.list-row.on:not(.xp-kind, .pd-part, .menu .list-row, .has-glide > .list-row) svg {
+  color: var(--clr-on-fill);
+}
+
+html body .fp-places .fp-place-glow {
+  background: var(--clr-fill);
+  box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--clr-accent) 80%, transparent);
+}
+
+.fp-places:has(.fp-place-glow.shown) .fp-place.list-row.on {
+  background-color: transparent;
+}
+
+@media (hover: hover) {
+  html:not([data-hover-still]) .fp-place.list-row.on:hover,
+  html:not([data-hover-still]) .list-row.on:not(.xp-kind, .pd-part, .menu .list-row, .has-glide > .list-row):hover {
+    background-color: color-mix(in srgb, var(--clr-fill) 88%, #000000);
+    color: var(--clr-on-fill);
+  }
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments {
+  background: color-mix(in srgb, var(--calm-ink, var(--text)) 7%, var(--clr-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--calm-ink, var(--text)) 12%, var(--clr-surface));
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments .seg-thumb {
+  background: var(--clr-fill);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, #ffffff 25%, transparent) inset,
+    0 3px 8px -3px color-mix(in srgb, var(--clr-accent) 75%, transparent);
+}
+
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments button.on,
+:where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline, .xp-sheet) .segments button.on svg {
+  color: var(--clr-on-fill);
+}
+
+.fp-preview {
+  background: color-mix(in srgb, var(--clr-accent) 10%, var(--clr-surface));
+  border-left: 1px solid color-mix(in srgb, var(--clr-accent) 24%, var(--clr-surface));
+}
+
+.fp-preview .fp-pname {
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--clr-accent) 22%, var(--clr-surface));
+}
+
+html body #palette.v-gallery .iv-fams > .iv-mark {
+  background-color: var(--clr-fill);
+  box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--clr-accent) 80%, transparent);
+}
+
+html body #palette.v-gallery .iv-fam.list-row.on,
+html body #palette.v-gallery .iv-fam.list-row.on svg {
+  color: var(--clr-on-fill);
+}
+
+.set-tab.list-row:not(.on) .set-chip svg {
+  color: color-mix(in srgb, var(--calm-accent) 75%, var(--calm-ink));
+}

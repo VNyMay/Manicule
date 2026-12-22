@@ -485,7 +485,13 @@ function colourButton(value, onPick, allowAuto = true) {
   const box = h('div', { class: 'colour-field' });
   const swatch = h('button', { type: 'button', class: 'colour-swatch', title: 'Choose colour' });
   const text = h('span', { class: 'colour-name' });
+  const reset = allowAuto && h('button', { type: 'button', class: 'round small colour-reset', title: 'Automatic', html: icon('close', 13), onclick: () => {
+    value = '';
+    paint();
+    onPick('');
+  } });
   const paint = () => {
+    if (reset) reset.hidden = !value;
     swatch.style.setProperty('--c', value || 'transparent');
     swatch.classList.toggle('auto', !value);
     text.textContent = value ? colourName(value) : 'Automatic';
@@ -496,14 +502,8 @@ function colourButton(value, onPick, allowAuto = true) {
     paint();
     onPick(colour);
   }));
-  box.append(swatch, text);
-  if (allowAuto) {
-    box.append(h('button', { type: 'button', class: 'round small colour-reset', title: 'Automatic', html: icon('close', 13), onclick: () => {
-      value = '';
-      paint();
-      onPick('');
-    } }));
-  }
+  text.addEventListener('click', () => swatch.click());
+  box.append(swatch, text, reset || '');
   paint();
   return box;
 }

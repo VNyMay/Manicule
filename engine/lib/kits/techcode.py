@@ -400,7 +400,7 @@ def section_row(job, text, width):
 
 
 def build_shortcuts(job, args):
-    platforms = [p.strip() for p in re.split(r"\s*[,|]\s*", job.get("platforms") or "") if p.strip()]
+    platforms = [p.strip() for p in re.split(r"\s*[,|\u060c]\s*", job.get("platforms") or "") if p.strip()]
     symbols = job.flag("symbols")
     width = max(1, len(platforms))
     rows = []
@@ -423,7 +423,7 @@ def build_shortcuts(job, args):
         rows.append(cells + [job.inline(action)])
     if not rows:
         raise Bad("shortcuts needs lines like Ctrl+S: Save", job.where)
-    heads = [h.strip() for h in (job.get("heads") or "").split(",") if h.strip()]
+    heads = [h.strip() for h in (job.get("heads") or "").replace("\u060c", ",").split(",") if h.strip()]
     head = heads if len(heads) == width + 1 else (platforms or ["Keys"]) + ["Action"]
     job.table([job.inline(h) for h in head], rows, cls="tkeys", wide=width > 1)
 
@@ -445,7 +445,7 @@ def build_commands(job, args):
         rows.append([(command_html(found[0]), "ccell"), job.inline(found[1])])
     if not rows:
         raise Bad("commands needs lines like git status: Show what has changed", job.where)
-    heads = [h.strip() for h in (job.get("heads") or "Command, Description").split(",") if h.strip()]
+    heads = [h.strip() for h in (job.get("heads") or "Command, Description").replace("\u060c", ",").split(",") if h.strip()]
     if len(heads) != 2:
         raise Bad("heads needs two names, like Command, Description", job.where)
     job.table([job.inline(h) for h in heads], rows, cls="tcmds", wide=True)

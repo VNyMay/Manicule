@@ -37,6 +37,8 @@ OWN_PARTS = ", ".join(
         ".srcs-face",
         ".numbox-arrow",
         ".theme",
+        ".set-pic",
+        ".check-passed",
     ]
 )
 
@@ -82,7 +84,7 @@ STILL_HOVERS = r"""((files) => {
 
 GROUP_GAPS = """[...document.querySelectorAll('#checkSheet .check-group')].map((group) => {
   const title = group.querySelector('.check-group-title');
-  const next = title.nextElementSibling;
+  const next = title && title.nextElementSibling;
   const control = next && next.querySelector('.drop, .check-own-row, .check-own-input');
   return [group.dataset.group, control ? Math.round(control.getBoundingClientRect().top - title.getBoundingClientRect().bottom) : null];
 }).filter((row) => row[1] !== null)"""
@@ -189,18 +191,20 @@ def test_sources_read_as_bibliography_lines(app):
     look = app.js(
         """(() => {
       const hand = getComputedStyle(document.documentElement).getPropertyValue('--f-hand').trim().split(',')[0].replace(/['"]/g, '');
+      const own = getComputedStyle(document.body).fontFamily;
       return [...document.querySelectorAll('#panel .srcs-card')].map((card) => {
         const s = getComputedStyle(card);
-        const year = card.querySelector('.srcs-year');
-        return { border: s.borderTopWidth, shadow: s.boxShadow, tile: !!card.querySelector('.srcs-type'), hand: hand && getComputedStyle(year).fontFamily.includes(hand), nums: getComputedStyle(year).fontVariantNumeric };
+        const who = getComputedStyle(card.querySelector('.srcs-who'));
+        return { border: s.borderTopWidth, shadow: s.boxShadow, hand: !!hand && who.fontFamily.includes(hand), plain: who.fontFamily === own, nums: who.fontVariantNumeric, buttons: card.querySelectorAll('button').length };
       });
     })()"""
     )
     check(len(look) == 5, f"the demo has five sources: {look}")
     for row in look:
         check(row["border"] == "0px" and row["shadow"] == "none", f"source rows should not be boxed cards: {row}")
-        check(not row["tile"] and not row["hand"], f"no icon tile and no handwritten year: {row}")
+        check(row["plain"] and not row["hand"], f"names should be in the interface font: {row}")
         check("tabular-nums" in row["nums"], f"years should use tabular figures: {row}")
+        check(row["buttons"] == 1, f"a row has one button, Cite: {row}")
     long = "A Very Long Title About Steam Engines, Mills, Canals, Railways and the Making of Industrial Towns Across Northern England and Scotland"
     for count in (0, 1, 5, 40):
         body = []
@@ -211,22 +215,24 @@ def test_sources_read_as_bibliography_lines(app):
             if n % 4 == 1:
                 fields.append("publisher: A Publisher With A Rather Long Name For Testing Overflow")
             body += fields + [""]
-        started = app.js(f"(() => {{ const t = performance.now(); S.panel.model.body = {json.dumps(body)}; renderPanel(); return performance.now() - t; }})()")
+        started = app.js(f"(() => {{ const t = performance.now(); const block = srcBlocks()[0]; const all = lines(); all.splice(block.open + 1, block.close - block.open - 1, ...{json.dumps(body)}); S.source = all.join('\\n'); srcDraw(0); return performance.now() - t; }})()")
         time.sleep(0.3)
         shape = app.js(
             """(() => {
           const cards = [...document.querySelectorAll('#panel .srcs-card')];
           const bad = cards.filter((card) => {
             const box = card.getBoundingClientRect();
-            const year = card.querySelector('.srcs-year').getBoundingClientRect();
+            const use = card.querySelector('.srcs-use').getBoundingClientRect();
+            const face = card.querySelector('.srcs-face').getBoundingClientRect();
             const title = card.querySelector('.srcs-title').getBoundingClientRect();
-            return card.scrollWidth > card.clientWidth + 1 || year.right > box.right + 0.5 || (year.width && title.right > year.left + 0.5 && title.top < year.bottom - 2);
+            return card.scrollWidth > card.clientWidth + 1 || use.right > box.right + 0.5 || face.right > use.left + 0.5 || title.height > 26;
           }).length;
-          return { cards: cards.length, bad, empty: !!document.querySelector('#panel .srcs-empty') };
+          return { cards: cards.length, bad, start: !!document.querySelector('#panel .srcs-start'), find: [...document.querySelectorAll('#panel .srcs-findbox')].some((el) => el.getClientRects().length) };
         })()"""
         )
         check(shape["cards"] == count and shape["bad"] == 0, f"{count} sources should lay out cleanly: {shape}")
-        check(shape["empty"] == (count == 0), f"the empty line should show only with no sources: {shape}")
+        check(shape["start"] == (count == 0), f"the big start should show only with no sources: {shape}")
+        check(shape["find"] == (count >= 8), f"the search field should show from 8 sources up: {count} {shape}")
         check(started < 400, f"{count} sources took {started:.0f}ms to draw")
     app.js("closePanel(); 0")
 
@@ -235,18 +241,19 @@ def test_source_delete_undo_survives_a_redraw(app):
     app.fresh()
     open_sources(app)
     before = app.js("S.source")
-    press(app, "#panel .srcs-card[data-key=hobsbawm1968] .srcs-cut")
-    app.wait("!S.source.includes('@hobsbawm1968\\ntype')", 10, "the first source to go")
-    app.js("S.panel.model = parseBlock('sources', linesOf(S.panel.range)); renderPanel(); 0")
+    app.js("srcTakeOut('hobsbawm1968'); 0")
+    app.wait("!S.source.includes('@hobsbawm1968')", 10, "the first source to go, with its citation")
+    app.js("srcDraw(0); 0")
     time.sleep(0.6)
-    press(app, "#panel .srcs-card[data-key=mokyr2009] .srcs-cut")
-    app.wait("!S.source.includes('@mokyr2009\\ntype')", 10, "the second source to go")
+    app.js("srcTakeOut('mokyr2009'); 0")
+    app.wait("!S.source.includes('@mokyr2009')", 10, "the second source to go")
+    app.wait("!!document.querySelector('#toast .toast-act')", 5, "Undo in the message")
     app.js("document.querySelector('#toast .toast-act').click()")
     app.wait("S.source.includes('@mokyr2009\\ntype')", 10, "the second source to come back")
-    check("@hobsbawm1968\ntype" not in app.js("S.source"), "undoing one delete must not bring back another")
-    app.js("S.panel.model = parseBlock('sources', linesOf(S.panel.range)); renderPanel(); srcRestore('hobsbawm1968', " + json.dumps(["@hobsbawm1968", "type: book", "author: Hobsbawm, Eric J.", "title: Industry and Empire", "year: 1968", "publisher: Weidenfeld and Nicolson"]) + ", 3); 0")
-    app.wait("S.source.includes('@hobsbawm1968\\ntype')", 10, "the first source to come back after a redraw")
-    check(app.js("S.source") == before, "both undos together should restore the text exactly")
+    check("@hobsbawm1968" not in app.js("S.source"), "undoing one delete must not bring back another")
+    app.js("undo(-1); undo(-1); undo(-1); 0")
+    app.wait(f"S.source === {json.dumps(before)}", 10, "stepping back through all of it to restore the text exactly")
+    app.wait("document.querySelectorAll('#panel .srcs-card:not(.leaving)').length === 5", 5, "the open list to follow")
     app.js("closePanel(); 0")
     app.settled()
 
@@ -255,17 +262,19 @@ def test_escape_during_source_save_adds_nothing(app):
     app.fresh()
     before = app.js("S.source")
     app.js("openSourceLookup(); 0")
-    app.wait("!!document.querySelector('.src-box [data-name=title]')", 5, "the add source dialog")
-    app.js("(() => { const i = document.querySelector('.src-box input[data-name=title]'); i.value = 'A Book Nobody Asked For'; i.dispatchEvent(new Event('input', { bubbles: true })); })()")
-    api_hook(app, "if (route === '/api/reference') return new Promise((done) => setTimeout(() => done(window.__api(route, data)), 900));")
-    app.js("document.querySelector('.src-foot .pill.solid').click(); 0")
+    app.wait("!!document.querySelector('#panel .srcs-query')", 5, "the add line")
+    time.sleep(0.4)
+    api_hook(app, "if (route === '/api/source_paste') return new Promise((done) => setTimeout(() => done({ source: { type: 'book', author: 'Nobody, Ann', title: 'A Book Nobody Asked For', date: '2001', publisher: 'Late Press' } }), 900));")
+    app.js("document.querySelector('#panel .srcs-query').focus()")
+    app.browser.type("A Book Nobody Asked For")
+    app.browser.key("Enter")
     time.sleep(0.2)
-    check(app.js("!!document.querySelector('.src-foot .pill.busy')"), "the save button should show it is working")
-    app.js("SRC.root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 0")
+    check(app.js("document.querySelector('#panel .srcs-status').textContent.trim()") == "Looking up", "the panel should show it is looking")
+    app.browser.key("Escape")
     time.sleep(1.6)
     api_restore(app)
-    check(app.js("S.source") == before, "pressing Escape while saving must not add the source")
-    check(app.js("SRC.draft && SRC.draft.title") == "A Book Nobody Asked For", "the draft should be kept for next time")
+    check(app.js("document.querySelector('#panel').hidden"), "Escape closes the panel")
+    check(app.js("S.source") == before, "pressing Escape while it looks must not add the source")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
@@ -302,6 +311,66 @@ def test_check_runs_once_and_reports_failure(app):
     check(app.js("window.__unhandled") == 0, "a failed save must not throw an unhandled rejection")
     check("could not be saved" in app.js("document.querySelector('#toast').textContent"), "a failed save should say so")
     app.js("checkClose(); 0")
+
+
+def test_check_fits_and_puts_problems_first(app):
+    app.fresh()
+    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1707, "height": 1000, "deviceScaleFactor": 1, "mobile": False})
+    app.js("localStorage.setItem('studio.who', 'ib'); checkOpen(); 0")
+    app.wait("document.querySelectorAll('#checkSheet .check-crit:not(.check-own)').length > 0", 20, "the checklist")
+    time.sleep(0.8)
+    seen = app.js("(() => { const body = document.querySelector('#checkSheet .check-body'); const list = document.querySelector('#checkPassed'); const pick = document.querySelector('#checkSheet .check-task').getBoundingClientRect(); const head = [...document.querySelectorAll('#checkSheet .check-group-title span')].find((el) => el.textContent === 'Checklist').getBoundingClientRect(); return { over: body.scrollHeight - body.clientHeight, pill: document.querySelector('.check-passed').textContent, closed: !list.getBoundingClientRect().height, line: Math.abs((pick.top + pick.bottom) / 2 - (head.top + head.bottom) / 2) }; })()")
+    check(seen["over"] <= 1, f"Check fits a full window without scrolling: {seen}")
+    check(seen["pill"].endswith("passed") and seen["closed"], f"what passed waits in a closed pill: {seen}")
+    check(seen["line"] <= 2, f"Checklist and its dropdown share one line: {seen}")
+    app.js("document.querySelector('.check-passed').click(); 0")
+    time.sleep(0.8)
+    passed = app.js("({ count: document.querySelectorAll('#checkPassed .check-row.ok').length, tall: document.querySelector('#checkPassed').getBoundingClientRect().height, say: document.querySelector('.check-passed').textContent })")
+    check(passed["count"] and passed["tall"] > 20 and passed["say"] == f"{passed['count']} passed", f"the pill unfolds what it counts: {passed}")
+    api_hook(app, "if (route === '/api/check') return window.__api(route, data).then((out) => ({ ...out, findings: [{ level: 'ok', text: 'Sources match' }, { level: 'warn', text: 'Short paragraph', line: 12 }, { level: 'error', text: 'Broken block', line: 20 }, { level: 'error', text: 'No title' }] }));")
+    app.js("checkRefresh(); 0")
+    app.wait("document.querySelectorAll('#checkSheet .check-row.error').length === 2", 10, "the problems")
+    api_restore(app)
+    time.sleep(0.8)
+    rows = app.js("[...document.querySelectorAll('#checkSheet .check-row:not(.ok)')].map((row) => [row.tagName, row.querySelector('.check-text').textContent, row.querySelector('.check-go').textContent])")
+    check(sorted(rows[:2]) == [["BUTTON", "Broken block", "Show"], ["BUTTON", "No title", "Fill in"]] and rows[2:] == [["BUTTON", "Short paragraph", "Show"]], f"problems come first, each one button with one clear action: {rows}")
+    order = app.js("(() => { const top = (css) => document.querySelector(css).getBoundingClientRect().top; return [top('#checkSheet .check-row.error'), top('#checkSheet .check-task')]; })()")
+    check(order[0] < order[1], f"problems sit above the checklist: {order}")
+    app.js("checkClose(); 0")
+    app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+    check(app.errors() == "[]", f"page errors: {app.errors()}")
+
+
+PLAIN = {
+    "This diagram is too wide for the page, so its text prints at only about 8 pt (hard to read). Use 'direction: TD' (top to bottom), fewer boxes in a row, or shorter labels": "This diagram is too wide, so its text prints very small. Use shorter labels or fewer boxes in a row",
+    "chart has no caption (add 'caption: ...')": "Chart has no caption",
+    "chart has no data (give 'src: file.csv' or put a table after ---)": "This chart has no data yet",
+    "gantt needs tasks such as 'Design: 2-4'": "This block needs more details, or one of them does not fit",
+    "cannot read this line: 'Tea' (write 'Name: value')": "“Tea” could not be read",
+    "stray ::: with no block to close (ignored)": "Part of the page could not be read",
+    "pH 15 is outside the scale": "pH 15 is outside the scale",
+}
+
+
+def test_check_speaks_plain_words(app):
+    app.fresh()
+    said = app.js(f"{json.dumps(list(PLAIN))}.map(checkSay)")
+    bad = [f"{want!r} but got {got!r}" for want, got in zip(PLAIN.values(), said) if want != got]
+    check(not bad, "; ".join(bad))
+
+
+def test_chart_data_is_edited_on_the_page_only(app):
+    app.fresh()
+    app.caret_to_paragraph("Newcomen")
+    app.js("flowInsertTemplate(TEMPLATES.find((t) => t.id === 'chart')); 0")
+    app.wait("!!S.panel && S.panel.range.kind === 'chart' && !!document.querySelector('.sheet.below .sheet-table')", 15, "the data table under the chart")
+    check(not app.js("!!document.querySelector('#panel .data-sec')"), "the panel should not show the same data again")
+    check(app.js("[...document.querySelectorAll('.sheet.below td[data-hint]:empty')].length") == 6, "an empty chart should hint at what goes where")
+    app.wait("document.activeElement && document.activeElement.matches('.sheet.below td')", 5, "the first cell to take the caret")
+    app.browser.type("Year")
+    app.settled()
+    app.wait("[...document.querySelectorAll('.fb-info-text')].some((b) => b.textContent.includes('Year'))", 15, "the placeholder to name the data")
+    check(not app.js("[...document.querySelectorAll('.fb-info-text')].some((b) => b.textContent.includes('|'))"), "the page should never show the text behind a chart")
 
 
 def test_check_has_no_checklist_for_general_writers(app):
@@ -407,14 +476,15 @@ def test_row_editor_moves_rows(app):
       await new Promise((done) => setTimeout(done, 450));
       const left = editor.querySelectorAll('.rw-ghost').length;
       const rows = editor.querySelectorAll('.rw-row[data-i]').length;
-      const cut = editor.querySelector('.rw-cut');
+      const away = [...editor.querySelectorAll('.rw-row[data-i]')].filter((row) => !row.matches(':is(:hover, :focus-within)'));
+      const quiet = away.length > 0 && away.every((row) => getComputedStyle(row.querySelector('.rw-cut')).opacity === '0');
       host.remove();
-      return { ghost, moving, left, rows, shared: cut.matches('.round.small') };
+      return { ghost, moving, left, rows, quiet, away: away.length };
     })()"""
     )
     check(shown["ghost"] and shown["moving"], f"removing a row should fade it out while the rest slide up: {shown}")
     check(shown["left"] == 0 and shown["rows"] == 2, f"nothing should be left behind: {shown}")
-    check(shown["shared"], "row tools should use the shared round button")
+    check(shown["quiet"], f"the remove button should stay hidden until the pointer or the caret is on its row: {shown}")
 
 
 def test_panels_use_shared_buttons_and_simple_settings_rows(app):
@@ -430,16 +500,17 @@ def test_panels_use_shared_buttons_and_simple_settings_rows(app):
     time.sleep(0.6)
     bad += app.js(f"{BESPOKE}('#history', {json.dumps(OWN_PARTS)})")
     app.js("closeHistory(); 0")
-    for part in ["appearance", "writing", "essay", "page", "headings", "contents", "record", "file", "about"]:
+    rows = []
+    for part in ["page", "cover", "headings", "contents", "appearance", "editing", "mani", "record", "file", "about"]:
         app.js(f"openSettings('{part}'); 0")
         time.sleep(0.6)
         bad += app.js(f"{BESPOKE}('#panel', {json.dumps(OWN_PARTS)})")
-    rows = app.js("[...document.querySelectorAll('#panel .row')].map((r) => ({ label: r.querySelector('label').textContent, kids: r.children.length, stack: r.classList.contains('stack') }))")
+        rows += app.js("[...document.querySelectorAll('#panel .row')].map((r) => ({ label: r.querySelector('label').textContent, kids: r.children.length, stack: r.classList.contains('stack') }))")
     app.js("closeSettings(); 0")
     check(not bad, "buttons with their own look: " + "; ".join(sorted(set(bad))))
     check(all(row["kids"] == 2 for row in rows), f"settings rows should be a label and one control: {[r for r in rows if r['kids'] != 2]}")
-    labels = {row["label"]: row for row in rows}
-    check("Margins" in labels and labels["Title"]["stack"], f"Title should sit under its label and Margins should drop the unit: {sorted(labels)}")
+    labels = {row["label"] for row in rows}
+    check("Margins" in labels and not any("(" in label for label in labels), f"labels are plain names with no units: {sorted(labels)}")
 
 
 def test_panel_controls_answer_hover_and_press(app):
@@ -459,8 +530,12 @@ def test_panel_controls_answer_hover_and_press(app):
     app.js("closePanel(); openSettings('writing'); 0")
     time.sleep(0.8)
     still += app.js(f"{STILL_HOVERS}({json.dumps(OWN_SHEETS)})")
-    segment = press_scale(app, "#panel .segments button:not(.on)")
     drop = press_scale(app, "#panel .drop")
+    app.browser.key("Escape")
+    app.js("closeSettings(); openSettings('appearance'); 0")
+    time.sleep(0.8)
+    still += app.js(f"{STILL_HOVERS}({json.dumps(OWN_SHEETS)})")
+    segment = press_scale(app, "#panel .segments button:not(.on)")
     app.browser.key("Escape")
     app.js("closeSettings(); 0")
     check(not still, "hover states that snap instead of easing:\n        " + "\n        ".join(sorted(set(still))))
@@ -648,88 +723,6 @@ def test_settings_and_cards_have_no_copy_and_answer_touch(app):
     check(probe["moused"] and not probe["fake"], f"a mouse press should switch at once without faking a mouseout: {probe}")
 
 
-RING = """(() => {
-  openShape();
-  const out = [];
-  const start = performance.now();
-  window.__ring = null;
-  let painted = false;
-  const tick = () => {
-    const mark = document.querySelector('#shape .sh-strip-mark');
-    const thumb = document.querySelector('#shape .sh-thumb.on');
-    const frame = document.querySelector('#shape .sh-frame:not(.sh-ghost)');
-    const options = document.querySelector('#shape .sh-options');
-    const seen = (node) => (node ? +getComputedStyle(node).opacity : null);
-    if (mark && thumb) out.push([Math.round(performance.now() - start), seen(mark), seen(thumb), seen(frame), seen(options)]);
-    if (!painted && performance.now() - start > 160) {
-      painted = true;
-      shapePaint();
-    }
-    if (performance.now() - start < 1500) requestAnimationFrame(tick);
-    else window.__ring = out;
-  };
-  requestAnimationFrame(tick);
-  return true;
-})()"""
-
-SHAPE_BOX = """(() => {
-  const box = (sel) => { const node = document.querySelector(sel); if (!node) return null; const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
-  return { frame: box('#shape .sh-frame:not(.sh-ghost)'), formats: box('#shape .sh-formats'), options: box('#shape .sh-options'), centre: box('#shape .sh-centre') };
-})()"""
-
-
-def test_shape_ring_follows_its_slide_and_small_windows_fit(app):
-    app.fresh()
-    app.js("localStorage.setItem('studio.shape.format', 'slides'); openShape(); 0")
-    app.wait("!!SHAPE.deck && !SHAPE.waiting && !!document.querySelector('#shape .sh-thumb img')", 240, "the slides preview")
-    time.sleep(0.8)
-    app.js("closeShape(); 0")
-    time.sleep(0.4)
-    app.js(RING)
-    app.wait("!!window.__ring", 10, "the ring samples")
-    ring = app.js("window.__ring")
-    time.sleep(0.4)
-    cut = app.js("document.querySelector('#shape').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length")
-    app.js("closeShape(); 0")
-    sizes = {}
-    clipped = {}
-    named = {}
-    try:
-        for width, height in [(640, 480), (760, 500), (980, 640), (700, 900)]:
-            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
-            time.sleep(0.5)
-            app.js("openShape(); 0")
-            time.sleep(1.4)
-            sizes[(width, height)] = app.js(SHAPE_BOX)
-            clipped[(width, height)] = app.js("[...document.querySelectorAll('#shape .sh-seg, #shape .sh-format')].filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.className)")
-            named[(width, height)] = app.js("[...document.querySelectorAll('#shape .sh-format')].every((row) => row.querySelector('.sh-name').offsetWidth > 1 ? !row.title : !!row.title)")
-            app.js("closeShape(); 0")
-            time.sleep(0.3)
-    finally:
-        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
-        time.sleep(0.4)
-    check(ring and len(ring) > 20, f"the strip should be on screen while Shape opens: {ring and len(ring)}")
-    check(ring[0][2] < 0.5, f"reopening Shape with a cached deck should deal the slide strip in, not show it at once: {ring[:4]}")
-    for column, name in ((2, "slide strip"), (3, "slide"), (4, "options column")):
-        drops = [(a[0], a[column], b[column]) for a, b in zip(ring, ring[1:]) if a[column] is not None and b[column] is not None and b[column] < a[column] - 0.05]
-        check(not drops, f"a repaint while Shape opens should carry the {name} on, not start its entrance again: {drops[:4]}")
-    ahead = [frame for frame in ring if frame[1] - frame[2] > 0.2]
-    check(not ahead, f"the selection ring should arrive with its slide, not before it: {ahead[:6]}")
-    check(ring[-1][1] == 1 and ring[-1][2] == 1, f"the ring and its slide should both settle fully shown: {ring[-1]}")
-    check(cut == 0, f"nothing should still be animating once Shape has settled: {cut}")
-    for (width, height), box in sizes.items():
-        check(box["frame"] and box["frame"][2] >= width * 0.38, f"at {width}x{height} the slide should get a fair share of the window: {box}")
-        frame = box["frame"]
-        for side in ("formats", "options"):
-            other = box[side]
-            if not other:
-                continue
-            apart = other[0] + other[2] <= frame[0] + 1 or frame[0] + frame[2] <= other[0] + 1 or other[1] + other[3] <= frame[1] + 1
-            check(apart, f"at {width}x{height} the {side} column should not cover the slide: {box}")
-    check(all(not row for row in clipped.values()), f"the side columns should fit their controls in small windows: {clipped}")
-    check(all(named.values()), f"a format shown as an icon alone should name itself on hover: {named}")
-
-
 def test_field_rules_stay_narrow():
     panels = re.sub(r"/\*.*?\*/", "", (STUDIO / "panels.css").read_text(encoding="utf-8"), flags=re.S)
     fields = re.sub(r"/\*.*?\*/", "", (STUDIO / "fields.css").read_text(encoding="utf-8"), flags=re.S)
@@ -829,6 +822,7 @@ TESTS = [
     test_source_delete_undo_survives_a_redraw,
     test_escape_during_source_save_adds_nothing,
     test_check_runs_once_and_reports_failure,
+    test_check_fits_and_puts_problems_first,
     test_check_has_no_checklist_for_general_writers,
     test_history_names_once_and_chips_follow_the_theme,
     test_font_picker_retries_and_takes_keys,
@@ -842,7 +836,6 @@ TESTS = [
     test_more_row_drops_its_fold,
     test_auto_width_slider_shows_where_its_thumb_sits,
     test_settings_and_cards_have_no_copy_and_answer_touch,
-    test_shape_ring_follows_its_slide_and_small_windows_fit,
     test_field_rules_stay_narrow,
 ]
 

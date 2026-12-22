@@ -69,7 +69,7 @@ function fvCalm() {
 
 function fvWriting() {
   const root = document.documentElement;
-  return Boolean(S.name) && !root.classList.contains('home') && !root.matches('.think-mode, .shape-open, .proof-open') && typeof FLOW !== 'undefined' && FLOW.on && Boolean(FLOW.editor);
+  return Boolean(S.name) && !root.classList.contains('home') && !root.matches('.think-mode, .proof-open') && typeof FLOW !== 'undefined' && FLOW.on && Boolean(FLOW.editor);
 }
 
 function fvIsEssay(item) {
@@ -136,7 +136,7 @@ async function fvApi(path, body) {
 function filesButton() {
   const bar = document.querySelector('#bar .right');
   if (!bar || document.getElementById('filesBtn')) return;
-  const button = h('button', { id: 'filesBtn', type: 'button', class: 'round', title: 'Files (Ctrl+O)', 'aria-label': 'Files', html: icon('folder', 18) });
+  const button = h('button', { id: 'filesBtn', type: 'button', class: 'round', title: 'Files (Ctrl+O)', 'aria-label': 'Files', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', html: icon('chevron', 15) });
   button.addEventListener('click', () => openFiles({ from: button }));
   bar.prepend(button);
 }
@@ -251,7 +251,8 @@ function fvBuild(origin) {
   ui.pname = h('div', { class: 'fp-pname' });
   ui.pmeta = h('div', { class: 'fp-pmeta' });
   ui.acts = h('div', { class: 'fv-acts' });
-  ui.preview = h('aside', { class: 'fp-preview' }, ui.big, ui.pname, ui.pmeta, ui.acts);
+  ui.late = h('div', { class: 'fv-late', hidden: true });
+  ui.preview = h('aside', { class: 'fp-preview' }, ui.big, ui.pname, ui.pmeta, ui.late, ui.acts);
   ui.sheet = h('div', { class: 'fp-sheet fv-sheet' }, ui.side, ui.main, ui.preview);
   fpSqueezeWatch(ui);
   ui.root = h('div', { class: 'fp-back fv-back', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Files' }, ui.sheet);
@@ -272,9 +273,11 @@ function fvBuild(origin) {
   });
   FV.ui = ui;
   FV.node = ui.root;
+  document.getElementById('filesBtn')?.setAttribute('aria-expanded', 'true');
   FV.origin = origin;
   document.documentElement.classList.add('fv-open');
   document.body.append(ui.root);
+  setTimeout(fvLibrary, 0);
   fvGrow(origin);
   setTimeout(() => FV.node === ui.root && !ui.sheet.contains(document.activeElement) && ui.grid.focus({ preventScroll: true }), 30);
 }
@@ -373,6 +376,7 @@ function filesClose(quick = false) {
   fvLookClose(true);
   if (FV.ask) FV.ask.finish(false);
   FV.node = null;
+  document.getElementById('filesBtn')?.setAttribute('aria-expanded', 'false');
   FV.seq += 1;
   FV.band = null;
   FV.typing = null;
@@ -605,9 +609,12 @@ async function fvGo(where, { direction = null, quiet = false, select = '', mark 
   fvSidePaint();
   fvPaintTools();
   fvSlide(dir, into, from);
+  if (previous && !fpSame(previous, loc) && !fvCalm() && FV.ui.crumbs.animate) {
+    FV.ui.crumbs.animate([{ opacity: 0, transform: `translateX(${10 * (dir || 0)}px)` }, { opacity: 1, transform: 'none' }], { duration: tierRich() ? 420 : 300, delay: 70, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' });
+  }
   const goal = select || mark || from;
   const index = goal ? FV.shown.findIndex((item) => fpSame(item.path, goal) || (from && fpInside(from, item.path) && item.dir)) : -1;
-  fvFocus(index, { select: index >= 0 && !mark, scroll: true, instant: true });
+  fvFocus(index, { select: Boolean(select) && index >= 0, scroll: true, instant: true });
   if (index >= 0) FV.anchor = index;
   fvPaintNav();
   if (FV.typing && !FV.typing.edited) fvPathFill(fvPathShown());
@@ -733,7 +740,7 @@ function fvApply({ flip = false, stagger = false, moved = null } = {}) {
     card.id = `fv-card-${index}`;
     card.classList.toggle('fv-cut', Boolean(FV.clip && FV.clip.mode === 'cut' && FV.clip.paths.some((path) => fpSame(path, item.path))));
     if (stagger && !fvCalm() && index < 40) {
-      card.style.setProperty('--i', String(Math.min(index, 18)));
+      card.style.setProperty('--i', String(Math.round(Math.min(index, 18) * Math.min(1, 7 / Math.max(1, Math.min(list.length, 19) - 1)) * 100) / 100));
       card.classList.add('fv-in');
       card.addEventListener('animationend', () => card.classList.remove('fv-in'), { once: true });
     }
@@ -907,12 +914,60 @@ function fvPreview() {
   fvPreviewTimer = setTimeout(fvPreviewNow, 50);
 }
 
+function fvNewest() {
+  if (!FV.listing || !FV.ui.preview.getClientRects().length) return [];
+  const here = FV.items.filter((item) => !item.dir && !item.pending && !item.cloud);
+  const docs = new Map(here.filter(fvIsEssay).map((item) => [item.path.toLowerCase(), item]));
+  if (!fvVirtual(FV.loc)) {
+    (FV.library || []).forEach((item) => {
+      const key = item.path.toLowerCase();
+      if (!docs.has(key) && fpInside(item.path, FV.loc)) docs.set(key, { path: item.path, name: `${item.file}.txt`, title: item.title, ext: 'txt', kind: 'essay', modified: item.modified, size: 0 });
+    });
+  }
+  const found = docs.size ? [...docs.values()] : here;
+  return found.sort((a, b) => (b.modified || 0) - (a.modified || 0)).slice(0, 3);
+}
+
+async function fvLibrary() {
+  const node = FV.node;
+  const answer = await api('/api/library').catch(() => null);
+  if (!answer || !node || node !== FV.node) return;
+  FV.library = answer.items || [];
+  fvPreview();
+}
+
+function fvLatePaint(items) {
+  const box = FV.ui.late;
+  const known = !box.hidden;
+  box.hidden = !items.length;
+  if (!items.length) {
+    box.replaceChildren();
+    return;
+  }
+  const docs = items.every(fvIsEssay);
+  const rows = items.map((item) => {
+    const paper = h('span', { class: 'fv-late-paper loading' });
+    fpThumb(item, 320).then((made) => paper.isConnected && fpPaint(paper, made, false));
+    const name = fvIsEssay(item) && item.title ? item.title : fvLabel(item);
+    return h(
+      'button',
+      { type: 'button', class: 'fv-late-row', title: name, onclick: () => fvActivate(item) },
+      paper,
+      h('span', { class: 'fv-late-text' }, mathFill(h('span', { class: `fv-late-name${fvIsEssay(item) ? ' doc' : ''}` }), name), h('span', { class: 'fv-late-when', text: fpDate(item.modified) })),
+    );
+  });
+  box.replaceChildren(h('div', { class: 'fv-late-head', text: docs ? 'Newest documents' : 'Newest files' }), ...rows);
+  if (fvCalm() || known) return;
+  rows.forEach((row, index) => row.animate([{ opacity: 0, translate: '0 8px' }, { opacity: 1, translate: '0 0' }], { duration: 280, delay: 40 + index * 40, easing: FV_EASE, fill: 'backwards' }));
+}
+
 function fvPreviewNow() {
   if (!FV.node) return;
   const ui = FV.ui;
   const chosen = fvChosen();
   const item = chosen.length === 1 ? chosen[0] : null;
-  const sign = `${item ? `${item.path}|${fvSign(item)}` : `${FV.loc}|${chosen.length}`}|${FV.shown.length}|${FV.insert}`;
+  const late = chosen.length || fvBin() ? [] : fvNewest();
+  const sign = `${item ? `${item.path}|${fvSign(item)}` : `${FV.loc}|${chosen.length}`}|${FV.shown.length}|${FV.insert}|${late.map((entry) => entry.path + entry.modified).join()}`;
   if (ui.preview.dataset.sign === sign) return;
   ui.preview.dataset.sign = sign;
   const big = h('div', { class: 'fp-big-in' });
@@ -943,6 +998,7 @@ function fvPreviewNow() {
     });
   }
   ui.acts.replaceChildren(...fvActions(item, chosen));
+  fvLatePaint(late);
   fpPreviewSwap(ui, item && !item.dir ? big : null);
   if (!fvCalm()) [...ui.acts.children].forEach((button, index) => button.animate([{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: 260, delay: 60 + index * 30, easing: FV_EASE, fill: 'backwards' }));
 }
@@ -2147,7 +2203,7 @@ function fvMenuFor(items) {
   }
   if (items.length) {
     if (one && fvMine(one)) menu.push({ label: 'Rename', run: () => fvRename(FV.cards.find((entry) => fpSame(entry.dataset.path, one.path))) });
-    if (items.every(fvMine)) menu.push({ label: 'Duplicate', run: () => fvDuplicate(items) });
+    if (items.every(fvMine)) menu.push({ label: 'Make a copy', run: () => fvDuplicate(items) });
     if (items.every(fvMine)) menu.push({ label: 'Cut', run: () => fvClipboard('cut') });
     menu.push({ label: 'Copy', run: () => fvClipboard('copy') });
     if (one && one.dir && fvMine(one) && FV.clip) menu.push({ label: 'Paste into', run: () => fvPaste(one.path) });

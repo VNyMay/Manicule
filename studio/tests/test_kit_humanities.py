@@ -224,19 +224,19 @@ def test_offered_in_insert_and_panels_round_trip(app):
         S.panel = { range: { id: `t-${kind}`, start: 1, end: template.lines.length, kind, uid: 'probe' }, model };
         try { renderPanel(); } catch (error) { bad.push(`${kind}: ${error.message}`); return; }
         const panel = document.querySelector('#panel');
-        if (!textKinds.has(kind) && kind !== 'fifths' && !panel.querySelector('.grid-edit, .rw')) bad.push(`${kind}: panel shows raw text only`);
+        if (!textKinds.has(kind) && kind !== 'fifths' && (!panel.querySelector('.data-sec') || panel.querySelector('.data-lost'))) bad.push(`${kind}: panel has no editor for its data`);
         if (panel.querySelector('.row label[title]')) bad.push(`${kind}: raw key row`);
         if (serializeBlock(S.panel.model).join('\\n') !== before) bad.push(`${kind}: opening the panel changed the source`);
       });
       S.panel = null;
       closePanel();
       const all = ids.concat(['datamap', 'locationmap']);
-      return { ids, misses, bad, help: all.filter((id) => !HELP[id]), guide: ids.filter((id) => !GUIDE[id]), icons: ids.filter((id) => !ICONS[id]) };
+      return { ids, misses, bad, help: all.filter((id) => !HELP[id]), icons: ids.filter((id) => !ICONS[id]) };
     })()""" % (text_kinds, json.dumps(sorted(PRINTED))))
     check(len(found["ids"]) >= 30, f"Insert should offer the humanities blocks: {found['ids']}")
     check(not found["misses"], f"search should find humanities blocks by everyday words: {found['misses']}")
     check(not found["bad"], f"humanities panels should round-trip with real editors: {found['bad']}")
-    check(not found["help"] and not found["guide"] and not found["icons"], f"every humanities block needs help, a guide and an icon: {found}")
+    check(not found["help"] and not found["icons"], f"every humanities block needs help and an icon: {found}")
     previews = [kind for kind in found["ids"] + ["datamap", "locationmap"] if not (ROOT / "studio" / "previews" / f"{kind}.webp").is_file()]
     check(not previews, f"every humanities block needs a preview image: {previews}")
 

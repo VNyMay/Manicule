@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE.parent))
 
 os.environ["MANICULE_REVEAL"] = "off"
 CLOUD_KEYS = ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
-SHOTS = Path(os.environ.get("CLOUD_SHOTS") or r"C:\Users\radwa\Documents\IB Diploma\Tools\Manicule iPad\app\shots\413-cap")
+SHOTS = Path(os.environ.get("CLOUD_SHOTS") or Path(tempfile.gettempdir()) / "manicule-cloud-shots")
 
 import fileops
 import storage
@@ -96,9 +96,10 @@ def fake_app(home, essays):
     app.BACKUPS = backups
     app.THUMBS = thumbs
     app.STORAGE = storage.Storage(data, essays)
-    app.STATE = SimpleNamespace(lock=threading.Lock(), save_lock=threading.RLock(), path=None)
+    app.STATE = SimpleNamespace(lock=threading.Lock(), save_lock=threading.RLock(), path=None, thumb_done=lambda: None)
     app.versions_folder = lambda path: versions_folder(backups, path)
     app.thumb_name = lambda path: f"{hashlib.sha1(str(path).lower().encode('utf-8')).hexdigest()[:12]}.png"
+    app.thumb_moves = lambda source, target: [(thumbs / app.thumb_name(source), thumbs / app.thumb_name(target))] if (thumbs / app.thumb_name(source)).is_file() else []
     app.shifted = []
     app.shift_paths = lambda moved: app.shifted.append(dict(moved))
     return app
@@ -483,12 +484,9 @@ def journey(app, size, tag):
     app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False})
     time.sleep(1.2)
     press(app, "#designBtn")
-    app.wait("[...document.querySelectorAll('.fmenu button, .fmenu .frow')].some((row) => row.textContent.trim() === 'Settings')", 10, "the Design menu")
+    app.wait("!!document.querySelector('#panel .set-swap')", 10, "Design with its App settings row")
     time.sleep(0.5)
-    x, y = app.js(
-        "(() => { const row = [...document.querySelectorAll('.fmenu button, .fmenu .frow')].find((item) => item.textContent.trim() === 'Settings'); const r = row.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"
-    )
-    app.browser.click(x, y)
+    press(app, "#panel .set-swap")
     app.wait("!!document.querySelector('#panel .set-tab[data-section=\"file\"]')", 10, "the settings")
     press(app, '#panel .set-tab[data-section="file"]')
     app.wait(

@@ -257,14 +257,14 @@ html:is(.medium, .lite) #think .tk-card.tk-drop {
   }
 }
 
-html:not(.mode-never) body:not(.mode-never) :is(#scroll, #fbar, #think, #proof, #shape).mode-ghost.mode-ghost {
+html:not(.mode-never) body:not(.mode-never) :is(#scroll, #fbar, #think, #proof).mode-ghost.mode-ghost {
   visibility: visible !important;
   pointer-events: none !important;
   z-index: 60 !important;
   animation: mode-ghost-out 100ms ease-out both !important;
 }
 
-html:not(.mode-never) body:not(.mode-never) :is(#scroll, #think, #proof, #shape).mode-ghost.mode-ghost {
+html:not(.mode-never) body:not(.mode-never) :is(#scroll, #think, #proof).mode-ghost.mode-ghost {
   background: transparent !important;
 }
 
@@ -291,8 +291,8 @@ html body .mode-ghost::before {
 }
 
 html.mode-in #think:not(.mode-ghost) .tk-world,
-html.mode-in :is(#shape:not(.sh-enter), #proof:not(.pf-enter)):not(.mode-ghost) > *,
-html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > * {
+html.mode-in :is(#proof:not(.pf-enter)):not(.mode-ghost) > *,
+html.mode-in:not(.think-mode):not(.proof-open) #scroll:not(.mode-ghost) > * {
   animation: mode-in calc(440ms * var(--pace)) var(--ease-out) backwards;
 }
 
@@ -306,7 +306,7 @@ html.mode-in #think:not(.mode-ghost) :is(.tk-rail, .tk-dock) {
   animation: mode-bar-in calc(420ms * var(--pace)) var(--ease-out) 40ms backwards;
 }
 
-html.mode-in:not(.think-mode):not(.proof-open):not(.shape-open) #fbar[data-floating]:not(.mode-ghost) {
+html.mode-in:not(.think-mode):not(.proof-open) #fbar[data-floating]:not(.mode-ghost) {
   animation:
     fbar-in calc(440ms * var(--pace)) var(--ease-out) backwards,
     mode-bar-in calc(420ms * var(--pace)) var(--ease-out) 40ms backwards;
@@ -345,7 +345,7 @@ html:not(.mode-never) body:not(.mode-never) #fbar.mode-ghost.view-ghost {
   animation: view-bar-out 100ms ease-out both !important;
 }
 
-html.view-in:not(.think-mode):not(.proof-open):not(.shape-open) #scroll:not(.mode-ghost) > :not([hidden]) {
+html.view-in:not(.think-mode):not(.proof-open) #scroll:not(.mode-ghost) > :not([hidden]) {
   animation: view-in calc(320ms * var(--pace)) var(--ease-out) backwards;
 }
 

@@ -133,7 +133,7 @@ def draw_riskassessment(doc, body, line):
         if len(cells) == 1:
             name, colon, rest = ln.text.partition(":")
             cells = [name.strip()] + (
-                [c.strip() for c in rest.split(";")] if colon else []
+                [c.strip() for c in rest.replace("\u061b", ";").split(";")] if colon else []
             )
         if len(cells) > len(heads):
             doc.report.error(

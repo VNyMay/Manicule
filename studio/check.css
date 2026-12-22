@@ -39,10 +39,6 @@ html.flow-mode #checkSheet {
   top: calc(56px * var(--ui) + 58px);
 }
 
-html.flow-mode:has(#checkSheet:not([hidden])) #flow {
-  padding-right: 360px;
-}
-
 #checkSheet :focus,
 #checkSheet :focus-visible,
 #checkBtn:focus-visible {
@@ -60,6 +56,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 
 .check-body {
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 14px 16px 18px;
   display: flex;
   flex-direction: column;
@@ -68,7 +65,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 
 .check-wait {
   padding: 8px 2px;
-  font-size: 13px;
+  font-size: var(--type-text);
   color: var(--muted);
 }
 
@@ -83,7 +80,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   justify-content: space-between;
   gap: 10px;
   padding: 2px 0 2px 2px;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   font-weight: 600;
   color: var(--danger);
 }
@@ -92,26 +89,82 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 2px 2px 4px;
 }
 
 .check-score-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+
+.check-score-say {
   display: flex;
   align-items: baseline;
   gap: 8px;
 }
 
+.check-passed {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--calm-accent) 10%, var(--calm-surface));
+  color: var(--clr-ink);
+  font: 600 var(--type-text) / 1 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.25s var(--calm-ease);
+}
+
+@media (pointer: coarse) {
+  .check-passed {
+    position: relative;
+  }
+
+  .check-passed::after {
+    content: '';
+    position: absolute;
+    inset: -7px 0;
+  }
+}
+
+.check-passed:hover {
+  background: color-mix(in srgb, var(--calm-accent) 17%, var(--calm-surface));
+}
+
+.check-passed-list {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+}
+
+.check-passed-list[hidden] {
+  display: none;
+}
+
+.check-passed-list .check-row {
+  padding-block: 5px;
+  font-size: var(--type-text);
+}
+
 .check-score-num {
   font-family: var(--f-display, Georgia, serif);
   font-variation-settings: 'opsz' 36;
-  font-size: 30px;
+  font-size: var(--type-big);
   font-weight: 650;
   line-height: 1;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
 .check-score-label {
-  font-size: 15px;
+  font-size: var(--type-lead);
   font-weight: 600;
   color: var(--text);
 }
@@ -124,17 +177,16 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   color: var(--green);
 }
 
+.check-score.todo .check-score-num {
+  color: var(--calm-accent);
+}
+
 .check-score.bad .check-score-num {
   color: var(--danger);
 }
 
 .check-score.warn .check-score-num {
   color: var(--warn-text, #8a5a00);
-}
-
-.check-tally {
-  font-size: 12.5px;
-  color: var(--muted);
 }
 
 .check-meter {
@@ -146,7 +198,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 .check-meter-head {
   display: flex;
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size: var(--type-text);
   color: var(--muted);
 }
 
@@ -190,14 +242,18 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   gap: 2px;
 }
 
+.check-group + .check-group {
+  margin-top: -8px;
+}
+
 .check-group-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 38px;
+  min-height: 34px;
   padding: 8px 2px 4px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 650;
   color: var(--text);
 }
@@ -212,20 +268,24 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   margin-left: auto;
 }
 
-.check-group-title .check-fold {
-  height: 26px;
+.check-mute {
+  align-self: flex-start;
+  width: auto;
+  height: 28px;
+  margin: 2px 0 4px 18px;
 }
 
 .check-row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  width: 100%;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
   text-align: left;
-  padding: 7px 8px;
+  padding: 6px 8px;
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
-  font-size: 13.5px;
+  font-size: var(--type-body);
   line-height: 1.35;
   color: var(--text);
 }
@@ -288,29 +348,36 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   color: var(--muted);
 }
 
-.check-line {
+.check-go {
   flex: none;
-  padding-top: 1px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-  transition: color var(--fast) ease;
+  margin: -4px 0;
+  padding: 7px 11px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--calm-accent) 10%, var(--calm-surface));
+  color: var(--calm-accent);
+  font: 600 var(--type-small) / 1 var(--f-ui);
+  transition: background-color 0.25s var(--calm-ease), color 0.25s var(--calm-ease);
 }
 
-.check-row.jump:hover .check-line {
-  color: var(--accent-ink, var(--green));
+.check-row.jump:hover .check-go {
+  background: var(--calm-accent);
+  color: var(--calm-surface);
 }
 
-.check-task-row {
-  margin-bottom: 6px;
+.check-group-title > .drop.check-task {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 132px;
+  max-width: 210px;
 }
 
-.check-task {
-  width: 100%;
+.check-group:has(.check-own-list:empty) > .check-group-title {
+  display: none;
 }
 
 .check-crit {
-  padding: 8px 0 4px;
+  padding: 6px 0 2px;
 }
 
 .check-crit + .check-crit {
@@ -320,26 +387,26 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
 .check-crit-head {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 2px 2px 4px;
+  gap: 10px;
+  padding: 2px 0 4px;
 }
 
 .check-crit-code {
-  min-width: 14px;
-  font-size: 13px;
+  min-width: 18px;
+  font-size: var(--type-text);
   font-weight: 700;
   color: var(--accent-ink, var(--green));
 }
 
 .check-crit-name {
   flex: 1;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   font-weight: 650;
   color: var(--text);
 }
 
 .check-crit-count {
-  font-size: 11.5px;
+  font-size: var(--type-small);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   transition: color var(--mid) ease;
@@ -354,10 +421,11 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  margin-inline: -8px;
   padding: 5px 8px;
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
-  font-size: 13px;
+  font-size: var(--type-text);
   line-height: 1.35;
   cursor: pointer;
   color: var(--text);
@@ -433,7 +501,7 @@ html.flow-mode:has(#checkSheet:not([hidden])) #flow {
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   font-weight: 400;
   outline: none;
   transition: border-color var(--fast) ease;

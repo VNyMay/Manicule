@@ -47,7 +47,7 @@ def close_slash(app):
 
 
 def paragraph_text(app, start):
-    return app.js(f"(() => {{ let out = null; FLOW.editor.state.doc.descendants((n) => {{ if (out === null && n.isTextblock && n.textContent.startsWith({json.dumps(start)})) out = n.textContent; }}); return out; }})()")
+    return app.js(f"(() => {{ let out = null; FLOW.editor.state.doc.descendants((n) => {{ if (out === null && n.isTextblock && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) out = n.textContent; }}); return out; }})()")
 
 
 def test_slash_and_palette_list_the_same_things(app):
@@ -56,19 +56,28 @@ def test_slash_and_palette_list_the_same_things(app):
     app.js("localStorage.removeItem('studio.insert.recent'); 0")
     new_line(app)
     slash(app, "")
-    menu = app.js("FLOW.slash.list.map((item) => item.group + '|' + item.label)")
+    menu = app.js("FLOW.slash.list.filter((item) => item.family !== 'For you').map((item) => insertFamily(insertGroup(item)) + '|' + item.label)")
+    first = [row.split("|")[1] for row in app.js("FLOW.slash.list.filter((item) => item.family === 'For you').map((item) => 'For you|' + item.label)")]
     close_slash(app)
     app.js("flowAddMenu(document.querySelector('#fbar .fpick.addmenu')); 0")
     time.sleep(0.8)
+    lead = app.js("[...document.querySelectorAll('#palette .iv-sec[data-family=\"For you\"] .iv-card')].map((b) => b.title)")
+    check(4 <= len(first) <= 6 and first == lead[: len(first)], f"a bare slash should start with the same blocks as Insert: {first} and {lead}")
+    typed = ["Heading", "Subheading", "Bulleted list", "Numbered list"]
+    check(all(any(row.endswith("|" + label) for row in menu) for label in typed), f"a slash should offer headings and lists to people who type: {menu[:12]}")
+    menu = [row for row in menu if row.split("|")[1] not in typed]
     tiles = app.js("[...document.querySelectorAll('#palette .iv-sec:not(.iv-results)')].filter((s) => s.dataset.family !== 'For you').flatMap((s) => [...s.querySelectorAll('.iv-chip, .iv-card')].map((b) => s.dataset.family + '|' + b.title))")
     app.js("conceal(document.getElementById('palette')); 0")
     families = [row.split("|")[0] for row in tiles]
     check(sorted(row.split("|")[1] for row in tiles) == sorted(row.split("|")[1] for row in menu), "the slash menu and the palette should list the same items")
     check(app.js("insertItems().every((item) => insertFamily(item.group))"), "every item should belong to a family")
     check(all(families.index(f) == i or families[i - 1] == f for i, f in enumerate(families)), "each family should appear once, in one run")
-    for label in ["Bulleted list", "Numbered list", "Link", "Comment", "Today's date", "Symbol", "Citation"]:
+    for label in ["Today's date", "Symbol", "Citation", "Table", "Image"]:
         check(any(row.endswith("|" + label) for row in menu), f"{label} should be offered")
-    check(not any(row.endswith("|List") for row in menu), "the single List item should be replaced by bulleted and numbered lists")
+    quiet = app.js("insertItems().filter((item) => !insertPlain(item)).map((item) => item.label)")
+    check("Bulleted list" in quiet and not any(row.split("|")[1] in quiet for row in menu + tiles), "what the toolbar already does should wait for a search")
+    lost = app.js("insertItems().filter((item) => !insertPlain(item)).filter((item) => !insertFind(insertItems(), item.label, 8).some((hit) => hit.id === item.id)).map((item) => item.label)")
+    check(not lost, f"typing its name should still find every quiet item: {lost}")
     groups = [row.split("|")[0] for row in menu]
     check(all(groups.index(g) == i or groups[i - 1] == g for i, g in enumerate(groups)), "each group should appear once, in one run")
     pushed = app.js("(() => { TEMPLATES.push({ group: 'Layout', id: 'probe-block', label: 'Probe block', icon: 'box', kind: 'probe', lines: [':::probe', ':::'] }); const a = insertItems().some((i) => i.id === 'probe-block'); TEMPLATES.pop(); return a; })()")
@@ -79,7 +88,7 @@ def test_slash_search_understands_common_words(app):
     app.fresh()
     app.settled(60)
     new_line(app)
-    cases = {"pic": "Image", "photo": "Image", "bullet": "Bulleted list", "ol": "Numbered list", "todo": "Bulleted list", "ref": "Figure or table reference", "eq": "Equation", "url": "Link", "today": "Today's date", "sym": "Symbol", "grid": "Table", "h2": "Sub-heading", "tabel": None}
+    cases = {"pic": "Image", "photo": "Image", "bullet": "Bulleted list", "ol": "Numbered list", "todo": "Bulleted list", "ref": "Image or table reference", "eq": "Equation", "url": "Link", "today": "Today's date", "sym": "Symbol", "grid": "Table", "h2": "Subheading", "tabel": None}
     for term, want in cases.items():
         labels = slash(app, term)
         if want:
@@ -203,13 +212,15 @@ def test_lists_link_and_comment_from_the_menu(app):
     app.browser.type("example.com")
     press(app, "Enter")
     time.sleep(0.3)
-    check(app.js("FLOW.editor.isActive('rlink') || FLOW.editor.state.doc.textContent.includes('https://example.com')"), "Link should insert a link at the caret")
+    check(app.js("FLOW.editor.isActive('rlink') || (FLOW.editor.state.doc.textContent.includes('https://example.com') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('https://example.com'))"), "Link should insert a link at the caret")
     app.caret_to_paragraph("Newcomen")
     app.js("(() => { const ed = FLOW.editor; let at = null; ed.state.doc.descendants((n, p) => { if (at === null && n.isText && n.text.startsWith('Newcomen')) at = p + 3; }); ed.commands.setTextSelection(at); ed.commands.focus(); })()")
     count = app.js("NOTES.all.length")
     app.js("flowAddMenu(document.querySelector('#fbar .fpick.addmenu')); 0")
     time.sleep(0.8)
-    app.js("document.querySelector('#palette .palette-action[title=Comment]').click(); 0")
+    app.js("(() => { const s = document.querySelector('#palette .palette-search'); s.value = 'comment'; s.dispatchEvent(new Event('input')); })(); 0")
+    time.sleep(0.4)
+    app.js("document.querySelector('#palette .iv-results [title=Comment]').click(); 0")
     app.wait(f"NOTES.all.length === {count + 1}", 5, "a comment from the palette")
     check(app.js("NOTES.all[NOTES.all.length - 1].quote").startswith("Newcomen"), "Comment from Insert should comment on the word at the caret")
 
@@ -362,8 +373,8 @@ def test_star_keeps_favourites_on_top(app):
     press(app, "Enter")
     time.sleep(0.4)
     time.sleep(0.3)
-    first = app.js("[document.querySelector('#palette .iv-sub').textContent, document.querySelector('#palette .iv-card').title]")
-    check(first == ["Starred", "Timeline"], f"a starred block should lead Insert: {first}")
+    first = app.js("[document.querySelector('#palette .iv-sec').dataset.family, document.querySelector('#palette .iv-card').title]")
+    check(first == ["For you", "Timeline"], f"a starred block should lead Insert: {first}")
     check(app.js("document.querySelector('#palette .iv-starbtn').getAttribute('aria-pressed')") == "true", "the star should show it is on")
     app.js("conceal(document.getElementById('palette')); 0")
     new_line(app)

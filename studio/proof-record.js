@@ -1,5 +1,5 @@
 const PR = { path: null, open: false, started: false, run: 0, counted: null, queue: [], delta: 0, dirty: false, first: 0, idle: null, typedAt: 0, touchedAt: 0, pasteAt: 0, editor: null, chain: Promise.resolve(), text: null, ops: [] };
-const PR_SWITCH = new Set(['/api/open', '/api/close', '/api/new', '/api/copy', '/api/version_copy', '/api/sample', '/api/pick', '/api/import', '/api/eb_open', '/api/ai_open']);
+const PR_SWITCH = new Set(['/api/open', '/api/close', '/api/new', '/api/copy', '/api/version_copy', '/api/restore_copy', '/api/sample', '/api/pick', '/api/import', '/api/eb_open', '/api/ai_open', '/api/process_doc']);
 const PR_IDLE = 5000;
 const PR_BATCH = 30000;
 const PR_RUN = 1000;
@@ -101,8 +101,17 @@ function proofWords() {
 }
 
 function proofPost(kind, delta, detail, path) {
-  const body = JSON.stringify({ kind, words: proofWords(), delta, detail, path });
-  if (!navigator.sendBeacon('/api/record_event', new Blob([body], { type: 'application/json' }))) fetch('/api/record_event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
+  const item = { kind, words: proofWords(), delta, detail, path };
+  if (PR.bundle) PR.bundle.push(item);
+  else proofOut([item]);
+}
+
+function proofOut(items) {
+  const send = (data) => navigator.sendBeacon('/api/record_event', new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  if (items.length > 1 && send({ path: items[0].path, list: items })) return;
+  items.forEach((item) => {
+    if (!send(item)) fetch('/api/record_event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) }).catch(() => null);
+  });
 }
 
 function proofSend(kind, delta = 0, detail = null) {
@@ -172,6 +181,11 @@ function proofFlush() {
   return PR.chain;
 }
 
+function proofSaved() {
+  if (!PR.open || !PR.started || PR.dirty || PR.text === null || !PR.path || S.path !== PR.path || S.source === PR.text) return;
+  proofFlush();
+}
+
 function proofStart() {
   proofBind();
   if (PR.open && PR.started && PR.path && PR.path === S.path) proofFlush();
@@ -211,10 +225,14 @@ async function proofBefore(route) {
 
 function proofLeave() {
   if (!PR.open) return;
+  PR.bundle = [];
   proofRush();
   const delta = proofTake();
   if (delta !== null) proofBeacon('type', delta);
   proofBeacon('close');
+  const items = PR.bundle;
+  PR.bundle = null;
+  proofOut(items);
   PR.open = false;
   PR.text = null;
   PR.ops = [];

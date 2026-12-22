@@ -206,6 +206,19 @@ def test_bad_options_are_explained():
             )
 
 
+def test_compare_keeps_numbers():
+    from lib.parse import compile_text
+
+    with tempfile.TemporaryDirectory() as folder:
+        source = HEAD + ":::compare\n---\n| | A | B |\n|---|---|---|\n| Spare seats | 1 | 0 |\n| Offline | yes | no |\n:::\n"
+        path = Path(folder) / "numbers.txt"
+        path.write_text(source, encoding="utf-8")
+        _, _, body, _, report = compile_text(path, source)
+        check(not report.errors, f"the table should build: {report.errors}")
+        check(body.count('class="ck-mark"') == 2, "only yes and no turn into marks")
+        check(">0</td>" in body and ">1</td>" in body, "a typed 0 or 1 stays a number")
+
+
 def test_empty_starters_never_print():
     from lib.parse import compile_text
 
@@ -274,13 +287,13 @@ def test_offered_in_insert_and_panels_round_trip(app):
         S.panel = { range: { id: `t-${kind}`, start: 1, end: template.lines.length, kind, uid: 'probe' }, model };
         try { renderPanel(); } catch (error) { bad.push(`${kind}: ${error.message}`); return; }
         const panel = document.querySelector('#panel');
-        if (!panel.querySelector('.grid-edit, .rw')) bad.push(`${kind}: panel shows raw text only`);
+        if ((!panel.querySelector('.data-sec') || panel.querySelector('.data-lost'))) bad.push(`${kind}: panel has no editor for its data`);
         if (panel.querySelector('.row label[title]')) bad.push(`${kind}: raw key row`);
         if (serializeBlock(S.panel.model).join('\\n') !== before) bad.push(`${kind}: opening the panel changed the source`);
       });
       S.panel = null;
       closePanel();
-      return { ids, misses, bad, help: ids.filter((id) => !HELP[id]), guide: ids.filter((id) => !GUIDE[id]), icons: ids.filter((id) => !ICONS[id]) };
+      return { ids, misses, bad, help: ids.filter((id) => !HELP[id]), icons: ids.filter((id) => !ICONS[id]) };
     })()""")
     check(
         len(found["ids"]) >= 25, f"Insert should offer the chart blocks: {found['ids']}"
@@ -294,8 +307,8 @@ def test_offered_in_insert_and_panels_round_trip(app):
         f"chart panels should round-trip with real editors: {found['bad']}",
     )
     check(
-        not found["help"] and not found["guide"] and not found["icons"],
-        f"every chart block needs help, a guide and an icon: {found}",
+        not found["help"] and not found["icons"],
+        f"every chart block needs help and an icon: {found}",
     )
     previews = [
         kind
@@ -308,6 +321,7 @@ def test_offered_in_insert_and_panels_round_trip(app):
 ENGINE = [
     test_every_block_builds_and_prints,
     test_bad_options_are_explained,
+    test_compare_keeps_numbers,
     test_empty_starters_never_print,
     test_data_file_is_read,
 ]

@@ -82,7 +82,7 @@ def test_a_picked_template_holds_until_home_leaves(app):
     app.js(
         """(() => {
       window.__early = null;
-      const tile = document.querySelector('#startTiles .home-tile[data-template=""]');
+      const tile = document.querySelector('#startTiles .home-tile[data-template="extended-essay"]');
       const start = document.getElementById('start');
       const watch = new MutationObserver(() => {
         if (window.__early !== null || tile.classList.contains('opening')) return;
@@ -94,7 +94,7 @@ def test_a_picked_template_holds_until_home_leaves(app):
       return 0;
     })()"""
     )
-    app.wait("window.__early !== null", 15, "the Blank tile to settle")
+    app.wait("window.__early !== null", 15, "the picked tile to settle")
     check(app.js("window.__early") is False, "the picked template must stay lifted until Home has gone, not drop back while the document opens")
     app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && !!FLOW.editor", 15, "the new document")
 
@@ -186,7 +186,7 @@ def test_home_steps_back_for_the_gallery(app):
 def test_home_headings_line_up_with_their_rows(app):
     app.fresh()
     home(app)
-    seen = app.js("(() => { const range = document.createRange(); const title = document.querySelector('#start .home-start > .recent-title'); range.selectNodeContents(title); return [range.getBoundingClientRect().left, document.querySelector('#startTiles .home-tile').getBoundingClientRect().left]; })()")
+    seen = app.js("(() => { const range = document.createRange(); const title = document.querySelector('#start .home-start .recent-title'); range.selectNodeContents(title); return [range.getBoundingClientRect().left, document.querySelector('#startTiles .home-tile').getBoundingClientRect().left]; })()")
     check(abs(seen[0] - seen[1]) <= 2, f"the New heading should start where the first template starts: {seen}")
 
 

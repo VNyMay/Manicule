@@ -54,17 +54,13 @@ SPOTS = [
     ("settings", "segment button", "#panel .segments button", ""),
     ("settings", "segment thumb", "#panel .segments.ready .seg-thumb", ""),
     ("settings", "theme card", "#panel .theme", ""),
-    ("settings", "toggle", "#panel .field input.nf-toggle", ""),
-    ("settings", "toggle knob", "#panel .field input.nf-toggle", "::before"),
+    ("switches", "toggle", "#panel .set-page:not([hidden]) input.nf-toggle", ""),
+    ("switches", "toggle knob", "#panel .set-page:not([hidden]) input.nf-toggle", "::before"),
     ("think", "think rail thumb", "#think .tk-rail .spill.vert .mode-thumb", ""),
     ("think", "think rail tool", "#think .tk-rail .spill.vert .tk-tool", ""),
     ("think", "think rail icon", "#think .tk-rail .spill.vert .tk-tool svg", ""),
     ("think", "think inbox", "#think .tk-inbox", ""),
     ("think", "think inbox item", "#think .tk-item", ""),
-    ("shape", "shape format pill", "#shape .sh-format-mark", ""),
-    ("shape", "shape format row", "#shape .sh-format", ""),
-    ("shape", "shape strip mark", "#shape .sh-strip-mark", ""),
-    ("shape", "shape swatch", "#shape .sh-swatch", ""),
     ("proof", "proof sheet", "#proof .pf-sheet", ""),
     ("proof", "proof share icon", "#proof .pf-big svg", ""),
     ("panel", "block panel", "#panel", ""),
@@ -100,10 +96,13 @@ def go(app, place):
     elif place == "settings":
         app.js("conceal(document.getElementById('palette')); openSettings(); 0")
         time.sleep(1.4)
-    elif place in ("think", "shape", "proof"):
+    elif place == "switches":
+        app.js("openSettings('editing'); 0")
+        time.sleep(1)
+    elif place in ("think", "proof"):
         app.js("try { closeSettings(); } catch (e) {} 0")
         app.js(f"modeSet('{place}'); 0")
-        ready = {"think": "#think .tk-card", "shape": "#shape .sh-strip-mark", "proof": "#proof .pf-sheet"}[place]
+        ready = {"think": "#think .tk-card", "proof": "#proof .pf-sheet"}[place]
         app.wait(f"!!document.querySelector({json.dumps(ready)})", 20, f"the {place} view")
         time.sleep(0.3 if place == "proof" else 1.6)
     elif place == "panel":

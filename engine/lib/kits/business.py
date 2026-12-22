@@ -734,7 +734,7 @@ class Kit:
 
     def dir_gantt(self, args, body, line):
         opts, rest = read(self, body, line, GANTT_KEYS)
-        names = [p.strip() for p in (opts.get("periods") or "").split(",") if p.strip()]
+        names = [p.strip() for p in (opts.get("periods") or "").replace("\u060c", ",").split(",") if p.strip()]
         labels = {name.lower(): k + 1 for k, name in enumerate(names)}
         rows = gantt_rows(rest, labels, self.report)
         real = [r for r in rows if r["kind"] != "section"]

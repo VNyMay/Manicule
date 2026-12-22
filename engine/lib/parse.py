@@ -38,7 +38,7 @@ def page_lang(cfg):
 
 SETTINGS = {
     "title", "subject", "question", "language", "font", "numbers", "heading-numbers", "font-size", "line-spacing", "paper",
-    "margins", "cover", "contents", "cover-line", "word-count", "word-count-label", "word-limit", "page-numbers",
+    "margins", "cover", "contents", "cover-line", "word-count", "word-count-label", "word-limit", "deadline", "page-numbers",
     "equation-numbers", "justify", "section-breaks", "image-width", "list-of-figures", "list-of-tables", "assets",
     "caption-size", "code-size", "table-size", "accent", "heading-style", "paragraph-indent", "paragraph-spacing",
     "look", "heading-font", "code-font", "page-numbering", "heading-size", "caption-style", "caption-side", "caption-label",
@@ -47,6 +47,7 @@ SETTINGS = {
     "notes", "comments", "header", "footer", "header-on-first", "footer-on-first", "page-number-format", "watermark",
     "heading-color", "heading-align", "heading-case", "h2-size", "h3-size",
     "contents-title", "contents-depth", "contents-numbers", "contents-dots", "contents-words", "heading-words", "orientation",
+    "figure-mentions", "smart-quotes", "hyphenation", "page-number-position", "page-number-start",
 }
 # A look is a bundle of settings. Anything the essay sets itself wins over the look.
 LOOKS = {
@@ -126,12 +127,13 @@ CALLOUTS = {
     "remark": ("rem", "Remark"),
 }
 LABELS = {"fig": "Figure", "tbl": "Table", "code": "Listing"}
+CAPTION_WORDS = {"ar": {"fig": "الشكل", "tbl": "الجدول", "code": "المقطع"}}
 MERMAID_BLOCKS = {
     "sequence": "sequenceDiagram", "er": "erDiagram", "class": "classDiagram", "state": "stateDiagram-v2",
     "gantt": "gantt", "journey": "journey", "quadrant": "quadrantChart", "sankey": "sankey-beta",
     "radar": "radar-beta", "requirement": "requirementDiagram", "packet": "packet-beta", "gitgraph": "gitGraph",
 }
-TABLE_STYLES = {"classic", "grid", "striped", "minimal"}
+TABLE_STYLES = {"classic", "grid", "striped", "minimal", "ruled"}
 SCIENCE_KEYS = {"src", "smiles", "width", "caption", "id", "source", "align", "wrap", "color", "stereo"}
 SAMPLE_CAPTIONS = {f"{word} caption." for word in ("figure", "table", "chart", "map", "molecule", "music", "diagram", "timeline", "mind map", "swot")}
 STARTER_KEYS = {"caption", "id", "width", "align", "wrap", "source", "type", "x", "y", "xlabel", "ylabel", "gap", "cols", "place", "style"}
@@ -306,6 +308,7 @@ class Compiler(*KITS):
         self.cited = set()
         self.out = []
         self.jobs = []
+        self.formulas = []
         self.ids = set()
         self.lists = {"fig": [], "tbl": []}
         self.h1 = self.h2 = 0
@@ -976,6 +979,8 @@ class Compiler(*KITS):
                 break
             if re.match(r"<(?:p|figure|div|ul|ol|dl|blockquote|table|pre)\b", chunk):
                 cut = chunk.index(">") + 1
+                if re.match(r'<figure class="[^"]*\bwrap-(?:left|right)\b', chunk):
+                    mark += f'<span class="mk mk-end">@@E{block.line.no}@@</span>'
                 self.out[index] = chunk[:cut] + mark + chunk[cut:]
                 break
 
@@ -1128,6 +1133,9 @@ class Compiler(*KITS):
             rows.append(("&" + text) if cut is None or cut == 0 else text[:cut] + "&" + text[cut:])
         return "\\begin{aligned}" + " \\\\[3pt] ".join(rows) + "\\end{aligned}"
 
+    def hyphenate(self):
+        return "yes" if str(self.cfg.get("hyphenation", "no")).strip().lower() in {"yes", "on", "true", "1"} else "no"
+
     def math_source(self, body):
         mode = self.cfg.get("math-input", "auto")
         raw = [ln for ln in body if ln.strip()]
@@ -1165,13 +1173,17 @@ class Compiler(*KITS):
                 self.register("eq", ident, f"Equation {tag}", anchor, block.line)
         idattr = f' id="{anchor}"' if anchor else ""
         cite_html = f'<span class="eq-cite">{cite}</span>' if cite else ""
-        self.emit(f'<div class="eq"{idattr}>$${self.math_source(block.data["body"])}$${cite_html}</div>')
+        body = self.math_source(block.data["body"])
+        self.formulas.append((block.line.where, body))
+        self.emit(f'<div class="eq"{idattr}>$${body}$${cite_html}</div>')
 
     def eq_pair(self, block):
         items = [ln.text for ln in block.data["body"] if ln.text.strip()]
         if len(items) not in (2, 3):
             self.report.error(block.line.where, "eq-pair needs 2 or 3 equations, one per line")
-        cells = "".join(f'<div class="eq">$${self.math_source([text.strip()])}$$</div>' for text in items)
+        bodies = [self.math_source([text.strip()]) for text in items]
+        self.formulas.extend((block.line.where, body) for body in bodies)
+        cells = "".join(f'<div class="eq">$${body}$$</div>' for body in bodies)
         self.emit(f'<div class="eq-pair">{cells}</div>')
 
     # ---- generic blocks --------------------------------------------------------------
@@ -1519,6 +1531,16 @@ class Compiler(*KITS):
                 self.side_lines.add(line.no)
         return result
 
+    def caption_word(self, kind):
+        from .kits.script import doc_writing
+
+        return CAPTION_WORDS.get(doc_writing(self).lang, LABELS).get(kind, LABELS[kind])
+
+    def caption_number(self, n):
+        from .kits.script import digits, doc_writing
+
+        return digits(n, doc_writing(self))
+
     def caption_labelled(self, opts, line):
         given = (opts.get("caption-label") or "").strip().lower()
         whole = str(self.cfg.get("caption-label") or "").strip().lower()
@@ -1545,12 +1567,12 @@ class Compiler(*KITS):
             anchor = f"{kind}-{ident or 'u' + str(self.unlabelled)}"
             if ident:
                 self.plain_refs = getattr(self, "plain_refs", {})
-                self.plain_refs[(kind, ident)] = (plain(str(text)).strip().rstrip("."), anchor, LABELS[kind].lower())
+                self.plain_refs[(kind, ident)] = (plain(str(text)).strip().rstrip("."), anchor, self.caption_word(kind).lower())
             return anchor, f'<figcaption class="cap">{self.inline(text, line)}</figcaption>', ""
         self.counters[kind] += 1
         n = self.counters[kind]
         anchor = f"{kind}-{ident or 'n' + str(n)}"
-        label = f"{LABELS[kind]} {self.appendix}{n}"
+        label = f"{self.caption_word(kind)} {self.appendix}{self.caption_number(n)}"
         if ident:
             self.register(kind, ident, label, anchor, line, text or "")
         elif kind in {"fig", "tbl"} and getattr(line, "file", None) == self.path:
@@ -1578,7 +1600,7 @@ class Compiler(*KITS):
         self.bare_lines.add(line.no)
         if ident:
             self.bare_ids = getattr(self, "bare_ids", {})
-            self.bare_ids[(kind, ident)] = (LABELS[kind].lower(), state)
+            self.bare_ids[(kind, ident)] = (self.caption_word(kind).lower(), state)
         return f"{kind}-{ident or 'plain' + str(self.plain_figures)}", "", ""
 
     def source_line(self, opts, line):
@@ -1609,14 +1631,23 @@ class Compiler(*KITS):
         return (paper[0] - 2 * float(self.cfg["margins"])) * MM_PX
 
     def check_resolution(self, path, shown_px, line):
-        if path.suffix.lower() == ".svg":
-            return
         try:
-            import pymupdf
-            pix = pymupdf.Pixmap(str(path))
-            dpi = pix.width / (shown_px / 96)
+            if path.name.lower().endswith(".marked.svg"):
+                with path.open(encoding="utf-8", errors="replace") as file:
+                    head = file.read(4000)
+                found = re.search(r'<svg\b[^>]*?\swidth="(\d+)"', head)
+                if not found or "manicule-marks" not in head:
+                    return
+                width = int(found.group(1))
+            elif path.suffix.lower() == ".svg":
+                return
+            else:
+                import pymupdf
+
+                width = pymupdf.Pixmap(str(path)).width
+            dpi = width / (shown_px / 96)
             if dpi < 110:
-                self.report.warn(line.where, f"{path.name} is only {round(dpi)} dpi at this size ({pix.width}px wide); it will look blurry in print")
+                self.report.warn(line.where, f"{path.name} is only {round(dpi)} dpi at this size ({width}px wide); it will look blurry in print")
         except Exception:
             pass
 
@@ -2567,8 +2598,9 @@ class Compiler(*KITS):
         self.retitle()
         text = text.replace("<!--LOF-->", self.list_of("fig")).replace("<!--LOT-->", self.list_of("tbl"))
         text = self.resolve_refs(text)
+        mentions = str(self.cfg.get("figure-mentions", "yes")).strip().lower() not in {"no", "off", "false", "0"}
         for (kind, ident), (label, anchor) in self.registry.items():
-            if kind in {"fig", "tbl"} and (kind, ident) not in self.cited:
+            if mentions and kind in {"fig", "tbl"} and (kind, ident) not in self.cited:
                 self.report.warn(self.path.name, f"{label} (id '{ident}') is never mentioned in the text; refer to it with @{kind}:{ident}")
 
         named = self.cfg.get("title") or self.cfg.get("question")
@@ -2579,7 +2611,8 @@ class Compiler(*KITS):
             f'<head><meta charset="utf-8"><title>{escape(title)}</title>'
             f'<meta name="font" content="{attr(self.cfg["font"])}">'
             f'<meta name="page-numbering" content="{attr(self.cfg["page-numbering"].lower())}">'
-            f'<meta name="numbers" content="{attr(self.cfg["numbers"].lower())}"></head>'
+            f'<meta name="numbers" content="{attr(self.cfg["numbers"].lower())}">'
+            f'<meta name="hyphenate" content="{self.hyphenate()}"></head>'
         )
         return head, text, title
 

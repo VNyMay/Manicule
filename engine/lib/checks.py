@@ -1214,8 +1214,9 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
         elif re.fullmatch(r"\s*[A-Za-z]+ caption\.?\s*", str(item["caption"])):
             add("warn", f"{name} has the sample caption", item["line"].no)
             missing_caption += 1
+    mentions = str(compiler.cfg.get("figure-mentions", "yes")).strip().lower() not in {"no", "off", "false", "0"}
     for item in mains:
-        if item["kind"] not in {"fig", "tbl"} or roles.get(item["line"].no, "body") == "end" and not item["id"]:
+        if not mentions or item["kind"] not in {"fig", "tbl"} or roles.get(item["line"].no, "body") == "end" and not item["id"]:
             continue
         mentioned = bool(item["id"]) and (item["kind"], item["id"]) in compiler.cited
         if not mentioned and item["label"]:
@@ -1226,7 +1227,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
     floats = [item for item in mains if item["kind"] in {"fig", "tbl", "img"}]
     if floats and not missing_caption:
         add("ok", "Figures and tables captioned")
-    if any(item["kind"] in {"fig", "tbl"} for item in mains) and not unused:
+    if mentions and any(item["kind"] in {"fig", "tbl"} for item in mains) and not unused:
         add("ok", "Figures and tables mentioned")
     if spec.get("objects"):
         pictures = sum(1 for item in mains if item["kind"] in {"fig", "img"})
@@ -1266,6 +1267,13 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
                 find_line(lines, rf"^\s*@{re.escape(key)}\s*:?\s*$") or find_line(lines, rf"\b{re.escape(key)}\b"),
             )
         if not spare:
+            add("ok", "Every source is cited")
+    elif entries:
+        spare = [key for key in entries if key not in used]
+        if spare:
+            names = ", ".join(citations.short_label(entries[key]) for key in spare[:4]) + (f" and {len(spare) - 4} more" if len(spare) > 4 else "")
+            add("ok", f"Listed but not cited in the text: {names}", find_line(lines, r"^\s*all\s*:"))
+        else:
             add("ok", "Every source is cited")
     manual = any(block.kind == "dir" and block.data.get("name") == "references" for block in main)
     for k, block in enumerate(main[:-1]):
@@ -1344,7 +1352,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
         line = item.get("line")
         add(level, plain_message(text), line if isinstance(line, int) else given)
     if not report.errors and not any(item.get("level") == "error" for item in extra or []):
-        add("ok", "No build errors")
+        add("ok", "Nothing is broken")
 
     order = {"error": 0, "warn": 1, "ok": 2}
     findings.sort(key=lambda item: order[item["level"]])

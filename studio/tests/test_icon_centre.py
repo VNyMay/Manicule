@@ -287,8 +287,6 @@ CLOSE = """(() => {
   run(() => closeMenu());
   run(() => flowPopClose());
   run(() => { const p = document.getElementById('palette'); if (p && !p.hidden) conceal(p, true); });
-  run(() => { const a = document.getElementById('appearance'); if (a && !a.hidden) conceal(a, true); });
-  run(() => { if (SRC.root) closeSourceLookup(); });
   run(() => { if (S.settingsOpen) closeSettings(); });
   run(() => { if (S.panel) closePanel(); });
   run(() => { if (HIST.root) closeHistory(); });
@@ -337,38 +335,6 @@ CALLOUT = """(() => {
   const r = p.getBoundingClientRect();
   return [r.left + r.width / 2, r.top + Math.min(12, r.height / 2)];
 })()"""
-
-GRID_PILL = """(() => {
-  const grid = document.querySelector('#panel .srcs-view .cards, #panel .rowsview .cards');
-  if (!grid) return null;
-  const s = getComputedStyle(grid, '::after');
-  const g = grid.getBoundingClientRect();
-  let z = 1;
-  for (let n = grid; n; n = n.parentElement) z *= parseFloat(getComputedStyle(n).zoom) || 1;
-  const box = (r) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 100) / 100);
-  const on = grid.querySelector(':scope > .card.on');
-  return {
-    pill: [g.left + parseFloat(s.left) * z, g.top + parseFloat(s.top) * z, parseFloat(s.width) * z, parseFloat(s.height) * z].map((v) => Math.round(v * 100) / 100),
-    cell: on ? box(on.getBoundingClientRect()) : null,
-    label: on ? on.textContent.trim() : null,
-    cells: [...grid.querySelectorAll(':scope > .card')].map((c) => box(c.getBoundingClientRect())),
-    labels: [...grid.querySelectorAll(':scope > .card')].map((c) => c.textContent.trim()),
-  };
-})()"""
-
-RECORD = """((ms) => {
-  const grid = document.querySelector('#panel .srcs-view .cards, #panel .rowsview .cards');
-  window.__frames = [];
-  const t0 = performance.now();
-  const step = () => {
-    const live = document.querySelector('#panel .srcs-view .cards, #panel .rowsview .cards') || grid;
-    const s = getComputedStyle(live, '::after');
-    window.__frames.push([performance.now() - t0, parseFloat(s.left), parseFloat(s.top), parseFloat(s.width), parseFloat(s.height)]);
-    if (performance.now() - t0 < ms) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-  return 0;
-})"""
 
 
 def settle(app, wait=0.5):
@@ -481,10 +447,9 @@ STATES = [
     ("more menu", lambda app: (write(app), press(app, "#fbar .fbtn.more")), ".fmenu, .fpop, .menu"),
     ("highlight colours", lambda app: (write(app), press(app, "#fbar .fmark .fcaret")), None),
     ("block menu", block_menu, ".fmenu, .fpop, .menu"),
-    ("design menu", lambda app: mousedown(app, "#designBtn"), None),
-    ("export menu", lambda app: press(app, "#exportMore"), None),
+    ("design", lambda app: press(app, "#designBtn"), "#panel"),
+    ("export sheet", lambda app: run(app, "openExportMenu()", 1.2, "!!document.querySelector('.xp-sheet .xp-stage')"), None),
     ("zoom menu", lambda app: press(app, "#zoomHolder .drop"), None),
-    ("colours", lambda app: run(app, "openColours(document.getElementById('designBtn'))", 1), "#appearance"),
     ("insert", lambda app: (write(app), press(app, "#fbar .fpick.addmenu")), "#palette"),
     ("figure panel", lambda app: open_block(app, "figure"), "#panel"),
     ("table panel", lambda app: open_block(app, "table"), "#panel"),
@@ -492,14 +457,13 @@ STATES = [
     ("map panel", lambda app: (add_map(app), open_block(app, "map")), "#panel"),
     ("sources panel", lambda app: open_block(app, "sources"), "#panel"),
     ("references panel", lambda app: open_block(app, "bibliography"), "#panel"),
-    ("add source", lambda app: run(app, "openSourceLookup()", 1), ".src-back, .src-box"),
+    ("add source", lambda app: run(app, "openSourceLookup()", 1), "#panel"),
     ("settings", lambda app: run(app, "openSettings('appearance')"), "#panel"),
     ("page settings", lambda app: run(app, "openSettings('page')"), "#panel"),
     ("files", lambda app: run(app, "openFiles()", 1.2, "!!document.querySelector('.fp-place.list-row.on')"), ".fv-back, .fp-sheet"),
     ("check", lambda app: run(app, "checkOpen()", 2.5), "#checkSheet"),
     ("history", lambda app: run(app, "openHistory()", 1.2, "!!document.querySelector('#history .hv-row.on')"), "#history"),
     ("think", lambda app: mode(app, "think"), None),
-    ("shape", lambda app: mode(app, "shape"), None),
     ("proof", lambda app: mode(app, "proof"), None),
     ("home", home, None),
 ]
@@ -536,7 +500,7 @@ def survey(app, size="desk", theme=None, only=None):
                 result[name] = {"error": str(error)[:300], "items": [], "pills": []}
             app.js(CLOSE)
             settle(app, 0.8)
-            if name in ("think", "shape", "proof"):
+            if name in ("think", "proof"):
                 app.wait("modeNow() === 'write' && !MODE.pending", 20, "write mode again")
                 settle(app, 1)
     finally:
@@ -584,47 +548,11 @@ def test_controls_are_centred_in_light_graphite_and_high_contrast(app):
     check(not found, f"{len(found)} controls are not centred:\n        " + "\n        ".join(found))
 
 
-def test_the_citation_pill_glides_to_its_cell(app):
-    screen(app, "desk")
-    app.fresh()
-    try:
-        open_block(app, "sources")
-        app.js("(() => { const g = document.querySelector('#panel .cards'); g && g.scrollIntoView({ block: 'center' }); return 0; })()")
-        settle(app, 0.8)
-        start = app.js(GRID_PILL)
-        check(start and start["cell"], f"the citation style grid should have a chosen cell: {start}")
-        check(max(abs(a - b) for a, b in zip(start["pill"], start["cell"])) <= LIMIT, f"the pill should rest on the chosen cell: {start['pill']} vs {start['cell']}")
-        far = max(range(len(start["cells"])), key=lambda n: abs(start["cells"][n][0] - start["cell"][0]) + abs(start["cells"][n][1] - start["cell"][1]))
-        label = start["labels"][far]
-        app.js(f"{RECORD}(900)")
-        click(app, f"[...document.querySelectorAll('#panel .cards > .card')].find((c) => c.textContent.trim() === {json.dumps(label)})")
-        time.sleep(1.4)
-        frames = app.js("window.__frames")
-        end = app.js(GRID_PILL)
-        check(end["label"] == label, f"{label} should be the chosen style: {end}")
-        xs = [f[1] for f in frames]
-        ys = [f[2] for f in frames]
-        x0, x1, y0, y1 = xs[0], xs[-1], ys[0], ys[-1]
-        check(abs(x1 - x0) > 20 and abs(y1 - y0) > 20, f"the pill should travel across and down to {label}: {frames[0]} -> {frames[-1]}")
-        between = [f for f in frames if min(x0, x1) + 2 < f[1] < max(x0, x1) - 2 and min(y0, y1) + 2 < f[2] < max(y0, y1) - 2]
-        check(len(between) >= 5, f"the pill should glide over several frames, not jump: {len(between)} frames in between ({[[round(v, 1) for v in f] for f in frames[:12]]})")
-        steps = [max(abs(b[1] - a[1]) / max(1, abs(x1 - x0)), abs(b[2] - a[2]) / max(1, abs(y1 - y0))) for a, b in zip(frames, frames[1:])]
-        check(max(steps) < 0.6, f"the pill should not leap most of the way in one frame: {max(steps):.2f}")
-        check(max(abs(a - b) for a, b in zip(end["pill"], end["cell"])) <= LIMIT, f"the pill should end exactly on {label}: {end['pill']} vs {end['cell']}")
-    finally:
-        try:
-            app.js("setCitationStyle('apa'); 0")
-            time.sleep(0.8)
-        finally:
-            desk(app)
-
-
 TESTS = [
     test_controls_are_centred_on_the_desk,
     test_controls_are_centred_on_a_laptop,
     test_controls_are_centred_on_a_tablet,
     test_controls_are_centred_in_light_graphite_and_high_contrast,
-    test_the_citation_pill_glides_to_its_cell,
 ]
 
 

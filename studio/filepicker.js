@@ -166,6 +166,7 @@ function fpSize(bytes) {
 
 function fpDate(seconds) {
   if (!seconds) return '';
+  if (typeof homeWhenCap === 'function') return homeWhenCap(seconds);
   const when = new Date(seconds * 1000);
   const today = new Date();
   if (when.toDateString() === today.toDateString()) return when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -555,6 +556,7 @@ function fpDone(result, quick = false) {
 function fpFail(ui, retry) {
   ui.empty.hidden = false;
   ui.empty.classList.add('fp-failed');
+  delete ui.empty.dataset.text;
   const again = h('button', { type: 'button', class: 'pill ghost small fp-retry', text: 'Try again' });
   again.addEventListener('click', () => {
     ui.empty.hidden = true;
@@ -613,7 +615,8 @@ function fpRecent(recent) {
   head.hidden = !files.length || FP.opts.mode === 'folder';
   ui.recent.replaceChildren(
     ...(FP.opts.mode === 'folder' ? [] : files).map((item) => {
-      const thumb = h('span', { class: 'fp-place-icon', html: fpIcon(item.kind === 'image' ? 'pictures' : item.kind === 'data' ? 'table' : 'file', 17) });
+      const art = typeof fileArtKind === 'function' && fileArtKind(item.ext || fpExt(item.name || ''));
+      const thumb = h('span', { class: 'fp-place-icon', html: art ? fileArt(art, 20) : fpIcon(item.kind === 'image' ? 'pictures' : item.kind === 'data' ? 'table' : 'file', 17) });
       const button = h('button', { type: 'button', class: 'list-row fp-place fp-recent', title: item.path }, thumb, h('span', { class: 'fp-place-name', text: item.name }));
       if (item.kind === 'image') {
         fpThumb(item, 96).then((made) => {
@@ -803,9 +806,26 @@ function fpCrumbRow(ui, crumbs, make, go) {
     let hide = 0;
     if (ui.search) ui.search.style.maxWidth = '';
     build(hide);
-    while (over() > 0.01 && hide < crumbs.length - 2) {
-      hide += 1;
+    const excess = over();
+    if (excess > 0.01 && crumbs.length > 2) {
+      const widths = [...ui.crumbs.querySelectorAll(':scope > .fp-crumb')].map((node) => node.getBoundingClientRect().width);
+      const sep = ui.crumbs.querySelector(':scope > .fp-crumb-sep');
+      const step = sep ? sep.getBoundingClientRect().width + 2 * (parseFloat(getComputedStyle(ui.crumbs).columnGap) || 0) : 0;
+      hide = 1;
       build(hide);
+      const more = ui.crumbs.querySelector(':scope > .fp-crumb-more');
+      const cost = (more ? more.getBoundingClientRect().width : 0) + step;
+      let saved = 0;
+      for (let count = 1; count <= crumbs.length - 2; count += 1) {
+        saved += widths[count] + step;
+        hide = count;
+        if (saved - cost >= excess - 0.01) break;
+      }
+      if (hide > 1) build(hide);
+      while (over() > 0.01 && hide < crumbs.length - 2) {
+        hide += 1;
+        build(hide);
+      }
     }
     if (over() > 0.01 && crumbs.length > 1) build(0, true);
     if (over() > 0.01) roomFromSearch();
@@ -1028,7 +1048,10 @@ function fpEmptyPaint(ui, listing, none, text) {
   if (!listing && ui.empty.classList.contains('fp-failed')) return;
   ui.empty.classList.remove('fp-failed');
   ui.empty.hidden = !none;
-  if (none) ui.empty.replaceChildren(h('span', { class: 'fp-empty-text', text }));
+  if (!none || ui.empty.dataset.text === text) return;
+  ui.empty.dataset.text = text;
+  const art = typeof blankArt === 'function' && !/^No matches|^Nothing of this type/.test(text);
+  ui.empty.replaceChildren(art ? blankBlock('files', '') : '', h('span', { class: 'fp-empty-text', text }));
 }
 
 function fpMore(ui, listing) {
@@ -1114,6 +1137,8 @@ function fpRefuse(card) {
 
 function fpGlyph(item) {
   const ext = (item.ext || fpExt(item.name)).slice(0, 5);
+  const art = !item.dir && typeof fileArtKind === 'function' && fileArtKind(item.ext || fpExt(item.name));
+  if (art) return h('div', { class: 'fp-glyph fp-glyph-art', html: fileArt(art, 44) });
   const name = item.kind === 'image' ? 'pictures' : item.kind === 'data' ? 'table' : item.kind === 'essay' ? 'essays' : item.cloud ? 'cloud' : 'file';
   return h('div', { class: 'fp-glyph', html: `${fpIcon(name, 26)}<span class="fp-ext">${ext.replace(/</g, '')}</span>` });
 }
@@ -1137,7 +1162,7 @@ function fpThumb(item, box) {
   }
   const made = (async () => {
     if (item.cloud || item.dir || !['image', 'pdf', 'data', 'essay', 'doc'].includes(item.kind)) return null;
-    const reply = await fetch(`/api/thumb_file?path=${encodeURIComponent(item.path)}&box=${box}`);
+    const reply = await fetch(`/api/thumb_file?path=${encodeURIComponent(item.path)}&box=${box}&v=${item.modified || 0}-${item.size || 0}`);
     if (reply.status === 204) return null;
     if (!reply.ok) throw new Error('thumb');
     const type = reply.headers.get('Content-Type') || '';

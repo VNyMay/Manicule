@@ -1,3 +1,4 @@
+import base64
 import copy
 import io
 import json
@@ -6,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zlib
 from contextlib import contextmanager
 from html import escape as html_escape
 from html import unescape as html_unescape
@@ -17,7 +19,7 @@ from docx import Document
 from docx.opc.constants import CONTENT_TYPE as CT
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
-from docx.opc.part import XmlPart
+from docx.opc.part import Part, XmlPart
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Emu, Pt
@@ -26,6 +28,7 @@ from lxml import html as lhtml
 
 from . import fonts
 from .inline import plain
+from .docx_import import MAP_NS, word_text
 from .labels import latex_to_text
 from .util import read_text
 from .util import paper_size
@@ -34,12 +37,32 @@ ENGINE = Path(__file__).resolve().parent.parent
 DECLS = nsdecls("w", "r", "m")
 MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 MATHML_NS = "http://www.w3.org/1998/Math/MathML"
+WPS_NS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
 DPI = 220
 DOLLAR = "\ue001"
 PLAIN = "\ue000"
+END_MARK = "_ManiculeEnd"
+WATERMARK = (
+    '<w:r xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" '
+    'xmlns:w10="urn:schemas-microsoft-com:office:word"><w:rPr><w:noProof/></w:rPr><w:pict>'
+    '<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e">'
+    '<v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/><v:f eqn="sum 0 0 @2"/>'
+    '<v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/><v:f eqn="if @0 0 @2"/>'
+    '<v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/><v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/>'
+    '<v:f eqn="sum @6 0 @5"/></v:formulas><v:path textpathok="t" o:connecttype="custom" '
+    'o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/><v:textpath on="t" fitshape="t"/>'
+    '<v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles><o:lock v:ext="edit" text="t" shapetype="t"/>'
+    '</v:shapetype><v:shape id="PowerPlusWaterMarkObject{n}" o:spid="_x0000_s{n}025" type="#_x0000_t136" '
+    'style="position:absolute;margin-left:0;margin-top:0;width:{width}pt;height:{height}pt;rotation:315;z-index:-251654144;'
+    'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;'
+    'mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="#808080" stroked="f"><v:fill opacity=".12"/>'
+    '<v:textpath style="font-family:&quot;Calibri&quot;;font-size:1pt" string="{text}"/>'
+    '<w10:wrap anchorx="margin" anchory="margin"/></v:shape></w:pict></w:r>'
+)
 MATH = re.compile(r"\$\$([\s\S]+?)\$\$|\$([^$]+?)\$")
 MARK = re.compile(r"@@B(\d+)@@")
-LABEL = re.compile(r"^\s*(Figure|Table|Listing)\s+([A-Z]?)(\d+)\s*(:?)\s*$")
+LABEL = re.compile(r"^\s*(Figure|Table|Listing|الشكل|الجدول|المقطع)\s+([A-Z]?)(\d+)\s*(:?)\s*$")
+SEQ_NAMES = {"الشكل": "Figure", "الجدول": "Table", "المقطع": "Listing"}
 OFF = {"no", "off", "false", "none"}
 TEXT_TAGS = {
     "div", "span", "p", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr", "th", "td",
@@ -417,6 +440,9 @@ def convert_math(items, work):
             tree = etree.fromstring(match.group(0))
             for note in list(tree.iter(f"{{{MATHML_NS}}}annotation")):
                 note.getparent().remove(note)
+            spaces_as_text(tree)
+            fences_whole(tree)
+            tables = [table_kind(table) for table in tree.iter(f"{{{MATHML_NS}}}mtable")]
             result = transform(tree).getroot()
         except (etree.XMLSyntaxError, etree.XSLTApplyError, AttributeError):
             continue
@@ -424,8 +450,86 @@ def convert_math(items, work):
             continue
         omath = result if result.tag == f"{{{MATH_NS}}}oMath" else result.find(f".//{{{MATH_NS}}}oMath")
         if omath is not None:
-            found[(tex, display)] = parse_xml(etree.tostring(omath))
+            arrays_aligned(omath, tables)
+            found[(math_key(tex), display)] = parse_xml(etree.tostring(omath))
     return found
+
+
+def math_key(tex):
+    return re.sub(r"\s+", " ", (tex or "").replace(DOLLAR, "$")).strip()
+
+
+def fences_whole(tree):
+    for row in list(tree.iter(f"{{{MATHML_NS}}}mrow")):
+        kids = list(row)
+        if len(kids) < 4 or any(kid.tag != f"{{{MATHML_NS}}}mo" or kid.get("fence") != "true" for kid in (kids[0], kids[-1])):
+            continue
+        inner = etree.Element(f"{{{MATHML_NS}}}mrow")
+        kids[0].addnext(inner)
+        for kid in kids[1:-1]:
+            inner.append(kid)
+
+
+def spaces_as_text(tree):
+    for space in list(tree.iter(f"{{{MATHML_NS}}}mspace")):
+        found = re.match(r"\s*([\d.]+)\s*(em|ex|mu|pt)?", space.get("width") or "")
+        size = float(found.group(1)) if found else 0
+        unit = (found.group(2) if found else "") or "em"
+        em = size / 18 if unit == "mu" else size / 2 if unit == "ex" else size / 10 if unit == "pt" else size
+        if em <= 0:
+            continue
+        text = "\u2003" * int(em) + ("\u2002" if em - int(em) >= 0.4 else "\u2009" if em - int(em) >= 0.15 else "")
+        if not text:
+            continue
+        stand = etree.Element(f"{{{MATHML_NS}}}mtext")
+        stand.text = text
+        stand.tail = space.tail
+        space.getparent().replace(space, stand)
+
+
+def table_kind(table):
+    cells = table.findall(f"{{{MATHML_NS}}}mtr/{{{MATHML_NS}}}mtd")
+    shown = [cell.find(f"{{{MATHML_NS}}}mstyle") for cell in cells]
+    if not cells or any(style is None or style.get("displaystyle") != "true" for style in shown):
+        return None
+    sides = (table.get("columnalign") or "").split()
+    return "aligned" if sides[:2] == ["right", "left"] else "gathered"
+
+
+def arrays_aligned(omath, tables):
+    grids = list(omath.iter(f"{{{MATH_NS}}}m"))
+    if len(grids) != len(tables):
+        return
+    for grid, kind in zip(grids, tables):
+        if kind is None:
+            continue
+        array = etree.Element(f"{{{MATH_NS}}}eqArr")
+        props = etree.SubElement(array, f"{{{MATH_NS}}}eqArrPr")
+        etree.SubElement(props, f"{{{MATH_NS}}}baseJc").set(f"{{{MATH_NS}}}val", "center")
+        etree.SubElement(props, f"{{{MATH_NS}}}rSpRule").set(f"{{{MATH_NS}}}val", "3")
+        etree.SubElement(props, f"{{{MATH_NS}}}rSp").set(f"{{{MATH_NS}}}val", "4")
+        for row in grid.findall(f"{{{MATH_NS}}}mr"):
+            line = etree.SubElement(array, f"{{{MATH_NS}}}e")
+            for index, cell in enumerate(row.findall(f"{{{MATH_NS}}}e")):
+                parts = [part for part in cell if part.tag != f"{{{MATH_NS}}}argPr"]
+                if kind == "aligned" and index % 2 == 1:
+                    point = etree.SubElement(line, f"{{{MATH_NS}}}r")
+                    etree.SubElement(point, f"{{{MATH_NS}}}t").text = "&"
+                line.extend(parts)
+        grid.getparent().replace(grid, array)
+
+
+MATH_WORDS = {
+    "lt": "<", "gt": ">", "le": "≤", "ge": "≥", "leq": "≤", "geq": "≥", "ne": "≠", "neq": "≠", "dots": "…", "ldots": "…",
+    "cdots": "⋯", "vdots": "⋮", "cdot": "·", "times": "×", "div": "÷", "pm": "±", "mp": "∓", "approx": "≈", "sim": "∼",
+    "equiv": "≡", "propto": "∝", "infty": "∞", "to": "→", "rightarrow": "→", "leftarrow": "←", "Rightarrow": "⇒",
+    "Leftarrow": "⇐", "iff": "⇔", "implies": "⇒", "in": "∈", "notin": "∉", "subset": "⊂", "subseteq": "⊆", "cup": "∪",
+    "cap": "∩", "emptyset": "∅", "forall": "∀", "exists": "∃", "partial": "∂", "nabla": "∇", "sum": "∑", "prod": "∏",
+    "int": "∫", "circ": "∘", "degree": "°", "angle": "∠", "perp": "⊥", "parallel": "∥", "neg": "¬", "land": "∧",
+    "lor": "∨", "sqrt": "√", "ell": "ℓ", "hbar": "ℏ", "prime": "′", "mid": "∣", "langle": "⟨", "rangle": "⟩",
+    "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉", "sin": "sin", "cos": "cos", "tan": "tan", "log": "log",
+    "ln": "ln", "exp": "exp", "lim": "lim", "max": "max", "min": "min",
+}
 
 
 def fallback_math(tex):
@@ -435,9 +539,13 @@ def fallback_math(tex):
         text = re.sub(r"\^\(([^()]*)\)", r"^{\1}", text)
         text = re.sub(r"_\(([^()]*)\)", r"_{\1}", text)
         text = text.replace("sqrt", "√").replace("*", "·").replace("<=", "≤").replace(">=", "≥").replace("!=", "≠")
-    text = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", text)
+    text = html_unescape(text.replace(DOLLAR, "$"))
+    text = re.sub(r"\\(?:begin|end)\{[a-z*]+\}", " ", text).replace("&", " ").replace("\\\\", " ")
+    text = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", text)
     text = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", text)
-    text = re.sub(r"\\(left|right|displaystyle|,|;|!|quad|qquad)", " ", text)
+    text = re.sub(r"\\(?:text|mathrm|operatorname)\{([^{}]*)\}", r" \1 ", text)
+    text = re.sub(r"\\(left|right|displaystyle|big|Big|bigg|Bigg|,|;|:|!|quad|qquad)(?![A-Za-z])", " ", text)
+    text = re.sub(r"\\([A-Za-z]+)", lambda m: MATH_WORDS.get(m.group(1), m.group(0)), text)
     text = latex_to_text(f"${text}$")
     return re.sub(r"\s+", " ", text.replace("\\", "")).strip()
 
@@ -494,6 +602,16 @@ class Writer:
         self.body_started = False
         self.body_index = 0
         self.front_pages = 0
+        self.ended = False
+        self.watermark = ""
+        self.source_text = ""
+        self.essay = None
+        self.map_blocks = []
+        self.ref_labels = {}
+        self.ref_targets = {}
+        self.floating = False
+        self.pending_float = None
+        self.drawing_id = 0
         self.last_kind = ""
         self.last_space = True
         self.bookmarks = {}
@@ -503,10 +621,21 @@ class Writer:
         self.num_id = 100
         self.heading_num = None
         self.math = {}
+        self.math_misses = []
         self.anchor_marks = {}
         self.front_cover = False
         self.use_numbering = False
         self.toc_entries = []
+        self.comment_ids = []
+
+    def missed(self, tex):
+        self.math_misses.append(tex)
+        return fallback_math(tex)
+
+    def formula(self, tex, display):
+        key = math_key(tex)
+        found = self.math.get((key, display))
+        return found if found is not None else self.math.get((key, not display))
 
     def number(self, key, default):
         try:
@@ -524,7 +653,7 @@ class Writer:
     def build(self, body):
         words = self.result.get("words")
         body = body.replace("{{WORDS}}", f"{words:,}" if isinstance(words, int) else "")
-        body = body.replace("&#36;", DOLLAR)
+        body = re.sub(r'<span class="mk mk-end">@@E\d+@@</span>', "", body.replace("&#36;", DOLLAR))
         root = lhtml.fromstring(f"<html><body><div id='essay-root'>{body}</div></body></html>")
         root = root.get_element_by_id("essay-root")
         for hint in root.xpath('//span[contains(concat(" ", normalize-space(@class), " "), " ph ")]'):
@@ -540,6 +669,18 @@ class Writer:
         self.page_furniture()
         self.setup_settings()
         self.clean_package()
+        self.check_refs()
+        self.add_comments()
+        self.store_map()
+
+    def check_refs(self):
+        names = {mark.get(qn("w:name")) for mark in self.body_el.iter(qn("w:bookmarkStart"))}
+        back = {name: base for ident, (name, _) in self.ref_labels.items() for base in [self.bookmarks.get(ident)]}
+        for code in self.body_el.iter(qn("w:instrText")):
+            found = re.match(r"\s*REF\s+(\S+)", code.text or "")
+            if found and found.group(1) not in names:
+                code.text = f' HYPERLINK \\l "{back.get(found.group(1), found.group(1))}" '
+                self.ref_targets.pop(found.group(1), None)
 
     def drop(self, el):
         parent = el.getparent()
@@ -602,6 +743,21 @@ class Writer:
                         if found:
                             self.anchor_marks[ident] = int(found.group(1))
                             break
+        for el in root.iter():
+            ident = el.get("id") if is_tag(el) else None
+            if not ident or ident not in self.bookmarks:
+                continue
+            label = None
+            if local(el) == "figure" and "codecard" not in classes(el):
+                caption = next(iter(el.iter("figcaption")), None)
+                lead = caption.find("b") if caption is not None else None
+                found = LABEL.match("".join(lead.itertext()).strip()) if lead is not None else None
+                label = f"{found.group(1)} {found.group(3)}" if found and not found.group(2) else None
+            elif "eq" in classes(el):
+                cite = el.find("span[@class='eq-cite']")
+                label = "".join(cite.itertext()).strip() if cite is not None else None
+            if label:
+                self.ref_name(ident, label)
         self.heading_plan(root)
 
     def heading_plan(self, root):
@@ -1131,9 +1287,10 @@ class Writer:
                 node('<w:p><w:pPr><w:pageBreakBefore/><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>')
             )
         if self.target is None:
-            last = self.sect.getprevious()
+            last = self.last_block()
             if element.tag == qn("w:tbl") and last is not None and last.tag == qn("w:tbl"):
-                self.sect.addprevious(self.spacer())
+                self.sect.addprevious(self.spacer(self.pending_space or 0))
+                self.pending_space = None
             self.sect.addprevious(element)
         else:
             children = [c for c in self.target if c.tag in (qn("w:p"), qn("w:tbl"))]
@@ -1208,6 +1365,9 @@ class Writer:
         props = ppr_xml(merged)
         if props:
             paragraph.append(node(f"<w:pPr>{props}</w:pPr>"))
+        if self.pending_float is not None and self.target is None:
+            paragraph.append(self.pending_float)
+            self.pending_float = None
         self.put_block(paragraph)
         self.last_space = True
         if self.target is None:
@@ -1223,17 +1383,274 @@ class Writer:
             return
         name, cls = local(el), classes(el)
         if name == "section" and "cover" in cls:
-            self.cover(el)
+            self.made_up(self.cover, el)
         elif name == "section" and "fnm" in cls:
             return
         elif name == "section" and el.find("h1[@id='contents']") is not None:
-            self.contents(el)
+            self.made_up(self.contents, el)
         elif name == "section" and "lists" in cls:
-            self.list_page(el)
+            self.made_up(self.list_page, el)
         elif name == "section":
             self.section(el)
         else:
-            self.block(el)
+            self.mapped(el, 1)
+
+    def made_up(self, build, el):
+        before = self.sect.getprevious()
+        build(el)
+        made = []
+        item = self.sect.getprevious()
+        while item is not None and item is not before:
+            made.append(item)
+            item = item.getprevious()
+        made = [item for item in reversed(made) if item.tag in (qn("w:p"), qn("w:tbl"))]
+        if made:
+            self.bookmark_id += 1
+            made[0].addprevious(node(f'<w:bookmarkStart w:id="{self.bookmark_id}" w:name="_mskip{self.bookmark_id}"/>'))
+            made[-1].addnext(node(f'<w:bookmarkEnd w:id="{self.bookmark_id}"/>'))
+
+    def mapped(self, el, depth):
+        if self.target is not None or not is_tag(el) or (local(el) == "span" and "mk" in classes(el)):
+            self.block(el, depth=depth)
+            return
+        mark = self.pending_mark
+        if mark is None:
+            found = next((MARK.search(span.text or "") for span in el.iter("span") if "mk" in classes(span)), None)
+            mark = int(found.group(1)) if found else None
+        before = self.sect.getprevious()
+        self.block(el, depth=depth)
+        if mark is None:
+            return
+        made = []
+        item = self.sect.getprevious()
+        while item is not None and item is not before:
+            made.append(item)
+            item = item.getprevious()
+        made.reverse()
+        made = [item for item in made if item.tag in (qn("w:p"), qn("w:tbl"))]
+        if not made:
+            self.map_blocks.append({"line": mark, "shown": False})
+            return
+        self.bookmark_id += 1
+        made[0].addprevious(node(f'<w:bookmarkStart w:id="{self.bookmark_id}" w:name="_mb{mark}"/>'))
+        made[-1].addnext(node(f'<w:bookmarkEnd w:id="{self.bookmark_id}"/>'))
+        self.map_blocks.append({"line": mark, "shown": True, "text": word_text(made)})
+
+    def source_comments(self):
+        notes, names = [], {}
+        for line in (self.source_text or "").replace("\r\n", "\n").split("\n")[:4000]:
+            found = re.match(r"^%%\s*comment(-colours)?\s*:\s*(\{.*\})\s*$", line, re.I)
+            if not found:
+                continue
+            try:
+                value = json.loads(found.group(2))
+            except ValueError:
+                continue
+            if found.group(1):
+                names.update({str(key).lower(): str(name) for key, name in value.items()} if isinstance(value, dict) else {})
+            elif isinstance(value, dict) and isinstance(value.get("id"), str) and isinstance(value.get("q"), str):
+                notes.append(value)
+        return notes, names
+
+    def comment_paragraphs(self):
+        paragraphs = []
+        for paragraph in self.body_el.iter(qn("w:p")):
+            pieces, text = [], ""
+            for run in paragraph.iter(qn("w:r")):
+                owner = run.getparent()
+                while owner is not None and owner.tag != qn("w:p"):
+                    owner = owner.getparent()
+                if owner is not paragraph:
+                    continue
+                parts = [child for child in run if child.tag != qn("w:rPr")]
+                if len(parts) == 1 and parts[0].tag == qn("w:t") and parts[0].text:
+                    pieces.append((run, len(text), len(text) + len(parts[0].text)))
+                    text += parts[0].text
+                elif any(child.tag == qn("w:tab") for child in parts):
+                    text += " "
+            if text.strip():
+                paragraphs.append((paragraph, text, pieces))
+        return paragraphs
+
+    def comment_spot(self, note, paragraphs):
+        fold = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-", "\u00a0": " ", "\u202f": " "})
+        quote = note["q"].translate(fold).split("\n")[0].strip()
+        if not quote:
+            return None
+        before = (note.get("p") or "").translate(fold)
+        after = (note.get("s") or "").translate(fold)
+        best = None
+        for index, (paragraph, text, pieces) in enumerate(paragraphs):
+            folded = text.translate(fold)
+            start = folded.find(quote)
+            while start >= 0:
+                end = start + len(quote)
+                score = 0
+                for size in range(min(len(before), 24), 0, -1):
+                    if folded[:start].endswith(before[-size:]):
+                        score += size
+                        break
+                for size in range(min(len(after), 24), 0, -1):
+                    if folded[end:].startswith(after[:size]):
+                        score += size
+                        break
+                if best is None or score > best[0]:
+                    best = (score, index, start, end)
+                start = folded.find(quote, start + 1)
+        return best[1:] if best else None
+
+    def split_run(self, paragraph_pieces, at):
+        for number, (run, start, end) in enumerate(paragraph_pieces):
+            if start < at < end:
+                text = run.find(qn("w:t"))
+                tail = copy.deepcopy(run)
+                tail.find(qn("w:t")).text = text.text[at - start :]
+                tail.find(qn("w:t")).set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                text.text = text.text[: at - start]
+                text.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                run.addnext(tail)
+                paragraph_pieces[number : number + 1] = [(run, start, at), (tail, at, end)]
+                return
+
+    def add_comments(self):
+        if getattr(self, "skip_comments", False):
+            return
+        notes, names = self.source_comments()
+        notes = [note for note in notes if not (note.get("d") and note.get("g"))]
+        if not notes:
+            return
+        from datetime import datetime, timezone
+
+        own = (self.author_text().split("\n")[0].strip() or "Manicule")[:80]
+        paragraphs = self.comment_paragraphs()
+        w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+        w15 = "http://schemas.microsoft.com/office/word/2012/wordml"
+        comments = etree.fromstring(f'<w:comments {nsdecls("w")} xmlns:w14="{w14}"/>'.encode())
+        extended = etree.fromstring(f'<w15:commentsEx xmlns:w15="{w15}"/>'.encode())
+        ident = 0
+
+        def stamp(ms):
+            moment = datetime.fromtimestamp((ms or 0) / 1000, timezone.utc) if ms else datetime.now(timezone.utc)
+            return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def entry(text, ms, author, parent, done):
+            nonlocal ident
+            ident += 1
+            para = f"{0x10000000 + ident * 7919:08X}"
+            initials = "".join(word[0] for word in author.split()[:3]).upper() or "M"
+            comment = etree.SubElement(comments, qn("w:comment"))
+            comment.set(qn("w:id"), str(ident))
+            comment.set(qn("w:author"), author)
+            comment.set(qn("w:date"), stamp(ms))
+            comment.set(qn("w:initials"), initials)
+            lines = [line for line in (text or "").split("\n")] or [""]
+            for number, line in enumerate(lines):
+                paragraph = etree.SubElement(comment, qn("w:p"))
+                if number == len(lines) - 1:
+                    paragraph.set(f"{{{w14}}}paraId", para)
+                    paragraph.set(f"{{{w14}}}textId", "77777777")
+                if number == 0:
+                    etree.SubElement(etree.SubElement(paragraph, qn("w:r")), qn("w:annotationRef"))
+                run = etree.SubElement(paragraph, qn("w:r"))
+                words = etree.SubElement(run, qn("w:t"))
+                words.text = line
+                words.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+            extra = etree.SubElement(extended, f"{{{w15}}}commentEx")
+            extra.set(f"{{{w15}}}paraId", para)
+            if parent:
+                extra.set(f"{{{w15}}}paraIdParent", parent)
+            extra.set(f"{{{w15}}}done", "1" if done else "0")
+            return ident, para
+
+        for note in notes:
+            spot = self.comment_spot(note, paragraphs)
+            if spot is None:
+                continue
+            index, start, end = spot
+            paragraph, _, pieces = paragraphs[index]
+            self.split_run(pieces, start)
+            self.split_run(pieces, end)
+            first = next((run for run, a, b in pieces if a >= start and b <= end), None)
+            last = next((run for run, a, b in reversed(pieces) if a >= start and b <= end), None)
+            if first is None:
+                continue
+            colour = str(note.get("c") or "#eab308").lower()
+            author = (names.get(colour) or "").strip()[:80] or own
+            done = bool(note.get("d"))
+            made, para = entry(note.get("t") or "", note.get("m"), author, None, done)
+            marks = [made]
+            for reply in note.get("r") or []:
+                if isinstance(reply, dict) and isinstance(reply.get("t"), str):
+                    marks.append(entry(reply["t"], reply.get("m"), own, para, done)[0])
+            for mark in marks:
+                first.addprevious(node(f'<w:commentRangeStart w:id="{mark}"/>'))
+            anchor = last
+            for mark in marks:
+                end_mark = node(f'<w:commentRangeEnd w:id="{mark}"/>')
+                anchor.addnext(end_mark)
+                reference = node(f'<w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:commentReference w:id="{mark}"/></w:r>')
+                end_mark.addnext(reference)
+                anchor = reference
+            self.comment_ids.append({"id": note["id"], "t": note.get("t") or "", "m": note.get("m") or 0})
+        if not self.comment_ids:
+            return
+        package = self.doc.part.package
+        part = XmlPart(PackURI("/word/comments.xml"), CT.WML_COMMENTS, comments, package)
+        self.doc.part.relate_to(part, RT.COMMENTS)
+        more = Part(
+            PackURI("/word/commentsExtended.xml"),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml",
+            etree.tostring(extended, xml_declaration=True, encoding="UTF-8", standalone=True),
+            package,
+        )
+        self.doc.part.relate_to(more, "http://schemas.microsoft.com/office/2011/relationships/commentsExtended")
+
+    def store_map(self):
+        if not self.source_text:
+            return
+        from . import util
+
+        folder = Path(self.essay).parent if self.essay else None
+        assets = []
+        for used in sorted(util.USED):
+            try:
+                assets.append(used.relative_to(folder).as_posix())
+            except (ValueError, TypeError):
+                continue
+        data = {
+            "version": 1,
+            "source": self.source_text,
+            "blocks": self.map_blocks,
+            "refs": self.ref_targets,
+            "folder": str(folder) if folder else "",
+            "assets": assets,
+            "comments": self.comment_ids,
+        }
+        packed = base64.b64encode(zlib.compress(json.dumps(data, ensure_ascii=False).encode("utf-8"), 9)).decode()
+        package = self.doc.part.package
+        taken = {str(part.partname) for part in package.iter_parts()}
+        number = 2
+        while f"/customXml/item{number}.xml" in taken:
+            number += 1
+        item = Part(
+            PackURI(f"/customXml/item{number}.xml"),
+            "application/xml",
+            f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><manicule xmlns="{MAP_NS}" version="1"><data>{packed}</data></manicule>'.encode(),
+            package,
+        )
+        props = Part(
+            PackURI(f"/customXml/itemProps{number}.xml"),
+            "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" '
+                'ds:itemID="{6D1C3A52-8E0B-4F7A-9C55-4D616E6963A1}"><ds:schemaRefs>'
+                f'<ds:schemaRef ds:uri="{MAP_NS}"/></ds:schemaRefs></ds:datastoreItem>'
+            ).encode(),
+            package,
+        )
+        item.relate_to(props, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps")
+        self.doc.part.relate_to(item, RT.CUSTOM_XML)
 
     def page_break(self):
         if not self.at_top:
@@ -1255,7 +1672,7 @@ class Writer:
             self.pending_space = {"accent": 20, "bold": 18}.get(self.cfg.get("heading-style", "").strip().lower(), 24) * self.z
         self.land_switch("land" in classes(el))
         for child in el:
-            self.block(child, depth=0)
+            self.mapped(child, 0)
 
     def land_switch(self, want):
         if want == getattr(self, "land_now", False) or self.target is not None:
@@ -1272,7 +1689,7 @@ class Writer:
     def section_break(self, restart=False, landscape=None, cols=None, continuous=False):
         continuous = continuous and not self.pending_break
         frozen = copy.deepcopy(self.sect)
-        last = self.sect.getprevious()
+        last = self.last_block()
         if last is None or last.tag != qn("w:p"):
             last = self.spacer()
             self.sect.addprevious(last)
@@ -1556,13 +1973,11 @@ class Writer:
                 box.append(make_run(text[at : match.start()].replace(DOLLAR, "$"), fmt))
             display = match.group(1) is not None
             tex = (match.group(1) if display else match.group(2)).replace(DOLLAR, "$")
-            omml = self.math.get((tex, display))
-            if omml is None:
-                omml = self.math.get((tex, not display))
+            omml = self.formula(tex, display)
             if omml is not None:
                 box.append(copy.deepcopy(omml))
             else:
-                box.append(make_run(fallback_math(tex), {**fmt, "italic": True}))
+                box.append(make_run(self.missed(tex), {**fmt, "italic": True}))
             at = match.end()
         if at < len(text):
             box.append(make_run(text[at:].replace(DOLLAR, "$"), fmt))
@@ -1578,6 +1993,16 @@ class Writer:
             name = self.bookmarks.get(href[1:])
             if not name:
                 self.inline(el, box, fmt)
+                return
+            shown = " ".join("".join(el.itertext()).split())
+            target, label = self.ref_labels.get(href[1:], (None, None))
+            if "xref" in cls and target and shown.endswith(label):
+                lead = shown[: len(shown) - len(label)]
+                if lead:
+                    box.append(make_run(lead, fmt))
+                for run in field_runs(f"REF {target} \\h", label, fmt):
+                    box.append(run)
+                self.last_space = False
                 return
             link = node(f'<w:hyperlink w:anchor="{name}" w:history="1"/>')
             box.append(link)
@@ -2464,6 +2889,9 @@ class Writer:
         if "codecard" in cls:
             self.code_card(el)
             return
+        if ({"wrap-left", "wrap-right"} & cls) and self.target is None and not self.floating:
+            self.float_figure(el, mark)
+            return
         z = self.z
         caption = next((c for c in el if is_tag(c) and local(c) == "figcaption"), None)
         sources = [c for c in el if is_tag(c) and "src" in classes(c)]
@@ -2503,6 +2931,54 @@ class Writer:
             self.inline_para(source, style="FigureSource", after=18 * z if index == len(sources) - 1 else 0)
         if above and not sources:
             self.pending_space = 18 * z
+        self.last_kind = "figure"
+
+    def float_figure(self, el, mark):
+        z = self.z
+        left = "wrap-left" in classes(el)
+        whole = self.text_w
+        share = points(css(el).get("width", "45%"), self.fs, whole) or whole * 0.45
+        box_w = max(whole * 0.22, min(whole * 0.62, share))
+        box = node("<w:txbxContent/>")
+        saved = self.pending_space
+        self.floating = True
+        self.text_w = box_w
+        try:
+            with self.into(box):
+                self.figure(el, mark)
+        finally:
+            self.floating = False
+            self.text_w = whole
+            self.pending_space = saved
+        if box.find(qn("w:p")) is None:
+            box.append(node("<w:p/>"))
+        last = box.findall(qn("w:p"))[-1]
+        spacing = last.find(f"{qn('w:pPr')}/{qn('w:spacing')}")
+        if spacing is not None:
+            spacing.set(qn("w:after"), "0")
+        tall = sum(int(extent.get("cy")) for extent in box.iter(qn("wp:extent"))) / 12700
+        tall += 1.6 * self.cap * len(box.findall(qn("w:p")))
+        self.drawing_id += 1
+        ident = 9000 + self.drawing_id
+        cx, cy, gap = int(box_w * 12700), int(tall * 12700), int(14 * z * 12700)
+        anchor = (
+            f'<w:r {nsdecls("w", "wp", "a")} xmlns:wps="{WPS_NS}"><w:drawing><wp:anchor distT="0" distB="{gap // 2}" '
+            f'distL="{0 if left else gap}" distR="{gap if left else 0}" simplePos="0" relativeHeight="{251660000 + ident}" '
+            'behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>'
+            f'<wp:positionH relativeFrom="margin"><wp:align>{"left" if left else "right"}</wp:align></wp:positionH>'
+            '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+            f'<wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>'
+            f'<wp:docPr id="{ident}" name="Figure {ident}"/><wp:cNvGraphicFramePr/>'
+            '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp>'
+            '<wps:cNvSpPr txBox="1"/><wps:spPr>'
+            f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+            '<a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr><wps:txbx/>'
+            '<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t" anchorCtr="0">'
+            '<a:spAutoFit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
+        )
+        run = parse_xml(anchor)
+        run.find(f".//{{{WPS_NS}}}txbx").append(box)
+        self.pending_float = run
         self.last_kind = "figure"
 
     def side_figure(self, el, mark):
@@ -2557,6 +3033,19 @@ class Writer:
         self.last_kind = "table" if "tbl" in classes(el) else "figure"
         return True
 
+    def ref_name(self, ident, label):
+        base = self.bookmarks.get(ident or "")
+        if not base:
+            return None
+        if ident in self.ref_labels and self.ref_labels[ident][1] == label:
+            return self.ref_labels[ident][0]
+        name = f"_Ref{base}"[:40]
+        self.ref_labels[ident] = (name, label)
+        kind, _, rest = ident.partition("-")
+        if rest:
+            self.ref_targets[name] = f"{kind}:{rest}"
+        return name
+
     def caption(self, el, keep_next=False, before=None, after=None, ident=None, jc=None):
         paragraph = self.para(style="Caption", keep_next=keep_next, before=before, after=after, jc=jc)
         italic = self.cfg.get("caption-style", "bold").lower() == "italic"
@@ -2573,9 +3062,15 @@ class Writer:
             bold = {**fmt, "bold": not italic}
             if match and not match.group(2):
                 kind = match.group(1)
+                name = self.ref_name(ident, f"{kind} {match.group(3)}")
+                if name:
+                    self.bookmark_id += 1
+                    paragraph.append(node(f'<w:bookmarkStart w:id="{self.bookmark_id}" w:name="{name}"/>'))
                 paragraph.append(make_run(f"{kind} ", bold))
-                for run in field_runs(f"SEQ {kind} \\* ARABIC", match.group(3), bold):
+                for run in field_runs(f"SEQ {SEQ_NAMES.get(kind, kind)} \\* ARABIC", match.group(3), bold):
                     paragraph.append(run)
+                if name:
+                    paragraph.append(node(f'<w:bookmarkEnd w:id="{self.bookmark_id}"/>'))
                 if match.group(4):
                     paragraph.append(make_run(":", bold))
             else:
@@ -2602,16 +3097,34 @@ class Writer:
             path = Path(url2pathname(urlparse(source).path))
         return path if path.is_file() else None
 
+    def svg_png(self, path):
+        import pymupdf
+
+        try:
+            with pymupdf.open(str(path)) as doc:
+                page = doc[0]
+                zoom = max(1.0, min(4.0, 2400 / max(page.rect.width, 1)))
+                data = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True).tobytes("png")
+        except Exception:
+            return None
+        return io.BytesIO(data)
+
     def image_file(self, img, figure, align, keep_next=False, after=None, share=False):
         from PIL import Image
 
         path = self.image_path(img)
-        if path is None or path.suffix.lower() == ".svg":
+        if path is None:
+            return False
+        drawn = self.svg_png(path) if path.suffix.lower() == ".svg" else None
+        if path.suffix.lower() == ".svg" and drawn is None:
             return False
         try:
-            with Image.open(path) as picture:
+            with Image.open(drawn or path) as picture:
                 width_px, height_px = picture.size
-                if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"):
+                if drawn is not None:
+                    drawn.seek(0)
+                    stream = drawn
+                elif path.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"):
                     stream = str(path)
                 else:
                     buffer = io.BytesIO()
@@ -2622,7 +3135,9 @@ class Writer:
             return False
         look_img, look_fig = css(img), css(figure)
         share_w = 1.0
-        if "wrap" in classes(figure) and look_fig.get("width"):
+        if self.floating:
+            look_img = {**look_img, "width": "100%"}
+        elif "wrap" in classes(figure) and look_fig.get("width"):
             share_w = (points(look_fig["width"], self.fs, self.text_w) or self.text_w) / self.text_w
         width = points(look_img.get("width", "86%"), self.fs, self.text_w * share_w) or self.text_w * 0.86
         if share:
@@ -2674,6 +3189,8 @@ class Writer:
             width = page.rect.width
             left = max(0, self.margin - 14)
             right = min(width, width - self.margin + 14)
+            if "x0" in span:
+                left, right = span["x0"] - 4, span["x1"] + 4
             if reach:
                 inner = width - 2 * self.margin
                 left = max(0, self.margin + inner * reach[0] - (14 if reach[0] <= 0 else 0))
@@ -2743,7 +3260,7 @@ class Writer:
             self.inline_para(el, jc="center")
             return
         tex = (match.group(1) if match.group(1) is not None else match.group(2)).replace(DOLLAR, "$")
-        omml = self.math.get((tex, True))
+        omml = self.formula(tex, True)
         if omml is None and mark is not None and self.regions.get(mark):
             self.picture(mark, after=9 * z)
             return
@@ -2752,7 +3269,7 @@ class Writer:
             if omml is not None:
                 paragraph.append(node(f"<m:oMathPara>{etree.tostring(omml).decode()}</m:oMathPara>"))
             else:
-                paragraph.append(make_run(fallback_math(tex), self.fmt(italic=True)))
+                paragraph.append(make_run(self.missed(tex), self.fmt(italic=True)))
             self.bookmark(paragraph, el.get("id"))
             return
         side = self.text_w * 0.12
@@ -2765,11 +3282,17 @@ class Writer:
             if omml is not None:
                 paragraph.append(node(f"<m:oMathPara>{etree.tostring(omml).decode()}</m:oMathPara>"))
             else:
-                paragraph.append(make_run(fallback_math(tex), self.fmt(italic=True)))
+                paragraph.append(make_run(self.missed(tex), self.fmt(italic=True)))
             self.bookmark(paragraph, el.get("id"))
         with self.into(tcs[2]):
             paragraph = self.para(jc="right", after=0, single=True, line=None)
+            name = self.ref_name(el.get("id"), label)
+            if name:
+                self.bookmark_id += 1
+                paragraph.append(node(f'<w:bookmarkStart w:id="{self.bookmark_id}" w:name="{name}"/>'))
             paragraph.append(make_run(label, self.fmt()))
+            if name:
+                paragraph.append(node(f'<w:bookmarkEnd w:id="{self.bookmark_id}"/>'))
         with self.into(tcs[0]):
             self.para(after=0)
         self.put_block(table)
@@ -2781,7 +3304,7 @@ class Writer:
         for part in parts:
             match = MATH.search(self.own_text(part))
             tex = (match.group(1) if match.group(1) is not None else match.group(2)) if match else ""
-            found.append(self.math.get((tex.replace(DOLLAR, "$"), True)))
+            found.append(self.formula(tex, True))
         if (not parts or any(item is None for item in found)) and mark is not None and self.regions.get(mark):
             self.picture(mark, after=14 * self.z)
             return
@@ -2793,7 +3316,7 @@ class Writer:
                 if omml is not None:
                     paragraph.append(node(f"<m:oMathPara>{etree.tostring(omml).decode()}</m:oMathPara>"))
                 else:
-                    paragraph.append(make_run(fallback_math((part.text or "").strip("$ ")), self.fmt(italic=True)))
+                    paragraph.append(make_run(self.missed((part.text or "").strip("$ ")), self.fmt(italic=True)))
         self.put_block(table)
         self.pending_space = 14 * self.z
 
@@ -3084,11 +3607,6 @@ class Writer:
                     keep_next=True,
                     tabs=[("right", self.text_w - 16, "none")],
                 )
-                if bar.find(".//span[@class='dots3']") is not None:
-                    for tint in ("ED6A5E", "F5BF4F", "61C554"):
-                        paragraph.append(make_run("●", {"size": size * 1.1, "color": tint}))
-                        paragraph.append(make_run(" ", {"size": size * 0.6}))
-                    paragraph.append(make_run("  ", {"size": size}))
                 paragraph.append(
                     make_run(
                         "".join(name.itertext()) if name is not None else "",
@@ -3603,8 +4121,14 @@ class Writer:
             paragraph.append(make_run(f" {suffix}", {"bold": False, "color": "6B6B66", "size": 0.92 * self.fs}))
         paragraph.append(make_run(f"\t{page}", {"color": INK}))
 
-    def trim_end(self):
+    def last_block(self):
         last = self.sect.getprevious()
+        while last is not None and last.tag in (qn("w:bookmarkStart"), qn("w:bookmarkEnd")):
+            last = last.getprevious()
+        return last
+
+    def trim_end(self):
+        last = self.last_block()
         if last is not None and last.tag == qn("w:tbl"):
             self.sect.addprevious(self.spacer())
 
@@ -3626,28 +4150,22 @@ class Writer:
                 paragraph.append(make_run(piece, fmt))
 
     def total_pages(self, paragraph, fmt):
-        front = self.front_pages
-        if not front:
-            for run in field_runs("NUMPAGES", "1", fmt):
-                paragraph.append(run)
+        self.end_mark()
+        shown = max(1, (self.result.get("pages") or 1) - self.front_pages)
+        for run in field_runs(f"PAGEREF {END_MARK}", str(shown), fmt):
+            paragraph.append(run)
+
+    def end_mark(self):
+        if self.ended:
             return
-        props = rpr_xml(fmt)
-        head = f"<w:rPr>{props}</w:rPr>" if props else ""
-        sequence = [
-            f'<w:r>{head}<w:fldChar w:fldCharType="begin"/></w:r>',
-            f'<w:r>{head}<w:instrText xml:space="preserve"> = </w:instrText></w:r>',
-            f'<w:r>{head}<w:fldChar w:fldCharType="begin"/></w:r>',
-            f'<w:r>{head}<w:instrText xml:space="preserve"> NUMPAGES </w:instrText></w:r>',
-            f'<w:r>{head}<w:fldChar w:fldCharType="separate"/></w:r>',
-            f"<w:r>{head}<w:t>{front + 1}</w:t></w:r>",
-            f'<w:r>{head}<w:fldChar w:fldCharType="end"/></w:r>',
-            f'<w:r>{head}<w:instrText xml:space="preserve"> - {front} </w:instrText></w:r>',
-            f'<w:r>{head}<w:fldChar w:fldCharType="separate"/></w:r>',
-            f"<w:r>{head}<w:t>1</w:t></w:r>",
-            f'<w:r>{head}<w:fldChar w:fldCharType="end"/></w:r>',
-        ]
-        for markup in sequence:
-            paragraph.append(node(markup))
+        self.ended = True
+        last = self.last_block()
+        if last is None or last.tag != qn("w:p"):
+            last = self.spacer()
+            self.sect.addprevious(last)
+        self.bookmark_id += 1
+        last.append(node(f'<w:bookmarkStart w:id="{self.bookmark_id}" w:name="{END_MARK}"/>'))
+        last.append(node(f'<w:bookmarkEnd w:id="{self.bookmark_id}"/>'))
 
     def fill_story(self, story, text, kind):
         element = story._element
@@ -3701,19 +4219,27 @@ class Writer:
         sections = self.doc.sections
         continuous = self.cfg.get("page-numbering", "body").strip().lower() == "continuous"
         numbered = self.cfg.get("page-numbers", "yes").strip().lower() not in OFF
-        header = self.cfg.get("header", "").strip()
-        footer = self.cfg.get("footer", "").strip()
+        from .furniture import first_off, number_start, zones
+
         pattern = self.page_style()[0]
+        header, footer, plain_number = zones(self.cfg, pattern)
+        begin = number_start(self.cfg)
         start = min(self.body_index, len(sections) - 1)
         section = sections[start]
         first = self.first_body_page()
-        self.front_pages = 0 if continuous else (first or 0)
+        self.front_pages = 0 if continuous or not first else max(0, first - 1)
         if continuous:
             style = FORMATS.get(self.page_style()[1], "decimal")
             if style != "decimal":
                 put(sections[0]._sectPr, node(f'<w:pgNumType w:fmt="{style}"/>'), ORDERS["sectPr"])
-        footer_text = footer or (pattern if numbered else "")
+        footer_text = footer or (pattern if numbered and plain_number else "")
         footer_kind = "footer" if footer else "number"
+        if begin != 1:
+            for found in sections[start]._sectPr.findall(qn("w:pgNumType")):
+                found.set(qn("w:start"), str(begin))
+            if not sections[start]._sectPr.findall(qn("w:pgNumType")):
+                style = FORMATS.get(self.page_style()[1], "decimal")
+                put(sections[start]._sectPr, node(f'<w:pgNumType w:fmt="{style}" w:start="{begin}"/>'), ORDERS["sectPr"])
         if footer_text:
             section.footer.is_linked_to_previous = False
             self.fill_story(section.footer, footer_text, footer_kind)
@@ -3721,15 +4247,15 @@ class Writer:
             section.header.is_linked_to_previous = False
             self.fill_story(section.header, header, "header")
         cover = getattr(self, "front_cover", False)
-        skip_header = self.cfg.get("header-on-first", "yes").strip().lower() in OFF
-        skip_footer = self.cfg.get("footer-on-first", "yes").strip().lower() in OFF
+        skip_header = first_off(self.cfg, "header")
+        skip_footer = first_off(self.cfg, "footer")
         if continuous and cover and start == 0:
             section.different_first_page_header_footer = True
             section.first_page_footer.is_linked_to_previous = False
             self.fill_story(section.first_page_footer, "", "footer")
             section.first_page_header.is_linked_to_previous = False
             self.fill_story(section.first_page_header, "", "header")
-        elif (skip_header and header) or (skip_footer and footer):
+        elif (skip_header and header) or (skip_footer and footer_text):
             section.different_first_page_header_footer = True
             section.first_page_footer.is_linked_to_previous = False
             self.fill_story(
@@ -3740,9 +4266,35 @@ class Writer:
         for later in sections[start + 1 :]:
             if later._sectPr.find(qn("w:titlePg")) is not None:
                 later._sectPr.remove(later._sectPr.find(qn("w:titlePg")))
+        self.stamp_watermark()
+
+    def stamp_watermark(self):
+        text = plain(self.watermark or "").strip()
+        if not text:
+            return
+        import math
+
+        unit = 0.58 * max(len(text), 1)
+        size = min(0.62 * math.hypot(self.page_w, self.page_h) / unit, 150)
+        width, height = unit * size, size * 0.74
+        count = 0
+        for index, section in enumerate(self.doc.sections):
+            stories = [section.header]
+            if section._sectPr.find(qn("w:titlePg")) is not None:
+                stories.append(section.first_page_header)
+            for story in stories:
+                if index and story.is_linked_to_previous:
+                    continue
+                story.is_linked_to_previous = False
+                paragraphs = story._element.findall(qn("w:p"))
+                if not paragraphs:
+                    story._element.append(node(f'<w:p><w:pPr>{ppr_xml({"style": "Header"})}</w:pPr></w:p>'))
+                    paragraphs = story._element.findall(qn("w:p"))
+                count += 1
+                paragraphs[0].append(node(WATERMARK.format(n=count, width=f"{width:.1f}", height=f"{height:.1f}", text=attr(text))))
 
 
-def export(essay, output, source=None):
+def export(essay, output, source=None, comments=True):
     import build
     from .parse import compile_text
 
@@ -3750,6 +4302,8 @@ def export(essay, output, source=None):
     output = Path(output).resolve()
     if source is None:
         source = read_text(essay)
+    original = source
+    stamp = re.search(r"(?im)^watermark\s*:(.*)$", source.split("\n---", 1)[0] if "\n---" in source else source)
     source = re.sub(r"(?im)^watermark\s*:.*$", "%%", source)
     work = Path(tempfile.mkdtemp(prefix="essay-docx-"))
     try:
@@ -3760,12 +4314,17 @@ def export(essay, output, source=None):
         compiler, _, body, title, _ = compile_text(essay, source, True)
         result["title"] = result.get("title") or title
         writer = Writer(compiler, body, result, work / "render.pdf", work)
+        writer.watermark = stamp.group(1).strip() if stamp else ""
+        writer.source_text = original
+        writer.essay = essay
+        writer.skip_comments = not comments
         try:
             writer.build(body)
             output.parent.mkdir(parents=True, exist_ok=True)
             writer.doc.save(str(output))
+            missed = list(writer.math_misses)
         finally:
             writer.pdf.close()
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return {"pages": result.get("pages"), "words": result.get("words"), "path": str(output)}
+    return {"pages": result.get("pages"), "words": result.get("words"), "path": str(output), "math_missed": missed}

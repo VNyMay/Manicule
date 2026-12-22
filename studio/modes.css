@@ -56,12 +56,10 @@
 }
 
 #think,
-#shape,
 #proof {
   background-color: var(--mat);
 }
 
-#shape,
 #proof {
   background-image: var(--desk);
   background-size: var(--desk-size);
@@ -129,7 +127,7 @@ html.home #modeSwitch.tk-modes {
   background: transparent;
   color: var(--muted);
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   line-height: 1;
   white-space: nowrap;
   overflow: hidden;
@@ -198,12 +196,12 @@ html.home #modeSwitch.tk-modes {
 
 [data-theme='dark'] :is(#modeSwitch, .spill) .tk-mode.on,
 [data-theme='ink'] :is(#modeSwitch, .spill) .tk-mode.on {
-  color: var(--text);
+  color: var(--surface);
 }
 
 [data-theme='dark'] :is(#modeSwitch, .spill) .mode-thumb,
 [data-theme='ink'] :is(#modeSwitch, .spill) .mode-thumb {
-  background: rgb(255 255 255 / 0.12);
+  background: var(--text);
 }
 
 [data-theme='contrast'] :is(#modeSwitch, .spill) {
@@ -242,7 +240,7 @@ html.tk-has-modes:not(.home) #bar #title {
   display: flex;
   align-items: center;
   padding: 0 15px;
-  font-size: 15px;
+  font-size: var(--type-lead);
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
@@ -263,7 +261,7 @@ html.tk-has-modes:not(.home) #bar #title {
   white-space: normal;
   overflow-wrap: break-word;
   text-wrap: balance;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   line-height: 1.22;
 }
 

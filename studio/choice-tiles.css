@@ -107,6 +107,14 @@
   color: var(--calm-accent, var(--accent));
 }
 
+:root:not([data-theme='contrast']) #aiHub .ai-kinds > .list-row.on svg,
+:root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on svg,
+:root:not([data-theme='contrast']) #storageSheet .storage-list > .storage-option.list-row.on svg,
+:root:not([data-theme='contrast']) .fpop .fpop-chips > .fpop-chip.pill.on svg,
+:root:not([data-theme='contrast']) .rowsview .chips > .chip.pill.on svg {
+  color: var(--calm-accent, var(--accent));
+}
+
 :root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on .welcome-choice-main > b,
 :root:not([data-theme='contrast']) #storageSheet .storage-list > .storage-option.list-row.on .storage-option-main > b {
   color: var(--calm-accent, var(--accent));

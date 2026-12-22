@@ -46,7 +46,7 @@ const TOUR_STEPS = [
     text: 'Drag the handle to move it.',
     show: () => tourEdit(),
     hide: () => deselect(),
-    points: [() => $('#pages .grip'), () => unionOf(['Move up', 'Move down', 'Duplicate', 'Delete'].map((title) => $(`.fmtbar [title="${title}"]`)))],
+    points: [() => $('#pages .grip'), () => unionOf(['Move up', 'Move down', 'Make a copy', 'Delete'].map((title) => $(`.fmtbar [title="${title}"]`)))],
   },
   {
     title: 'Pages',
@@ -556,9 +556,9 @@ async function paintTour(fresh = true) {
     const spread = (index - (aim.length - 1) / 2) * noteWidth * 0.32;
     const style = ARROW_STYLES[(TOUR.index * 2 + index) % ARROW_STYLES.length];
     let path = null;
-    ends.some((end) => {
-      const start = anchor(end, noteBox, 10);
-      if (Math.abs(start.y - noteBox.top) < 12 || Math.abs(start.y - noteBox.bottom) < 12) start.x = Math.max(noteBox.left + 20, Math.min(noteBox.right - 20, noteCentre.x + spread));
+    ends.flatMap((end) => [10, 16].map((reach) => [end, reach])).some(([end, reach]) => {
+      const start = anchor(end, noteBox, reach);
+      if (Math.abs(start.y - noteBox.top) < reach + 2 || Math.abs(start.y - noteBox.bottom) < reach + 2) start.x = Math.max(noteBox.left + 20, Math.min(noteBox.right - 20, noteCentre.x + spread));
       if (Math.hypot(end.x - start.x, end.y - start.y) < 28) return false;
       const side = (start.x < end.x) === (start.y < end.y) ? 1 : -1;
       const next = tourArrow(start, end, index % 2 ? -side : side, style, blocks);
@@ -750,10 +750,11 @@ function startTour(again = false) {
 
 function pickTheme() {
   if (localStorage.getItem('studio.themed') || TOUR.picker) return;
-  if (!localStorage.getItem('studio.welcomed') && typeof welcomeSheet === 'function' && document.documentElement.classList.contains('home')) {
+  if (!localStorage.getItem('studio.welcomed') && typeof welcomeSheet === 'function') {
+    const home = document.documentElement.classList.contains('home');
     localStorage.setItem('studio.welcomed', '1');
     localStorage.setItem('studio.themed', '1');
-    welcomeSheet();
+    welcomeSheet(home ? (typeof learnOfferHome === 'function' ? learnOfferHome : null) : () => startTour());
     return;
   }
   const tiles = THEMES.map((theme) => {

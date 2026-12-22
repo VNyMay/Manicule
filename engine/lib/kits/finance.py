@@ -438,7 +438,7 @@ def draw_tree(options, title, symbol, accent):
 
 
 def split_values(content):
-    return [part.strip() for part in re.split(r"\s*[,;]\s*", content) if part.strip()]
+    return [part.strip() for part in re.split(r"\s*[,;\u060c\u061b]\s*", content) if part.strip()]
 
 
 def table_pairs(opts, count):

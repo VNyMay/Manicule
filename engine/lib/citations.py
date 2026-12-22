@@ -12,7 +12,7 @@ MONTHS = ["January", "February", "March", "April", "May", "June", "July", "Augus
 FIELDS = {
     "type", "author", "editor", "year", "date", "month", "day", "title", "container", "journal", "site", "book",
     "newspaper", "publisher", "city", "volume", "issue", "pages", "edition", "url", "doi", "accessed", "school",
-    "degree", "number", "version", "medium", "translator", "licence", "license",
+    "degree", "number", "version", "medium", "translator", "licence", "license", "interviewer",
 }
 TYPE_NAMES = {
     "book": "book", "article": "article", "journal": "article", "website": "website", "web": "website", "webpage": "website",
@@ -87,6 +87,38 @@ def end(text):
 
 def spans(pages):
     return re.sub(r"\s*[-–—]+\s*", "–", pages.strip())
+
+
+DEGREES = {
+    "phd": {"apa": "Doctoral dissertation", "mla": "PhD dissertation", "harvard": "PhD thesis", "chicago": "PhD diss.", "ieee": "Ph.D. dissertation"},
+    "master": {"apa": "Master’s thesis", "mla": "Master’s thesis", "harvard": "Master’s thesis", "chicago": "Master’s thesis", "ieee": "M.S. thesis"},
+    "bachelor": {"apa": "Bachelor’s thesis", "mla": "Bachelor’s thesis", "harvard": "Bachelor’s thesis", "chicago": "Bachelor’s thesis", "ieee": "B.S. thesis"},
+}
+
+
+def degree_text(e, style):
+    raw = e.get("degree")
+    family = "chicago" if style.startswith("chicago") else style
+    if re.search(r"\bph\.?\s?d\b|doctor|\bd\.?\s?phil\b|dissertation|\bed\.?d\b", raw, re.I):
+        kind = "phd"
+    elif re.search(r"master|\bm\.?\s?(?:a|sc|s|phil|res|ed|eng|ba)\b", raw, re.I):
+        kind = "master"
+    elif re.search(r"bachelor|\bb\.?\s?(?:a|sc|s|eng)\b|honou?rs|undergraduate", raw, re.I):
+        kind = "bachelor"
+    else:
+        return clean(raw) if raw else ("Thesis" if family in {"apa", "harvard", "ieee"} else "Thesis")
+    return DEGREES[kind].get(family, DEGREES[kind]["apa"])
+
+
+def interviewer_text(e, style):
+    people = parse_names(e.get("interviewer"))
+    if not people:
+        return ""
+    if style in {"apa", "harvard", "ieee"}:
+        out = [clean(n.org) if n.org else clean(f"{n.initials()} {n.family}".strip()) for n in people]
+    else:
+        out = [clean(n.org) if n.org else clean(f"{n.given} {n.family}".strip()) for n in people]
+    return out[0] if len(out) == 1 else ", ".join(out[:-1]) + " and " + out[-1]
 
 
 class Entry:
@@ -191,7 +223,7 @@ def apa_names(names):
 
 def apa_reference(e):
     who = apa_names(e.authors)
-    date = f"({date_apa(e, e.type in {'website', 'newspaper', 'social'})})"
+    date = f"({date_apa(e, e.type in {'website', 'newspaper', 'social', 'video', 'interview'})})"
     title = e.get("title")
     link = e.link()
     tail = f" {clean(link)}" if link else ""
@@ -216,11 +248,13 @@ def apa_reference(e):
         if not e.year and e.get("accessed") and link:
             tail = f" Retrieved {clean(accessed_text(e, 'apa'))}, from {clean(link)}"
     elif e.type == "thesis":
-        degree = e.get("degree") or "Thesis"
         school = f", {clean(e.get('school'))}" if e.get("school") else ""
-        head = f"<em>{rich(title)}</em> [{clean(degree)}{school}]."
+        head = f"<em>{rich(title)}</em> [{degree_text(e, 'apa')}{school}]."
+        rest = end(clean(e.get("publisher"))) if e.get("publisher") else ""
     elif e.type in {"video", "ai", "dataset", "image", "lecture", "interview", "social"}:
         label = {"video": "Video", "ai": "Large language model", "dataset": "Data set", "image": "Image", "lecture": "Lecture", "interview": "Interview", "social": "Post"}[e.type]
+        if e.type == "interview" and e.get("interviewer"):
+            label = f"Interview by {interviewer_text(e, 'apa')}"
         version = f" ({clean(e.get('version'))})" if e.get("version") else ""
         head = f"<em>{rich(title)}</em>{version} [{label}]."
         site = e.container() or e.get("publisher")
@@ -271,6 +305,9 @@ def mla_reference(e):
         parts.append(", ".join(bits) + ".")
     elif e.type in {"website", "video", "social", "ai", "image", "lecture", "interview", "dataset"}:
         parts.append(f"“{rich(title)}.”")
+        if e.type == "interview":
+            by = interviewer_text(e, "mla")
+            parts.append(f"Interview by {by}." if by else "Interview.")
         bits = []
         if e.container():
             bits.append(f"<em>{clean(e.container())}</em>")
@@ -296,6 +333,14 @@ def mla_reference(e):
         if e.get("pages"):
             bits.append(f"pp. {spans(clean(e.get('pages')))}")
         parts.append(", ".join(bits) + ".")
+    elif e.type == "thesis":
+        parts.append(f"<em>{rich(title)}</em>.")
+        if e.year:
+            parts.append(f"{e.year}.")
+        bits = [clean(e.get("school")) if e.get("school") else "", degree_text(e, "mla")]
+        parts.append(", ".join(bit for bit in bits if bit) + ".")
+        if link:
+            parts.append(f"{clean(link)}.")
     else:
         parts.append(f"<em>{rich(title)}</em>.")
         bits = []
@@ -341,15 +386,20 @@ def harvard_reference(e):
         pages = f", pp. {spans(clean(e.get('pages')))}" if e.get("pages") else ""
         place = f" {clean(e.get('city'))}:" if e.get("city") else ""
         body = f"‘{rich(title)}’, in {clean(eds)} (ed{'s' if len(e.editors) > 1 else ''}.) <em>{clean(e.get('book', 'container'))}</em>.{place} {clean(e.get('publisher'))}{pages}."
-    elif e.type in {"website", "video", "ai", "dataset", "image", "social", "lecture", "interview", "newspaper"}:
+    elif e.type == "interview":
+        by = interviewer_text(e, "harvard")
+        body = f"‘{rich(title)}’. Interview{f' by {by}' if by else ''}." + (f" <em>{clean(e.container())}</em>." if e.container() else "")
+    elif e.type in {"website", "video", "ai", "dataset", "image", "social", "lecture", "newspaper"}:
         body = f"<em>{rich(title)}</em>." + (f" {end(clean(e.container()))}" if e.container() else "")
+    elif e.type == "thesis":
+        body = f"<em>{rich(title)}</em>. {degree_text(e, 'harvard')}." + (f" {end(clean(e.get('school')))}" if e.get("school") else "")
     else:
         edition = f" {clean(e.get('edition'))} edn." if e.get("edition") else ""
         place = f"{clean(e.get('city'))}: " if e.get("city") else ""
         body = f"<em>{rich(title)}</em>.{edition} {place}{clean(e.get('publisher'))}."
     lead = f"{who} " if e.authors else f"<em>{rich(title)}</em> "
     if not e.authors:
-        body = body.replace(f"<em>{rich(title)}</em>.", "", 1).strip()
+        body = body.replace(f"<em>{rich(title)}</em>.", "", 1).replace(f"‘{rich(title)}’.", "", 1).strip()
     return f"{lead}{year} {body}{available}".replace("..", ".").replace(" .", ".").strip()
 
 
@@ -389,7 +439,12 @@ def chicago_reference(e):
         body = f"“{rich(title)}.” In <em>{clean(e.get('book', 'container'))}</em>, edited by {clean(eds)}{pages}.{place} {clean(e.get('publisher'))}."
     elif e.type in {"website", "video", "ai", "dataset", "image", "social", "lecture", "interview", "newspaper"}:
         when = date_long(e)
-        body = f"“{rich(title)}.” " + (f"{clean(e.container())}. " if e.container() else "") + (f"{when}." if when else "")
+        by = interviewer_text(e, "chicago") if e.type == "interview" else ""
+        asked = f"Interview by {by}. " if by else "Interview. " if e.type == "interview" else ""
+        body = f"“{rich(title)}.” {asked}" + (f"{clean(e.container())}. " if e.container() else "") + (f"{when}." if when else "")
+    elif e.type == "thesis":
+        school = f", {clean(e.get('school'))}" if e.get("school") else ""
+        body = f"“{rich(title)}.” {degree_text(e, 'chicago')}{school}."
     else:
         place = f"{clean(e.get('city'))}: " if e.get("city") else ""
         body = f"<em>{rich(title)}</em>. {place}{clean(e.get('publisher'))}."
@@ -429,7 +484,15 @@ def ieee_reference(e):
         site = f" {clean(e.container())}." if e.container() else ""
         online = f" [Online]. Available: {clean(link)}" if link else ""
         seen = f" (accessed {clean(accessed_text(e, 'ieee'))})." if e.get("accessed") else ""
+        if e.type == "interview":
+            by = interviewer_text(e, "ieee")
+            return f"{lead}“{rich(title)},” interview{f' by {by}' if by else ''}.{site}{online}{seen}".replace("..", ".")
         return f"{lead}“{rich(title)}.”{site}{online}{seen}".replace("..", ".")
+    if e.type == "thesis":
+        school = f", {clean(e.get('school'))}" if e.get("school") else ""
+        year = f", {e.year}" if e.year else ""
+        online = f" [Online]. Available: {clean(link)}" if link else ""
+        return f"{lead}“{rich(title)},” {degree_text(e, 'ieee')}{school}{year}.{online}".replace("..", ".")
     if e.type == "chapter":
         eds = ", ".join(f"{n.initials()} {n.family}" for n in e.editors)
         place = f"{clean(e.get('city'))}: " if e.get("city") else ""
@@ -465,7 +528,7 @@ def chicago_note(e, locator, first):
     page = locator_text(locator, "chicago") if locator else ""
     page = f", {page}" if page else ""
     title = e.get("title")
-    quoted = e.type in {"article", "chapter", "website", "video", "newspaper", "social", "interview", "lecture", "image"}
+    quoted = e.type in {"article", "chapter", "website", "video", "newspaper", "social", "interview", "lecture", "image", "thesis"}
     if not first:
         who = note_names(e.authors, True)
         short = short_title(title)
@@ -480,7 +543,7 @@ def chicago_note(e, locator, first):
     lead = f"{who}, " if who else ""
     year = e.year or "n.d."
     link = e.link()
-    tail = f", {clean(link)}" if link and e.type in {"website", "video", "dataset", "social", "newspaper", "ai"} else ""
+    tail = f", {clean(link)}" if link and e.type in {"website", "video", "dataset", "social", "newspaper", "ai", "interview", "thesis"} else ""
     if e.type == "article":
         volume = f" {clean(e.get('volume'))}" if e.get("volume") else ""
         issue = f", no. {clean(e.get('issue'))}" if e.get("issue") else ""
@@ -489,10 +552,19 @@ def chicago_note(e, locator, first):
     if e.type == "chapter":
         place = f"{clean(e.get('city'))}: " if e.get("city") else ""
         return f"{lead}“{rich(title)},” in <em>{clean(e.get('book', 'container'))}</em> ({place}{clean(e.get('publisher'))}, {year}){page}."
+    if e.type == "thesis":
+        school = f", {clean(e.get('school'))}" if e.get("school") else ""
+        return f"{lead}“{rich(title)}” ({degree_text(e, 'chicago')}{school}, {year}){page}{tail}."
     if e.type in {"website", "video", "ai", "dataset", "image", "social", "lecture", "interview", "newspaper"}:
         when = date_long(e)
         site = f", {clean(e.container())}" if e.container() else ""
-        return f"{lead}“{rich(title)}”{site}{f', {when}' if when else ''}{page}{tail}."
+        by = interviewer_text(e, "chicago") if e.type == "interview" else ""
+        asked = f", interview by {by}" if by else ", interview" if e.type == "interview" else ""
+        rest = f"{asked}{site}{f', {when}' if when else ''}{page}{tail}"
+        if rest.startswith(","):
+            mark = "" if str(title or "").rstrip().endswith(("?", "!")) else ","
+            return f"{lead}“{rich(title)}{mark}”{rest[1:]}."
+        return f"{lead}“{rich(title)}”{rest}."
     place = f"{clean(e.get('city'))}: " if e.get("city") else ""
     publisher = clean(e.get("publisher"))
     inside = ", ".join(part for part in (f"{place}{publisher}".strip(), year) if part)
@@ -517,7 +589,12 @@ def chicago_notes_reference(e):
         body = f"“{rich(title)}.” In <em>{clean(e.get('book', 'container'))}</em>, edited by {clean(eds)}{pages}.{place} {clean(e.get('publisher'))}, {year}."
     elif e.type in {"website", "video", "ai", "dataset", "image", "social", "lecture", "interview", "newspaper"}:
         when = date_long(e)
-        body = f"“{rich(title)}.” " + (f"{clean(e.container())}. " if e.container() else "") + (f"{when}." if when else "")
+        by = interviewer_text(e, "chicago") if e.type == "interview" else ""
+        asked = f"Interview by {by}. " if by else "Interview. " if e.type == "interview" else ""
+        body = f"“{rich(title)}.” {asked}" + (f"{clean(e.container())}. " if e.container() else "") + (f"{when}." if when else "")
+    elif e.type == "thesis":
+        school = f", {clean(e.get('school'))}" if e.get("school") else ""
+        body = f"“{rich(title)}.” {degree_text(e, 'chicago')}{school}, {year}."
     else:
         place = f"{clean(e.get('city'))}: " if e.get("city") else ""
         stop = "" if str(title or "").rstrip().endswith(("?", "!")) else "."
@@ -549,23 +626,28 @@ def gaps(e, style):
         out.append(("newspaper", ["container"]))
     elif e.type == "chapter" and not e.get("book", "container"):
         out.append(("book title", ["container"]))
+    elif e.type == "thesis" and not e.get("school"):
+        out.append(("university", ["school"]))
     if e.type in {"book", "chapter"} and not e.get("publisher"):
         out.append(("publisher", ["publisher"]))
     if e.type in ONLINE:
         if not e.link():
             out.append(("link", ["url"]))
         if style in ACCESSED_STYLES and not e.get("accessed"):
-            out.append(("access date", ["accessed"]))
+            out.append(("watched date" if e.type == "video" else "access date", ["accessed"]))
     return out
 
 
-def gap_text(e, missing):
+def short_label(e):
     if e.authors:
-        name = f"{e.authors[0].org or e.authors[0].family} {e.year}".strip()
-    elif e.get("title"):
-        name = f"“{short_title(e.get('title'))}” {e.year}".strip()
-    else:
-        name = e.key
+        return f"{e.authors[0].org or e.authors[0].family} {e.year}".strip()
+    if e.get("title"):
+        return f"“{short_title(e.get('title'))}” {e.year}".strip()
+    return e.key
+
+
+def gap_text(e, missing):
+    name = short_label(e)
     words = [label for label, _ in missing]
     if len(words) == 1 or " or " in words[-1]:
         listed = ", ".join(words)
@@ -606,18 +688,60 @@ def author_text(e, style, narrative=False):
     return f"{names[0]} et al."
 
 
-def locator_text(text, style):
+CLOCK = r"\d{1,2}(?::\d{2}){1,2}"
+LOCATOR_PARA = re.compile(r"^(?:para(?:graph)?s?|pars?|¶+)\.?\s*(.+)$", re.I)
+LOCATOR_SEC = re.compile(r"^(?:sec(?:tion)?s?|§+)\.?\s*(.+)$", re.I)
+LOCATOR_TIME = re.compile(rf"^(?:at\s+)?({CLOCK})(?:\s*[-–—]\s*({CLOCK}))?$", re.I)
+LOCATOR_SPLIT = re.compile(rf",\s*(?=(?:para|par|¶|sec|§|pp?\.|page|at\s|{CLOCK}))", re.I)
+
+
+def clock_text(value, style):
+    parts = [int(part) for part in value.split(":")]
+    if style == "mla":
+        parts = [0] * (3 - len(parts)) + parts
+        return ":".join(f"{part:02d}" for part in parts)
+    return ":".join([str(parts[0])] + [f"{part:02d}" for part in parts[1:]])
+
+
+def one_locator(text, style):
     text = text.strip()
-    if not text:
-        return ""
+    match = LOCATOR_TIME.match(text)
+    if match:
+        return "–".join(clock_text(value, style) for value in match.groups() if value)
+    match = LOCATOR_PARA.match(text)
+    if match:
+        value = spans(match.group(1))
+        many = bool(re.search(r"[–,]", value))
+        word = ("pars." if many else "par.") if style == "mla" else ("paras." if many else "para.")
+        return f"{word} {value}"
+    match = LOCATOR_SEC.match(text)
+    if match:
+        value = spans(match.group(1))
+        many = bool(re.search(r"[–,]", value))
+        if style == "apa":
+            return f"Section {value}" if re.fullmatch(r"[\dA-Z.–, ]+", value) else f"{value} section"
+        if style == "harvard":
+            return f"section{'s' if many else ''} {value}"
+        if style == "ieee":
+            return f"Sec{'s' if many else ''}. {value}"
+        return f"sec{'s' if many else ''}. {value}"
     if style in {"mla", "chicago"}:
-        text = re.sub(r"^pp?\.\s*", "", text)
+        text = re.sub(r"^(?:pp?\.|pages?)\s*", "", text, flags=re.I)
+    else:
+        text = re.sub(r"^pages?\s+", "", text, flags=re.I)
     if re.fullmatch(r"[\d\-–]+", text):
         plain = spans(text)
         if style in {"mla", "chicago"}:
             return plain
         return ("pp. " if "–" in plain else "p. ") + plain
     return text
+
+
+def locator_text(text, style):
+    text = text.strip()
+    if not text:
+        return ""
+    return ", ".join(one_locator(part, style) for part in LOCATOR_SPLIT.split(text) if part.strip())
 
 
 def cite_group(items, entries, style, order, narrative=False):

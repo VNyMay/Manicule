@@ -30,8 +30,142 @@ html:is(.bar-out, .bar-hold).home #bar .right > #filesBtn {
   animation: none;
 }
 
-.fv-sheet .fp-bar {
-  padding-right: 12px;
+.fp-grid.grid .fp-thumb.folder {
+  place-items: end start;
+}
+
+.fp-grid.grid .fp-folder-art {
+  width: 78%;
+  margin-left: -3.4%;
+}
+
+.fp-tools .segments {
+  background: var(--calm-field);
+  box-shadow: inset 0 0 0 1px var(--calm-line);
+}
+
+html:is([data-theme='dark'], [data-theme='ink']) .fp-thumb:not(.folder) {
+  background: var(--calm-field);
+  box-shadow: none;
+}
+
+html:is([data-theme='dark'], [data-theme='ink']) body .fp-preview {
+  background: color-mix(in srgb, var(--calm-ink) 6%, var(--calm-surface));
+  border-left-color: var(--calm-line);
+}
+
+html:is([data-theme='dark'], [data-theme='ink']) .fp-preview .fp-pname {
+  border-bottom-color: var(--calm-line);
+}
+
+@media (max-width: 860px) {
+  .fv-sheet .fp-bar {
+    padding-right: 12px;
+  }
+}
+
+.fv-late {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 14px -10px 0;
+}
+
+.fv-late[hidden] {
+  display: none;
+}
+
+.fv-late-head {
+  padding: 0 10px 6px;
+  color: var(--calm-ink-3);
+  font-size: var(--type-small);
+  font-weight: 600;
+}
+
+.fv-late-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--corner-xl);
+  corner-shape: var(--corner-shape);
+  background: none;
+  color: var(--calm-ink);
+  font-family: var(--f-ui);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, scale 160ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  .fv-late-row:hover {
+    background: var(--calm-surface);
+  }
+
+  .fv-late-row:hover .fv-late-paper {
+    translate: 0 -2px;
+  }
+}
+
+html.kbd .fv-late-row:focus-visible {
+  background: var(--calm-surface);
+}
+
+.fv-late-row:active {
+  scale: 0.98;
+}
+
+.fv-late-paper {
+  position: relative;
+  flex: none;
+  width: 62px;
+  aspect-ratio: 210 / 297;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: var(--page-shadow);
+  transition: translate 260ms var(--ease-lift);
+}
+
+.fv-late-paper :is(img, .fp-page, .fp-tablewrap) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: cover;
+  object-position: top;
+  animation: fade-in 240ms ease;
+}
+
+.fv-late-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fv-late-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.fv-late-name.doc {
+  font-family: var(--f-display);
+  overflow-wrap: break-word;
+}
+
+.fv-late-when {
+  color: var(--calm-ink-3);
+  font-size: var(--type-small);
 }
 
 .fv-close {
@@ -89,7 +223,7 @@ html:is(.bar-out, .bar-hold).home #bar .right > #filesBtn {
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 550;
   outline: none;
   animation: fv-rename-in 220ms var(--ease-out, ease-out) backwards;
@@ -211,7 +345,7 @@ html.fv-dragging * {
 .fv-ghost-name {
   overflow: hidden;
   padding: 2px 2px 0;
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -220,7 +354,7 @@ html.fv-dragging * {
 .fv-ghost-count {
   padding: 0 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--type-small);
 }
 
 .fv-acts {
@@ -273,7 +407,7 @@ html.fv-dragging * {
 }
 
 .fv-look-in .fp-page-title {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 .fv-look-in .fp-page-line {
@@ -285,12 +419,12 @@ html.fv-dragging * {
 }
 
 .fv-look-in .fp-mini {
-  font-size: 13px;
+  font-size: var(--type-text);
   line-height: 1.8;
 }
 
 .fv-look-name {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 650;
 }
 
@@ -330,7 +464,7 @@ html.phone .fv-back .fv-sheet .fp-main .fp-crumbs .fp-crumb.here {
   border: 0;
   background: none;
   box-shadow: none;
-  font-size: 19px;
+  font-size: var(--type-title);
   font-weight: 650;
   color: var(--text);
 }
@@ -428,7 +562,7 @@ html.phone .fv-back .fv-sheet .fp-grid.grid .fp-card {
 
 .fv-link-sub {
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: var(--type-small);
   font-weight: 500;
   color: var(--muted);
   text-overflow: ellipsis;

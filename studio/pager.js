@@ -169,7 +169,7 @@ function pageNavPages() {
 function pageNavLive() {
   const root = document.documentElement;
   if (typeof FLOW === 'undefined' || FLOW.on || !S.name) return false;
-  if (['home', 'shape-open', 'proof-open', 'think-mode'].some((name) => root.classList.contains(name))) return false;
+  if (['home', 'proof-open', 'think-mode'].some((name) => root.classList.contains(name))) return false;
   if ((typeof HIST !== 'undefined' && HIST.root) || (typeof galleryOpen === 'function' && galleryOpen()) || S.settingsOpen) return false;
   return pageNavPages().length > 1;
 }

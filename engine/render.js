@@ -20,12 +20,54 @@ function pageRuns(list) {
   return out.join(', ');
 }
 
+const PATTERNS = { en: 'en-us', 'en-us': 'en-us', 'en-gb': 'en-gb', 'en-au': 'en-gb', 'en-nz': 'en-gb', 'en-ie': 'en-gb', 'en-in': 'en-gb', de: 'de-1996', 'de-ch': 'de-ch-1901', el: 'el-monoton', no: 'nb', mn: 'mn-cyrl', sr: 'sr-cyrl', fil: null };
+const HYPHENATORS = {};
+
+function hyphenator(lang) {
+  const code = String(lang || 'en').toLowerCase();
+  const name = code in PATTERNS ? PATTERNS[code] : PATTERNS[code.split('-')[0]] !== undefined ? PATTERNS[code.split('-')[0]] : code.split('-')[0];
+  if (!name) return null;
+  if (HYPHENATORS[name] !== undefined) return HYPHENATORS[name];
+  let split = null;
+  try {
+    const { hyphenateSync } = require(`hyphen/${name}`);
+    const seen = new Map();
+    split = (word) => {
+      if (!seen.has(word)) {
+        const parts = hyphenateSync(word, { hyphenChar: '|', minWordLength: 6 }).split('|');
+        let out = '';
+        let used = 0;
+        parts.forEach((part, i) => {
+          used += part.length;
+          out += part;
+          if (i < parts.length - 1 && used >= 2 && word.length - used >= 3) out += '\u00ad';
+        });
+        seen.set(word, out);
+      }
+      return seen.get(word);
+    };
+  } catch (error) {
+    split = null;
+  }
+  HYPHENATORS[name] = split;
+  return split;
+}
+
+const RANGE = /(?<![\w.,/\-\u2212\u2013@#&:$\\\u0000])(\d{1,6})-(\d{1,6})(?![\w\-/:$\u0000]|[.,]\d)/g;
+const LOOSE = /\S+/gu;
+const WORD = /(?<![\p{L}\p{M}&#\\])\p{Ll}[\p{L}\p{M}]{5,}(?![\p{L}\p{M};])/gu;
+
+function hyphenText(text, split) {
+  return text.replace(LOOSE, (token) => (/[/@:\d_\\]|www\.|&[a-z]+;|@@/i.test(token) ? token : token.replace(WORD, (word) => split(word))));
+}
+
 function renderFile(input, output, mode, pagesFile) {
 let html = fs.readFileSync(input, 'utf8');
 const pages = (mode === 'final' || mode === 'both') && fs.existsSync(pagesFile)
   ? JSON.parse(fs.readFileSync(pagesFile, 'utf8'))
   : {};
 const latexNumbers = /<meta name="numbers" content="latex"/.test(html);
+const hyphenate = /<meta name="hyphenate" content="yes"/.test(html) ? hyphenator((html.match(/<html[^>]*\slang="([^"]+)"/) || [null, 'en'])[1]) : null;
 
 let heading = 0;
 html = html.replace(/<h([12])(\s[^>]*)?>/g, (tag, level, attrs = '') => {
@@ -132,22 +174,42 @@ function fromPlain(source) {
   return `\\begin{aligned}${rows.join(' \\\\[3pt] ')}\\end{aligned}`;
 }
 
-const tex = (source, display, state, number) => {
-  let s = source.trim();
-  if (s.startsWith(PLAIN)) s = fromPlain(s.slice(1));
-  if (s.includes('\\ce{')) s = s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  if (number && state.italic && !state.bold) s = `\\mathit{${s}}`;
-  if (state.bold) s = `\\boldsymbol{${s}}`;
+const problems = [];
+const shown = (text) => text.replace(/&(?!(?:[a-z]+|#\d+|#x[\da-f]+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const latexNumber = (number, state) => {
   count += 1;
-  return katex.renderToString(s, {
-    displayMode: display,
-    throwOnError: true,
-    strict: 'ignore',
-    output: 'html',
-  });
+  const style = state.italic && !state.bold ? ' style="font-style:italic"' : '';
+  return `<span class="tex-num"${style}>${number}</span>`;
 };
 
-const stack = [{ name: '', bold: false, italic: false, skip: false }];
+const tex = (source, display, state) => {
+  let s = source.trim();
+  try {
+    if (s.startsWith(PLAIN)) s = fromPlain(s.slice(1));
+    if (s.includes('\\ce{')) s = s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    if (state.bold) s = `\\boldsymbol{${s}}`;
+    count += 1;
+    const label = shown(decode(source.trim().replace(new RegExp(PLAIN, 'g'), '')).replace(/\s+/g, ' '));
+    return katex.renderToString(s, {
+      displayMode: display,
+      throwOnError: true,
+      strict: 'ignore',
+      output: 'html',
+    }).replace(/^<span class="katex(-display)?"/, (open) => `${open} role="img" aria-label="${label}"`).replace('<span class="katex-html" aria-hidden="true">', '<span class="katex-html">');
+  } catch (error) {
+    const message = String((error && error.message) || error).replace(/^KaTeX parse error:\s*/, '').replace(/\s+/g, ' ').trim();
+    const raw = source.trim().replace(new RegExp(PLAIN, 'g'), '');
+    problems.push({ tex: decode(raw), display, message });
+    const mark = display ? '$$' : '$';
+    return `<span class="math-error${display ? ' block' : ''}" title="${shown(message)}">${mark}${shown(decode(raw))}${mark}</span>`;
+  }
+};
+
+const FLOWING = new Set(['p', 'li', 'blockquote', 'dd']);
+const RIGID = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'figcaption', 'caption', 'code', 'pre', 'sup', 'sub', 'th', 'td', 'nav', 'cite', 'svg', 'kbd', 'abbr', 'button', 'small']);
+const RIGID_CLASS = /\b(?:url|nonum|nw|cite|cv[\w-]*|cover|toc|bib[\w-]*|ref[\w-]*|cap[\w-]*|title|byline|author|probe|pn|nohy)\b/;
+const stack = [{ name: '', bold: false, italic: false, skip: false, flow: false, rigid: false }];
 
 const openTag = (tag) => {
   const name = tag.match(/^<([a-zA-Z0-9]+)/)[1].toLowerCase();
@@ -159,6 +221,8 @@ const openTag = (tag) => {
     bold: top.bold || BOLD.has(name) || classes.includes('b'),
     italic: top.italic || ITALIC.has(name),
     skip: top.skip || SKIP.has(name) || classes.includes('nonum') || classes.includes('url'),
+    flow: top.flow || FLOWING.has(name),
+    rigid: top.rigid || RIGID.has(name) || RIGID_CLASS.test(classes.join(' ')),
   });
 };
 
@@ -175,10 +239,27 @@ const closeTag = (tag) => {
 const text = (part) => {
   const state = stack[stack.length - 1];
   if (state.skip) return part;
+  const soft = hyphenate && state.flow && !state.rigid;
+  const prose = (piece) => {
+    const ranged = piece.replace(RANGE, '<span class="nw">$1\u2013$2</span>');
+    return soft ? ranged.split(/(<[^>]+>)/).map((bit) => (bit.startsWith('<') ? bit : hyphenText(bit, hyphenate))).join('') : ranged;
+  };
+  if (soft || /\d-\d/.test(part)) {
+    let out = '';
+    let last = 0;
+    for (const found of part.matchAll(MATH)) {
+      const whole = found[0];
+      const kept = found[1] !== undefined || found[3] !== undefined;
+      if (!kept) continue;
+      out += prose(part.slice(last, found.index)) + whole;
+      last = found.index + whole.length;
+    }
+    part = out + prose(part.slice(last));
+  }
   return part.replace(MATH, (match, display, open, inline, number, close) => {
-    if (display !== undefined) return tex(display, true, state, false);
+    if (display !== undefined) return tex(display, true, state);
     if (inline === undefined && !number) return match;
-    const math = inline !== undefined ? tex(inline, false, state, false) : tex(number, false, state, true);
+    const math = inline !== undefined ? tex(inline, false, state) : latexNumber(number, state);
     return open || close ? `<span class="nw">${open}${math}${close}</span>` : math;
   });
 };
@@ -193,6 +274,8 @@ html = html
   })
   .join('');
 
+if (mode === 'check') return JSON.stringify(problems);
+
 const dist = path.join(__dirname, 'node_modules', 'katex', 'dist');
 const css = fs
   .readFileSync(path.join(dist, 'katex.min.css'), 'utf8')
@@ -203,7 +286,7 @@ const css = fs
     return `url(data:font/woff2;base64,${data})`;
   });
 const quiet = mode === 'both' ? '<style>.probe{color:transparent !important;position:absolute;left:45%;top:3px !important;font-size:2px;line-height:1;white-space:nowrap;text-transform:none !important;letter-spacing:0 !important}</style>' : '';
-html = html.replace('</head>', `<style>${css}</style>\n<style>.katex{font-size:1.06em}</style>${quiet}\n</head>`);
+html = html.replace('</head>', `<style>${css}</style>\n<style>.katex{font-size:1.06em}.tex-num{font-family:KaTeX_Main,'Times New Roman',serif;font-size:1.06em;line-height:0}.math-error{color:#c8102e;font-family:Consolas,'Courier New',monospace;font-size:.9em;background:#fdecee;border-radius:2px;padding:0 2px}.math-error.block{display:block;text-align:center;padding:4pt}</style>${quiet}\n</head>`);
 
 fs.writeFileSync(output, html);
 return `${mode}: ${entries.length} headings, ${count} formulas`;

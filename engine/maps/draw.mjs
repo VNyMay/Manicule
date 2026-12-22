@@ -5,7 +5,24 @@ export const esc = (text) =>
 
 export const r2 = (n) => Math.round(n * 100) / 100;
 
-export const textWidth = (text, size) => String(text).length * size * 0.52;
+const NARROW = /[ilj.,:;'!|ı`´ʼ’‘()\[\]{}\/tfrI]/;
+const WIDE = /[mwMWÆŒæœ%@]/;
+const CAPITAL = /[A-ZÀ-ÞΑ-ΩА-Я]/;
+
+export const textWidth = (text, size, spacing = 0, weight = 400) => {
+  let units = 0;
+  for (const char of String(text)) {
+    if (char === ' ') units += 0.25;
+    else if (NARROW.test(char)) units += 0.3;
+    else if (WIDE.test(char)) units += 0.82;
+    else if (CAPITAL.test(char)) units += 0.66;
+    else if (/\d/.test(char)) units += 0.54;
+    else if (/[\u0600-\u06ff\u4e00-\u9fff]/.test(char)) units += 0.9;
+    else units += 0.5;
+  }
+  const count = [...String(text)].length;
+  return size * (units * (weight >= 600 ? 1.06 : 1) + spacing * Math.max(0, count - 1));
+};
 
 export function marker(shape, x, y, radius, fill, stroke = '#fff', width = 1) {
   const s = radius;
@@ -57,9 +74,17 @@ export class Placer {
     this.reserve(x - radius, y - radius, radius * 2, radius * 2);
   }
 
+  within(cx, cy, radius) {
+    this.disc = [cx, cy, radius];
+  }
+
   free(box) {
     const [a, b, c, d] = box;
     if (a < 2 || b < 2 || c > this.width - 2 || d > this.height - 2) return false;
+    if (this.disc) {
+      const [cx, cy, radius] = this.disc;
+      if ([[a, b], [c, b], [a, d], [c, d]].some(([x, y]) => Math.hypot(x - cx, y - cy) > radius - 2)) return false;
+    }
     return !this.boxes.some(([e, f, g, h]) => a < g && c > e && b < h && d > f);
   }
 
@@ -84,8 +109,8 @@ export class Placer {
     return chosen;
   }
 
-  placeCentered(text, x, y, size) {
-    const w = textWidth(text, size) + 2;
+  placeCentered(text, x, y, size, spacing = 0, weight = 400) {
+    const w = textWidth(text, size, spacing, weight) + 2;
     const box = [x - w / 2, y - size * 0.6, x + w / 2, y + size * 0.6];
     if (!this.free(box)) return false;
     this.boxes.push(box);
@@ -120,8 +145,12 @@ export function scaleBar(projection, width, height, units, anchor = [16, 0]) {
   }
   const label = (value) => (value >= 1000 ? value.toLocaleString('en-US') : String(value));
   const text = (content, at, anchorName) => haloText(content, at, y - 4, { size: 10, anchor: anchorName, halo: 2.5 });
+  const end = label(length);
+  const mid = label(length / 2);
+  const roomy = pixels / 2 - textWidth(mid, 10) / 2 - textWidth(end, 10) / 2 >= 6 && pixels / 2 - textWidth(mid, 10) / 2 - textWidth('0', 10) / 2 >= 6;
+  const unit = text(units, x + pixels + textWidth(end, 10) / 2 + 3, 'start');
   return {
-    svg: `<g>${parts.join('')}${text('0', x, 'middle')}${text(label(length / 2), x + pixels / 2, 'middle')}${text(`${label(length)} ${units}`, x + pixels, 'middle')}</g>`,
+    svg: `<g>${parts.join('')}${text('0', x, 'middle')}${roomy ? text(mid, x + pixels / 2, 'middle') : ''}${text(end, x + pixels, 'middle')}${unit}</g>`,
     width: pixels,
     reserved: [x - 8, y - 18, pixels + 40, 32],
     perPixel,

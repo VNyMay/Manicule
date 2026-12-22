@@ -12,7 +12,7 @@ const studio = resolve(here, '..');
 const html = readFileSync(join(studio, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((src) => !/^\/?vendor\//.test(src) && !/^https?:/.test(src));
 
-const VENDOR = ['TT', 'katex', 'renderMathInElement', 'mermaid', 'hljs', 'Prism', 'AsciiMath', 'asciimath', 'AMparseMath'];
+const VENDOR = ['TT', 'katex', 'renderMathInElement', 'mermaid', 'hljs', 'Prism', 'AsciiMath', 'asciimath', 'AMparseMath', 'createHyphenator'];
 const scratch = mkdtempSync(join(tmpdir(), 'eb-names-'));
 const shim = join(scratch, 'vendor.d.ts');
 writeFileSync(shim, `${VENDOR.map((name) => `declare var ${name}: any;`).join('\n')}\ninterface Window { [key: string]: any; pywebview: any; }\n`);

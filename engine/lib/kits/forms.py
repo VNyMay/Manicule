@@ -3,13 +3,15 @@ import re
 import zlib
 
 from ..util import Options, paper_size
+from .script import digits as numerals
+from .script import ORDINALS, doc_writing, term, writing
 
 COMMENT = re.compile(r"^\s*(%%|//(\s|$))")
 WEIGHT = re.compile(r"^(.*?)\s*\*\s*(\d+(?:\.\d+)?)\s*$")
 TALL = re.compile(r"^(.*?)\s*:\s*(\d+)\s*lines?\s*$", re.I)
 SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(mm|cm|in|pt)?\s*$", re.I)
 UNITS = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72}
-ASKED = re.compile(r"^(.*?[:?])\s+(.+)$")
+ASKED = re.compile(r"^(.*?[:?\u061f])\s+(.+)$")
 TICK = re.compile(r"\[\s*[xX]?\s*\]")
 GAP = re.compile(r"\[([^\[\]@^][^\[\]]*)\](?![(\[{])")
 PAIR = re.compile(r"^(.*?)\s*(?:=|->)\s*(.*)$")
@@ -72,9 +74,24 @@ def used(rest):
     return [ln for ln in rest if ln.text.strip()]
 
 
+NUMBERED = re.compile(r'(<(?:span|b|div|th|td)\b[^>]*class="(?:[^"]*\s)?(?:fm-n|fm-st-no|fm-fc-no|fm-sd-no|fm-gn|fm-mg-t)(?:\s[^"]*)?"[^>]*>)([\d.,/ ]+)(?=<)')
+OPENING = re.compile(r'^<div class="fm\b[^>]*>')
+
+
+def localised(doc, html):
+    how = doc_writing(doc)
+    if writing(doc, re.sub(r"<[^>]+>", " ", html)).rtl:
+        opening = OPENING.match(html)
+        if opening and " dir=" not in opening.group(0):
+            html = opening.group(0)[:-1] + ' dir="rtl">' + html[opening.end() :]
+    if how.digits != "western":
+        html = NUMBERED.sub(lambda found: found.group(1) + numerals(found.group(2), how), html)
+    return html
+
+
 def quiet(doc, html):
     doc.emit("<!--WC-SKIP-->")
-    doc.emit(html)
+    doc.emit(localised(doc, html))
     doc.emit("<!--/WC-SKIP-->")
 
 
@@ -144,7 +161,7 @@ def shuffled(rng, items, avoid_same=True):
 
 
 def split_list(text):
-    return [part.strip() for part in re.split(r"\s*[,;|]\s*", text or "") if part.strip()]
+    return [part.strip() for part in re.split(r"\s*[,;|\u060c\u061b]\s*", text or "") if part.strip()]
 
 
 def title_html(doc, opts, line):
@@ -187,7 +204,10 @@ def tick_option(doc, text, shape, line):
 def scale_of(doc, opts, default, line):
     raw = (opts.get("scale") or default).strip()
     if raw.lower() in SCALES:
-        return SCALES[raw.lower()]
+        how = doc_writing(doc)
+        shown = Scale(term(how, word) for word in SCALES[raw.lower()])
+        shown.english = SCALES[raw.lower()]
+        return shown
     found = re.fullmatch(r"(\d+)\s*-\s*(\d+)", raw)
     if found:
         low, high = int(found.group(1)), int(found.group(2))
@@ -216,13 +236,18 @@ def rating_table(doc, rows, scale, line, numbered, mark, picks, head):
     )
 
 
+class Scale(list):
+    english = None
+
+
 def pick_of(word, scale):
     word = word.strip().lower()
     if not word:
         return None
-    for index, item in enumerate(scale):
-        if item.lower() == word or item.lower()[:1] == word[:1] and len(word) == 1:
-            return index
+    for names in (scale, getattr(scale, "english", None) or []):
+        for index, item in enumerate(names):
+            if item.lower() == word or item.lower()[:1] == word[:1] and len(word) == 1:
+                return index
     if word.isdigit() and 1 <= int(word) <= len(scale):
         return int(word) - 1
     return None
@@ -300,7 +325,7 @@ class Kit:
         quiet(self, f'<div class="fm fm-bf{" shaded" if shade else ""}">{head}{"".join(rows)}</div>')
 
     def dir_officeuse(self, args, body, line):
-        self.dir_boxfields(args, body, line, True, "For office use only")
+        self.dir_boxfields(args, body, line, True, term(doc_writing(self), "For office use only"))
 
     def dir_charboxes(self, args, body, line):
         opts, rest = read(self, body, line, set())
@@ -343,7 +368,7 @@ class Kit:
             text = ln.text.strip()
             asked = ASKED.match(text)
             label, options = (asked.group(1), asked.group(2)) if asked else ("", text)
-            choices = [part for part in re.split(r"\s*;\s*", options) if part.strip()]
+            choices = [part for part in re.split(r"\s*[;\u061b]\s*", options) if part.strip()]
             if not choices:
                 continue
             spans = "".join(tick_option(self, part, "sq" if shape == "box" else "circle", line) for part in choices)
@@ -381,7 +406,8 @@ class Kit:
         self.forms_rating(body, line, "agree", False, "circle", False)
 
     def dir_selfcheck(self, args, body, line):
-        self.forms_rating(body, line, "Not yet, Nearly, Got it", False, "box", False)
+        how = doc_writing(self)
+        self.forms_rating(body, line, ", ".join(term(how, word) for word in ("Not yet", "Nearly", "Got it")), False, "box", False)
 
     def dir_truefalse(self, args, body, line):
         self.forms_rating(body, line, "true-false", True, "box", True)
@@ -552,7 +578,9 @@ class Kit:
             return
         right = [b for _, b in pairs] + extra
         order = shuffled(rng, right, True)
-        letter_of = {source: chr(65 + place) for place, source in enumerate(order)}
+        how = writing(self, *[f"{a} {b}" for a, b in pairs])
+        marks = ORDINALS[how.script]
+        letter_of = {source: marks[place % len(marks)] for place, source in enumerate(order)}
         blank = "<span></span>"
         dot = '<i class="fm-dot"></i>' if write == "lines" else blank
         cells = []
@@ -565,7 +593,7 @@ class Kit:
                 cells += [blank] * 4
             cells.append(blank)
             if k < len(order):
-                cells += [dot, f'<span class="fm-n">{chr(65 + k)}.</span>', f'<span class="fm-mt-b">{self.inline(right[order[k]], line)}</span>']
+                cells += [dot, f'<span class="fm-n">{marks[k % len(marks)]}.</span>', f'<span class="fm-mt-b">{self.inline(right[order[k]], line)}</span>']
             else:
                 cells += [blank] * 3
         quiet(self, f'<div class="fm fm-mt {write}">{top}<div class="fm-mt-grid">{"".join(cells)}</div></div>')
@@ -609,21 +637,23 @@ class Kit:
         total = sum(float(worth) for _, worth in rows if worth)
         shown = (str(int(total)) if total == int(total) else str(total)) if total else ""
         across = layout == "across" or layout == "auto" and len(rows) <= 12
+        how = doc_writing(self)
+        say = {word: term(how, word) for word in ("Question", "Total", "Out of", "Mark")}
         head = f'<div class="fm-title">{self.inline(title, line)}</div>' if title else ""
         if across:
             first = "".join(f"<th>{self.inline(label, line)}</th>" for label, _ in rows)
             second = "".join(f"<td>{worth}</td>" for _, worth in rows)
             third = "<td></td>" * len(rows)
             table = (
-                f'<table class="fm-mg across"><tr><th class="fm-mg-h">Question</th>{first}<th class="fm-mg-t">Total</th></tr>'
-                f'<tr><th class="fm-mg-h">Out of</th>{second}<td class="fm-mg-t">{shown}</td></tr>'
-                f'<tr class="fm-mg-mark"><th class="fm-mg-h">Mark</th>{third}<td class="fm-mg-t"></td></tr></table>'
+                f'<table class="fm-mg across"><tr><th class="fm-mg-h">{say["Question"]}</th>{first}<th class="fm-mg-t">{say["Total"]}</th></tr>'
+                f'<tr><th class="fm-mg-h">{say["Out of"]}</th>{second}<td class="fm-mg-t">{shown}</td></tr>'
+                f'<tr class="fm-mg-mark"><th class="fm-mg-h">{say["Mark"]}</th>{third}<td class="fm-mg-t"></td></tr></table>'
             )
         else:
             body_rows = "".join(f"<tr><th>{self.inline(label, line)}</th><td>{worth}</td><td></td></tr>" for label, worth in rows)
             table = (
-                f'<table class="fm-mg down"><thead><tr><th>Question</th><th>Out of</th><th>Mark</th></tr></thead>'
-                f'<tbody>{body_rows}<tr class="fm-mg-t"><th>Total</th><td>{shown}</td><td></td></tr></tbody></table>'
+                f'<table class="fm-mg down"><thead><tr><th>{say["Question"]}</th><th>{say["Out of"]}</th><th>{say["Mark"]}</th></tr></thead>'
+                f'<tbody>{body_rows}<tr class="fm-mg-t"><th>{say["Total"]}</th><td>{shown}</td><td></td></tr></tbody></table>'
             )
         quiet(self, f'<div class="fm fm-mgw">{head}{table}</div>')
 
@@ -644,7 +674,7 @@ class Kit:
             if not colon:
                 self.report.error(ln.where, f"write each criterion as 'Criterion: level 1; level 2; level 3', not '{ln.text.strip()[:40]}'")
                 continue
-            rows.append((name.strip(), [part.strip() for part in rest_text.split(";")], ln))
+            rows.append((name.strip(), [part.strip() for part in rest_text.replace("\u061b", ";").split(";")], ln))
         if not rows:
             return
         count = len(levels) or max(len(cells) for _, cells, _ in rows)
@@ -654,7 +684,7 @@ class Kit:
             if len(cells) > count:
                 self.report.warn(ln.where, f"'{name}' has {len(cells)} descriptions but there are {count} levels")
         tops = "".join(f"<th><span>{self.inline(name, line)}</span>" + (f"<em>{points}</em>" if points else "") + "</th>" for name, points in levels)
-        tail = '<th class="fm-rb-s">Score</th>' if score else ""
+        tail = f'<th class="fm-rb-s">{term(doc_writing(self), "Score")}</th>' if score else ""
         slot = '<td class="fm-rb-s"></td>' if score else ""
         body_rows = []
         for name, cells, _ in rows:
@@ -732,6 +762,7 @@ class Kit:
         words = []
         for ln in used(rest):
             words.extend(part for part in split_list(ln.text) if part not in words)
+        how = writing(self, *words)
         rng = seeded(opts, *words)
         opts.finish(keys)
         if not words:
@@ -751,7 +782,7 @@ class Kit:
             seen.add(frozenset(picked))
             cells = [self.inline(word, line) for word in picked]
             if free:
-                cells.insert(need // 2, '<span class="fm-bg-free">Free</span>')
+                cells.insert(need // 2, f'<span class="fm-bg-free">{term(how, "Free")}</span>')
             head = f'<div class="fm-bg-title">{self.inline(title, line)}</div>' if title else ""
             grid = "".join("<tr>" + "".join(f"<td>{cell}</td>" for cell in cells[r : r + size]) + "</tr>" for r in range(0, len(cells), size))
             cards.append(f'<div class="fm-bg-card">{head}<table class="fm-bg-grid">{grid}</table></div>')
@@ -759,18 +790,18 @@ class Kit:
         width = 100.0 if per == 1 else 70.0
         style = f"--per:{per};--w:{mm(self, width)};--n:{size};--s:{scale}"
         rows = "".join(f'<div class="fm-bg-row">{"".join(cards[k : k + per])}</div>' for k in range(0, len(cards), per))
-        quiet(self, f'<div class="fm fm-bingo" style="{style}">{rows}</div>')
+        quiet(self, f'<div class="fm fm-bingo"{how.dir} style="{style}">{rows}</div>')
 
     def dir_seating(self, args, body, line):
         keys = {"rows", "columns", "front", "group", "numbers"}
         opts, rest = read(self, body, line, keys)
         names = []
         for ln in used(rest):
-            names.extend(part.strip() for part in ln.text.split(","))
+            names.extend(part.strip() for part in ln.text.replace("\u060c", ",").split(","))
         rows = whole(self, opts, "rows", 5, 1, 12, line)
         columns = whole(self, opts, "columns", 6, 1, 12, line)
         group = whole(self, opts, "group", 2, 1, 12, line)
-        front = (opts.get("front") if opts.get("front") is not None else "Front").strip()
+        front = (opts.get("front") if opts.get("front") is not None else term(doc_writing(self), "Front")).strip()
         numbered = opts.flag("numbers", not any(names))
         opts.finish(keys)
         if len(names) > rows * columns:

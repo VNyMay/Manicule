@@ -425,7 +425,7 @@ def test_panels_round_trip_and_show_real_controls(app):
         try { renderPanel(); } catch (error) { bad.push(`${item.id}: ${error.message}`); return; }
         const panel = document.querySelector('#panel');
         if (panel.querySelector('.row label[title]')) bad.push(`${item.id}: raw key row`);
-        if (item.body && item.id !== 'cryptogram' && !panel.querySelector('.rw-row, .rw-list, [class*="rw-"]')) bad.push(`${item.id}: no row editor`);
+        if (item.body && item.id !== 'cryptogram' && (!panel.querySelector('.data-sec') || panel.querySelector('.data-lost'))) bad.push(`${item.id}: no row editor`);
         out[item.id] = serializeBlock(S.panel.model);
       });
       S.panel = null;

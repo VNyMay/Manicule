@@ -2460,41 +2460,6 @@
    ],
    "options": []
   },
-  "sources": {
-   "names": [
-    "# source",
-    "add",
-    "apa",
-    "chicago",
-    "chicago notes",
-    "citation style",
-    "delete source",
-    "edit as text",
-    "harvard",
-    "ieee",
-    "mla",
-    "open title of the book",
-    "options",
-    "paste a link doi or isbn"
-   ],
-   "options": []
-  },
-  "bibliography": {
-   "names": [
-    "add source",
-    "apa",
-    "chicago",
-    "chicago notes",
-    "citation style",
-    "harvard",
-    "ieee",
-    "list every source",
-    "mla",
-    "on",
-    "options"
-   ],
-   "options": []
-  },
   "logic": {
    "names": [
     "a# b# c#",
@@ -10578,18 +10543,922 @@
    "options": []
   }
  },
+ "dropped": [
+  "edit as text"
+ ],
+ "reworded": {
+  "abstract": [
+   "one two three"
+  ],
+  "actions": [
+   "by due date",
+   "by owner"
+  ],
+  "annotated": [
+   "with openpath as f # # data fread # # # ope"
+  ],
+  "answerbox": [
+   "# lines or #mm",
+   "#mm"
+  ],
+  "argand": [
+   "modulus argument"
+  ],
+  "arithmetic": [
+   "+ - x",
+   "seed"
+  ],
+  "balancesheet": [
+   "gbp eur usd or"
+  ],
+  "banner": [
+   "picture"
+  ],
+  "bearings": [
+   "a to c",
+   "b # # km from a"
+  ],
+  "beforeafter": [
+   "before after"
+  ],
+  "bingo": [
+   "seed",
+   "word"
+  ],
+  "binomial": [
+   "mean",
+   "x #"
+  ],
+  "bio": [
+   "images/portraitjpg",
+   "photo",
+   "writes about the sea and lives on the coast"
+  ],
+  "bitfield": [
+   "# or # #"
+  ],
+  "boltzmann": [
+   "# k # k"
+  ],
+  "bookcard": [
+   "a line or two about the book",
+   "choose picture"
+  ],
+  "boxfields": [
+   "surname # first name title"
+  ],
+  "boxplot": [
+   "remove"
+  ],
+  "budget": [
+   "budget actual",
+   "gbp eur usd or"
+  ],
+  "bullet": [
+   "# target # ranges # # #",
+   "remove"
+  ],
+  "cards": [
+   "#mm",
+   "card text"
+  ],
+  "cashflow": [
+   "jan feb mar",
+   "months",
+   "remove",
+   "remove with its items"
+  ],
+  "causechain": [
+   "point"
+  ],
+  "cellcycle": [
+   "g# # s # g# # m #"
+  ],
+  "chapter": [
+   "i ii iii",
+   "large number",
+   "one two",
+   "part page"
+  ],
+  "chart": [
+   "columns",
+   "data",
+   "values",
+   "y"
+  ],
+  "chisquare": [
+   "x #"
+  ],
+  "chitest": [
+   "column names",
+   "counts",
+   "remove",
+   "yes no"
+  ],
+  "chordsheet": [
+   "# verse ctwinkle twinkle flittle cstar"
+  ],
+  "chromatogram": [
+   "# cm",
+   "remove"
+  ],
+  "circuit": [
+   "# v",
+   "switch bulb"
+  ],
+  "closereading": [
+   "shall i compare thee to a summers day question to the b"
+  ],
+  "closing": [
+   "images/signaturepng"
+  ],
+  "cloze": [
+   "oxygen roots",
+   "plants need light to grow",
+   "seed"
+  ],
+  "codecompare": [
+   "left title",
+   "right title"
+  ],
+  "codons": [
+   "aug uga"
+  ],
+  "columns": [
+   "#mm"
+  ],
+  "comparison": [
+   "columns",
+   "remove",
+   "us rival a rival b"
+  ],
+  "confidence": [
+   "interval"
+  ],
+  "confusion": [
+   "actual cat dog cat # # dog # #",
+   "cat dog bird"
+  ],
+  "constants": [
+   "c h e na k r"
+  ],
+  "coordplane": [
+   "-# to #",
+   "a # # or y #x + #"
+  ],
+  "copyright": [
+   "one line per line a blank line adds space",
+   "page foot",
+   "page top"
+  ],
+  "cornell": [
+   "#mm",
+   "topic # date"
+  ],
+  "crop": [
+   "picture"
+  ],
+  "crossword": [
+   "seed"
+  ],
+  "cryptogram": [
+   "a sentence or quotation to encode",
+   "seed"
+  ],
+  "cumfreq": [
+   "median quartiles percentile #"
+  ],
+  "decisionmatrix": [
+   "remove",
+   "town hall school barn"
+  ],
+  "declension": [
+   "columns",
+   "der mann die männer",
+   "options",
+   "remove",
+   "singular plural"
+  ],
+  "diff": [
+   "- old line + new line or the old code a line of then t"
+  ],
+  "dilution": [
+   "# cm#",
+   "# mol dm-#"
+  ],
+  "divider": [
+   "short line",
+   "three stars"
+  ],
+  "dotgrid": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "dptable": [
+   "coin amount",
+   "knapsack capacity"
+  ],
+  "dropcap": [
+   "accent",
+   "the opening paragraph its first letter drops into the text"
+  ],
+  "eisenhower": [
+   "point"
+  ],
+  "electrons": [
+   "shells config boxes"
+  ],
+  "element": [
+   "fe co ni",
+   "number symbol name mass"
+  ],
+  "endpoint": [
+   "what it does # parameters id path integer yes the u"
+  ],
+  "energyflow": [
+   "# j useful"
+  ],
+  "energyprofile": [
+   "# kj mol-#",
+   "-# kj mol-#"
+  ],
+  "enzyme": [
+   "ph",
+   "substrate"
+  ],
+  "erd": [
+   "customer one -- many order places",
+   "id pk name"
+  ],
+  "expenses": [
+   "gbp eur usd or"
+  ],
+  "extract": [
+   "from stettin in the baltic to trieste in the adriatic"
+  ],
+  "familytree": [
+   "ann # + bob #"
+  ],
+  "fieldlines": [
+   "+# at -# #"
+  ],
+  "filetree": [
+   "file",
+   "name # note"
+  ],
+  "filltable": [
+   "#mm",
+   "cells split by",
+   "columns",
+   "name date",
+   "remove",
+   "word meaning #"
+  ],
+  "fishbone": [
+   "point"
+  ],
+  "flowchart": [
+   "step a question or yes step"
+  ],
+  "freqtable": [
+   "remove",
+   "tally relative cumulative"
+  ],
+  "fullpage": [
+   "picture"
+  ],
+  "gel": [
+   "remove"
+  ],
+  "geometry": [
+   "a # # or triangle a b c",
+   "line"
+  ],
+  "grammar": [
+   "number - digit digit"
+  ],
+  "graphpaper": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "halflife": [
+   "# bq",
+   "# years"
+  ],
+  "handwriting": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "hazards": [
+   "flammable corrosive"
+  ],
+  "headline": [
+   "one or two sentences that sum up the story"
+  ],
+  "heatingcurve": [
+   "# g",
+   "# w"
+  ],
+  "hexpaper": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "huffman": [
+   "abracadabra or a # b # c #"
+  ],
+  "hypothesis": [
+   "chi-squared",
+   "z-test"
+  ],
+  "icons": [
+   "accent"
+  ],
+  "incline": [
+   "# kg",
+   "weight normal friction"
+  ],
+  "interlinear": [
+   "words gloss for each word translation a blank line starts th"
+  ],
+  "invoice": [
+   "bank account reference",
+   "gbp eur usd or",
+   "tax number email",
+   "today or # march #",
+   "vat gst or tax"
+  ],
+  "isometric": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "journeymap": [
+   "discover sign up use renew",
+   "options",
+   "remove",
+   "stage one stage two stage three",
+   "stages"
+  ],
+  "kanban": [
+   "point"
+  ],
+  "keyfigures": [
+   "#m +#%"
+  ],
+  "kite": [
+   "remove",
+   "sample points"
+  ],
+  "kmap": [
+   "a b c d",
+   "line",
+   "m# # # or a and not b"
+  ],
+  "labelled": [
+   "choose picture",
+   "picture"
+  ],
+  "landscape": [
+   "a sideways page type a wide table here one row per line w"
+  ],
+  "letter": [
+   "point"
+  ],
+  "letterhead": [
+   "address phone email",
+   "images/logopng"
+  ],
+  "levels": [
+   "stack",
+   "upside down"
+  ],
+  "lined": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "lines": [
+   "#mm",
+   "name date"
+  ],
+  "linkcard": [
+   "choose picture",
+   "picture"
+  ],
+  "loan": [
+   "# years or # months",
+   "gbp eur usd or"
+  ],
+  "lorenz": [
+   "curve",
+   "name",
+   "remove"
+  ],
+  "map": [
+   "a place",
+   "add layer",
+   "base map",
+   "layers",
+   "markercairo",
+   "remove layer",
+   "where"
+  ],
+  "matching": [
+   "germany",
+   "seed"
+  ],
+  "math": [
+   "code",
+   "e mc#",
+   "equation"
+  ],
+  "matrix": [
+   "a # # # # or det a",
+   "line"
+  ],
+  "maze": [
+   "seed"
+  ],
+  "mermaid": [
+   "flowchart lr a -- b",
+   "mermaid code"
+  ],
+  "metrics": [
+   "rmse loss"
+  ],
+  "minutes": [
+   "names",
+   "names with commas"
+  ],
+  "moscow": [
+   "point"
+  ],
+  "motifs": [
+   "# # #+ note",
+   "act # act # act # act # act #"
+  ],
+  "motiongraphs": [
+   "# s at # m/s#",
+   "s v a"
+  ],
+  "music": [
+   "score",
+   "x# kc cdefgabc"
+  ],
+  "musicscale": [
+   "scales one per line"
+  ],
+  "net": [
+   "base",
+   "radius",
+   "side"
+  ],
+  "network": [
+   "x# or a name"
+  ],
+  "normal": [
+   "# to #"
+  ],
+  "notice": [
+   "the notice set in small type"
+  ],
+  "numberline": [
+   "-# to #"
+  ],
+  "officeuse": [
+   "received by date"
+  ],
+  "ordering": [
+   "seed"
+  ],
+  "paragraphs": [
+   "a blank line starts the next paragraph indent by two spaces"
+  ],
+  "parallel": [
+   "options",
+   "the original then a line with then the translation"
+  ],
+  "parametric": [
+   "# to #pi",
+   "x cost y sint"
+  ],
+  "parliament": [
+   "##f#e# #c#b"
+  ],
+  "passage": [
+   "the text numbers follow the printed lines"
+  ],
+  "pedigree": [
+   "ann female carrier + bob male"
+  ],
+  "periodictable": [
+   "group # period # na",
+   "number symbol mass name en"
+  ],
+  "persona": [
+   "images/mayajpg",
+   "photo"
+  ],
+  "photogrid": [
+   "pictures"
+  ],
+  "piecewise": [
+   "-# to #",
+   "y x# for # x #"
+  ],
+  "planets": [
+   "diameter mass distance period gravity"
+  ],
+  "play": [
+   "# act one ## scene # stage direction name what they say"
+  ],
+  "plot": [
+   "-# to #",
+   "roots turning points asymptotes"
+  ],
+  "pnl": [
+   "gbp eur usd or"
+  ],
+  "poisson": [
+   "x #"
+  ],
+  "polar": [
+   "#mm"
+  ],
+  "polarplot": [
+   "# to #pi"
+  ],
+  "portrait": [
+   "photo",
+   "photo side",
+   "picture",
+   "what they said or a short biography"
+  ],
+  "premises": [
+   "line",
+   "premise or c conclusion"
+  ],
+  "pricelist": [
+   "gbp eur usd or"
+  ],
+  "pricing": [
+   "basic standard premium",
+   "gbp eur usd or",
+   "plans",
+   "price for or a feature",
+   "remove",
+   "standard"
+  ],
+  "probdist": [
+   "mean variance sd",
+   "remove"
+  ],
+  "process": [
+   "notes more notes"
+  ],
+  "projectile": [
+   "# m",
+   "# m/s",
+   "range height components time"
+  ],
+  "punnett": [
+   "t tall t short",
+   "tt x tt"
+  ],
+  "pyramid": [
+   "kj m-# yr-#"
+  ],
+  "quadrants": [
+   "low high",
+   "quadrants in reading order"
+  ],
+  "quotation": [
+   "# days",
+   "bank account reference",
+   "gbp eur usd or",
+   "tax number email",
+   "today or # march #",
+   "vat gst or tax"
+  ],
+  "raci": [
+   "lead designer client",
+   "options",
+   "remove",
+   "roles"
+  ],
+  "rangebar": [
+   "-# to #"
+  ],
+  "raydiagram": [
+   "# cm"
+  ],
+  "receipt": [
+   "gbp eur usd or",
+   "tax number email",
+   "today or # march #",
+   "vat gst or tax"
+  ],
+  "refraction": [
+   "air glass"
+  ],
+  "regex": [
+   "a-z+a-z+com"
+  ],
+  "regression": [
+   "equation r r#"
+  ],
+  "replyslip": [
+   "a sentence name phone or yes no",
+   "line"
+  ],
+  "resistor": [
+   "#k #%"
+  ],
+  "results": [
+   "changed",
+   "remove"
+  ],
+  "riemann": [
+   "# to #",
+   "sum exact error"
+  ],
+  "riskassessment": [
+   "hazard risk precaution"
+  ],
+  "roadmap": [
+   "q# q# q# q#"
+  ],
+  "rubric": [
+   "beginning # developing # secure #",
+   "level # level # level #",
+   "levels",
+   "remove"
+  ],
+  "samplespace": [
+   "# # even or doubles",
+   "first die second die"
+  ],
+  "scansion": [
+   "shall i com-pare thee to a sum-mers day"
+  ],
+  "scramble": [
+   "seed"
+  ],
+  "screenplay": [
+   "int kitchen - night action character quietly dialogue"
+  ],
+  "screenshot": [
+   "picture"
+  ],
+  "seating": [
+   "name"
+  ],
+  "selfcheck": [
+   "not yet nearly got it"
+  ],
+  "seqplot": [
+   "# to #",
+   "terms sums limit"
+  ],
+  "shortcuts": [
+   "windows mac"
+  ],
+  "sidebar": [
+   "text set in a narrow column beside the page text"
+  ],
+  "sidecap": [
+   "picture",
+   "picture width"
+  ],
+  "signin": [
+   "#mm",
+   "columns",
+   "name # signature # time",
+   "name date"
+  ],
+  "slopefield": [
+   "-# to #",
+   "dy/dx x - y or through # #",
+   "line"
+  ],
+  "socialpost": [
+   "choose picture",
+   "picture",
+   "the words of the post"
+  ],
+  "solid": [
+   "base",
+   "depth",
+   "length",
+   "side",
+   "volume surface"
+  ],
+  "sorting": [
+   "insertion",
+   "selection"
+  ],
+  "sparklines": [
+   "latest min max",
+   "remove",
+   "row"
+  ],
+  "spectrum": [
+   "# ch#co+"
+  ],
+  "sql": [
+   "# customers name age ana # select name from cus",
+   "shopdb or customerscsv"
+  ],
+  "squared": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "standingwave": [
+   "# m",
+   "# m/s",
+   "closed pipe",
+   "open pipe"
+  ],
+  "staves": [
+   "#mm",
+   "name date",
+   "page or #mm"
+  ],
+  "stemleaf": [
+   "remove"
+  ],
+  "sudoku": [
+   "seed"
+  ],
+  "summarystats": [
+   "n mean median sd",
+   "numbers",
+   "remove"
+  ],
+  "tape": [
+   "q# # # # #"
+  ],
+  "tickboxes": [
+   "yes no other"
+  ],
+  "timetable": [
+   "mon tue wed or hall room #"
+  ],
+  "titleblock": [
+   "affiliation another"
+  ],
+  "transformation": [
+   "reflect in y x",
+   "transformation"
+  ],
+  "triangle": [
+   "a b c"
+  ],
+  "triggraph": [
+   "# to #pi",
+   "amplitude period axis max min"
+  ],
+  "twoway": [
+   "column names",
+   "remove",
+   "yes no"
+  ],
+  "uml": [
+   "class name + member or a extends b",
+   "line"
+  ],
+  "uncertainty": [
+   "g cm-#",
+   "m # # g"
+  ],
+  "usecase": [
+   "include or extend",
+   "pay a fine extends return a book",
+   "use case another use case"
+  ],
+  "userstory": [
+   "as a reader i want to save my place so that i can carry on l"
+  ],
+  "valuetable": [
+   "-# to #"
+  ],
+  "vectors": [
+   "a # # or a + b",
+   "line"
+  ],
+  "venn": [
+   "art music"
+  ],
+  "videocard": [
+   "choose picture",
+   "picture"
+  ],
+  "wave": [
+   "# cm",
+   "# m",
+   "# s"
+  ],
+  "windrose": [
+   "#-# km/h #-# km/h over # km/h",
+   "remove",
+   "speed bands"
+  ],
+  "wordsearch": [
+   "seed",
+   "word"
+  ]
+ },
  "moved": {
-  "chart": {
-   "bars side": "sideways",
-   "columns": "data"
+  "*": {
+   "remove column": "remove column #",
+   "remove with its items": "remove"
   },
-  "math": {
-   "code": "block text"
+  "bibliography": {
+   "list every source": "all sources",
+   "options": "citation style"
+  },
+  "chart": {
+   "bars side": "sideways"
   },
   "sources": {
    "add": "add source",
    "paste a link doi or isbn": "add source",
    "options": "citation style"
+  },
+  "box": {
+   "box": "note box"
+  },
+  "tip": {
+   "box": "note box"
+  },
+  "warning": {
+   "box": "note box"
+  },
+  "info": {
+   "box": "note box"
+  },
+  "important": {
+   "box": "note box"
+  },
+  "crop": {
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "banner": {
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "fullpage": {
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "sidecap": {
+   "free pictures": "free images",
+   "picture": "image",
+   "picture width": "image width"
+  },
+  "labelled": {
+   "choose picture": "choose image",
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "beforeafter": {
+   "free pictures": "free images"
+  },
+  "photogrid": {
+   "pictures": "images"
+  },
+  "portrait": {
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "screenshot": {
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "linkcard": {
+   "choose picture": "choose image",
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "videocard": {
+   "choose picture": "choose image",
+   "free pictures": "free images",
+   "picture": "image"
+  },
+  "bookcard": {
+   "choose picture": "choose image",
+   "free pictures": "free images"
+  },
+  "socialpost": {
+   "choose picture": "choose image",
+   "free pictures": "free images",
+   "picture": "image"
   }
  }
 }

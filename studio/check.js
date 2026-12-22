@@ -1,9 +1,8 @@
 const CHECK = { open: false, root: null, body: null, data: null, seq: 0, timer: null, poll: null, seenSource: null, seenPages: -1, seenIssues: '', passed: false, failed: false, share: null, words: null, count: null };
 
 const CHECK_GROUPS = [
-  { level: 'error', title: 'Errors' },
-  { level: 'warn', title: 'Warnings' },
-  { level: 'ok', title: 'Passed' },
+  { level: 'error', title: 'Errors', label: 'To fix' },
+  { level: 'warn', title: 'Warnings', label: 'To check' },
 ];
 
 function checkOpenEssay() {
@@ -64,7 +63,9 @@ function checkOpen() {
   reveal(CHECK.root);
   const button = checkButton();
   if (button) button.classList.add('on');
-  if (!CHECK.data) checkDraw();
+  const unfolded = CHECK.passed;
+  CHECK.passed = false;
+  if (!CHECK.data || unfolded) checkDraw();
   CHECK.seenSource = S.source;
   CHECK.seenPages = S.pages ? S.pages.length : 0;
   CHECK.seenIssues = checkIssues();
@@ -162,36 +163,110 @@ function checkKey(item) {
   return `${item.level}:${item.line || ''}:${String(item.text).replace(/[\d.,]+/g, '#')}`;
 }
 
+const CHECK_SAID = [
+  [/^this diagram is too wide\b[\s\S]*?about (\d+) pt[\s\S]*$/i, 'This diagram is too wide, so its text prints very small. Use shorter labels or fewer boxes in a row'],
+  [/^(.+?) \(id '[^']*'\) is never mentioned\b.*$/i, '$1 is never mentioned in the text'],
+  [/^(.+?) is never mentioned in the text; refer to it with .*$/i, '$1 is never mentioned in the text'],
+  [/^source '([^']+)' is never cited\b.*$/i, (all, key) => `${srcName(key)} is in your sources but never cited`],
+  [/^source '([^']+)' is not defined\b.*$/i, (all, key) => `A citation points to “${key}”, which is not in your sources`],
+  [/^citations are used but there is no reference list\b.*$/i, 'There is no reference list yet. Open Sources to add it'],
+  [/^@\w+:\S+ points to an? (.+?) without a number\b.*$/i, 'A reference in your text points to a $1 without a number'],
+  [/^figure needs 'src\b.*$/i, 'This image block has no image yet'],
+  [/^chart has no data\b.*$/i, 'This chart has no data yet'],
+  [/^no title: .*$/i, 'No title'],
+  [/^cannot read (?:this line: )?'([^']*)'.*$/i, (all, line) => (line ? `“${line}” could not be read` : 'Part of this block could not be read')],
+  [/^.*(?::::|```|^stray |a line of ---|^unknown (?:block|option)).*$/i, 'Part of the page could not be read'],
+  [/^(\w+) has no rows; use the options$/i, '$1 is empty'],
+];
+
+const CHECK_CODE = /'[\w-]+: |'[\w-]+:'|---|`|\bkey\b|\b(?:like|such as|e\.g\.) '/;
+
+function checkSay(text) {
+  let words = String(text);
+  for (const [from, to] of CHECK_SAID) {
+    if (!from.test(words)) continue;
+    words = words.replace(from, to);
+    break;
+  }
+  words = words
+    .replace(/\s*\((?:write|use|add|give|try|known|got|or give)\b[^()]*(?:\([^()]*\)[^()]*)*\)/gi, '')
+    .replace(/\[@([^\]]+)\]/g, (all, key) => `“${srcName(key.replace(/^@/, ''))}”`)
+    .replace(/\[\^([^\]]+)\]/g, '“$1”');
+  if (CHECK_CODE.test(words)) words = 'This block needs more details, or one of them does not fit';
+  words = words.replace(/'([^']+)'/g, '“$1”').replace(/^[a-z]\w+(?= (?:needs|has|is|works)\b)/, (kind) => {
+    const block = TEMPLATES.find((item) => item.kind === kind || item.id === kind);
+    return block ? block.label : kind;
+  });
+  return /^[a-z][A-Z]/.test(words) ? words : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function checkAct(item) {
+  const front = item.line && S.front && item.line >= S.front[0] && item.line <= S.front[1];
+  if (front || /^No (title|research question)$/i.test(item.text)) {
+    if (/\bwords?\b/i.test(item.text) && typeof flowStats === 'function') return { label: 'Word limit', run: () => flowStats() };
+    return { label: 'Fill in', run: () => openCover() };
+  }
+  return item.line ? { label: 'Show', run: () => checkJump(item.line, item.text) } : null;
+}
+
 function checkRow(item) {
-  const mark = item.level === 'ok' ? icon('check', 14) : item.level === 'error' ? icon('close', 13) : '';
+  const passed = item.level === 'ok';
+  const act = passed ? null : checkAct(item);
+  const mark = passed ? icon('check', 14) : item.level === 'error' ? icon('close', 13) : '';
   const row = h(
-    item.line ? 'button' : 'div',
-    { class: `check-row ${item.level}${item.line ? ' jump' : ''}`, type: item.line ? 'button' : undefined, 'data-key': checkKey(item) },
+    act ? 'button' : 'div',
+    { class: `check-row ${item.level}${act ? ' jump' : ''}`, type: act ? 'button' : undefined, title: act && item.line && act.label === 'Show' ? lineWhere(item.line) : undefined, 'data-key': checkKey(item) },
     h('span', { class: 'check-mark', html: mark }),
-    h('span', { class: 'check-text', text: item.text }),
-    item.line ? h('span', { class: 'check-line', text: lineWhere(item.line) }) : null,
+    h('span', { class: 'check-text', text: checkSay(item.text) }),
+    act ? h('span', { class: 'check-go', text: act.label }) : null,
   );
-  if (item.line) row.addEventListener('click', () => checkJump(item.line, item.text));
+  if (act) row.addEventListener('click', act.run);
   return row;
+}
+
+function checkTicks(data) {
+  if (!data) return { done: 0, all: 0 };
+  const ticks = new Set(data.ticks || []);
+  const own = new Set(data.ownTicks || []);
+  const listed = data.tasks && data.tasks.length && data.task && data.task !== 'none' ? (data.criteria || []).flatMap((criterion) => criterion.items) : [];
+  const mine = data.own || [];
+  return { done: listed.filter((item) => ticks.has(item.id)).length + mine.filter((item) => own.has(item.id)).length, all: listed.length + mine.length };
+}
+
+function checkScorePaint() {
+  const old = CHECK.body && CHECK.body.querySelector('.check-score');
+  if (!old || !CHECK.data) return;
+  old.replaceWith(checkScore(CHECK.data.findings || []));
 }
 
 function checkScore(findings) {
   const errors = findings.filter((item) => item.level === 'error').length;
   const warns = findings.filter((item) => item.level === 'warn').length;
-  const passed = findings.filter((item) => item.level === 'ok').length;
-  const state = errors ? 'bad' : warns ? 'warn' : 'good';
-  const count = errors || warns;
-  const label = errors ? 'to fix' : warns ? 'to check' : 'Nothing to fix';
-  const tally = [errors && warns ? `${warns} to check` : '', `${passed} passed`].filter(Boolean).join(' · ');
+  const passed = findings.filter((item) => item.level === 'ok');
+  const ticked = checkTicks(CHECK.data);
+  const open = ticked.all - ticked.done;
+  const state = errors ? 'bad' : warns ? 'warn' : open ? 'todo' : 'good';
+  const count = errors || warns || open;
+  const label = errors ? 'to fix' : warns ? 'to check' : open ? 'to tick' : 'Nothing to fix';
   const num = count ? h('b', { class: 'check-score-num', text: String(count) }) : null;
   const was = CHECK.count;
   CHECK.count = count;
   if (num && was) requestAnimationFrame(() => countText(num, was, count));
+  const list = h('div', { class: 'check-passed-list', id: 'checkPassed' }, ...passed.map(checkRow));
+  list.hidden = !CHECK.passed;
+  const pill = h('button', { type: 'button', class: `check-passed${CHECK.passed ? ' open' : ''}`, 'aria-expanded': String(CHECK.passed), 'aria-controls': 'checkPassed', html: `${icon('check', 14)}<span>${passed.length} passed</span>${icon('chevron', 14)}` });
+  pill.addEventListener('click', () => {
+    CHECK.passed = !CHECK.passed;
+    pill.classList.toggle('open', CHECK.passed);
+    pill.setAttribute('aria-expanded', String(CHECK.passed));
+    foldTo(list, CHECK.passed);
+  });
   return h(
     'div',
-    { class: `check-score ${state}`, role: 'status' },
-    h('div', { class: 'check-score-line' }, num, h('span', { class: 'check-score-label', text: label })),
-    h('div', { class: 'check-tally', text: tally }),
+    { class: `check-score ${state}` },
+    state === 'good' && typeof blankArt === 'function' ? blankArt('check') : null,
+    h('div', { class: 'check-score-line' }, h('span', { class: 'check-score-say', role: 'status' }, num, h('span', { class: 'check-score-label', text: label })), passed.length ? pill : null),
+    passed.length ? list : null,
   );
 }
 
@@ -220,11 +295,24 @@ function checkMeter(data) {
   );
 }
 
-function checkGroup(title, count, kids, extra) {
+function checkMentionsOff(rows) {
+  if (!rows.some((item) => / is never mentioned\b/.test(item.text)) || typeof setHeader !== 'function') return null;
+  return h('button', {
+    type: 'button',
+    class: 'pill quiet small check-mute',
+    text: 'Do not show again',
+    onclick: () => {
+      setHeader('figure-mentions', 'no');
+      checkRefresh();
+    },
+  });
+}
+
+function checkGroup(title, count, kids, extra, label = title) {
   return h(
     'section',
-    { class: 'check-group', 'data-group': title },
-    h('div', { class: 'check-group-title' }, h('span', { text: title }), count !== null ? h('span', { class: 'check-count', text: String(count) }) : null, extra || null),
+    { class: 'check-group', 'data-group': title, 'aria-label': label },
+    label ? h('div', { class: 'check-group-title' }, h('span', { text: label }), count !== null ? h('span', { class: 'check-count', text: String(count) }) : null, extra || null) : null,
     ...kids,
   );
 }
@@ -235,6 +323,7 @@ function checkOwn(data) {
   const store = () => {
     data.own = own;
     data.ownTicks = [...ticks];
+    checkScorePaint();
     checkSave({ own, ticks: { task: 'own', items: [...ticks] } });
   };
   const count = h('span', { class: 'check-crit-count' });
@@ -267,7 +356,7 @@ function checkOwn(data) {
     return line;
   };
   own.forEach((item) => list.append(row(item)));
-  const input = h('input', { type: 'text', class: 'check-own-input', placeholder: 'Add an item', spellcheck: 'true', 'aria-label': 'Add an item' });
+  const input = h('input', { type: 'text', class: 'check-own-input', placeholder: 'Add your own', spellcheck: 'true', 'aria-label': 'Add your own' });
   input.addEventListener('keydown', (event) => {
     event.stopPropagation();
     if (event.key !== 'Enter' || !input.value.trim()) return;
@@ -302,8 +391,12 @@ function checkCriteria(data) {
     },
   });
   const ticks = new Set(data.ticks || []);
-  const save = () => checkSave({ ticks: { task: data.task, items: [...ticks] } });
-  const kids = [h('div', { class: 'check-task-row' }, picker)];
+  const save = () => {
+    data.ticks = [...ticks];
+    checkScorePaint();
+    checkSave({ ticks: { task: data.task, items: [...ticks] } });
+  };
+  const kids = [];
   (data.criteria || []).forEach((criterion) => {
     const count = h('span', { class: 'check-crit-count' });
     const paint = () => {
@@ -325,7 +418,7 @@ function checkCriteria(data) {
     paint();
     kids.push(h('div', { class: 'check-crit' }, h('div', { class: 'check-crit-head' }, h('span', { class: 'check-crit-code', text: criterion.id }), h('span', { class: 'check-crit-name', text: criterion.name }), count), ...items));
   });
-  return checkGroup('Checklist', null, kids);
+  return checkGroup('Checklist', null, kids, picker);
 }
 
 function checkFail() {
@@ -349,7 +442,7 @@ function checkSettle(before, sections) {
   const live = () => [...CHECK.body.querySelectorAll('.check-group[data-group] > .check-row:not(.gone)')];
   const now = new Set(live().map((row) => row.dataset.key));
   live().forEach((row) => {
-    if (!before.has(row.dataset.key) && row.closest('.check-group').dataset.group !== 'Passed') growIn(row);
+    if (!before.has(row.dataset.key)) growIn(row);
   });
   const fade = (box, rows) => {
     rows.forEach((row) => {
@@ -360,7 +453,7 @@ function checkSettle(before, sections) {
   };
   const order = [...CHECK_GROUPS.map((group) => group.title), 'Checklist', 'Your list'];
   sections.forEach((node, name) => {
-    if (name === 'Passed' || CHECK.body.querySelector(`.check-group[data-group="${name}"]`) || !node.querySelector('.check-row')) return;
+    if (CHECK.body.querySelector(`.check-group[data-group="${name}"]`) || !node.querySelector('.check-row')) return;
     const ref = order.slice(order.indexOf(name) + 1).map((later) => CHECK.body.querySelector(`.check-group[data-group="${later}"]`)).find(Boolean);
     node.removeAttribute('data-group');
     node.classList.add('gone');
@@ -368,7 +461,7 @@ function checkSettle(before, sections) {
     fade(node, [...node.querySelectorAll('.check-row')]);
   });
   before.forEach((old, key) => {
-    if (now.has(key) || old.group === 'Passed') return;
+    if (now.has(key)) return;
     const host = CHECK.body.querySelector(`.check-group[data-group="${old.group}"]`);
     if (!host) return;
     const rows = [...host.querySelectorAll(':scope > .check-row:not(.gone)')];
@@ -388,30 +481,15 @@ function checkDraw() {
     return;
   }
   const findings = data.findings || [];
-  const parts = [CHECK.failed ? checkFail() : null, checkScore(findings), checkMeter(data)];
+  const parts = [CHECK.failed ? checkFail() : null, checkScore(findings)];
+  let first = true;
   CHECK_GROUPS.forEach((group) => {
     const rows = findings.filter((item) => item.level === group.level);
     if (!rows.length) return;
-    if (group.level === 'ok') {
-      const toggle = h('button', { type: 'button', class: 'pill quiet small check-fold', text: CHECK.passed ? 'Hide' : 'Show', onclick: () => {
-        CHECK.passed = !CHECK.passed;
-        const group = toggle.closest('.check-group');
-        const rows = () => [...(toggle.closest('.check-group') || document).querySelectorAll('.check-row')];
-        const done = () => {
-          checkDraw();
-          const fresh = [...CHECK.body.querySelectorAll('.check-group')].find((item) => item.querySelector('.check-fold'));
-          if (CHECK.passed && fresh) fresh.querySelectorAll('.check-row').forEach((row) => growIn(row));
-        };
-        if (!CHECK.passed && group && rows().length) {
-          rows().forEach((row) => growOut(row, () => {}));
-          setTimeout(done, motionCalm() ? 0 : 200);
-        } else done();
-      } });
-      parts.push(checkGroup(group.title, rows.length, CHECK.passed ? rows.map(checkRow) : [], toggle));
-      return;
-    }
-    parts.push(checkGroup(group.title, rows.length, rows.map(checkRow)));
+    parts.push(checkGroup(group.title, first ? null : rows.length, [...rows.map(checkRow), checkMentionsOff(rows)], null, first ? '' : group.label));
+    first = false;
   });
+  parts.push(checkMeter(data));
   if (data.tasks && data.tasks.length) parts.push(checkCriteria(data));
   parts.push(checkOwn(data));
   const counts = new Map([...CHECK.body.querySelectorAll('.check-group-title')].map((title) => [title.firstChild.textContent, Number((title.querySelector('.check-count') || {}).textContent)]));

@@ -47,7 +47,7 @@ def pick(app, label):
 
 def fresh(app, mode="auto"):
     app.fresh()
-    app.js(f"localStorage.removeItem('studio.words'); spellPick({json.dumps(mode)}); SPELL.skipped.clear(); 0")
+    app.js(f"localStorage.removeItem('studio.words'); localStorage.setItem('studio.smart', '0'); spellPick({json.dumps(mode)}); SPELL.skipped.clear(); 0")
     app.wait("typeof SPELL !== 'undefined' && SPELL.known.size > 50 && !spellBusy()", 30, "the document to be checked")
     time.sleep(0.5)
 
@@ -130,13 +130,14 @@ def test_the_word_being_typed_is_not_marked_until_it_ends(app):
     check("becuase" in misses(app), f"the word should be marked once it is finished: {misses(app)}")
 
 
-def test_other_languages_keep_the_browser_checker(app):
+def test_other_languages_never_get_english_marks(app):
     fresh(app)
     app.js("setHeader('language', 'fr'); 0")
     app.settled(60)
+    app.wait("!spellBusy()", 60, "the French check")
     time.sleep(0.8)
-    check(app.js("FLOW.editor.view.dom.getAttribute('spellcheck')") == "true", "a French document should use the browser's checker")
-    check(misses(app) == [], f"English marks must not show on a French document: {misses(app)}")
+    check(app.js("FLOW.editor.view.dom.getAttribute('spellcheck')") == "false", "the browser's English checker must stay off on a French document")
+    check(app.js("SPELL.lang") == "fr" and not app.js("[...SPELL.known.values()].some((v) => v.ok === 1 || v.ok === 2)"), "a French document should only get French verdicts")
     app.js("setHeader('language', ''); 0")
     app.settled(60)
 
@@ -155,7 +156,7 @@ TESTS = [
     test_british_and_american_follow_the_document_or_the_choice,
     test_add_to_dictionary_and_ignore,
     test_the_word_being_typed_is_not_marked_until_it_ends,
-    test_other_languages_keep_the_browser_checker,
+    test_other_languages_never_get_english_marks,
     test_links_codes_and_shouted_words_are_left_alone,
 ]
 

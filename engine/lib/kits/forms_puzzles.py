@@ -5,6 +5,9 @@ from collections import deque
 
 from ..util import resolve
 from .forms import EXERCISE_KEYS, choose, listed, mm, num, page_box, quiet, read, seeded, title_html, used, whole
+from .script import FOLD, plural, term, writing
+from .script import digits as numerals
+from .script import letters_of as script_letters
 
 LETTERS = string.ascii_uppercase
 LEVELS = {
@@ -30,13 +33,13 @@ SUDOKU = {4: (2, 2), 6: (2, 3), 9: (3, 3)}
 CLUES = {4: {"easy": 8, "medium": 6, "hard": 5}, 6: {"easy": 18, "medium": 14, "hard": 11}, 9: {"easy": 38, "medium": 31, "hard": 25}}
 
 
-def letters_of(word):
-    return "".join(ch for ch in word.upper() if ch.isalpha())
+def letters_of(word, how=None):
+    return script_letters(word, how)
 
 
-def runs_of(word):
-    parts = [len(letters_of(part)) for part in re.split(r"[\s-]+", word) if letters_of(part)]
-    return ",".join(str(part) for part in parts)
+def runs_of(word, how=None):
+    parts = [len(letters_of(part, how)) for part in re.split(r"[\s-]+", word) if letters_of(part, how)]
+    return numerals(",".join(str(part) for part in parts), how) if how else ",".join(str(part) for part in parts)
 
 
 def fits(grid, word, r, c, dr, dc):
@@ -151,7 +154,7 @@ def crossword_valid(letters, where, answers):
 
 
 def word_parts(text):
-    pieces = [part.strip() for part in re.split(r"[,;\t]+", text)]
+    pieces = [part.strip() for part in re.split(r"[,;\t\u060c\u061b]+", text)]
     if len(pieces) == 1 and len(text.split()) >= 4:
         pieces = text.split()
     return [part for part in pieces if part]
@@ -246,7 +249,7 @@ def word_spots(word, side, directions, grid, rng, allowed=None):
     return [spot for dr, dc, rows, cols in spans for r in rows for c in cols for spot in [fits(r, c, dr, dc)] if spot]
 
 
-def word_search(words, size, directions, rng, shape="square"):
+def word_search(words, size, directions, rng, shape="square", alphabet=LETTERS):
     tries = 40 if len(words) <= 40 else 8
     pointed = shape in POINTED
     if pointed and size % 2 == 0:
@@ -268,11 +271,11 @@ def word_search(words, size, directions, rng, shape="square"):
                     grid[(r + dr * i, c + dc * i)] = ch
                 where[k] = (r, c, dr, dc)
             if len(where) == len(words):
-                pool = "".join(words) + LETTERS
+                pool = "".join(words) + alphabet
                 for r in range(side):
                     for c in range(side):
                         if (r, c) not in grid and (allowed is None or (r, c) in allowed):
-                            grid[(r, c)] = rng.choice(pool) if rng.random() < 0.3 else rng.choice(LETTERS)
+                            grid[(r, c)] = rng.choice(pool) if rng.random() < 0.3 else rng.choice(alphabet)
                 return side, grid, where
     return None
 
@@ -373,17 +376,25 @@ def maze_path(cols, rows, open_ways):
     return path[::-1]
 
 
-def derange(rng):
-    order = list(LETTERS)
+def letters_of_text(text, how):
+    import unicodedata
+
+    text = unicodedata.normalize("NFC", text).replace("\u0640", "")
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in {"Mn", "Me"})
+    return text.translate(FOLD).upper() if how.script == "arabic" else text.upper()
+
+
+def derange(rng, alphabet=LETTERS):
+    order = list(alphabet)
     while True:
         rng.shuffle(order)
-        if all(a != b for a, b in zip(LETTERS, order)):
-            return dict(zip(LETTERS, order))
+        if all(a != b for a, b in zip(alphabet, order)):
+            return dict(zip(alphabet, order))
 
 
 def grid_svg(doc, width, height, inner):
     return (
-        f'<svg class="fm-pz-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {num(width)} {num(height)}" '
+        f'<svg class="fm-pz-art" xmlns="http://www.w3.org/2000/svg" direction="ltr" viewBox="0 0 {num(width)} {num(height)}" '
         f'width="{mm(doc, width)}" height="{mm(doc, height)}">{inner}</svg>'
     )
 
@@ -398,13 +409,14 @@ class Kit:
         lengths = opts.flag("lengths", True)
         cell_mm = whole(self, opts, "cell", 8, 5, 14, line)
         top = title_html(self, opts, line)
+        how = writing(self, *[ln.text.partition(":")[0] for ln in used(rest)])
         entries = []
         for ln in used(rest):
             word, colon, clue = ln.text.strip().partition(":")
             if not colon or not clue.strip():
                 self.report.error(ln.where, f"write each entry as 'answer: clue', not '{ln.text.strip()[:40]}'")
                 continue
-            if len(letters_of(word)) < 2:
+            if len(letters_of(word, how)) < 2:
                 self.report.error(ln.where, f"'{word.strip()}' needs at least two letters")
                 continue
             entries.append((word.strip(), clue.strip()))
@@ -414,24 +426,26 @@ class Kit:
             if entries:
                 self.report.error(line.where, "a crossword needs at least two answers")
             return
-        answers = [letters_of(word) for word, _ in entries]
+        answers = [letters_of(word, how) for word, _ in entries]
         letters, where = crossword(answers, rng)
         missing = [entries[k][0] for k in range(len(entries)) if k not in where]
         if missing:
             self.report.warn(line.where, f"could not fit {', '.join(missing)} into the crossword; try fewer or longer words")
-        starts = sorted({(r, c) for r, c, _, _ in where.values()})
+        starts = sorted({(r, c) for r, c, _, _ in where.values()}, key=lambda cell: (cell[0], -cell[1] if how.rtl else cell[1]))
         number = {cell: k + 1 for k, cell in enumerate(starts)}
         height = max(r for r, _ in letters) + 1
         width = max(c for _, c in letters) + 1
+        flip = (lambda c: width - 1 - c) if how.rtl else (lambda c: c)
         room = page_box(self)[0]
         cell = min(float(cell_mm), room / width)
         accent = self.cfg.get("accent") or "#1f4e79"
         boxes, marks, shown = [], [], []
         for (r, c), letter in sorted(letters.items()):
-            x, y = c * cell, r * cell
+            x, y = flip(c) * cell, r * cell
             boxes.append(f'<rect x="{num(x)}" y="{num(y)}" width="{num(cell)}" height="{num(cell)}"/>')
             if (r, c) in number:
-                marks.append(f'<text x="{num(x + cell * 0.08)}" y="{num(y + cell * 0.3)}">{number[(r, c)]}</text>')
+                spot = f'x="{num(x + cell * 0.92)}" text-anchor="end"' if how.rtl else f'x="{num(x + cell * 0.08)}"'
+                marks.append(f'<text {spot} y="{num(y + cell * 0.3)}">{numerals(number[(r, c)], how)}</text>')
             if answers_on:
                 shown.append(f'<text x="{num(x + cell / 2)}" y="{num(y + cell * 0.72)}">{letter}</text>')
         art = (
@@ -442,16 +456,16 @@ class Kit:
         pad = 0.3
         board = grid_svg(self, width * cell + 2 * pad, height * cell + 2 * pad, f'<g transform="translate({pad} {pad})">{art}</g>')
         lists = []
-        for way, name in (((0, 1), "Across"), ((1, 0), "Down")):
+        for way, name in (((0, 1), term(how, "Across")), ((1, 0), term(how, "Down"))):
             items = sorted((number[(r, c)], k) for k, (r, c, dr, dc) in where.items() if (dr, dc) == way)
             if not items:
                 continue
             rows = "".join(
-                f'<li><b>{n}</b><span>{self.inline(entries[k][1], line)}' + (f" <em>({runs_of(entries[k][0])})</em>" if lengths else "") + "</span></li>"
+                f'<li><b>{numerals(n, how)}</b><span>{self.inline(entries[k][1], line)}' + (f" <em>({runs_of(entries[k][0], how)})</em>" if lengths else "") + "</span></li>"
                 for n, k in items
             )
             lists.append(f'<div class="fm-cw-list"><div class="fm-cw-head">{name}</div><ol>{rows}</ol></div>')
-        quiet(self, f'<div class="fm fm-cw">{top}<div class="fm-pz-board">{board}</div><div class="fm-cw-clues">{"".join(lists)}</div></div>')
+        quiet(self, f'<div class="fm fm-cw"{how.dir}>{top}<div class="fm-pz-board">{board}</div><div class="fm-cw-clues">{"".join(lists)}</div></div>')
 
     def dir_wordsearch(self, args, body, line):
         keys = EXERCISE_KEYS | {"size", "level", "list", "file", "directions", "shape", "message"} | set(WAYS)
@@ -461,7 +475,7 @@ class Kit:
         ways = set(LEVELS[level])
         named = opts.get("directions")
         if named and named.strip():
-            picked = [part.strip().lower().replace(" ", "-") for part in re.split(r"[,;]+", named) if part.strip()]
+            picked = [part.strip().lower().replace(" ", "-") for part in re.split(r"[,;\u060c\u061b]+", named) if part.strip()]
             wrong = [part for part in picked if part != "all" and part not in WAYS]
             if wrong:
                 self.report.error(line.where, f"directions must be all, or any of {listed(WAYS)}, not '{wrong[0]}'")
@@ -491,10 +505,11 @@ class Kit:
                 except UnicodeDecodeError:
                     text = raw.decode("cp1252", "replace")
                 sources += [(line.where, row.strip()) for row in text.splitlines() if row.strip()]
+        how = writing(self, *[text for _, text in sources])
         shown, words = [], []
         for where_at, text in sources:
             for part in word_parts(text):
-                word = letters_of(part)
+                word = letters_of(part, how)
                 if len(word) < 2:
                     self.report.error(where_at, f"'{part}' needs at least two letters")
                     continue
@@ -504,7 +519,7 @@ class Kit:
         longest = max((len(word) for word in words), default=0)
         total = sum(len(word) for word in words)
         shape = choose(self, opts, "shape", list(SHAPES), "square", line)
-        secret = letters_of(opts.get("message") or "")
+        secret = letters_of(opts.get("message") or "", how)
         need = total * 2.4 + len(secret)
         least = 10 if shape == "square" else 15
         fit = next((n for n in range(least, 41) if len(shape_cells(shape, n)) >= need and n >= longest + 2 and (n % 2 or shape not in POINTED)), 39 if shape in POINTED else 40)
@@ -516,7 +531,7 @@ class Kit:
         if longest > side:
             self.report.error(line.where, f"the longest word has {longest} letters; size must be at least {longest}")
             side = longest
-        made = word_search(words, side, ways, rng, shape)
+        made = word_search(words, side, ways, rng, shape, how.alphabet)
         if made is None:
             self.report.error(line.where, "these words do not fit; use a bigger size, more directions or fewer words")
             return
@@ -537,11 +552,12 @@ class Kit:
         pad = cell * 0.55 if shape == "square" else edge + 0.7
         full = side * cell + pad * 2
         tint = tinted(accent)
-        at = lambda r, c: ((c + 0.5) * cell + pad, (r + 0.5) * cell + pad)
+        flip = (lambda c: side - 1 - c) if how.rtl else (lambda c: c)
+        at = lambda r, c: ((flip(c) + 0.5) * cell + pad, (r + 0.5) * cell + pad)
         if shape == "square":
             frame = f'<rect x="{num(pad * 0.3)}" y="{num(pad * 0.3)}" width="{num(full - pad * 0.6)}" height="{num(full - pad * 0.6)}" rx="{num(cell * 0.55)}" fill="{tint}" stroke="{accent}" stroke-width="0.5"/>'
         else:
-            tiles = "".join(f"M{num(c * cell + pad)} {num(r * cell + pad)}h{num(cell)}v{num(cell)}h{num(-cell)}z" for r, c in sorted(grid))
+            tiles = "".join(f"M{num(flip(c) * cell + pad)} {num(r * cell + pad)}h{num(cell)}v{num(cell)}h{num(-cell)}z" for r, c in sorted(grid))
             frame = (
                 f'<path d="{tiles}" fill="{accent}" stroke="{accent}" stroke-width="{num(edge * 2 + 0.55)}" stroke-linejoin="round"/>'
                 f'<path d="{tiles}" fill="{tint}" stroke="{tint}" stroke-width="{num(edge * 2 - 0.55)}" stroke-linejoin="round"/>'
@@ -563,7 +579,7 @@ class Kit:
         for name, (dr, dc) in WAYS.items():
             on = (dr, dc) in ways
             size_ = math.hypot(dr, dc)
-            ux, uy = dc / size_, dr / size_
+            ux, uy = (-dc if how.rtl else dc) / size_, dr / size_
             if not on:
                 arrows.append(f'<circle cx="{num(15 + ux * 9)}" cy="{num(15 + uy * 9)}" r="0.9" fill="#c4c4be"/>')
                 continue
@@ -576,7 +592,7 @@ class Kit:
             + "".join(arrows)
             + f'<circle cx="15" cy="15" r="2.6" fill="{accent}"/></svg>'
         )
-        count = f'<span class="fm-ws-count"><b>{len(words)}</b> {"word" if len(words) == 1 else "words"}</span>'
+        count = f'<span class="fm-ws-count"><b>{numerals(len(words), how)}</b> {plural(how, len(words), "word", "words")}</span>'
         head = f'<div class="fm-ws-top">{top or "<span></span>"}<div class="fm-ws-meta">{count}{rose}</div></div>'
         tick = '<i class="on"></i>' if answers_on else "<i></i>"
         names = "".join(f"<span>{tick}{self.inline(word, line)}</span>" for word in sorted(shown, key=str.casefold)) if listing else ""
@@ -584,19 +600,21 @@ class Kit:
         hidden = ""
         if secret:
             raw = (opts.get("message") or "").strip()
-            groups = [letters_of(part) for part in raw.split() if letters_of(part)]
+            groups = [letters_of(part, how) for part in raw.split() if letters_of(part, how)]
             blanks = "".join('<span class="fm-ws-word">' + "".join(f"<i>{letter if answers_on else ''}</i>" for letter in group) + "</span>" for group in groups)
-            hidden = f'<div class="fm-ws-msg"><span>The first {len(secret)} letters left over, read row by row, spell</span><div class="fm-ws-blanks">{blanks}</div></div>'
-        quiet(self, f'<div class="fm fm-ws">{head}<div class="fm-pz-board">{board}</div>{bank}{hidden}</div>')
+            said = term(how, "The first {n} letters left over, read row by row, spell").replace("{n}", numerals(len(secret), how))
+            hidden = f'<div class="fm-ws-msg"><span>{said}</span><div class="fm-ws-blanks">{blanks}</div></div>'
+        quiet(self, f'<div class="fm fm-ws"{how.dir}>{head}<div class="fm-pz-board">{board}</div>{bank}{hidden}</div>')
 
     def dir_scramble(self, args, body, line):
         opts, rest = read(self, body, line, EXERCISE_KEYS)
         answers_on = opts.flag("answers", False)
         top = title_html(self, opts, line)
+        how = writing(self, *[ln.text.partition(":")[0] for ln in used(rest)])
         entries = []
         for ln in used(rest):
             word, colon, hint = ln.text.strip().partition(":")
-            if len(letters_of(word)) < 2:
+            if len(letters_of(word, how)) < 2:
                 self.report.error(ln.where, f"'{word.strip()}' needs at least two letters")
                 continue
             entries.append((word.strip(), hint.strip()))
@@ -606,18 +624,18 @@ class Kit:
             return
         rows = []
         for index, (word, hint) in enumerate(entries):
-            letters = list(letters_of(word))
+            letters = list(letters_of(word, how))
             for _ in range(30):
                 rng.shuffle(letters)
-                if "".join(letters) != letters_of(word):
+                if "".join(letters) != letters_of(word, how):
                     break
             said = f'<span class="fm-sc-hint">{self.inline(hint, line)}</span>' if hint else ""
             answer = self.inline(word, line) if answers_on else ""
             rows.append(
-                f'<div class="fm-sc-row"><span class="fm-n">{index + 1}.</span><span class="fm-sc-word">{" ".join(letters)}</span>'
+                f'<div class="fm-sc-row"><span class="fm-n">{numerals(index + 1, how)}.</span><span class="fm-sc-word">{" ".join(letters)}</span>'
                 f'<span class="fm-sc-line">{answer}</span>{said}</div>'
             )
-        quiet(self, f'<div class="fm fm-sc">{top}{"".join(rows)}</div>')
+        quiet(self, f'<div class="fm fm-sc"{how.dir}>{top}{"".join(rows)}</div>')
 
     def dir_sudoku(self, args, body, line):
         keys = {"level", "size", "count", "answers", "seed"}
@@ -632,6 +650,7 @@ class Kit:
         rng = seeded(opts, "sudoku", level, n, count)
         opts.finish(keys)
         accent = self.cfg.get("accent") or "#1f4e79"
+        how = writing(self)
         br, bc = SUDOKU[n]
         cell = {4: 13.0, 6: 11.0, 9: 9.0}[n] if count == 1 else {4: 11.0, 6: 9.5, 9: 8.0}[n]
         boards = []
@@ -649,17 +668,17 @@ class Kit:
                     value = puzzle[r][c] or (full[r][c] if answers_on else 0)
                     if value:
                         tone = "" if puzzle[r][c] else f' fill="{accent}" font-weight="400"'
-                        digits.append(f'<text x="{num((c + 0.5) * cell)}" y="{num((r + 0.5) * cell + cell * 0.2)}"{tone}>{value}</text>')
+                        digits.append(f'<text x="{num((c + 0.5) * cell)}" y="{num((r + 0.5) * cell + cell * 0.2)}"{tone}>{numerals(value, how)}</text>')
             art = (
                 f'<g stroke="#8a8a84" stroke-width="0.2">{"".join(thin)}</g><g stroke="#141414" stroke-width="0.55">{"".join(thick)}</g>'
                 f'<rect x="0" y="0" width="{num(side)}" height="{num(side)}" fill="none" stroke="#141414" stroke-width="0.7"/>'
                 f'<g font-size="{num(cell * 0.56)}" text-anchor="middle" font-weight="600" fill="#141414">{"".join(digits)}</g>'
             )
             pad = 0.35
-            label = f'<div class="fm-sd-no">{index + 1}</div>' if count > 1 else ""
+            label = f'<div class="fm-sd-no">{numerals(index + 1, how)}</div>' if count > 1 else ""
             inner = f'<g transform="translate({pad} {pad})">{art}</g>'
             boards.append(f'<div class="fm-sd-one">{label}{grid_svg(self, side + 2 * pad, side + 2 * pad, inner)}</div>')
-        quiet(self, f'<div class="fm fm-sd{" many" if count > 1 else ""}">{"".join(boards)}</div>')
+        quiet(self, f'<div class="fm fm-sd{" many" if count > 1 else ""}"{how.dir}>{"".join(boards)}</div>')
 
     def dir_maze(self, args, body, line):
         keys = {"size", "rows", "answers", "seed", "labels"}
@@ -704,9 +723,10 @@ class Kit:
         pad = 6.0 if labels else 1.0
         words = ""
         if labels:
+            how = writing(self)
             words = (
-                f'<g font-size="3.2" fill="#5d5d58"><text x="{num(cell * 1.15)}" y="-1.6">Start</text>'
-                f'<text x="{num((cols - 1.15) * cell)}" y="{num(rows * cell + 4.2)}" text-anchor="end">Finish</text></g>'
+                f'<g font-size="3.2" fill="#5d5d58"><text x="{num(cell * 1.15)}" y="-1.6">{term(how, "Start")}</text>'
+                f'<text x="{num((cols - 1.15) * cell)}" y="{num(rows * cell + 4.2)}" text-anchor="end">{term(how, "Finish")}</text></g>'
             )
         inner = f'<g transform="translate(1 {num(pad)})">{route}<g stroke="#141414" stroke-width="{num(max(0.35, cell * 0.06))}" stroke-linecap="square">{"".join(walls)}</g>{words}</g>'
         board = grid_svg(self, cols * cell + 2, rows * cell + 2 * pad, inner)
@@ -722,17 +742,19 @@ class Kit:
         text = " ".join(ln.text.strip() for ln in used(rest))
         rng = seeded(opts, text)
         opts.finish(keys)
-        plain = text.upper()
-        if not any(ch in LETTERS for ch in plain):
+        how = writing(self, text)
+        alphabet = how.alphabet
+        plain = letters_of_text(text, how)
+        if not any(ch in alphabet for ch in plain):
             return
-        code = derange(rng)
-        present = sorted({ch for ch in plain if ch in LETTERS})
+        code = derange(rng, alphabet)
+        present = sorted({ch for ch in plain if ch in alphabet})
         given = set(rng.sample(present, min(hints, max(0, len(present) - 1))))
         words = []
         for word in plain.split():
             cells = []
             for ch in word:
-                if ch in LETTERS:
+                if ch in alphabet:
                     known = ch in given
                     shown = ch if known or answers_on else ""
                     tone = " given" if known else ""
@@ -744,10 +766,10 @@ class Kit:
         if table:
             back = {v: k for k, v in code.items()}
             slots = []
-            for ch in LETTERS:
+            for ch in alphabet:
                 source = back[ch]
                 shown = source if source in given or answers_on and source in present else ""
                 tone = " given" if source in given else ""
                 slots.append(f'<span class="fm-cg-cell{tone}"><i>{ch}</i><b>{shown}</b></span>')
             key_html = f'<div class="fm-cg-key">{"".join(slots)}</div>'
-        quiet(self, f'<div class="fm fm-cg">{top}<div class="fm-cg-text">{"".join(words)}</div>{key_html}</div>')
+        quiet(self, f'<div class="fm fm-cg"{how.dir}>{top}<div class="fm-cg-text">{"".join(words)}</div>{key_html}</div>')

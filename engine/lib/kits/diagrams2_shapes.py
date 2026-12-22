@@ -435,7 +435,7 @@ def draw_hub(doc, body, line):
 
 
 def ends_of(value, default):
-    parts = [part.strip() for part in re.split(r"\s*[,;|]\s*", value or "") if part.strip()]
+    parts = [part.strip() for part in re.split(r"\s*[,;|\u060c\u061b]\s*", value or "") if part.strip()]
     return parts if len(parts) == 2 else default
 
 

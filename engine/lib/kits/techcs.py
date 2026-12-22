@@ -318,7 +318,7 @@ def build_automaton(job, args):
             if name not in order:
                 order.append(name)
         bucket = edges.setdefault((source, target), [])
-        for item in [symbol(x) for x in re.split(r"\s*[,|]\s*", labels) if x.strip()]:
+        for item in [symbol(x) for x in re.split(r"\s*[,|\u060c]\s*", labels) if x.strip()]:
             if item not in bucket:
                 bucket.append(item)
     if not order:
@@ -1346,7 +1346,7 @@ def build_complexity(job, args):
         name, colon, given = raw.partition(":")
         key = name.strip().lower()
         if colon:
-            values = [v.strip() for v in given.split(",")]
+            values = [v.strip() for v in given.replace("\u060c", ",").split(",")]
             if not 1 <= len(values) <= 5:
                 raise Bad("write up to five values after the colon: best, average, worst, space, stable", ln.where)
             values += [""] * (5 - len(values))

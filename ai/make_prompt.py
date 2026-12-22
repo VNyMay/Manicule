@@ -3,7 +3,7 @@
   ai/parts/browser-intro.md       who the AI is, the rules, the interview, what to give back
   ai/parts/craft.md               design judgment: looks, pictures, pages, fonts, self-critique
   ai/parts/style-interview.md     the 5 / 10 / 20 question interview about the look + the style samples loop
-  ai/parts/app-views.md           Think, Shape and Proof: what they build from the file, and the Proof honesty rules
+  ai/parts/app-views.md           Think and Proof: what they build from the file, and the Proof honesty rules
   ai/parts/cheatsheet.md          the whole syntax on one page
   ai/parts/mistakes.md            the mistakes that happen most + the pre-flight checklist
   ai/parts/format-reference.md    every setting and block, with all options

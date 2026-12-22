@@ -38,7 +38,7 @@ def test_think_uses_shared_buttons_and_one_ui_face(app):
             """(() => { const probe = document.createElement('span'); probe.style.fontFamily = 'var(--f-ui)'; document.body.append(probe); const ui = getComputedStyle(probe).fontFamily; probe.remove();
             const pick = ['#think .tk-go', '#think .tk-count', '#think .tk-inbox-name', '#think .tk-item b', '#think .tk-tag', '#think .tk-claim .tk-text', '#think .tk-meta'];
             const off = pick.map((sel) => [sel, document.querySelector(sel)]).filter(([, el]) => el && getComputedStyle(el).fontFamily !== ui).map(([sel, el]) => `${sel}: ${getComputedStyle(el).fontFamily}`);
-            const tip = getComputedStyle(document.querySelector('#think .tk-tool'), '::after').fontFamily;
+            const tip = getComputedStyle(document.querySelector('#think .tk-tool > span')).fontFamily;
             if (tip !== ui) off.push(`tool label: ${tip}`);
             return off; })()"""
         )

@@ -135,7 +135,7 @@ def test_closing_a_panel_keeps_the_comment_column(desk):
                 time.sleep(1.2)
                 state = pad.js("() => ({ notes: (FLOW.notes || []).length, float: document.documentElement.classList.contains('notes-float'), side: flowSideWidth() })")
                 check(state["notes"] and not state["float"] and state["side"] >= 260, f"the 1280 tablet should keep a comment column: {state}")
-                wide = pad.js("() => { FLOW.sideMemo = { zoom: S.zoom, scale: S.scale * 1.3, top: 0, left: 0, width: innerWidth, notes: false }; layout(); return S.scale * 1.3; }")
+                wide = pad.js("() => { FLOW.sideMemo = { top: 0, width: innerWidth, rest: document.querySelector('#scroll').scrollTop, place: shellPlace() }; layout(); return S.scale * 1.3; }")
                 time.sleep(1.4)
                 after = pad.js("() => ({ scale: S.scale, fit: flowFitScale(), page: document.querySelector('.flow-zoomer').getBoundingClientRect().left, sideways: document.querySelector('#scroll').scrollWidth - document.querySelector('#scroll').clientWidth })")
                 check(abs(after["scale"] - after["fit"]) < 0.01 and after["scale"] < wide - 0.01, f"closing a panel zoomed back past the comment column: {after}")

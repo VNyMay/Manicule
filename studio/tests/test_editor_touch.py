@@ -37,10 +37,10 @@ def right_click_word(app, start):
     time.sleep(0.4)
     return app.js(
         f"""(() => {{ const ed = FLOW.editor; let at = null;
-        ed.state.doc.descendants((n, p) => {{ if (at === null && n.type.name === 'paragraph' && n.textContent.startsWith({json.dumps(start)})) at = p + 4; }});
+        ed.state.doc.descendants((n, p) => {{ if (at === null && n.type.name === 'paragraph' && (n.textContent.startsWith({json.dumps(start)}) || flowPrintSource(n).startsWith({json.dumps(start)}))) at = p + 4; }});
         const c = ed.view.coordsAtPos(at); const x = c.left; const y = (c.top + c.bottom) / 2;
         document.elementFromPoint(x, y).dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }}));
-        return [...openMenu.node.querySelectorAll('.menu-list button')].map((b) => b.textContent); }})()"""
+        return [...openMenu.node.querySelectorAll('.menu-list button')].map((b) => b.title || b.textContent); }})()"""
     )
 
 
@@ -53,7 +53,7 @@ def test_popups_measure_the_real_bottom_chrome():
 def test_context_menu_escape_returns_to_the_page(app):
     app.fresh()
     labels = right_click_word(app, "Newcomen")
-    check(any(label.startswith("Comment") and "Ctrl+Alt+M" in label for label in labels), f"Comment should show its shortcut like Cut, Copy and Link: {labels}")
+    check("Comment (Ctrl+Alt+M)" in labels and "Link (Ctrl+K)" in labels, f"Comment and Link should show their shortcuts: {labels}")
     time.sleep(0.4)
     app.browser.key("Escape")
     time.sleep(0.4)

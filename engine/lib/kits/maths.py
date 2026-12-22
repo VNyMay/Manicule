@@ -168,7 +168,7 @@ def venn_spot(mask, centers, radius, box):
 
 
 def wrap_items(text, width):
-    items = [item.strip() for item in text.split(",") if item.strip()]
+    items = [item.strip() for item in text.replace("\u060c", ",").split(",") if item.strip()]
     if len(items) < 2:
         return [text]
     rows, current = [], ""
@@ -1121,7 +1121,7 @@ def triangle_input(opts, rows, names, report, line):
             (sides if kind == "side" else angles)[index] = value
         labels[(kind, index)] = label
     upper = [name.upper() for name in names]
-    for text in (pick(opts, "right", "right-angle") or "").split(","):
+    for text in (pick(opts, "right", "right-angle") or "").replace("\u060c", ",").split(","):
         if not text.strip():
             continue
         if text.strip().upper() not in upper:
@@ -1273,7 +1273,7 @@ def line_atom(text):
 def line_segments(text):
     t = clean(text).lower().replace("≤", "<=").replace("≥", ">=").replace("=<", "<=")
     t = t.replace("=>", ">=").replace("∞", "inf")
-    if re.fullmatch(rf"(?:{BOUNDARY})(?:\s*[,;]\s*(?:{BOUNDARY}))*", t):
+    if re.fullmatch(rf"(?:{BOUNDARY})(?:\s*[,;\u060c\u061b]\s*(?:{BOUNDARY}))*", t):
         return [(v, True, v, True) for v in numbers(t)]
     segments = []
     for part in re.split(r"\s+or\s+|\s*∪\s*", t):

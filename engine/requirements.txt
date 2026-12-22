@@ -1,5 +1,6 @@
 pymupdf
 pygments
+fonttools
 openpyxl
 websockets
 Pillow

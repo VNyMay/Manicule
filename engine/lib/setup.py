@@ -19,6 +19,7 @@ PYTHON = [
     ("openpyxl", "openpyxl", False),
     ("websockets", "websockets", False),
     ("docx", "python-docx", False),
+    ("fontTools", "fonttools", False),
 ]
 if sys.platform == "win32":
     PYTHON.append(("webview", "pywebview", False))
@@ -98,9 +99,10 @@ def browser():
         base = Path(os.environ.get(root, "/nonexistent"))
         found.append(base / "Google" / "Chrome" / "Application" / "chrome.exe")
         found.append(base / "Microsoft" / "Edge" / "Application" / "msedge.exe")
-    found.append("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-    found.append("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
-    found.append(Path.home() / "Applications" / "Google Chrome.app" / "Contents" / "MacOS" / "Google Chrome")
+    for apps in (Path("/Applications"), Path.home() / "Applications"):
+        found.append(apps / "Google Chrome.app" / "Contents" / "MacOS" / "Google Chrome")
+        found.append(apps / "Microsoft Edge.app" / "Contents" / "MacOS" / "Microsoft Edge")
+        found.append(apps / "Chromium.app" / "Contents" / "MacOS" / "Chromium")
 
     for path in found:
         if path and Path(path).is_file():

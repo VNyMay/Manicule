@@ -64,8 +64,8 @@ def test_tooltips_name_buttons_whose_label_is_hidden(app):
         size(app, 1280)
         hover(app, 3, 757)
     check(seen[820]["label"] == "", f"the Export label should be hidden in a narrow window: {seen}")
-    check(seen[820]["shown"] == seen[820]["tip"] == "Export PDF", f"an icon-only button must keep its tooltip: {seen}")
-    check(seen[820]["name"] == "Export PDF", f"an icon-only button must keep its spoken name: {seen}")
+    check(seen[820]["tip"] == "Export (Ctrl+E)" and seen[820]["shown"].replace(" ", "").startswith("Export"), f"an icon-only button must keep its tooltip: {seen}")
+    check(seen[820]["name"] == "Export", f"an icon-only button must keep its spoken name: {seen}")
     check(seen[1280]["label"].lower() != seen[1280]["tip"].lower() or not seen[1280]["shown"], f"a visible label should not be repeated by a tooltip: {seen}")
 
 

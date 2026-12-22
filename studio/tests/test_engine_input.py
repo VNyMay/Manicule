@@ -163,19 +163,6 @@ def test_hostile_chart_numbers_give_clear_errors():
     assert not any("chart failed" in error for error in report.errors), f"one bad value broke every chart: {report.errors}"
 
 
-def test_slides_name_the_problem():
-    import slides
-
-    folder = Path(tempfile.mkdtemp())
-    (folder / "doc.txt").write_text("# Data\n\n:::chart data=gone-slides.csv\n:::\n", encoding="utf-8")
-    try:
-        slides.compile_essay(folder / "doc.txt")
-    except ValueError as error:
-        assert "gone-slides.csv" in str(error), f"slides error does not say what to fix: {error}"
-    else:
-        raise AssertionError("a missing data file did not stop the slides")
-
-
 def test_bad_chart_axes_are_plain_problems():
     folder = Path(tempfile.mkdtemp())
     (folder / "doc.txt").write_text(
@@ -233,7 +220,49 @@ def test_the_welcome_example_prints_clean_tables():
     assert not report.errors and not report.warnings, (report.errors, report.warnings)
 
 
+FAKE_NPM = """
+import sys, time
+from pathlib import Path
+
+home = Path(sys.argv[sys.argv.index("--prefix") + 1])
+name = sys.argv[2].split("/")[1]
+busy = home / "busy"
+try:
+    busy.open("x").close()
+except FileExistsError:
+    sys.exit(1)
+time.sleep(0.3)
+folder = home / "node_modules" / "@fontsource" / name
+folder.mkdir(parents=True, exist_ok=True)
+(folder / "package.json").write_text("{}")
+busy.unlink()
+"""
+
+
+def test_fonts_download_one_at_a_time():
+    folder = Path(tempfile.mkdtemp())
+    (folder / "npm.py").write_text(FAKE_NPM, encoding="utf-8")
+    if sys.platform == "win32":
+        npm = folder / "npm.cmd"
+        npm.write_text(f'@"{sys.executable}" "{folder / "npm.py"}" %*\n', encoding="utf-8")
+    else:
+        npm = folder / "npm"
+        npm.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{folder / "npm.py"}" "$@"\n', encoding="utf-8")
+        npm.chmod(0o755)
+    home = folder / "fonts"
+    script = (
+        "import sys\nfrom pathlib import Path\nfrom lib import fonts\n"
+        "fonts.HOME = Path(sys.argv[1])\nfonts.PACKAGES = fonts.HOME / 'node_modules' / '@fontsource'\n"
+        "fonts.shutil.which = lambda name: sys.argv[2]\nsys.exit(0 if fonts.install(sys.argv[3]) else 1)\n"
+    )
+    names = ["lora", "bitter", "karla", "inter", "lora"]
+    runs = [subprocess.Popen([sys.executable, "-c", script, str(home), str(npm), name], cwd=ENGINE) for name in names]
+    failed = [name for name, run in zip(names, runs) if run.wait(60)]
+    assert not failed, f"fonts lost when several documents build at once: {failed}"
+
+
 TESTS = [
+    test_fonts_download_one_at_a_time,
     test_documents_in_any_windows_encoding_open,
     test_data_and_music_files_in_any_encoding_open,
     test_exports_name_the_author_and_space_bookmarks,
@@ -243,7 +272,6 @@ TESTS = [
     test_log_bars_with_a_zero_still_draw,
     test_missing_files_show_in_the_block,
     test_hostile_chart_numbers_give_clear_errors,
-    test_slides_name_the_problem,
     test_bad_chart_axes_are_plain_problems,
     test_empty_frameworks_say_their_names,
     test_empty_blocks_leave_no_numbered_ghosts_in_check,

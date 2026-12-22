@@ -9,10 +9,12 @@ Manicule uses these open source projects. Each keeps its own licence.
 | pywebview, pythonnet | the native app window on Windows (uses Microsoft Edge WebView2) | BSD-3-Clause, MIT |
 | RDKit (@rdkit/rdkit) | molecule drawings | BSD-3-Clause |
 | Pygments | code highlighting | BSD-2-Clause |
+| fontTools | readable right-to-left text in exported PDFs | MIT |
 | openpyxl | .xlsx tables | MIT |
 | websockets | talking to the headless browser | BSD-3-Clause |
 | KaTeX | maths | MIT |
 | asciimath2tex | plain-text maths | MIT |
+| hyphen | hyphenation (optional, `hyphenation: yes`) | ISC (patterns from hyph-utf8, each under its own free licence) |
 | MathLive, Cortex Compute Engine | visual equation editor | MIT |
 | Mermaid | diagrams | MIT |
 | d3-geo, d3-geo-projection, d3-array, d3-scale-chromatic | maps | ISC / BSD-3-Clause |

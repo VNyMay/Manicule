@@ -202,6 +202,20 @@ def test_pdf(folder):
     width, height = png_size(found["png"])
     if not (100 < width < 1700 and 20 < height < width):
         failures.append(f"snapshot is not a cropped PNG: {width}x{height}")
+    if found.get("size") != [width, height]:
+        failures.append(f"snapshot size should travel with the marks: {found.get('size')} vs {width}x{height}")
+    kinds = sorted({mark["kind"] for mark in found.get("marks") or []})
+    if "highlight" not in kinds or "box" not in kinds:
+        failures.append(f"a PDF snapshot should carry editable highlight and box marks: {kinds}")
+    import pymupdf
+
+    with pymupdf.open(stream=found["png"], filetype="png") as shot:
+        pixels = shot[0].get_pixmap()
+        samples = pixels.samples
+        step = pixels.n
+        yellow = sum(1 for index in range(0, len(samples) - step + 1, step) if samples[index] > 220 and samples[index + 1] > 190 and samples[index + 2] < 120)
+    if yellow:
+        failures.append(f"a PDF snapshot should be a clean picture with no baked highlight: {yellow} yellow pixels")
     elsewhere = capture.pdf_passage(pdf, 1, "the city followed the railway")
     if elsewhere["page"] != 2 or elsewhere["match"]["status"] != "exact":
         failures.append(f"quote on another page not found: {elsewhere['page']} {elsewhere['match']}")

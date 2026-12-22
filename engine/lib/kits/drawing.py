@@ -360,7 +360,7 @@ def groups(rest, report):
 
 
 def split_items(content):
-    return [part.strip() for part in re.split(r"\s*;\s*", content) if part.strip()]
+    return [part.strip() for part in re.split(r"\s*[;\u061b]\s*", content) if part.strip()]
 
 
 def pick(name, table, report, where):

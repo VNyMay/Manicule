@@ -400,8 +400,11 @@ def test_long_labels_stay_on_the_page():
 
 def test_hover_reveals_fade_in():
     css = (ROOT / "studio" / "rows.css").read_text(encoding="utf-8")
-    blocks = dict((name.strip(), body) for name, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css))
-    for name in (".rw-grip", ".rw-tools", ".sheet-table td", ".sheet-table .sheet-grip"):
+    blocks = {}
+    for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        for name in names.split(","):
+            blocks[" ".join(name.split())] = blocks.get(" ".join(name.split()), "") + body
+    for name in (".rw-grip", ".ms-grab", ".rw-cut", ".sheet-table td", ".sheet-table .sheet-grip"):
         check("transition" in blocks.get(name, "") and ("opacity" in blocks.get(name, "") or "background-color" in blocks.get(name, "")), f"{name} should ease between states, not jump: {blocks.get(name)}")
 
 

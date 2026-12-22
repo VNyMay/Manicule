@@ -158,14 +158,17 @@ function flowDrawView(view, node) {
     const found = src.match(/^\[\^([\w-]+)\]:\s*([\s\S]*)$/);
     view.classList.add('fb-notedef');
     view.append(h('span', { class: 'fb-notedef-mark', text: 'Footnote' }), h('span', { text: found ? found[2].replace(/\s*\n\s*/g, ' ') : src }));
+    view.title = found ? found[2].replace(/\s*\n\s*/g, ' ') : src;
     return;
   }
   if (kind === 'raw' || kind === 'numbering' || kind === 'wc-start' || kind === 'wc-end' || kind === 'spacer') {
     view.classList.add('fb-raw');
     const words = { 'wc-start': 'Word count starts', 'wc-end': 'Word count ends', numbering: 'Page numbering', spacer: 'Space' };
-    view.textContent = words[kind] || src;
+    view.textContent = words[kind] || (FLOW_COMMENT.test(src) ? 'Comment' : src);
+    view.title = src;
     return;
   }
+  if (kind === 'sources') return;
   let crop = flowCropFor(src);
   const owner = `${node.attrs.uid || ''}|${kind}`;
   if (view.cropOwner !== owner) {
@@ -178,16 +181,19 @@ function flowDrawView(view, node) {
     view.classList.add('fb-info');
     const lines = flowLines(src).slice(1, -1);
     let summary = '';
-    if (kind === 'sources') {
-      const keys = lines.filter((line) => /^\s*@[\w:-]+/.test(line));
-      const titles = lines.filter((line) => /^\s*title\s*:/i.test(line)).map((line) => inlinePlain(line.replace(/^\s*title\s*:\s*/i, '')));
-      summary = `${keys.length ? `${keys.length} ${keys.length === 1 ? 'source' : 'sources'}${titles.length ? ` · ${titles.slice(0, 3).join(' · ')}${titles.length > 3 ? ' …' : ''}` : ''}` : 'No sources yet'}. Not printed`;
-    } else if (kind === 'overlay' || kind === 'design') {
+    if (kind === 'overlay' || kind === 'design') {
       const texts = lines.filter((line) => /^\s*box\s*:\s*text\b/i.test(line)).map((line) => inlinePlain(line.split('|').slice(2).join('|').replace(/\\n/g, ' '))).filter(Boolean);
       summary = texts.length ? texts.slice(0, 3).join(' · ') : '';
-    } else summary = (lines.find((line) => line.replace(/[|:\s-]/g, '') && !/^\s*[\w-]+\s*:/.test(line)) || '').trim();
-    if (!summary && kind !== 'sources') view.classList.add('fb-starter');
+    } else {
+      const said = lines.find((line) => line.replace(/[|:\s-]/g, '') && !/^\s*[\w-]+\s*:/.test(line)) || '';
+      summary = said.split('|').map((part) => inlinePlain(part.trim())).filter(Boolean).join(' · ');
+    }
+    if (!summary) view.classList.add('fb-starter');
     view.append(h('span', { class: 'fb-info-icon', html: icon(flowKindIcon(kind), 20) }), h('span', { class: 'fb-info-text' }, h('b', { text: flowKindLabel(kind) }), h('span', { text: summary })));
+    return;
+  }
+  if (!crop && kind === 'bibliography') {
+    view.classList.add('fb-soon');
     return;
   }
   if (!crop) {
@@ -202,17 +208,35 @@ function flowDrawView(view, node) {
     if (!page) return;
     const piece = h('div', { class: 'fb-crop' });
     const k = typeof flowPageK === 'function' ? flowPageK(rect.page) : 1;
-    const inner = (page.w - 2 * margin) * scale * k;
+    const left = rect.x0 === undefined ? margin : rect.x0;
+    const inner = (rect.x0 === undefined ? page.w - 2 * margin : rect.x1 - rect.x0) * scale * k;
     piece.style.width = `${inner}px`;
-    piece.style.height = `${Math.max(8, (rect.y1 - rect.y0 + 4) * scale * k)}px`;
+    const below = page.notes ? Math.max(0, Math.min(2, page.notes - FLOW_NOTE_GAP - rect.y1)) : 2;
+    piece.style.height = `${Math.max(8, (rect.y1 - rect.y0 + 2 + below) * scale * k)}px`;
     piece.style.backgroundImage = `url("${page.url}")`;
     piece.style.backgroundSize = `${page.w * scale * k}px ${page.h * scale * k}px`;
-    piece.style.backgroundPosition = `${-margin * scale * k}px ${-(rect.y0 - 2) * scale * k}px`;
-    piece.style.margin = `${-2 * scale * k}px 0`;
+    piece.style.backgroundPosition = `${-left * scale * k}px ${-(rect.y0 - 2) * scale * k}px`;
+    piece.style.margin = `${-2 * scale * k}px 0 ${-below * scale * k}px`;
     if (k < 1) piece.style.alignSelf = 'flex-start';
+    if (rect.map) {
+      piece.classList.add('fb-map');
+      piece.mapFrame = { ...rect.map, left, top: rect.y0 - 2, scale: scale * k };
+    }
     view.append(piece);
   });
   if (crop.stale) view.classList.add('fb-stale');
+}
+
+function flowFigureKey(node, view) {
+  const crop = flowCropFor(node.attrs.src);
+  const rects = crop ? crop.rects : null;
+  const pages = (rects || []).map((rect) => {
+    const page = S.pages[rect.page] || crop.pages[rect.page];
+    return page ? [page.url, page.w, page.h, page.notes || 0, typeof flowPageK === 'function' ? flowPageK(rect.page) : 1] : 0;
+  });
+  const phone = document.documentElement.classList.contains('phone');
+  const mark = typeof annotateCan === 'function' && annotateCan(node);
+  return JSON.stringify([node.attrs.kind, node.attrs.src, rects, pages, view.lastCrop && !(rects && rects.length) ? 1 : 0, marginPt(), FLOW_L, tabsPageless(), phone, mark]);
 }
 
 function flowCaptionMoves(view, node) {
@@ -238,6 +262,19 @@ function flowCaptionEase(view, node, before) {
     duration: parseFloat(root.getPropertyValue('--slow')) || 280,
     easing: root.getPropertyValue('--ease').trim() || 'ease-out',
   });
+}
+
+function flowWrapPaint(dom, view, src) {
+  const side = flowWraps(src);
+  dom.classList.toggle('wraps', Boolean(side));
+  dom.classList.toggle('wraps-left', side === 'left');
+  if (!side) {
+    dom.style.removeProperty('--wrap-w');
+    return;
+  }
+  const crop = view.querySelector('.fb-crop');
+  dom.style.setProperty('--wrap-w', crop ? crop.style.width : `${flowWidthOf(src)}%`);
+  dom.style.setProperty('--wrap-grow', String(Math.max(1, Math.min(1.6, 100 / flowWidthOf(src)))));
 }
 
 const FlowFigure = () => TT.Node.create({
@@ -268,7 +305,8 @@ const FlowFigure = () => TT.Node.create({
         label,
         h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('up', 15), title: 'Move up', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), -1)) }),
         h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('down', 15), title: 'Move down', onmousedown: (event) => flowBtn(event, () => flowMoveNode(getPos(), 1)) }),
-        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('copy', 15), title: 'Duplicate', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
+        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square fb-mark', hidden: true, html: anIcon('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'), title: 'Mark up', onmousedown: (event) => flowBtn(event, () => annotateFigure(getPos())) }),
+        h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square', html: icon('copy', 15), title: 'Make a copy', onmousedown: (event) => flowBtn(event, () => flowDuplicate(getPos())) }),
         h('button', { type: 'button', tabindex: '-1', class: 'fb-btn round small square danger', html: icon('trash', 15), title: 'Delete', onmousedown: (event) => flowBtn(event, () => flowDelete(getPos())) }),
       );
       bar.querySelector('.fb-grip').addEventListener('pointerdown', (event) => {
@@ -284,11 +322,16 @@ const FlowFigure = () => TT.Node.create({
         });
       }
       const paint = () => {
+        const key = flowFigureKey(current, view);
+        if (key === dom.drawnKey && dom.isConnected) return;
+        dom.drawnKey = key;
         label.replaceChildren(h('span', { html: icon(flowKindIcon(current.attrs.kind), 14) }), h('span', { text: flowKindLabel(current.attrs.kind) }));
         bar.querySelector('.fb-grip').title = `${flowKindLabel(current.attrs.kind)}: drag to move`;
         dom.dataset.kind = current.attrs.kind;
+        bar.querySelector('.fb-mark').hidden = !annotateCan(current);
         const before = view.isConnected && flowCaptionMoves(view, current) ? view.offsetHeight : 0;
         flowDrawView(view, current);
+        flowWrapPaint(dom, view, current.attrs.src);
         if (typeof aiSlotPaint === 'function') aiSlotPaint(view, current, getPos);
         captionZone(dom, current, getPos);
         flowCaptionEase(view, current, before);
@@ -339,12 +382,17 @@ function flowResizable(kind) {
   return Boolean(schema && schema.keys && 'width' in schema.keys) && !['table', 'pipetable', 'code'].includes(kind);
 }
 
+function flowWraps(src) {
+  const found = /^\s*(?:wrap|float)\s*:\s*(left|right)\b/im.exec(src || '');
+  return found ? found[1].toLowerCase() : '';
+}
+
 function flowWidthOf(src) {
   const line = flowLines(src).find((item) => /^\s*width\s*:/i.test(item));
   const value = line ? line.replace(/^\s*width\s*:\s*/i, '').trim().toLowerCase() : '';
   const pct = value.match(/^([\d.]+)\s*%$/);
   if (pct) return Number(pct[1]);
-  return { full: 100, large: 86, wide: 100, medium: 70, small: 50, half: 50 }[value] || 86;
+  return { full: 100, large: 86, wide: 100, medium: 70, small: 50, half: 50 }[value] || (flowWraps(src) ? (/^\s*:::\s*(?:figure|image)\b/i.test(src) ? 36 : 40) : 86);
 }
 
 function flowWithWidth(src, pct) {
@@ -367,9 +415,10 @@ function flowResizeStart(event, dom, getPos, side) {
   const node = FLOW.editor.state.doc.nodeAt(pos);
   if (!node) return;
   const view = dom.querySelector('.fb-view');
-  const full = view.getBoundingClientRect().width;
+  const beside = Boolean(flowWraps(node.attrs.src));
+  const full = (beside ? dom.parentElement : view).getBoundingClientRect().width;
   const start = flowWidthOf(node.attrs.src);
-  const reach = /^\s*(?:align|wrap|float)\s*:\s*(?:left|right)\b/im.test(node.attrs.src) ? 1 : 2;
+  const reach = beside || /^\s*align\s*:\s*(?:left|right)\b/im.test(node.attrs.src) ? 1 : 2;
   const x0 = event.clientX;
   const frame = h('div', { class: 'fb-frame' }, h('span', { class: 'fb-badge' }));
   dom.append(frame);
@@ -511,6 +560,19 @@ const FlowKeys = () => TT.Extension.create({
         flowNoteAdd();
         return true;
       },
+      'Mod-Alt-f': () => {
+        flowNewChip('note');
+        return true;
+      },
+      'Mod-\\': () => {
+        flowClearFormat();
+        return true;
+      },
+      'Mod-Space': () => {
+        flowClearFormat();
+        return true;
+      },
+      'Mod-z': () => this.editor.commands.undoInputRule(),
       Enter: () => {
         if (flowFigureSelected()) {
           flowSelectionChanged(true);
@@ -532,6 +594,8 @@ const FlowKeys = () => TT.Extension.create({
       },
       'Alt-ArrowUp': () => flowMoveCurrent(-1),
       'Alt-ArrowDown': () => flowMoveCurrent(1),
+      'Alt-Shift-ArrowUp': () => flowMoveSectionAtCaret(-1),
+      'Alt-Shift-ArrowDown': () => flowMoveSectionAtCaret(1),
       'Mod-f': () => {
         flowFindOpen(false);
         return true;

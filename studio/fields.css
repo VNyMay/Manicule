@@ -107,7 +107,7 @@
   color: var(--muted);
   opacity: 0.85;
   font-family: 'Segoe UI', system-ui, sans-serif;
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 500;
 }
 
@@ -167,16 +167,11 @@
 
 .nf-num.compact .nf-well > input.nf-in,
 .nf-num.compact .nf-roll {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 .num-wrap .nf-num.compact {
   width: 64px;
-}
-
-.stat-goal-row .nf-num,
-.stat-goal-row .nf-date {
-  width: 100%;
 }
 
 html.nf-drag-x,
@@ -255,7 +250,7 @@ html.nf-drag-x * {
 }
 
 .nf-date-line b {
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 600;
   color: var(--muted);
 }
@@ -268,7 +263,7 @@ html.nf-drag-x * {
 
 .nf-date.empty .nf-date-line span {
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 500;
   color: var(--muted);
 }
@@ -370,7 +365,7 @@ html.nf-drag-x * {
   grid-template-columns: repeat(7, 1fr);
   align-items: center;
   height: 20px;
-  font-size: 10.5px;
+  font-size: var(--type-tiny);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-align: center;
@@ -426,7 +421,7 @@ html.nf-drag-x * {
   place-items: center;
   border-radius: var(--corner-2xl);
   corner-shape: var(--corner-shape);
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -458,7 +453,7 @@ html.nf-drag-x * {
   place-items: center;
   border-radius: var(--corner-l);
   corner-shape: var(--corner-shape);
-  font-size: 13.5px;
+  font-size: var(--type-body);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -575,7 +570,7 @@ html.nf-drag-x * {
 .nf-cal-foot .nf-cal-quick {
   height: 28px;
   padding: 0 10px;
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 .nf-cal-gap {
@@ -585,7 +580,7 @@ html.nf-drag-x * {
 .nf-cal-foot .nf-cal-clear {
   height: 28px;
   padding: 0 10px;
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 .nf-cal-foot .nf-cal-clear:hover:not(:disabled) {
@@ -740,7 +735,7 @@ html.nf-drag-x * {
   corner-shape: var(--corner-shape);
   background: var(--text);
   color: var(--surface);
-  font-size: 11.5px;
+  font-size: var(--type-small);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;

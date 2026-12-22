@@ -274,20 +274,20 @@ def test_offered_in_insert_and_panels_round_trip(app):
         S.panel = { range: { id: `t-${kind}`, start: 1, end: template.lines.length, kind, uid: 'probe' }, model };
         try { renderPanel(); } catch (error) { bad.push(`${kind}: ${error.message}`); return; }
         const panel = document.querySelector('#panel');
-        if (!textual.includes(kind) && !panel.querySelector('.grid-edit, .rw, .dgrid, table')) bad.push(`${kind}: panel shows raw text only`);
+        if (!textual.includes(kind) && (!panel.querySelector('.data-sec') || panel.querySelector('.data-lost'))) bad.push(`${kind}: panel has no editor for its data`);
         if (panel.querySelector('.row label[title]')) bad.push(`${kind}: raw key row`);
         if (serializeBlock(S.panel.model).join('\\n') !== before) bad.push(`${kind}: opening the panel changed the source`);
       });
       S.panel = null;
       closePanel();
-      return { missing, misses, bad, help: ids.filter((id) => !HELP[id]), guide: ids.filter((id) => !GUIDE[id]), icons: ids.filter((id) => !ICONS[id]) };
+      return { missing, misses, bad, help: ids.filter((id) => !HELP[id]), icons: ids.filter((id) => !ICONS[id]) };
     })(%s, %s)"""
         % (json.dumps(sorted(PRINTED)), json.dumps(SEARCH), json.dumps(sorted(TEXT_BODIES)))
     )
     check(not found["missing"], f"Insert should offer every tech block: {found['missing']}")
     check(not found["misses"], f"search should find tech blocks by everyday words: {found['misses']}")
     check(not found["bad"], f"tech panels should round-trip with real editors: {found['bad']}")
-    check(not found["help"] and not found["guide"] and not found["icons"], f"every tech block needs help, a guide and an icon: {found}")
+    check(not found["help"] and not found["icons"], f"every tech block needs help and an icon: {found}")
     previews = [kind for kind in PRINTED if not (ROOT / "studio" / "previews" / f"{kind}.webp").is_file()]
     check(not previews, f"every tech block needs a preview image: {previews}")
     errors = app.errors()

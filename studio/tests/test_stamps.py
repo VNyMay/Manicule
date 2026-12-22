@@ -348,7 +348,7 @@ def test_tampered_tokens_fail(folder, clock):
                 data = json.dumps(seal).encode("utf-8")
             copy.writestr(info, data)
     checked = ebfile.verify(bent)
-    if checked["ok"] or "A timestamp does not verify" not in checked["reasons"]:
+    if checked["ok"] or "A date confirmed online does not match" not in checked["reasons"]:
         failures.append(f"a broken seal timestamp must fail verification: {checked['reasons']}")
     return failures
 
@@ -694,7 +694,31 @@ def test_check_cache_stays_small(folder, clock):
     return failures
 
 
+def test_every_launch_path_turns_stamps_on(folder, clock):
+    import os
+    import serve
+
+    problems = []
+    kept = (os.environ.pop("MANICULE_STAMPS", None), anchor.ENABLED, anchor.WANTED)
+    try:
+        for env, expected in ((None, True), ("off", False)):
+            if env:
+                os.environ["MANICULE_STAMPS"] = env
+            anchor.ENABLED = not expected
+            server, _ = serve.create(watching=False)
+            server.server_close()
+            if anchor.ENABLED is not expected:
+                problems.append(f"create() left ENABLED={anchor.ENABLED} with MANICULE_STAMPS={env}")
+            os.environ.pop("MANICULE_STAMPS", None)
+    finally:
+        if kept[0] is not None:
+            os.environ["MANICULE_STAMPS"] = kept[0]
+        anchor.ENABLED, anchor.WANTED = kept[1], kept[2]
+    return problems
+
+
 TESTS = [
+    test_every_launch_path_turns_stamps_on,
     test_honest_record_is_time_verified,
     test_scripted_history_is_flagged,
     test_backdated_events_are_flagged,

@@ -705,7 +705,7 @@ def draw_bearings(compiler, body, line):
         report.error(line.where, "bearings needs legs such as 'B: 060° 5 km from A'")
         return
     finds = []
-    for part in re.split(r"\s*[,;]\s*", opts.get("find") or ""):
+    for part in re.split(r"\s*[,;\u060c\u061b]\s*", opts.get("find") or ""):
         match = re.fullmatch(r"([A-Z]\w*)\s+to\s+([A-Z]\w*)", part.strip())
         if part.strip() and not match:
             report.error(line.where, "'find' must look like 'A to C'")
