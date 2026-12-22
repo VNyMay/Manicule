@@ -33,9 +33,30 @@ const GALLERY_WORDS = {
   worksheet: 'quiz test exam questions teacher handout class answer key',
 };
 
+const GALLERY_USED = 'studio.templatesUsed';
+
+function galleryUsed() {
+  try {
+    const list = JSON.parse(localStorage.getItem(GALLERY_USED) || '[]');
+    return Array.isArray(list) ? list.filter((id) => typeof id === 'string' && id) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function galleryRemember(id) {
+  if (id) localStorage.setItem(GALLERY_USED, JSON.stringify([id, ...galleryUsed().filter((item) => item !== id)].slice(0, 5)));
+}
+
+function galleryTwin(id) {
+  return [...document.querySelectorAll('#gallery [data-group="Recent"] .g-card')].find((card) => card.dataset.template === id);
+}
+
 function galleryDrop(item, cell) {
   galleryCommit();
   cell.hidden = true;
+  const twin = galleryTwin(item.id);
+  if (twin) twin.hidden = true;
   GALLERY.dropping = { item, cell, timer: setTimeout(galleryCommit, 7400) };
   toast('Template removed', false, [{ label: 'Undo', run: galleryUndo }]);
 }
@@ -46,6 +67,8 @@ function galleryUndo() {
   clearTimeout(drop.timer);
   GALLERY.dropping = null;
   drop.cell.hidden = false;
+  const twin = galleryTwin(drop.item.id);
+  if (twin) twin.hidden = false;
 }
 
 async function galleryCommit() {
@@ -54,19 +77,22 @@ async function galleryCommit() {
   clearTimeout(drop.timer);
   GALLERY.dropping = null;
   const answer = await api('/api/remove_template', { id: drop.item.id }).catch(() => ({ error: 'Could not remove the template' }));
+  const twin = galleryTwin(drop.item.id);
   if (answer.error) {
     drop.cell.hidden = false;
+    if (twin) twin.hidden = false;
     toast(answer.error.replace(/^\w+: /, ''), true);
     return;
   }
   GALLERY.items = (GALLERY.items || []).filter((item) => item.id !== drop.item.id);
   drop.cell.remove();
+  if (twin) twin.remove();
 }
 
-function galleryCard(item) {
+function galleryCard(item, plain = false) {
   const paper = item.id
     ? h('span', { class: 'g-paper' }, item.thumb ? h('img', { src: item.thumb, alt: '', draggable: 'false' }) : null)
-    : h('span', { class: 'g-paper g-blank' });
+    : h('span', { class: 'g-paper g-blank', html: icon('plus', 28) });
   const card = h(
     'button',
     {
@@ -81,7 +107,7 @@ function galleryCard(item) {
     h('span', { class: 'g-name', text: item.name }),
     h('span', { class: 'g-note', text: item.note || '' }),
   );
-  if (!item.mine) return card;
+  if (!item.mine || plain === true) return card;
   const cell = h('div', { class: 'g-slot' }, card);
   const drop = h('button', { type: 'button', class: 'g-drop round small', title: 'Remove template', 'aria-label': `Remove ${item.name}`, html: icon('trash', 15) });
   drop.addEventListener('click', (event) => {
@@ -90,6 +116,74 @@ function galleryCard(item) {
   });
   cell.append(drop);
   return cell;
+}
+
+function galleryJump(node, sections) {
+  const box = h('div', { class: 'g-jump', role: 'group', 'aria-label': 'Go to' });
+  const thumb = h('span', { class: 'g-jump-thumb', 'aria-hidden': 'true' });
+  const near = new Set();
+  let held = 0;
+  let now = '';
+  const shown = () => sections.filter((section) => !section.hidden);
+  const mark = (name) => {
+    if (name === now) return;
+    now = name;
+    box.querySelectorAll('button').forEach((button) => {
+      button.classList.toggle('on', button.dataset.to === name);
+      if (button.dataset.to !== name) return;
+      thumb.style.width = `${button.offsetWidth}px`;
+      thumb.style.translate = `${button.offsetLeft}px 0`;
+    });
+  };
+  const follow = () => {
+    if (held) return;
+    const list = shown();
+    const end = node.scrollTop > 4 && node.scrollTop + node.clientHeight >= node.scrollHeight - 4;
+    const top = end ? list[list.length - 1] : list.find((section) => near.has(section));
+    if (top) mark(top.dataset.group);
+  };
+  const free = () => {
+    clearTimeout(held);
+    held = 0;
+  };
+  const draw = () => {
+    const list = shown();
+    box.hidden = list.length < 2;
+    now = '';
+    box.replaceChildren(
+      thumb,
+      ...list.map((section) => {
+        const button = h('button', { type: 'button', 'data-to': section.dataset.group, text: section.querySelector('.g-group').textContent });
+        button.addEventListener('click', () => {
+          mark(section.dataset.group);
+          clearTimeout(held);
+          held = setTimeout(free, 900);
+          node.scrollTo({ top: section === list[0] ? 0 : section.offsetTop - parseFloat(getComputedStyle(node).scrollPaddingTop), behavior: motionCalm() ? 'auto' : 'smooth' });
+        });
+        return button;
+      }),
+    );
+    if (box.isConnected) follow();
+  };
+  const watch = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => (entry.isIntersecting ? near.add(entry.target) : near.delete(entry.target)));
+      follow();
+    },
+    { root: node, rootMargin: '-96px 0px -60% 0px' },
+  );
+  sections.forEach((section) => watch.observe(section));
+  node.onscroll = () => {
+    node.classList.toggle('scrolled', node.scrollTop > 4);
+    if (node.scrollTop + node.clientHeight >= node.scrollHeight - 4) follow();
+  };
+  node.onscrollend = () => {
+    if (held) free();
+  };
+  if (GALLERY.watch) GALLERY.watch.disconnect();
+  GALLERY.watch = watch;
+  draw();
+  return { box, draw, ready: () => { now = ''; follow(); requestAnimationFrame(() => box.classList.add('ready')); } };
 }
 
 layer(() => Boolean(document.querySelector('#templateSheet:not(.leaving)')), () => conceal(document.querySelector('#templateSheet:not(.leaving)'), true));
@@ -153,15 +247,18 @@ async function openGallery(focusGroup = '') {
   }
   const ib = whoIB();
   const order = ib ? ['Mine', 'Core', 'Subjects', 'Languages', 'General'] : ['Mine', 'General', ...WHO_IB_GROUPS];
-  const items = [{ id: '', name: 'Blank', note: '', group: 'General' }, ...GALLERY.items];
+  const blank = { id: '', name: 'Blank', note: '' };
+  const items = GALLERY.items;
+  const used = galleryUsed().map((id) => items.find((item) => item.id === id)).filter(Boolean);
   const names = [...new Set([...order, ...items.map((item) => item.group || 'General')])].filter((name) => items.some((item) => (item.group || 'General') === name));
+  if (used.length || !names.length) names.unshift('Recent');
   const sections = names.map((name, index) => {
-    const list = items.filter((item) => (item.group || 'General') === name);
-    if (name === 'General') list.sort((a, b) => (a.id ? 1 : 0) - (b.id ? 1 : 0));
+    const list = name === 'Recent' ? used : items.filter((item) => (item.group || 'General') === name);
+    if (!index) list.unshift(blank);
     const quiet = !ib && WHO_IB_GROUPS.includes(name);
-    return h('div', { class: 'g-section', style: `--g:${index}`, 'data-group': name, ...(quiet ? { 'data-quiet': '1', hidden: true } : {}) }, h('h3', { class: 'g-group', text: name === 'Mine' ? 'My templates' : name }), h('div', { class: 'g-grid' }, list.map(galleryCard)));
+    return h('div', { class: 'g-section', style: `--g:${index}`, 'data-group': name, ...(quiet ? { 'data-quiet': '1', hidden: true } : {}) }, h('h3', { class: 'g-group', text: name === 'Mine' ? 'My templates' : name }), h('div', { class: 'g-grid' }, list.map((item) => galleryCard(item, name === 'Recent'))));
   });
-  const search = h('input', { type: 'search', class: 'g-search', placeholder: 'Search templates', spellcheck: 'false', 'aria-label': 'Search templates' });
+  const search = h('input', { type: 'search', class: 'g-search recent-search', placeholder: 'Search templates', spellcheck: 'false', 'aria-label': 'Search templates' });
   const cells = sections.flatMap((section) => [...section.querySelector('.g-grid').children]);
   const cards = cells.map((cell) => (cell.matches('.g-card') ? cell : cell.querySelector('.g-card')));
   const cardOf = (cell) => (cell.matches('.g-card') ? cell : cell.querySelector('.g-card'));
@@ -169,6 +266,7 @@ async function openGallery(focusGroup = '') {
     const term = search.value.trim().toLowerCase();
     const hits = new Set();
     sections.forEach((section) => {
+      if (term && section.dataset.group === 'Recent') return;
       section.querySelectorAll('.g-card').forEach((card) => {
         const hit = !term || card.textContent.toLowerCase().includes(term) || section.dataset.group.toLowerCase().includes(term) || (card.dataset.words || '').split(' ').some((word) => word.startsWith(term)) || (card.dataset.words || '').includes(` ${term}`);
         if (hit) hits.add(card);
@@ -186,6 +284,7 @@ async function openGallery(focusGroup = '') {
       empty.hidden = !none;
       more.hidden = Boolean(term) || !tucked.length;
     });
+    jump.box.classList.toggle('off', Boolean(term));
   });
   const empty = h('p', { class: 'g-empty', hidden: true, text: 'No matching templates' });
   const tucked = sections.filter((section) => section.dataset.quiet === '1');
@@ -214,24 +313,28 @@ async function openGallery(focusGroup = '') {
       };
     });
     if (open) requestAnimationFrame(() => more.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    setTimeout(jump.draw, open || calm ? 0 : 280);
   });
+  const jump = galleryJump(node, sections);
   search.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       const first = cards.find((card) => !card.hidden && !card.closest('[hidden]'));
       if (first) first.click();
     }
   });
+  node.classList.remove('scrolled');
   node.replaceChildren(
     h(
       'div',
+      { class: 'g-head' },
+      h('h2', { class: 'g-title', text: 'New document' }),
+      jump.box,
+      search,
+      h('button', { type: 'button', class: 'round g-close', title: 'Close (Esc)', 'aria-label': 'Close', html: icon('close', 18), onclick: closeGallery }),
+    ),
+    h(
+      'div',
       { class: 'g-wrap' },
-      h(
-        'div',
-        { class: 'g-head' },
-        h('h2', { class: 'g-title', text: 'New document' }),
-        search,
-        h('button', { type: 'button', class: 'round g-close', title: 'Close (Esc)', 'aria-label': 'Close', html: icon('close', 18), onclick: closeGallery }),
-      ),
       empty,
       ...sections.filter((section) => !tucked.includes(section)),
       more,
@@ -239,6 +342,7 @@ async function openGallery(focusGroup = '') {
     ),
   );
   reveal(node);
+  jump.ready();
   document.documentElement.classList.add('gallery-open');
   const target = focusGroup && sections.find((section) => section.dataset.group === focusGroup);
   if (target) {
@@ -273,7 +377,7 @@ async function createFrom(item, source = null) {
   GALLERY.busy = true;
   const node = galleryNode();
   const tiles = document.getElementById('startTiles');
-  const picked = source ? [source] : [...document.querySelectorAll('#gallery .g-card, #startTiles .home-tile')].filter((card) => card.dataset.template === item.id);
+  const picked = source ? [source] : [...document.querySelectorAll('#gallery .g-card, #startTiles .home-tile, #recent .home-new')].filter((card) => card.dataset.template === item.id);
   node.classList.add('busy');
   if (tiles) tiles.classList.add('busy');
   picked.forEach((card) => {
@@ -285,6 +389,7 @@ async function createFrom(item, source = null) {
     let state = await api('/api/new', item.id ? { template: item.id } : {});
     if (state.error) throw new Error(state.error.replace(/^\w+: /, ''));
     if (!item.id && typeof classicNew === 'function') state = await classicNew(state);
+    galleryRemember(item.id);
     conceal(node);
     made = true;
     load(state);

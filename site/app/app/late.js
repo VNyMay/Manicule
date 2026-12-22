@@ -1,10 +1,9 @@
 (() => {
   const baseExport = window.exportAs;
-  const ROUTES = { docx: '/api/export_docx', slides: '/api/export_slides' };
-  const MAKING = { docx: 'Making your Word file…', slides: 'Making your slides…' };
+  const MAKING = { docx: 'Making your Word file…' };
   const titled = () => String(S.title || S.name || 'Document').replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Document';
-  window.exportAs = async function (kind) {
-    if (!window.MANICULE_IPAD || !['pdf', 'docx', 'slides'].includes(kind)) return baseExport(kind);
+  window.exportAs = async function (kind, extra = undefined) {
+    if (!window.MANICULE_IPAD || !['pdf', 'docx'].includes(kind)) return baseExport(kind, extra);
     if (S.busyExport) return;
     const blocking = !S.dirty && S.issues.filter((item) => item.level === 'error').length;
     if (blocking) {
@@ -23,11 +22,8 @@
       if (kind !== 'pdf') toast(MAKING[kind]);
       await settle();
       let answer;
-      if (kind === 'pdf') answer = await engine.print({ path: api.state().path, store: api.store }).catch((error) => ({ error: String(error) }));
-      else {
-        const body = kind === 'slides' && typeof SHAPE !== 'undefined' ? { path: S.path, theme: SHAPE.theme, density: SHAPE.density } : {};
-        answer = (await api.call(ROUTES[kind], body).catch((error) => ({ error: String(error) }))) || { error: 'Could not export' };
-      }
+      if (kind === 'pdf') answer = await engine.print({ path: api.state().path, store: api.store }, { pages: extra && extra.pages ? String(extra.pages) : '' }).catch((error) => ({ error: String(error) }));
+      else answer = (await api.call('/api/export_docx', { comments: !(extra && extra.comments === false) }).catch((error) => ({ error: String(error) }))) || { error: 'Could not export' };
       setStatus(answer.problems ? 'bad' : 'ok');
       if (answer.error) {
         toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems ? [{ label: 'Show me', run: () => checkOpen() }] : []);
@@ -42,7 +38,7 @@
         const result = await device.deliver(chosen, made.body, chosen && chosen.handle ? chosen.handle.name : answer.name, made.type);
         device.offer(result, chosen && chosen.again ? () => {
           device.forget(key);
-          window.exportAs(kind);
+          window.exportAs(kind, extra);
         } : null);
       }
     } finally {
@@ -90,6 +86,76 @@
       proofSeal(path, '', false).finally(() => {
         PROOF.busy = false;
       });
+    };
+  }
+  if (typeof pdExport === 'function' && typeof PD !== 'undefined') {
+    const basePd = pdExport;
+    pdExport = async function () {
+      if (!device()) return basePd.apply(this, arguments);
+      if (PD.busy || !PD.node) return;
+      const parts = { ...PD.parts };
+      const button = PD.node.querySelector('.pd-export');
+      PD.busy = true;
+      if (button) button.classList.add('busy');
+      try {
+        if (typeof settle === 'function') await settle();
+        const answer = await window.MANICULE_IPAD.api.call('/api/process_export', { parts }).catch((error) => ({ error: String(error) }));
+        if (!answer || answer.error) {
+          toast(String((answer && answer.error) || 'Could not export').replace(/^\w+: /, ''), true);
+          return;
+        }
+        pdClose();
+      } finally {
+        PD.busy = false;
+        if (button) button.classList.remove('busy');
+      }
+    };
+  }
+  if (typeof thinkDeliver === 'function') {
+    const baseDeliver = thinkDeliver;
+    const KINDS = { png: 'image/png', svg: 'image/svg+xml', pdf: 'application/pdf' };
+    thinkDeliver = async function (format, base, make) {
+      const here = device();
+      if (!here) return baseDeliver.apply(this, arguments);
+      if (S.busyExport) return;
+      const key = S.path ? `${S.path}#map-${format}` : '';
+      const chosen = await here.pickSave(key, `${base}.${format}`);
+      if (chosen && chosen.cancelled) return;
+      const { api } = window.MANICULE_IPAD;
+      S.busyExport = true;
+      if (typeof exportBusy === 'function') exportBusy(true);
+      toast('Making your map…');
+      try {
+        const payload = await make();
+        const answer = (await api.call('/api/map_export', { format, name: base, ...payload }).catch(() => null)) || { error: 'Could not export the map' };
+        if (answer.error) {
+          toast(String(answer.error), true);
+          return;
+        }
+        const made = await api.request('GET', `/export/${encodeURIComponent(answer.name)}`);
+        if (made.status !== 200 || !made.body) {
+          toast(`Could not save ${answer.name}`, true);
+          return;
+        }
+        here.offer(await here.deliver(chosen, made.body, chosen && chosen.handle ? chosen.handle.name : answer.name, KINDS[format] || made.type), chosen && chosen.again ? () => {
+          here.forget(key);
+          thinkDeliver(format, base, make);
+        } : null);
+      } catch (error) {
+        toast('Could not export the map', true);
+      } finally {
+        S.busyExport = false;
+        if (typeof exportBusy === 'function') exportBusy(false);
+      }
+    };
+  }
+  if (typeof evShotTools === 'function') {
+    const baseTools = evShotTools;
+    evShotTools = function () {
+      const row = baseTools.apply(this, arguments);
+      if (!row || !device()) return row;
+      [...row.children].filter((button) => button.textContent === 'Snapshot').forEach((button) => button.remove());
+      return row.children.length ? row : null;
     };
   }
   if (typeof fvSaveCopy === 'function') {

@@ -9,24 +9,27 @@
 .mg {
   --mx: 0px;
   --my: calc(-6px * var(--reach));
+  --m-shut: inset(-80px -80px 100% -80px);
 }
 
 .mg[data-from='up'] {
   --my: calc(6px * var(--reach));
+  --m-shut: inset(100% -80px -80px -80px);
 }
 
 .mg[data-from='right'] {
   --mx: calc(-8px * var(--reach));
   --my: 0px;
+  --m-shut: inset(-80px 100% -80px -80px);
 }
 
 .mg[data-from='left'] {
   --mx: calc(8px * var(--reach));
   --my: 0px;
+  --m-shut: inset(-80px -80px -80px 100%);
 }
 
 .mg:not(.fpalette):not(.ctx-menu):not(.leaving),
-#appearance.mg:not([hidden]):not(.leaving),
 #outline.mg:not([hidden]):not(.leaving),
 #palette.dropped.mg:not([hidden]):not(.leaving) {
   animation: menu-grow 300ms var(--ease-out) backwards;
@@ -34,11 +37,11 @@
 
 @keyframes menu-grow {
   from {
-    opacity: 0;
     scale: var(--grow-from);
+    clip-path: var(--m-shut);
   }
-  40% {
-    opacity: 1;
+  to {
+    clip-path: inset(-80px);
   }
 }
 
@@ -65,16 +68,17 @@
 }
 
 @keyframes menu-shrink {
+  from {
+    clip-path: inset(-80px);
+  }
+  70% {
+    opacity: 1;
+  }
   to {
     opacity: 0;
-    scale: 0.8;
+    scale: 0.94;
+    clip-path: var(--m-shut);
   }
-}
-
-.tabs-box .flow-outline .ol-mark {
-  max-width: 2px;
-  border-radius: 2px !important;
-  background: var(--green);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -83,7 +87,6 @@
   #outline.mg.leaving,
   #outline.mg:not([hidden]):not(.leaving),
   .mg .mrow,
-  #appearance.mg:not([hidden]):not(.leaving),
   #palette.dropped.mg:not([hidden]):not(.leaving),
   #palette.mg .palette-grid button.mrow {
     animation: none !important;

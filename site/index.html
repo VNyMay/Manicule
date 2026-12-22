@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Manicule: just write, it draws the rest</title>
-<meta name="description" content="Manicule is a free writing app. Open it in your browser on any computer, iPad, iPhone or Android, or install it on Windows, Mac and Linux. Charts, equations, molecules, maps and diagrams, drawn from a line of text at print quality, right into your document. No more hunting across websites for one good image. Completely local, no account, no AI built in. Want it in your cloud? That's your choice.">
+<meta name="description" content="Manicule is a free writing app. Open it in your browser on any computer, iPad, iPhone or Android, or install it on Windows, Mac and Linux. It numbers, cites and draws charts, equations, molecules, maps and diagrams right in your document. No account, no AI, and it works offline.">
 <meta name="theme-color" content="#1b2150">
 <link rel="canonical" href="https://vnymay.github.io/Manicule/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -12,83 +12,66 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preload" href="fonts/fraunces-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/fraunces-italic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="media/film.webp" as="image" type="image/webp" fetchpriority="high">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Manicule">
 <meta property="og:title" content="Manicule: just write, it draws the rest">
-<meta property="og:description" content="Charts, equations, molecules, maps and diagrams, drawn from a line of text right into your document, at print quality. Completely local, no account. In your browser, on iPad, iPhone and Android, or on Windows, Mac and Linux.">
+<meta property="og:description" content="It numbers, cites and draws charts, equations, molecules, maps and diagrams right in your document. No account. In your browser, on iPad, iPhone and Android, or on Windows, Mac and Linux.">
 <meta property="og:url" content="https://vnymay.github.io/Manicule/">
 <meta property="og:image" content="https://vnymay.github.io/Manicule/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Manicule, the pointing hand icon above the name">
+<meta property="og:image:alt" content="Just write. Manicule numbers, cites and draws the rest.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Manicule: just write, it draws the rest">
-<meta name="twitter:description" content="Charts, equations, molecules, maps and diagrams, drawn from a line of text right into your document, at print quality. Completely local, no account. In your browser, on iPad, iPhone and Android, or on Windows, Mac and Linux.">
+<meta name="twitter:description" content="It numbers, cites and draws charts, equations, molecules, maps and diagrams right in your document. No account. In your browser, on iPad, iPhone and Android, or on Windows, Mac and Linux.">
 <meta name="twitter:image" content="https://vnymay.github.io/Manicule/img/og.png">
-<meta name="twitter:image:alt" content="Manicule, the pointing hand icon above the name">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Manicule","description":"A free writing app for essays, reports, papers and documents that handles the formatting, with print-ready PDF export. It runs in the browser, on iPad, iPhone and Android, and on Windows, Mac and Linux.","url":"https://vnymay.github.io/Manicule/","image":"https://vnymay.github.io/Manicule/img/og.png","applicationCategory":"BusinessApplication","operatingSystem":"Web browser, Windows, macOS, Linux, iOS, iPadOS, Android","installUrl":"https://vnymay.github.io/Manicule/app/","downloadUrl":"https://github.com/VNyMay/Manicule/releases/download/v5.0.0/Manicule-Setup.exe","license":"https://github.com/VNyMay/Manicule/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<meta name="twitter:image:alt" content="Just write. Manicule numbers, cites and draws the rest.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Manicule","description":"A free writing app for essays, reports, papers and documents that handles the formatting, with print-ready PDF export. It runs in the browser, on iPad, iPhone and Android, and on Windows, Mac and Linux.","url":"https://vnymay.github.io/Manicule/","image":"https://vnymay.github.io/Manicule/img/og.png","applicationCategory":"BusinessApplication","operatingSystem":"Web browser, Windows, macOS, Linux, iOS, iPadOS, Android","installUrl":"https://vnymay.github.io/Manicule/app/","downloadUrl":"https://github.com/VNyMay/Manicule/releases/download/v5.1.0/Manicule-Setup.exe","license":"https://github.com/VNyMay/Manicule/blob/main/LICENSE","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <script>document.documentElement.classList.add("js")</script>
-<link rel="stylesheet" href="site.css">
-<script src="site.js" defer></script>
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="live/live.css">
+<script src="home.js" type="module"></script>
 </head>
 <body>
 
-<div class="progress" id="progress" aria-hidden="true"></div>
-<header class="nav" id="nav">
-  <div class="nav-in">
-    <a class="brand" href="app/" aria-label="Open Manicule"><img decoding="async" class="lk lk-dark" src="img/brand/lockup-white.svg" alt="Manicule"><img decoding="async" class="lk lk-light" src="img/brand/lockup.svg" alt=""></a>
-    <nav class="links" aria-label="Sections">
-      <a href="#tour">Tour</a>
-      <a href="#features">Features</a>
-      <a href="#install">Install</a>
-      <a href="#privacy">Privacy</a>
-      <a href="#faq">FAQ</a>
-    </nav>
-    <button class="sound" type="button" id="sound" aria-pressed="false" title="Soft sounds as you scroll">
-      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 7v4h3l4 3.2V3.8L5.5 7z"/><path class="wave" d="M12 6.5a3.5 3.5 0 0 1 0 5"/><path class="wave" d="M14 4.5a6.4 6.4 0 0 1 0 9"/></svg>
-      <span>Sound</span>
-    </button>
-    <a class="btn btn-small" href="app/">Open Manicule</a>
-  </div>
+<a class="skip" href="#live">Skip to the page</a>
+<header class="nav" id="nav" data-tone="dark">
+  <a class="brand" href="#top" aria-label="Manicule, back to top"><img class="on-dark" src="img/brand/lockup-white.svg" alt="Manicule" decoding="async"><img class="on-light" src="img/brand/lockup.svg" alt="" decoding="async"></a>
+  <nav aria-label="Page">
+    <a href="#live">Try it</a>
+    <a href="#install">Install</a>
+    <a href="#faq">Questions</a>
+  </nav>
+  <a class="btn btn-s" href="app/">Open Manicule</a>
 </header>
 
 <main>
 
-<section class="scene hero dark field" id="top" data-scene="hero" data-tone="dark">
+<section class="sc open" id="top" data-scene="open" data-tone="dark" style="--len:4.3">
   <div class="pin">
-    <div class="sky"></div>
-    <div class="tiles" data-tiles="hero"></div>
-    <div class="hero-copy w" id="heroCopy">
-      <a class="news" href="https://github.com/VNyMay/Manicule/releases/tag/v5.0.0"><i aria-hidden="true"></i><span>New in 5.0 Asterism</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>
-      <h1><span data-words>Just write.</span> <span class="l2"><span class="hl" id="heroMark" data-words style="--wd:260ms;--hd:1.35s">It draws the rest.</span></span></h1>
-      <p class="lede words" data-words style="--wd:500ms">Type a line, get a chart. Or an equation, a molecule, a map. Over 400 blocks, print-ready, on your page.</p>
-      <div class="cta" id="heroCta">
-        <a class="btn" id="ctaMain" href="https://github.com/VNyMay/Manicule/releases/download/v5.0.0/Manicule-Setup.exe"><svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1zM9.2 2.1 19 .8v8.4H9.2zM1 10.4h7.2v7L1 16.4zM9.2 10.4H19v8.4l-9.8-1.3z"/></svg><span>Download for Windows</span></a>
-        <a class="btn btn-line" id="ctaAlt" href="app/"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.2"/><path d="M1.8 10h16.4M10 1.8c2.2 2.3 3.3 5 3.3 8.2s-1.1 5.9-3.3 8.2c-2.2-2.3-3.3-5-3.3-8.2s1.1-5.9 3.3-8.2z"/></svg><span>Open in your browser</span></a>
+    <div class="field" id="field" aria-hidden="true"></div>
+    <div class="sent" id="sent" aria-hidden="true"><p class="s-body"><span>The results were </span><span>important.</span></p><b id="sPlain">Results</b><b id="sNum">3</b><b id="sHead">Results</b><i id="sRule"></i></div>
+    <p class="say" id="say" aria-label="Say it well."><span class="w1" data-l>Say</span> <span class="w2" data-l>it</span> <span class="w3" data-l>well.</span></p>
+    <div class="night" id="night">
+      <div class="hero" id="hero">
+        <h1 aria-label="Just write."><span class="h-line" id="hLine"><i class="h-mark" id="hMark"></i><span class="h-text" id="hText" aria-hidden="true">Just write.</span><i class="caret" id="hCaret"></i></span></h1>
+        <p class="lede">Manicule numbers, cites and draws the rest.</p>
+        <div class="cta" id="cta">
+          <a class="btn" id="ctaMain" href="https://github.com/VNyMay/Manicule/releases/download/v5.1.0/Manicule-Setup.exe"><svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1z"/><path d="M9.2 2.1 19 .8v8.4H9.2z"/><path d="M1 10.4h7.2v7L1 16.4z"/><path d="M9.2 10.4H19v8.4l-9.8-1.3z"/></svg><span>Download for Windows</span></a>
+          <a class="btn btn-line" id="ctaAlt" href="app/"><span>Open in your browser</span></a>
+        </div>
+        <button class="watch" type="button" id="watch"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.6v12.8L16.6 10z"/></svg><span>Watch the film</span></button>
       </div>
-      <p class="sys-line">Free for <a href="#sys-windows" data-os="windows">Windows</a>, <a href="#sys-mac" data-os="mac">Mac</a>, <a href="#sys-linux" data-os="linux">Linux</a> and <a href="#sys-browser" data-os="browser">any browser</a></p>
+      <p class="oses">Free for <a href="#install" data-os="windows">Windows</a>, <a href="#install" data-os="mac">Mac</a>, <a href="#install" data-os="linux">Linux</a> and <a href="#install" data-os="browser">any browser</a></p>
+      <i class="fill" id="fill"></i>
     </div>
-    <div class="film" id="film">
-      <div class="film-frame">
-        <video id="filmVideo" muted playsinline preload="none" poster="media/film.webp" width="1920" height="1080" aria-label="Manicule, the launch film"><source src="media/film-hq.mp4" type="video/mp4"></video>
-      </div>
-      <div class="film-controls"><button class="film-sound film-quality" type="button" id="filmQuality" aria-pressed="true"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="4.6" width="14.4" height="10.8" rx="2.4"/><path d="M6.4 8v4M6.4 10h2.4M8.8 8v4M11.6 8v4h1.4a2 2 0 0 0 0-4z"/></svg><span>HD</span></button><button class="film-sound film-restart" type="button" id="filmRestart"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.2 10a5.8 5.8 0 1 0 1.7-4.1"/><path d="M4 3.6v3.2h3.2"/></svg><span>From the start</span></button><button class="film-sound" type="button" id="filmSound" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.8v4.4h3.2l4.3 3.4V4.4L6.2 7.8z"/><path class="wave" d="M13.3 7.2a3.9 3.9 0 0 1 0 5.6"/><path class="wave" d="M15.6 4.9a7.1 7.1 0 0 1 0 10.2"/></svg><span>Sound off</span></button></div>
-      <p class="film-cap"><span><b>Fig. 1</b>Manicule, the film</span><a class="tlink" href="#sys-mac">Mac or Linux? One command<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/></svg></a></p>
-    </div>
+    <div class="hands" id="openHands" aria-hidden="true"></div>
   </div>
 </section>
 
-<div class="sheet" data-tone="light">
-<ul class="promises w" aria-label="Promises">
-  <li class="rv"><b>01</b>No AI built in</li>
-  <li class="rv" style="--rd:.06s"><b>02</b>No account</li>
-  <li class="rv" style="--rd:.12s"><b>03</b>Completely local</li>
-  <li class="rv" style="--rd:.18s"><b>04</b>Works offline</li>
-</ul>
-<section class="live" id="live" aria-labelledby="liveTitle">
+<section class="live" id="live" data-tone="light" aria-labelledby="liveTitle">
   <div class="wrap">
-    <h2 class="live-title reveal" id="liveTitle">Type a line. <em class="mark">Watch it draw.</em></h2>
+    <h2 class="live-title reveal" id="liveTitle">Change it. <em class="mark">Watch it draw.</em></h2>
     <div class="lv-box reveal" data-kind="chart">
       <div class="lv-ed">
         <div class="lv-chips" role="tablist" aria-label="Blocks">
@@ -100,36 +83,10 @@
         </div>
         <div class="lv-panel">
           <div class="lv-faces">
-            <div class="lv-face lv-front"><div class="lv-row"><span class="lv-label" data-m="k:type">Type</span><div class="lv-seg" role="radiogroup" aria-label="Chart type" style="--i:0"><span class="lv-seg-pill" aria-hidden="true"></span><button type="button" role="radio" aria-checked="true" data-m="v:type" data-type="bar">Bar</button><button type="button" role="radio" aria-checked="false" data-type="line">Line</button><button type="button" role="radio" aria-checked="false" data-type="pie">Pie</button></div></div><div class="lv-row lv-top"><span class="lv-label" data-m="k:---">Data</span><div class="lv-grid"><span class="lv-well lv-head-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="0,0" data-m="c:0,0" value="" placeholder="Drink" spellcheck="false" autocomplete="off" aria-label="Column 1 name"></span><span class="lv-well lv-head-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="0,1" data-m="c:0,1" value="" placeholder="Cups" spellcheck="false" autocomplete="off" aria-label="Column 2 name"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="1,0" data-m="c:1,0" value="" placeholder="Coffee" spellcheck="false" autocomplete="off" aria-label="Row 1 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="1,1" data-m="c:1,1" value="" placeholder="3" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 1 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="2,0" data-m="c:2,0" value="" placeholder="Tea" spellcheck="false" autocomplete="off" aria-label="Row 2 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="2,1" data-m="c:2,1" value="" placeholder="5" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 2 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="3,0" data-m="c:3,0" value="" placeholder="Water" spellcheck="false" autocomplete="off" aria-label="Row 3 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="3,1" data-m="c:3,1" value="" placeholder="8" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 3 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="4,0" data-m="c:4,0" value="" placeholder="" spellcheck="false" autocomplete="off" aria-label="Row 4 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="4,1" data-m="c:4,1" value="" placeholder="" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 4 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="5,0" data-m="c:5,0" value="" placeholder="" spellcheck="false" autocomplete="off" aria-label="Row 5 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="5,1" data-m="c:5,1" value="" placeholder="" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 5 value"></span></div></div><div class="lv-row"><span class="lv-label" data-m="k:caption">Caption</span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-text" type="text" data-key="caption" data-m="v:caption" value="" placeholder="Cups a day." spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Caption"></span></div></div>
-            <div class="lv-face lv-back" aria-hidden="true" inert>
-              <span class="lv-surface" aria-hidden="true"></span>
-              <div class="lv-field">
-                <pre class="lv-hl" aria-hidden="true"><span class="lv-dim">:::chart</span>
-<span class="lv-key">type</span><span class="lv-dim">:</span> bar
-<span class="lv-key">caption</span><span class="lv-dim">:</span> Cups a day.
-<span class="lv-dim">---</span>
-<span class="lv-dim">|</span> Drink <span class="lv-dim">|</span> Cups <span class="lv-dim">|</span>
-<span class="lv-dim">|</span>---<span class="lv-dim">|</span>---<span class="lv-dim">|</span>
-<span class="lv-dim">|</span> Coffee <span class="lv-dim">|</span> <span class="lv-num">3</span> <span class="lv-dim">|</span>
-<span class="lv-dim">|</span> Tea <span class="lv-dim">|</span> <span class="lv-num">5</span> <span class="lv-dim">|</span>
-<span class="lv-dim">|</span> Water <span class="lv-dim">|</span> <span class="lv-num">8</span> <span class="lv-dim">|</span>
-<span class="lv-dim">:::</span></pre>
-                <textarea class="lv-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Saved text">:::chart
-type: bar
-caption: Cups a day.
----
-| Drink | Cups |
-|---|---|
-| Coffee | 3 |
-| Tea | 5 |
-| Water | 8 |
-:::</textarea>
-              </div>
-            </div>
+            <div class="lv-face lv-front"><div class="lv-row"><span class="lv-label">Type</span><div class="lv-seg" role="radiogroup" aria-label="Chart type" style="--i:0"><span class="lv-seg-pill" aria-hidden="true"></span><button type="button" role="radio" aria-checked="true" data-type="bar">Bar</button><button type="button" role="radio" aria-checked="false" data-type="line">Line</button><button type="button" role="radio" aria-checked="false" data-type="pie">Pie</button></div></div><div class="lv-row lv-top"><span class="lv-label">Data</span><div class="lv-grid"><span class="lv-well lv-head-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="0,0" value="" placeholder="Drink" spellcheck="false" autocomplete="off" aria-label="Column 1 name"></span><span class="lv-well lv-head-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="0,1" value="" placeholder="Cups" spellcheck="false" autocomplete="off" aria-label="Column 2 name"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="1,0" value="" placeholder="Coffee" spellcheck="false" autocomplete="off" aria-label="Row 1 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="1,1" value="" placeholder="3" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 1 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="2,0" value="" placeholder="Tea" spellcheck="false" autocomplete="off" aria-label="Row 2 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="2,1" value="" placeholder="5" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 2 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="3,0" value="" placeholder="Water" spellcheck="false" autocomplete="off" aria-label="Row 3 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="3,1" value="" placeholder="8" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 3 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="4,0" value="" placeholder="" spellcheck="false" autocomplete="off" aria-label="Row 4 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="4,1" value="" placeholder="" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 4 value"></span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="5,0" value="" placeholder="" spellcheck="false" autocomplete="off" aria-label="Row 5 label"></span><span class="lv-well lv-num-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-cell" type="text" data-cell="5,1" value="" placeholder="" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="Row 5 value"></span></div></div><div class="lv-row"><span class="lv-label">Caption</span><span class="lv-well"><i class="lv-ink" aria-hidden="true"></i><input class="lv-text" type="text" data-key="caption" value="" placeholder="Cups a day." spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Caption"></span></div></div>
           </div>
           <div class="lv-tools">
             <button class="lv-reset" type="button" aria-label="Reset the example" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
-            <button class="lv-code" type="button" aria-pressed="false" aria-label="Show the text Manicule saves" title="What Manicule saves"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="lv-c1" d="m8 7-5 5 5 5"/><path class="lv-c2" d="m16 7 5 5-5 5"/><path class="lv-c3" d="m13.5 4-3 16"/></svg></button>
           </div>
         </div>
       </div>
@@ -142,262 +99,124 @@ caption: Cups a day.
         <p class="lv-note" aria-live="polite"></p>
       </div>
     </div>
-    <p class="lv-open reveal"><a href="app/">Open Manicule<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a></p>
   </div>
 </section>
 
-</div>
-
-<section class="scene work dark field" id="work" data-scene="work" data-tone="dark">
+<section class="sc figs" id="figures" data-scene="figs" data-tone="dark" style="--len:6.4">
   <div class="pin">
-    <div class="sky"></div>
-    <div class="tiles" id="wkTiles"></div>
-    <div class="wk-cam" id="wkCam">
-      <figure class="wk-win wk-under"><img decoding="async" src="img/work/editor.webp" alt=""></figure>
-      <figure class="wk-win" data-k="business"><img decoding="async" src="img/work/business.webp" alt="A business plan in Manicule"></figure>
-      <figure class="wk-win" data-k="maths"><img decoding="async" src="img/work/maths.webp" alt="A maths investigation in Manicule"></figure>
-      <figure class="wk-win" data-k="lab"><img decoding="async" src="img/work/lab.webp" alt="A lab report in Manicule"></figure>
-      <figure class="wk-win" data-k="history"><img decoding="async" src="img/work/history.webp" alt="A history essay in Manicule"></figure>
-      <p class="wk-label"><b>I</b>A business plan</p>
-      <p class="wk-label"><b>II</b>A maths investigation</p>
-      <p class="wk-label"><b>III</b>A lab report</p>
-      <p class="wk-label"><b>IV</b>A history essay</p>
-      <i class="wk-edge" aria-hidden="true"></i>
-    </div>
-    <div class="wk-scrim" id="wkScrim"></div>
-    <div class="wk-title" id="wkTitle"><span class="eyebrow">One editor</span><h2 data-words>Every kind of <em class="pen">work.<svg viewBox="0 0 300 22" preserveAspectRatio="none" aria-hidden="true"><defs><mask id="penMask3" maskUnits="userSpaceOnUse"><path class="pen-path" d="M4 14C70 10 150 7.5 214 9.5S282 13 297 6" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" pathLength="1"/></mask></defs><path class="ink" mask="url(#penMask3)" d="M4.02 14.35 L6.89 14.69 L9.76 14.78 L12.64 14.82 L15.53 14.83 L18.44 14.83 L21.36 14.80 L24.29 14.76 L27.24 14.70 L30.20 14.63 L33.16 14.55 L36.15 14.46 L39.14 14.35 L42.14 14.24 L45.15 14.12 L48.17 13.99 L51.20 13.86 L54.24 13.73 L57.28 13.60 L60.33 13.48 L63.40 13.35 L66.46 13.23 L69.54 13.12 L72.62 13.02 L75.70 12.93 L78.79 12.84 L81.88 12.77 L84.98 12.70 L88.08 12.64 L91.18 12.60 L94.29 12.56 L97.39 12.52 L100.50 12.49 L103.61 12.47 L106.71 12.44 L109.82 12.42 L112.92 12.39 L116.03 12.36 L119.13 12.33 L122.22 12.29 L125.32 12.25 L128.40 12.20 L131.49 12.14 L134.57 12.07 L137.64 12.00 L140.71 11.93 L143.77 11.84 L146.82 11.76 L149.87 11.67 L152.91 11.59 L155.94 11.50 L158.96 11.42 L161.97 11.35 L164.97 11.28 L167.96 11.22 L170.94 11.17 L173.91 11.13 L176.87 11.10 L179.81 11.09 L182.74 11.08 L185.65 11.09 L188.56 11.11 L191.44 11.15 L194.31 11.19 L197.17 11.24 L200.01 11.29 L202.83 11.36 L205.63 11.42 L208.42 11.49 L211.19 11.56 L213.93 11.63 L220.13 11.81 L225.95 11.97 L231.40 12.11 L236.50 12.24 L241.26 12.34 L245.70 12.42 L249.84 12.48 L253.69 12.51 L257.27 12.51 L260.59 12.48 L263.68 12.42 L266.53 12.33 L269.17 12.21 L271.62 12.05 L273.89 11.84 L275.99 11.58 L277.94 11.26 L279.76 11.13 L281.47 10.96 L283.08 10.76 L284.61 10.52 L286.06 10.23 L287.47 9.90 L288.84 9.53 L290.18 9.11 L291.52 8.65 L292.87 8.13 L294.24 7.57 L295.67 6.98 L297.16 6.35 L296.87 5.72 L295.42 6.42 L294.03 7.07 L292.67 7.63 L291.34 8.14 L290.01 8.60 L288.68 9.01 L287.34 9.38 L285.95 9.70 L284.51 9.98 L283.00 10.23 L281.41 10.43 L279.72 10.59 L277.90 10.72 L275.95 10.64 L273.86 10.55 L271.61 10.45 L269.18 10.34 L266.55 10.20 L263.72 10.05 L260.66 9.88 L257.35 9.70 L253.79 9.51 L249.95 9.31 L245.82 9.10 L241.38 8.88 L236.62 8.67 L231.53 8.45 L226.08 8.23 L220.26 8.01 L214.05 7.79 L211.30 7.70 L208.52 7.62 L205.73 7.54 L202.92 7.48 L200.09 7.41 L197.24 7.36 L194.38 7.31 L191.50 7.26 L188.61 7.21 L185.70 7.16 L182.78 7.11 L179.84 7.07 L176.89 7.02 L173.93 6.96 L170.95 6.91 L167.97 6.86 L164.97 6.81 L161.96 6.76 L158.94 6.71 L155.91 6.67 L152.88 6.63 L149.83 6.60 L146.78 6.58 L143.71 6.56 L140.65 6.56 L137.57 6.56 L134.49 6.58 L131.40 6.61 L128.31 6.66 L125.21 6.71 L122.12 6.78 L119.01 6.86 L115.91 6.95 L112.80 7.05 L109.69 7.17 L106.58 7.28 L103.47 7.41 L100.36 7.54 L97.26 7.67 L94.15 7.81 L91.04 7.95 L87.94 8.09 L84.83 8.22 L81.73 8.36 L78.64 8.49 L75.54 8.62 L72.46 8.75 L69.37 8.88 L66.30 9.01 L63.22 9.13 L60.16 9.26 L57.10 9.39 L54.05 9.52 L51.01 9.66 L47.98 9.80 L44.95 9.95 L41.94 10.11 L38.94 10.28 L35.95 10.46 L32.97 10.66 L30.00 10.86 L27.05 11.08 L24.11 11.32 L21.18 11.57 L18.27 11.84 L15.38 12.13 L12.50 12.43 L9.64 12.77 L6.80 13.14 L3.98 13.72Z"/></svg></em></h2></div>
-    <p class="wk-cap" id="wkCap" aria-live="polite"></p>
+    <h2 class="sr">Charts, chemistry, maps, maths, music, code, Arabic and politics, drawn for you</h2>
+    <div class="panels" id="panels"></div>
+    <p class="tag" id="figTag" aria-hidden="true"><span>Charts</span></p>
+    <div class="jump" id="jump" role="group" aria-label="Figures"></div>
   </div>
 </section>
 
-<section class="scene tour" id="tour" data-scene="tour" data-tone="light">
-  <div class="pin">
-    <div class="w tour-in">
-      <div>
-        <header class="sh sh-rule">
-          <p class="run"><b>&para;</b>The tour</p>
-        </header>
-        <h2 class="h2 words" data-words>One document, <em>four views.</em></h2>
-        <ol class="steps" id="steps">
-          <li class="step on" data-i="0"><span class="n">i.</span><span class="t">Write</span><span class="d"><span>On the page, as it prints.</span></span><i class="bar"></i></li>
-          <li class="step" data-i="1"><span class="n">ii.</span><span class="t">Think</span><span class="d"><span>Plan the argument on a board.</span></span><i class="bar"></i></li>
-          <li class="step" data-i="2"><span class="n">iii.</span><span class="t">Shape</span><span class="d"><span>Turn it into slides.</span></span><i class="bar"></i></li>
-          <li class="step" data-i="3"><span class="n">iv.</span><span class="t">Proof</span><span class="d"><span>A record of how it was written, with playback.</span></span><i class="bar"></i></li>
-        </ol>
+<section class="boring" id="boring" data-tone="dark">
+  <div class="w">
+    <h2 class="t big">The boring part, <em>done.</em></h2>
+    <div class="cards">
+      <div class="card" id="outline">
+        <ol class="rows" id="rows"><li class="row"><b class="num"><span>1</span></b><span>Introduction</span></li><li class="row"><b class="num"><span>2</span></b><span>Method</span></li><li class="row"><b class="num"><span>3</span></b><span>Results</span></li><li class="row"><b class="num"><span>4</span></b><span>Discussion</span></li></ol>
+        <button class="act" type="button" id="addRow"><span>Add a section</span></button>
       </div>
-      <div class="stage" id="stage">
-        <div class="cam" id="cam">
-          <div class="shot on" data-i="0"><img decoding="async" src="media/write.webp" alt="The Write view"><video muted playsinline loop preload="none" data-src="media/write-hq.mp4"></video></div>
-          <div class="shot" data-i="1"><img decoding="async" src="media/think.webp" alt="The Think board"><video muted playsinline loop preload="none" data-src="media/think-hq.mp4"></video></div>
-          <div class="shot" data-i="2"><img decoding="async" src="media/shape.webp" alt="Shape turning the document into slides"><video muted playsinline loop preload="none" data-src="media/shape-hq.mp4"></video></div>
-          <div class="shot" data-i="3"><img decoding="async" src="media/proof.webp" alt="Proof playing the writing back"><video muted playsinline loop preload="none" data-src="media/proof-hq.mp4"></video></div>
+      <div class="card" id="cites">
+        <p class="cs">Caffeine blocks the signal that makes us sleepy<span class="cite" id="cite"><mark>&nbsp;(Walker, 2017)</mark></span>.</p>
+        <div class="refs">
+          <h3>References</h3>
+          <ul id="refs">
+            <li>Dement, W. C. (1999). <i>The promise of sleep</i>. Delacorte.</li>
+            <li class="new"><mark>Walker, M. (2017). <i>Why we sleep</i>. Scribner.</mark></li>
+            <li>Winter, W. C. (2017). <i>The sleep solution</i>. Berkley.</li>
+          </ul>
         </div>
-        <p class="stage-cap"><b id="capNo">1 / 4</b><span id="capText">Write</span></p>
+        <button class="act" type="button" id="addCite"><span>Cite Walker</span></button>
       </div>
     </div>
   </div>
+  <div class="hands" id="boringHands" aria-hidden="true"></div>
 </section>
 
-<section class="scene blocks" id="blocks" data-scene="blocks" data-tone="light">
-  <div class="pin">
-    <header class="bl-head w" id="blHead"><span class="eyebrow">Insert</span><h2 class="h2" data-words>Over 400 blocks, <em>one line away.</em></h2></header>
-    <div class="bl-field" id="blField"></div>
+<section class="proof" id="proof" data-tone="light">
+  <div class="w">
+    <h2 class="t big">Show <em>how you wrote it.</em></h2>
+    <div class="replay" id="replay">
+      <p class="rp-text" id="rpText" aria-live="off">Sleep is not lost time. It is when the day gets filed away.</p>
+      <div class="rp-bar">
+        <button type="button" class="rp-play" id="rpPlay" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="pl" d="M6 3.6v12.8L16.6 10z"/><path class="pa" d="M5.4 4h3.2v12H5.4zM11.4 4h3.2v12h-3.2z"/></svg></button>
+        <div class="rp-track"><div class="rp-bars" id="rpBars" aria-hidden="true"></div><input type="range" id="rpRange" min="0" max="1000" value="0" aria-label="Replay the writing"></div>
+        <span class="rp-time" id="rpTime">16:02</span>
+      </div>
+    </div>
+    <p class="fine">Play it back for anyone who asks.</p>
   </div>
 </section>
 
-<section class="scene features" id="features" data-scene="features" data-tone="light">
+<section class="sc think" id="think" data-scene="think" data-tone="dark" style="--len:3.5">
   <div class="pin">
-    <div class="w">
-      <header class="sh sh-rule">
-        <p class="run"><b>&sect;</b>On the page</p>
-        <h2 class="h2 words" data-words>The fiddly parts, <em class="pen">handled.<svg viewBox="0 0 300 22" preserveAspectRatio="none" aria-hidden="true"><defs><mask id="penMask1" maskUnits="userSpaceOnUse"><path class="pen-path" d="M4 14C70 10 150 7.5 214 9.5S282 13 297 6" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" pathLength="1"/></mask></defs><path class="ink" mask="url(#penMask1)" d="M4.02 14.35 L6.89 14.69 L9.76 14.78 L12.64 14.82 L15.53 14.83 L18.44 14.83 L21.36 14.80 L24.29 14.76 L27.24 14.70 L30.20 14.63 L33.16 14.55 L36.15 14.46 L39.14 14.35 L42.14 14.24 L45.15 14.12 L48.17 13.99 L51.20 13.86 L54.24 13.73 L57.28 13.60 L60.33 13.48 L63.40 13.35 L66.46 13.23 L69.54 13.12 L72.62 13.02 L75.70 12.93 L78.79 12.84 L81.88 12.77 L84.98 12.70 L88.08 12.64 L91.18 12.60 L94.29 12.56 L97.39 12.52 L100.50 12.49 L103.61 12.47 L106.71 12.44 L109.82 12.42 L112.92 12.39 L116.03 12.36 L119.13 12.33 L122.22 12.29 L125.32 12.25 L128.40 12.20 L131.49 12.14 L134.57 12.07 L137.64 12.00 L140.71 11.93 L143.77 11.84 L146.82 11.76 L149.87 11.67 L152.91 11.59 L155.94 11.50 L158.96 11.42 L161.97 11.35 L164.97 11.28 L167.96 11.22 L170.94 11.17 L173.91 11.13 L176.87 11.10 L179.81 11.09 L182.74 11.08 L185.65 11.09 L188.56 11.11 L191.44 11.15 L194.31 11.19 L197.17 11.24 L200.01 11.29 L202.83 11.36 L205.63 11.42 L208.42 11.49 L211.19 11.56 L213.93 11.63 L220.13 11.81 L225.95 11.97 L231.40 12.11 L236.50 12.24 L241.26 12.34 L245.70 12.42 L249.84 12.48 L253.69 12.51 L257.27 12.51 L260.59 12.48 L263.68 12.42 L266.53 12.33 L269.17 12.21 L271.62 12.05 L273.89 11.84 L275.99 11.58 L277.94 11.26 L279.76 11.13 L281.47 10.96 L283.08 10.76 L284.61 10.52 L286.06 10.23 L287.47 9.90 L288.84 9.53 L290.18 9.11 L291.52 8.65 L292.87 8.13 L294.24 7.57 L295.67 6.98 L297.16 6.35 L296.87 5.72 L295.42 6.42 L294.03 7.07 L292.67 7.63 L291.34 8.14 L290.01 8.60 L288.68 9.01 L287.34 9.38 L285.95 9.70 L284.51 9.98 L283.00 10.23 L281.41 10.43 L279.72 10.59 L277.90 10.72 L275.95 10.64 L273.86 10.55 L271.61 10.45 L269.18 10.34 L266.55 10.20 L263.72 10.05 L260.66 9.88 L257.35 9.70 L253.79 9.51 L249.95 9.31 L245.82 9.10 L241.38 8.88 L236.62 8.67 L231.53 8.45 L226.08 8.23 L220.26 8.01 L214.05 7.79 L211.30 7.70 L208.52 7.62 L205.73 7.54 L202.92 7.48 L200.09 7.41 L197.24 7.36 L194.38 7.31 L191.50 7.26 L188.61 7.21 L185.70 7.16 L182.78 7.11 L179.84 7.07 L176.89 7.02 L173.93 6.96 L170.95 6.91 L167.97 6.86 L164.97 6.81 L161.96 6.76 L158.94 6.71 L155.91 6.67 L152.88 6.63 L149.83 6.60 L146.78 6.58 L143.71 6.56 L140.65 6.56 L137.57 6.56 L134.49 6.58 L131.40 6.61 L128.31 6.66 L125.21 6.71 L122.12 6.78 L119.01 6.86 L115.91 6.95 L112.80 7.05 L109.69 7.17 L106.58 7.28 L103.47 7.41 L100.36 7.54 L97.26 7.67 L94.15 7.81 L91.04 7.95 L87.94 8.09 L84.83 8.22 L81.73 8.36 L78.64 8.49 L75.54 8.62 L72.46 8.75 L69.37 8.88 L66.30 9.01 L63.22 9.13 L60.16 9.26 L57.10 9.39 L54.05 9.52 L51.01 9.66 L47.98 9.80 L44.95 9.95 L41.94 10.11 L38.94 10.28 L35.95 10.46 L32.97 10.66 L30.00 10.86 L27.05 11.08 L24.11 11.32 L21.18 11.57 L18.27 11.84 L15.38 12.13 L12.50 12.43 L9.64 12.77 L6.80 13.14 L3.98 13.72Z"/></svg></em></h2>
-      </header>
-    </div>
-    <div class="track-wrap">
-      <div class="track" id="track">
-        <article class="plate wide">
-          <figure><img decoding="async" src="img/pages-2x.webp" alt="Four exported pages: a cover, contents, a figure and the references"></figure>
-          <span class="no">a.</span>
-          <h3>Cover, contents and page numbers, done for you.</h3>
-          <p>They update as you write. Wide tables can turn landscape.</p>
-        </article>
-        <article class="plate">
-          <figure><img decoding="async" src="img/cite-2x.webp" alt="Typing @ opens a list of sources, sections and figures"></figure>
-          <span class="no">b.</span>
-          <h3>Type @ to cite.</h3>
-          <p>APA, MLA, Harvard, Chicago, IEEE.</p>
-        </article>
-        <article class="plate">
-          <figure><img decoding="async" src="img/add-2x.webp" alt="The Insert gallery with suggested blocks and a preview"></figure>
-          <span class="no">c.</span>
-          <h3>Type / for the rest.</h3>
-          <p>Tables, graphs, equations, diagrams. Over 400 blocks.</p>
-        </article>
-        <article class="plate">
-          <figure><img decoding="async" src="img/templates-2x.webp" alt="The template gallery"></figure>
-          <span class="no">d.</span>
-          <h3>Start from a template.</h3>
-          <p>Report, paper, letter, worksheet.</p>
-        </article>
-        <article class="plate">
-          <figure><img decoding="async" src="img/check-2x.webp" alt="The Check panel"></figure>
-          <span class="no">e.</span>
-          <h3>Check before you send it.</h3>
-          <p>Word count and what is left to fix.</p>
-        </article>
-        <article class="plate">
-          <figure class="art art-notes" aria-hidden="true">
-            <div class="an-page">
-              <i class="ln" style="--w:88%"></i>
-              <i class="ln" style="--w:96%"><b class="hl2" style="--c:88 102 196;--l:22%;--r:30%"></b></i>
-              <i class="ln" style="--w:74%"></i>
-              <i class="ln" style="--w:92%"><b class="hl2" style="--c:46 160 140;--l:8%;--r:44%"></b></i>
-              <i class="ln" style="--w:84%"></i>
-              <i class="ln" style="--w:62%"></i>
-              <i class="ln an-gap" style="--w:90%"></i>
-              <i class="ln" style="--w:78%"><b class="hl2" style="--c:240 200 30;--l:30%;--r:20%"></b></i>
-              <i class="ln" style="--w:94%"></i>
-            </div>
-            <div class="an-note" style="--c:88 102 196;--y:0.4em"><span class="an-tag"><span class="dot"></span>Evidence</span><i class="ln" style="--w:94%"></i><i class="ln" style="--w:70%"></i><span class="an-reply"><i class="ln" style="--w:64%"></i></span></div>
-            <div class="an-note" style="--c:46 160 140;--y:6.3em"><span class="an-tag"><span class="dot"></span>Grammar</span><i class="ln" style="--w:86%"></i></div>
-          </figure>
-          <span class="no">f.</span>
-          <h3>Comments.</h3>
-          <p>Colour-coded, with replies.</p>
-        </article>
-        <article class="plate">
-          <figure class="art art-files" aria-hidden="true">
-            <div class="af-panel">
-              <div class="af-bar"><span>Manicule</span><span>Work</span><kbd>Ctrl+O</kbd></div>
-              <div class="af-rows" id="afRows">
-                <span class="af-sel"></span>
-                <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Reports</b><em>3 files</em></div>
-                <div class="af-row"><svg class="fold" viewBox="0 0 20 16"><path d="M1.5 3.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg><b>Drafts</b><em>5 files</em></div>
-                <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>The Carbon Cycle</b><em>Today</em></div>
-                <div class="af-row"><svg class="doc" viewBox="0 0 16 20"><path d="M2.5 1.5h7l4 4v12a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1zM9.5 1.5v4h4M4.5 10h7M4.5 13h5"/></svg><b>Site visit report</b><em>Monday</em></div>
-              </div>
-            </div>
-          </figure>
-          <span class="no">g.</span>
-          <h3>All your files.</h3>
-          <p>Browse and organise with Ctrl+O.</p>
-        </article>
-        <article class="plate">
-          <figure class="art art-source" aria-hidden="true" id="artSource">
-            <div class="as-card">
-              <div class="as-head"><span class="as-kind">Chapter</span><b>Sabine 2007</b></div>
-              <div class="as-field"><span>Author</span><b>Sabine, C. L.</b></div>
-              <div class="as-field"><span>Book</span><b>Greenhouse Gas Sinks</b></div>
-              <div class="as-field"><span>Publisher</span><b class="as-slot"><span class="as-fill">CAB International</span><span class="as-miss">Missing</span></b></div>
-            </div>
-            <div class="as-check"><span class="as-state as-warn"><i></i>Sabine 2007 has no publisher</span><span class="as-state as-ok"><i></i>Every source has its details</span></div>
-          </figure>
-          <span class="no">h.</span>
-          <h3>Complete sources.</h3>
-          <p>It flags a missing publisher, date or link.</p>
-        </article>
-      </div>
-    </div>
-    <div class="w track-foot"><span id="trackNo">1</span><span class="track-line"><i id="trackLine"></i></span><span>8</span></div>
+    <div class="board" id="board"><img src="img/home/board.webp" srcset="img/home/board-s.webp 1920w, img/home/board.webp 3840w" sizes="(max-width: 900px) 600px, 100vw" alt="The Think board in Manicule: a question, five claims, and one claim marked Add evidence" width="3840" height="2160" loading="lazy" decoding="async"><img class="near" src="img/home/board-near.webp" srcset="img/home/board-near-s.webp 2144w, img/home/board-near.webp 4288w" sizes="(max-width: 900px) 700px, 300vw" alt="" width="4288" height="2432" loading="lazy" decoding="async"></div>
+    <h2 class="t big th-a" id="thA">Plan it <em>on a board.</em></h2>
+    <i class="dot" id="dot"></i>
+    <p class="t big th-b" id="thB" aria-label="See what's missing."><span data-l>See</span> <span data-l>what’s</span><br><em data-l>missing.</em></p>
+    <div class="hands" id="thinkHands" aria-hidden="true"></div>
   </div>
 </section>
 
-<section class="scene export dark field" id="export" data-scene="export" data-tone="dark">
+<section class="sc wall" id="wall" data-scene="wall" data-tone="dark" style="--len:4.6">
   <div class="pin">
-    <div class="sky"></div>
-    <div class="tiles" data-tiles="export"></div>
-    <div class="w export-in">
-      <div>
-        <header class="sh sh-rule">
-          <p class="run"><b>&gt;</b>Export</p>
-        </header>
-        <h2 class="h2 words" data-words>A PDF <em>ready to print.</em></h2>
-        <p class="lede">One click. Word export too.</p>
-      </div>
-      <div class="press" id="press">
-        <span class="btn" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.5 6.8 8 10.2l3.5-3.4M3 13.5h10"/></svg><span>Export PDF</span></span>
-        <span class="press-slot"></span>
-        <div class="fan" aria-hidden="true">
-          <img decoding="async" src="img/page-2-2x.webp" alt="">
-          <img decoding="async" src="img/page-1-2x.webp" alt="">
-          <img decoding="async" src="img/page-3-2x.webp" alt="">
-        </div>
-        <p class="press-done"><svg viewBox="0 0 16 16"><path d="M3.5 8.5 6.8 11.5 12.5 4.8"/></svg>9 pages, ready to print</p>
-      </div>
-    </div>
+    <div class="wc" id="wc" aria-hidden="true"></div>
+    <p class="tag" id="wallTag"><span>Every kind of page</span></p>
+    <ul class="vows" id="vows">
+      <li>No <em>account.</em></li>
+      <li>No <em>AI inside.</em></li>
+      <li>No <em>internet needed.</em></li>
+      <li>No <em>price.</em></li>
+    </ul>
+    <i class="caret wcar" id="wcar" aria-hidden="true"></i>
   </div>
 </section>
 
 <section class="install" id="install" data-tone="light">
   <div class="w">
-    <header class="sh sh-rule">
-      <div class="sh-side"><p class="run"><b>*</b>Install</p><img decoding="async" class="sec-icon" src="img/brand/icon.svg" alt="" width="92" height="92"></div>
-      <h2 class="h2 words" data-words>Ready in <em>a minute.</em></h2>
-    </header>
-    <div class="systems" id="systems">
-      <article class="sys rv" id="sys-windows">
-        <span class="sys-tag">Your system</span>
-        <h3>Windows</h3>
-        <p>Windows 10 or 11, 64-bit. No admin rights needed.</p>
-        <div class="act"><a class="btn btn-ink" href="https://github.com/VNyMay/Manicule/releases/download/v5.0.0/Manicule-Setup.exe"><svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1zM9.2 2.1 19 .8v8.4H9.2zM1 10.4h7.2v7L1 16.4zM9.2 10.4H19v8.4l-9.8-1.3z"/></svg><span>Download</span></a></div>
-      </article>
-      <article class="sys rv" id="sys-mac" style="--rd:.06s">
-        <span class="sys-tag">Your system</span>
-        <h3>Mac</h3>
-        <p>Open Terminal, paste this, press Return.</p>
-        <div class="act"><div class="cmd"><code>curl -fsSL https:/<wbr>/<wbr>raw.githubusercontent.<wbr>com/<wbr>VNyMay/<wbr>Manicule/<wbr>main/<wbr>install.sh <wbr>| bash</code><button class="copy-btn" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash" aria-label="Copy the Mac install command"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 3.5V3a1.5 1.5 0 0 0-1.5-1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg><span>Copy</span></button></div></div>
-      </article>
-      <article class="sys rv" id="sys-linux" style="--rd:.12s">
-        <span class="sys-tag">Your system</span>
-        <h3>Linux</h3>
-        <p>Open a terminal, paste this, press Enter.</p>
-        <div class="act"><div class="cmd"><code>curl -fsSL https:/<wbr>/<wbr>raw.githubusercontent.<wbr>com/<wbr>VNyMay/<wbr>Manicule/<wbr>main/<wbr>install.sh <wbr>| bash</code><button class="copy-btn" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash" aria-label="Copy the Linux install command"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 3.5V3a1.5 1.5 0 0 0-1.5-1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/></svg><span>Copy</span></button></div></div>
-      </article>
-      <article class="sys rv" id="sys-browser" style="--rd:.18s">
-        <span class="sys-tag">Your system</span>
-        <h3>Browser</h3>
-        <p>iPad, iPhone, Android or any computer. Nothing to install.</p>
-        <div class="act sys-browser-act"><a class="btn btn-line" href="app/">Open in your browser</a><img decoding="async" class="qr" src="img/app-qr.svg" alt="QR code that opens the Manicule app"></div>
-      </article>
+    <h2 class="t big">Ready in <em>a minute.</em></h2>
+    <div class="os" role="tablist" aria-label="Your system" id="osTabs">
+      <button type="button" role="tab" id="t-windows" aria-controls="p-windows" aria-selected="true">Windows</button>
+      <button type="button" role="tab" id="t-mac" aria-controls="p-mac" aria-selected="false" tabindex="-1">Mac</button>
+      <button type="button" role="tab" id="t-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
+      <button type="button" role="tab" id="t-browser" aria-controls="p-browser" aria-selected="false" tabindex="-1">Browser</button>
     </div>
-    <ol class="nums">
-      <li class="rv"><span class="k">1</span><h3>Install</h3><p>Pick your system above.</p></li>
-      <li class="rv" style="--rd:.08s"><span class="k">2</span><h3>Open it</h3><p>No account needed.</p></li>
-      <li class="rv" style="--rd:.16s"><span class="k">3</span><h3>Write</h3><p>Pick a template or open the sample.</p></li>
-    </ol>
-    <div class="smart rv">
-      <div>
-        <h3>If Windows warns you</h3>
-        <p>The installer isn't signed yet. Press <b>More info</b>, then <b>Run anyway</b>.</p>
-        <p>It's open source on <a href="https://github.com/VNyMay/Manicule">GitHub</a>.</p>
+    <div class="os-panels">
+      <div class="os-p" role="tabpanel" id="p-windows" aria-labelledby="t-windows">
+        <div>
+          <p class="os-big">One installer. No admin rights.</p>
+          <a class="btn btn-ink" href="https://github.com/VNyMay/Manicule/releases/download/v5.1.0/Manicule-Setup.exe"><svg class="win" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3.2 8.2 2.2v7H1z"/><path d="M9.2 2.1 19 .8v8.4H9.2z"/><path d="M1 10.4h7.2v7L1 16.4z"/><path d="M9.2 10.4H19v8.4l-9.8-1.3z"/></svg><span>Download for Windows</span></a>
+          <p class="fine">Windows 10 or 11, 64-bit</p>
+        </div>
+        <div class="warn">
+          <p class="warn-t">Windows will warn you, because the installer isn’t signed yet.</p>
+          <ol>
+            <li>Press <mark>More info</mark></li>
+            <li>Press <mark>Run anyway</mark></li>
+          </ol>
+        </div>
       </div>
-      <div class="smart-art" aria-hidden="true">
-        <div class="ss ss-a"><p class="ss-title">Windows protected your PC</p><p class="ss-text">Microsoft Defender SmartScreen prevented an unrecognised app from starting.</p><p class="ss-link"><span class="ss-mark">More info</span></p><span class="ss-btn">Don't run</span></div>
-        <div class="ss ss-b"><p class="ss-title">Windows protected your PC</p><p class="ss-text">App: Manicule-Setup.exe<br>Publisher: Unknown publisher</p><span class="ss-btn ss-run">Run anyway</span><span class="ss-btn">Don't run</span></div>
-        <svg class="ss-cur" viewBox="0 0 22 22"><path d="M3 2v16l4.5-4 3 6.5 2.6-1.2-3-6.3H16z" fill="#fff" stroke="#1b2150" stroke-width="1.3" stroke-linejoin="round"/></svg>
+      <div class="os-p" role="tabpanel" id="p-mac" aria-labelledby="t-mac" hidden>
+        <div>
+          <p class="os-big">Open Terminal, paste, press Return.</p>
+          <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash</code><button type="button" class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash">Copy</button></div>
+        </div>
       </div>
-    </div>
-    <div class="facts">
-      <div class="rv"><h3>Requirements</h3><p>Windows 10 or 11, macOS, Linux, or any modern browser.</p></div>
-      <div class="rv" style="--rd:.08s"><h3>Updates</h3><p>From inside the app.</p></div>
-      <div class="rv" style="--rd:.16s"><h3>Uninstall</h3><p>From Settings. Your files stay.</p></div>
-    </div>
+      <div class="os-p" role="tabpanel" id="p-linux" aria-labelledby="t-linux" hidden>
+        <div>
+          <p class="os-big">Open a terminal, paste, press Enter.</p>
+          <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash</code><button type="button" class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/VNyMay/Manicule/main/install.sh | bash">Copy</button></div>
+        </div>
       </div>
-</section>
-
-<section class="scene privacy dark field" id="privacy" data-scene="privacy" data-tone="dark">
-  <div class="pin">
-    <div class="sky"></div>
-    <div class="w privacy-in">
-      <header class="sh sh-rule">
-        <p class="run"><b>&divide;</b>Privacy</p>
-        <h2 class="h2 words" data-words>Your writing is <em>yours.</em></h2>
-      </header>
-      <div class="vow" id="vow">
-        <div><p class="strike" aria-hidden="true"><span>Servers</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path pathLength="1" d="M2 8C20 3 34 9 52 5s32 1 46-2"/></svg></p><h3>On your device</h3><p>Plain files, nothing uploaded. Back up to your own cloud folder if you like.</p></div>
-        <div><p class="strike" aria-hidden="true"><span>AI</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path pathLength="1" d="M2 7C22 9 40 4 58 6s30 3 40-1"/></svg></p><h3>No AI built in</h3><p>It never writes for you.</p></div>
-        <div><p class="strike" aria-hidden="true"><span>Sign-up</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path pathLength="1" d="M2 9C18 4 36 8 54 5s30 0 44-3"/></svg></p><h3>No account</h3><p>Open it and write.</p></div>
-        <div><p class="strike" aria-hidden="true"><span>Wi-Fi</span><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path pathLength="1" d="M2 6C20 9 38 5 56 7s28-1 42 1"/></svg></p><h3>Works offline</h3><p>No internet needed.</p></div>
+      <div class="os-p" role="tabpanel" id="p-browser" aria-labelledby="t-browser" hidden>
+        <div>
+          <p class="os-big">Nothing to install. iPad and phones too.</p>
+          <a class="btn btn-ink" href="app/"><span>Open Manicule</span></a>
+        </div>
+        <img class="qr" src="img/app-qr.svg" alt="QR code that opens Manicule" width="190" height="190" loading="lazy" decoding="async">
       </div>
     </div>
   </div>
@@ -405,65 +224,44 @@ caption: Cups a day.
 
 <section class="faq" id="faq" data-tone="light">
   <div class="w faq-in">
-    <div>
-      <header class="sh sh-rule"><p class="run"><b>?</b>Questions</p></header>
-      <h2 class="h2 words" data-words>Asked <em>often.</em></h2>
-    </div>
+    <h2 class="t big">Asked <em>often.</em></h2>
     <div class="qs">
-      <details class="q rv"><summary>Who is it for?</summary><div class="a"><p>Anyone who writes. Reports, papers, letters, worksheets, slides.</p></div></details>
-      <details class="q rv"><summary>How is it different from Word or Google Docs?</summary><div class="a"><p>Citations, contents and page numbers build themselves. No account, and it works offline.</p></div></details>
-      <details class="q rv"><summary>Where is my work saved?</summary><div class="a"><p>In Documents\Manicule on your computer. In the browser, it stays on that device.</p></div></details>
-      <details class="q rv"><summary>Is there a Mac version?</summary><div class="a"><p>Yes. Paste one command in Terminal. Linux uses the same command.</p></div></details>
-      <details class="q rv"><summary>Does it use AI?</summary><div class="a"><p>No.</p></div></details>
-      <details class="q rv"><summary>Does it check spelling?</summary><div class="a"><p>Yes, in British or American English. Right-click a word for suggestions.</p></div></details>
-      <details class="q rv"><summary>What does Proof record?</summary><div class="a"><p>When you typed and pasted, and the text you typed so it can be replayed. It stays in a file next to your document.</p></div></details>
-      <details class="q rv"><summary>Why does Windows warn me when I install it?</summary><div class="a"><p>The installer isn't signed yet. Press More info, then Run anyway.</p></div></details>
-      <details class="q rv"><summary>Can I export to Word?</summary><div class="a"><p>Yes, from the Export menu.</p></div></details>
+      <details class="q"><summary><span>Who is it for?</span></summary><div class="a"><p>Anyone who writes. Essays, reports, letters and worksheets.</p></div></details>
+      <details class="q"><summary><span>How is it different from Word or Google Docs?</span></summary><div class="a"><p>Citations, contents and page numbers build themselves. It works offline, with no account.</p></div></details>
+      <details class="q"><summary><span>Where is my work saved?</span></summary><div class="a"><p>On your computer, in Documents. In the browser, it stays on that device.</p></div></details>
+      <details class="q"><summary><span>Does it use AI?</span></summary><div class="a"><p>No. Mani follows simple rules, and you can turn it off.</p></div></details>
+      <details class="q"><summary><span>What does Proof record?</span></summary><div class="a"><p>When you typed, deleted and pasted. It stays in a file next to your document.</p></div></details>
+      <details class="q"><summary><span>Can I open it in Word later?</span></summary><div class="a"><p>Yes. Export to Word any time.</p></div></details>
     </div>
   </div>
 </section>
 
-<section class="scene last dark field" id="last" data-scene="last" data-tone="dark">
-  <div class="sky"></div>
-  <div class="tiles" data-tiles="last"></div>
-  <div class="w last-in">
-    <img decoding="async" class="last-icon rv" src="img/brand/icon.svg" alt="Manicule app icon" width="124" height="124">
-    <h2 class="words" data-words>Just <em class="pen">start writing.<svg viewBox="0 0 300 22" preserveAspectRatio="none" aria-hidden="true"><defs><mask id="penMask2" maskUnits="userSpaceOnUse"><path class="pen-path" id="penLast" d="M4 14C70 10 150 7.5 214 9.5S282 13 297 6" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:1"/></mask></defs><path class="ink" mask="url(#penMask2)" d="M4.02 14.35 L6.89 14.69 L9.76 14.78 L12.64 14.82 L15.53 14.83 L18.44 14.83 L21.36 14.80 L24.29 14.76 L27.24 14.70 L30.20 14.63 L33.16 14.55 L36.15 14.46 L39.14 14.35 L42.14 14.24 L45.15 14.12 L48.17 13.99 L51.20 13.86 L54.24 13.73 L57.28 13.60 L60.33 13.48 L63.40 13.35 L66.46 13.23 L69.54 13.12 L72.62 13.02 L75.70 12.93 L78.79 12.84 L81.88 12.77 L84.98 12.70 L88.08 12.64 L91.18 12.60 L94.29 12.56 L97.39 12.52 L100.50 12.49 L103.61 12.47 L106.71 12.44 L109.82 12.42 L112.92 12.39 L116.03 12.36 L119.13 12.33 L122.22 12.29 L125.32 12.25 L128.40 12.20 L131.49 12.14 L134.57 12.07 L137.64 12.00 L140.71 11.93 L143.77 11.84 L146.82 11.76 L149.87 11.67 L152.91 11.59 L155.94 11.50 L158.96 11.42 L161.97 11.35 L164.97 11.28 L167.96 11.22 L170.94 11.17 L173.91 11.13 L176.87 11.10 L179.81 11.09 L182.74 11.08 L185.65 11.09 L188.56 11.11 L191.44 11.15 L194.31 11.19 L197.17 11.24 L200.01 11.29 L202.83 11.36 L205.63 11.42 L208.42 11.49 L211.19 11.56 L213.93 11.63 L220.13 11.81 L225.95 11.97 L231.40 12.11 L236.50 12.24 L241.26 12.34 L245.70 12.42 L249.84 12.48 L253.69 12.51 L257.27 12.51 L260.59 12.48 L263.68 12.42 L266.53 12.33 L269.17 12.21 L271.62 12.05 L273.89 11.84 L275.99 11.58 L277.94 11.26 L279.76 11.13 L281.47 10.96 L283.08 10.76 L284.61 10.52 L286.06 10.23 L287.47 9.90 L288.84 9.53 L290.18 9.11 L291.52 8.65 L292.87 8.13 L294.24 7.57 L295.67 6.98 L297.16 6.35 L296.87 5.72 L295.42 6.42 L294.03 7.07 L292.67 7.63 L291.34 8.14 L290.01 8.60 L288.68 9.01 L287.34 9.38 L285.95 9.70 L284.51 9.98 L283.00 10.23 L281.41 10.43 L279.72 10.59 L277.90 10.72 L275.95 10.64 L273.86 10.55 L271.61 10.45 L269.18 10.34 L266.55 10.20 L263.72 10.05 L260.66 9.88 L257.35 9.70 L253.79 9.51 L249.95 9.31 L245.82 9.10 L241.38 8.88 L236.62 8.67 L231.53 8.45 L226.08 8.23 L220.26 8.01 L214.05 7.79 L211.30 7.70 L208.52 7.62 L205.73 7.54 L202.92 7.48 L200.09 7.41 L197.24 7.36 L194.38 7.31 L191.50 7.26 L188.61 7.21 L185.70 7.16 L182.78 7.11 L179.84 7.07 L176.89 7.02 L173.93 6.96 L170.95 6.91 L167.97 6.86 L164.97 6.81 L161.96 6.76 L158.94 6.71 L155.91 6.67 L152.88 6.63 L149.83 6.60 L146.78 6.58 L143.71 6.56 L140.65 6.56 L137.57 6.56 L134.49 6.58 L131.40 6.61 L128.31 6.66 L125.21 6.71 L122.12 6.78 L119.01 6.86 L115.91 6.95 L112.80 7.05 L109.69 7.17 L106.58 7.28 L103.47 7.41 L100.36 7.54 L97.26 7.67 L94.15 7.81 L91.04 7.95 L87.94 8.09 L84.83 8.22 L81.73 8.36 L78.64 8.49 L75.54 8.62 L72.46 8.75 L69.37 8.88 L66.30 9.01 L63.22 9.13 L60.16 9.26 L57.10 9.39 L54.05 9.52 L51.01 9.66 L47.98 9.80 L44.95 9.95 L41.94 10.11 L38.94 10.28 L35.95 10.46 L32.97 10.66 L30.00 10.86 L27.05 11.08 L24.11 11.32 L21.18 11.57 L18.27 11.84 L15.38 12.13 L12.50 12.43 L9.64 12.77 L6.80 13.14 L3.98 13.72Z"/></svg></em></h2>
+<section class="end" id="end" data-tone="dark">
+  <div class="w">
+    <h2 class="end-t"><span id="endLine"><i class="h-mark"></i>Just write.</span><i class="caret"></i></h2>
     <div class="cta">
-      <a class="btn" href="app/"><span>Open in your browser</span><svg class="arr" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>
-      <a class="btn btn-line" href="https://github.com/VNyMay/Manicule/releases/download/v5.0.0/Manicule-Setup.exe"><span>Download for Windows</span></a>
+      <a class="btn" href="app/"><span>Open Manicule</span></a>
+      <a class="btn btn-line" href="#install"><span>Install it</span></a>
     </div>
-    <p class="meta">5.0 Asterism · Free and open source</p>
   </div>
-  <footer class="foot">
-    <div class="w foot-in">
-      <div>
-        <a class="brand" href="#top" aria-label="Manicule, back to top"><img decoding="async" class="lk" src="img/brand/lockup-white.svg" alt="Manicule"></a>
-        <p>A manicule is the little pointing hand readers drew in the margins of books.</p>
-      </div>
-      <div>
-        <h4>Project</h4>
-        <ul>
-          <li><a href="https://github.com/VNyMay/Manicule">GitHub</a></li>
-          <li><a href="https://github.com/VNyMay/Manicule/releases">Releases</a></li>
-          <li><a href="https://github.com/VNyMay/Manicule/blob/main/LICENSE">MIT licence</a></li>
-          <li><a href="https://github.com/VNyMay/Manicule/issues">Report a problem</a></li>
-        </ul>
-      </div>
-      <div>
-        <h4>Named after a scribe's mark</h4>
-        <ul>
-          <li><a href="https://github.com/VNyMay/Manicule/releases/tag/v3.0.0"><span class="g">&para;</span>3.0 Pilcrow</a></li>
-          <li><a href="https://github.com/VNyMay/Manicule/releases/tag/v3.1.0"><span class="g">&gt;</span>3.1 Diple</a></li>
-          <li><a href="https://github.com/VNyMay/Manicule/releases/tag/v3.2.0"><span class="g">&divide;</span>3.2 Obelus</a></li>
-          <li><a href="https://github.com/VNyMay/Manicule/releases/tag/v4.1.4"><span class="g sym">&#x2766;</span>4.1 Fleuron</a></li>
-          <li><a href="https://github.com/VNyMay/Manicule/releases/tag/v5.0.0"><span class="g sym">&#x2042;</span>5.0 Asterism</a></li>
-        </ul>
-      </div>
-    </div>
+  <div class="hands" id="endHands" aria-hidden="true"></div>
+  <footer class="foot w">
+    <p>A manicule is the little pointing hand readers drew in the margins of books.</p>
+    <ul>
+      <li><a href="https://github.com/VNyMay/Manicule">GitHub</a></li>
+      <li><a href="https://github.com/VNyMay/Manicule/releases">Releases</a></li>
+      <li><a href="https://github.com/VNyMay/Manicule/issues">Report a problem</a></li>
+      <li><a href="https://github.com/VNyMay/Manicule/blob/main/LICENSE">MIT licence</a></li>
+    </ul>
+    <p class="ver">5.1 Caret</p>
   </footer>
 </section>
 
 </main>
+
+<dialog class="film" id="film" aria-label="The Manicule film">
+  <video id="filmVideo" playsinline controls preload="none" poster="media/film.webp" width="1920" height="1080"></video>
+  <button type="button" class="film-x" id="filmX" aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+</dialog>
 </body>
 </html>

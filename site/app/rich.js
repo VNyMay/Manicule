@@ -225,6 +225,12 @@ function nodesToMd(parent) {
     if (node.nodeType !== 1) return;
     const tag = node.tagName;
     if (node.classList.contains('rich-lead')) return;
+    if (node.dataset.printed !== undefined) {
+      const src = node.dataset.printed;
+      const forms = { "'": '\u2018\u2019', '"': '\u201c\u201d', '-': '\u2013' }[src] || '';
+      for (const ch of node.textContent) out += forms.includes(ch) ? src : escapeText(ch);
+      return;
+    }
     if (node.classList.contains('chip')) {
       out += node.dataset.src;
       return;
@@ -787,7 +793,7 @@ function mountRichBar() {
     h('span', { class: 'fmt-sep' }),
     tool(icon('up', 16), 'Move up', () => move(-1)),
     tool(icon('down', 16), 'Move down', () => move(1)),
-    tool(icon('copy', 16), 'Duplicate', () => duplicate()),
+    tool(icon('copy', 16), 'Make a copy', () => duplicate()),
     tool(icon('trash', 16), 'Delete', () => remove(S.sel), 'danger'),
   );
   if (S.edit.cover) [...bar.children].slice(-5).forEach((node) => node.remove());
@@ -816,13 +822,13 @@ function headingTools(tool) {
     const tokens = headTokens();
     write(tokens.includes(name) ? tokens.filter((item) => item !== name) : [...tokens, name]);
   };
-  const levels = ['Heading', 'Sub-heading', 'Sub-sub-heading'].map((title, index) => tool(`H${index + 1}`, title, () => {
+  const levels = ['Heading', 'Subheading', 'Small heading'].map((title, index) => tool(`H${index + 1}`, title, () => {
     S.edit.prefix = `${'#'.repeat(index + 1)} `;
     commitRich();
     paint();
   }, 'lvl'));
   const number = tool('#', 'Numbered', () => toggle('nonumber'), 'flag');
-  const page = tool(icon('newFile', 15), 'Starts a new page', () => toggle('samepage'), 'flag');
+  const page = tool(icon('newFile', 15), 'Start on a new page', () => toggle('samepage'), 'flag');
   const toc = tool(icon('list', 15), 'Shown in Contents', () => toggle('notoc'), 'flag');
   const paint = () => {
     const tokens = headTokens();
@@ -1198,8 +1204,7 @@ function richCite(key, label) {
   const place = S.edit && S.edit.cover ? 'cover' : 'body';
   const parts = typeof citeStart === 'function' ? citeStart(place, key) : null;
   const src = parts ? flowCiteSource(parts) : `[@${key}]`;
-  const node = insertInlineChip('cite', src, (S.cites && S.cites[src]) || (parts ? flowCiteLabel(src, parts) : label));
-  if (parts) setTimeout(() => citeNodeChooser(node, place, true), 0);
+  insertInlineChip('cite', src, (S.cites && S.cites[src]) || (parts ? flowCiteLabel(src, parts) : label));
 }
 
 function caretRect() {

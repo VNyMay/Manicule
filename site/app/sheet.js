@@ -90,6 +90,8 @@ function sheetAfter(anims, done) {
   Promise.all(list.map((anim) => anim.finished.catch(() => null))).then(end);
 }
 
+const SHEET_HINTS = [['Label', 'Value'], ['A', '10'], ['B', '15']];
+
 function sheetMode(range) {
   if (!range || !S.panel || S.panel.range !== range || rowGet(S.panel.model, 'src')) return null;
   if (['table', 'pipetable'].includes(range.kind)) return 'over';
@@ -334,7 +336,9 @@ function lineItems(axis) {
   const paint = paintLabel(axis);
   const last = items[items.length - 1];
   if (paint) items.push({ value: 'paint', label: paint, rule: !['align', 'header'].includes(last.value) });
-  items.push({ value: axis === 'row' ? 'delRows' : 'delCols', label: `<span class="sheet-del">Delete ${lineName(axis)}</span>`, hint: 'Ctrl+Shift+-', disabled: !canDelete(axis), rule: true });
+  items.push({ value: 'clear', label: 'Clear contents', hint: 'Delete', rule: true });
+  const many = span.to - span.from + 1;
+  items.push({ value: axis === 'row' ? 'delRows' : 'delCols', label: `<span class="sheet-del">Delete ${many > 1 ? `${many} ${axis === 'row' ? 'rows' : 'columns'}` : axis === 'row' ? 'row' : 'column'}</span>`, hint: 'Ctrl+Shift+-', disabled: !canDelete(axis) });
   return items;
 }
 
@@ -355,8 +359,62 @@ function lineMenu(axis, index, anchor) {
     else if (value === 'align') sheetAlignMenu(spot);
     else if (value === 'header') sheetHeader();
     else if (value === 'sortUp' || value === 'sortDown') sheetSort(from, value === 'sortDown');
+    else if (value === 'clear') sheetClear();
     else changeShape(value);
   });
+}
+
+function sheetCellMenu(td, anchor) {
+  if (!SHEET.root || !td) return;
+  readSheet();
+  const r = Number(td.dataset.r);
+  const c = Number(td.dataset.c);
+  if (!SHEET.picked.has(cellKey(r, c))) {
+    SHEET.picked = new Set();
+    SHEET.active = td;
+    paintPicked();
+  }
+  const picked = SHEET.picked.size;
+  const box = bounds() || { top: r, bottom: r, left: c, right: c };
+  const rowsOk = !(box.top === 0 && (headOn() || SHEET.mode === 'below'));
+  const items = [
+    { value: 'clear', label: picked ? 'Clear cells' : 'Clear cell', hint: 'Delete' },
+    { value: 'rowAbove', label: 'Insert row above', rule: true, disabled: !rowsOk },
+    { value: 'rowBelow', label: 'Insert row below' },
+    { value: 'colLeft', label: 'Insert column left' },
+    { value: 'colRight', label: 'Insert column right' },
+    { value: 'delRows', label: '<span class="sheet-del">Delete row</span>', rule: true },
+    { value: 'delCols', label: '<span class="sheet-del">Delete column</span>' },
+  ];
+  if (canMerge()) items.splice(1, 0, { value: 'merge', label: 'Merge cells' });
+  if (canUnmerge()) items.splice(1, 0, { value: 'unmerge', label: 'Unmerge cells' });
+  SHEET.menuAt = Date.now();
+  SHEET.root.classList.add('menued');
+  showMenu(anchor || td, items, '', (value) => {
+    if (value === 'clear') {
+      if (picked) sheetClear();
+      else sheetClearCell(td);
+    } else if (value === 'merge') mergeCells();
+    else if (value === 'unmerge') unmergeCells();
+    else {
+      if (!picked) SHEET.picked = new Set();
+      changeShape(value);
+    }
+  });
+}
+
+function sheetClearCell(td) {
+  if (!td || !SHEET.root) return;
+  readSheet();
+  const r = Number(td.dataset.r);
+  const c = Number(td.dataset.c);
+  if (!SHEET.grid.rows[r] || !String(SHEET.grid.rows[r][c] || '').trim()) return;
+  sheetMark();
+  SHEET.grid.rows[r][c] = joinFill('', splitFill(String(SHEET.grid.rows[r][c] || '')).fill || '');
+  drawSheet();
+  sheetCommit(250);
+  const next = cellAt(r, c);
+  if (next) caretPlace(next, null);
 }
 
 function sheetHandleMenu(axis, index) {
@@ -1322,6 +1380,12 @@ function sheetKeys(event) {
       SHEET.picked = new Set();
       paintPicked();
     } else deselect();
+  } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) && event.shiftKey && event.altKey && !mod) {
+    event.preventDefault();
+    const axis = event.key === 'ArrowUp' || event.key === 'ArrowDown' ? 'row' : 'col';
+    const span = pickedAxis() === axis ? lineSpan(axis) : null;
+    const at = span ? span.from : axis === 'row' ? r : c;
+    sheetMoveLine(axis, at, at + (event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 1));
   } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) && event.shiftKey && !mod && !event.altKey) {
     if (!SHEET.picked.size && !sheetAtEdge(td, event.key)) return;
     event.preventDefault();
@@ -1352,9 +1416,64 @@ function sheetKeys(event) {
     changeShape(pickedAxis() === 'col' ? 'delCols' : 'delRows');
   } else if (SHEET.picked.size && (event.key === 'Delete' || event.key === 'Backspace')) {
     event.preventDefault();
+    if (typeof openMenu !== 'undefined' && openMenu && typeof closeMenu === 'function') closeMenu();
     sheetClear();
     sheetUnpick(td);
   } else if (SHEET.picked.size && !mod && !event.altKey && event.key.length === 1) sheetUnpick(td);
+}
+
+function sheetMoveLine(axis, from, to) {
+  if (!SHEET.root || SHEET.drag) return false;
+  readSheet();
+  const rows = SHEET.grid.rows;
+  const count = axis === 'row' ? rows.length : rows[0].length;
+  const last = count - 1 - (axis === 'row' && sheetTotal() ? 1 : 0);
+  if (to < sheetFixed(axis) || to > last || !sheetMovable(axis, from) || !sheetMovable(axis, to) || !sheetSlotOk(axis, from, to)) {
+    const handle = SHEET.root.querySelector(axis === 'row' ? `.row-handle[data-r="${from}"]` : `.col-handle[data-c="${from}"]`);
+    if (handle && handle.animate && sheetFeel().ms) handle.animate([{ translate: '0 0' }, { translate: axis === 'row' ? `0 ${to < from ? -3 : 3}px` : `${to < from ? -3 : 3}px 0` }, { translate: '0 0' }], { duration: 220, easing: 'ease-out' });
+    return false;
+  }
+  sheetMark();
+  const order = [...Array(count).keys()];
+  order.splice(from, 1);
+  order.splice(to, 0, from);
+  if (axis === 'row') SHEET.grid.rows = order.map((old) => rows[old]);
+  else {
+    SHEET.grid.rows = rows.map((cells) => order.map((old) => cells[old]));
+    if (SHEET.grid.sep && SHEET.grid.sep.length === count) SHEET.grid.sep = order.map((old) => SHEET.grid.sep[old]);
+    sheetColumnsEdit(count, (list) => order.map((old) => list[old]));
+  }
+  sheetRecolour(axis, order);
+  const active = SHEET.active && SHEET.active.isConnected ? [Number(SHEET.active.dataset.r), Number(SHEET.active.dataset.c)] : null;
+  SHEET.picked = new Set();
+  drawSheet();
+  sheetCommit(200);
+  pickLine(axis, to, to, true);
+  const td = active ? cellAt(axis === 'row' ? to : active[0], axis === 'row' ? active[1] : to) : null;
+  if (td) caretPlace(td, null);
+  const cells = sheetLineCells(axis, to);
+  if (sheetFeel().ms) cells.forEach((cell) => cell.animate && cell.animate([{ backgroundColor: 'color-mix(in srgb, var(--sheet-accent) 22%, transparent)' }, { backgroundColor: 'transparent' }], { duration: 520, easing: 'ease-out' }));
+  return true;
+}
+
+function sheetLooseKeys(event) {
+  if (!SHEET.root || !SHEET.picked.size || event.defaultPrevented) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target && target.closest('.sheet-table td[data-r]')) return;
+  if (target && target.closest('input, textarea, select, [contenteditable="true"]:not(.sheet-table *)')) return;
+  const menu = typeof openMenu !== 'undefined' && openMenu;
+  if (menu && !SHEET.root.classList.contains('menued')) return;
+  const mod = event.ctrlKey || event.metaKey;
+  if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (menu && typeof closeMenu === 'function') closeMenu();
+    sheetClear();
+  } else if (mod && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
+    event.preventDefault();
+    event.stopPropagation();
+    sheetUndo(event.key.toLowerCase() === 'z' && !event.shiftKey);
+  }
 }
 
 function sheetUnpick(td) {
@@ -1492,7 +1611,7 @@ function sheetBar(mode) {
 
 const SHEET_NUMBER = /^[-+−]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?%?$|^[-+−]?\.\d+$/;
 
-const SHEET_LOOKS = ['classic', 'grid', 'striped', 'minimal'];
+const SHEET_LOOKS = ['classic', 'grid', 'striped', 'minimal', 'ruled'];
 
 function sheetAligns(rows, sep, head) {
   const names = { l: 'left', left: 'left', c: 'center', center: 'center', r: 'right', right: 'right' };
@@ -1588,18 +1707,21 @@ function drawSheet() {
   SHEET.root.classList.toggle('banded', Boolean(band) && !/^(no|off|false)$/i.test(band));
   SHEET.root.classList.toggle('head-dark', darkShade(headFill));
   const body = [];
+  const bare = chart && SHEET.grid.rows.every((row) => row.every((text) => !String(text).trim()));
   const widths = sheetWidthList(width);
   if (widths) body.push(h('colgroup', {}, h('col', { class: 'sheet-gutter' }), ...widths.map((value) => h('col', { style: `width:${value}%` }))));
-  const grip = (shade) => (shade ? `<i class="sheet-grip" style="--shade:${shade}"></i>` : '<i class="sheet-grip"></i>');
-  const handles = h('tr', { class: 'sheet-handles' }, h('th', { class: 'corner', 'aria-label': 'Select all', html: grip('') }));
-  for (let c = 0; c < width; c += 1) handles.append(h('th', { class: `col-handle${chart && shadeOf('col', c) ? ' shaded' : ''}`, 'data-c': c, 'aria-label': `Column ${colLetter(c)}`, html: grip(chart ? shadeOf('col', c) : '') }));
+  const grip = (shade, tip) => `<i class="sheet-grip" data-tip="${tip}"${shade ? ` style="--shade:${shade}"` : ''}></i>`;
+  const handles = h('tr', { class: 'sheet-handles' }, h('th', { class: 'corner', 'aria-label': 'Select all', html: grip('', 'Select all') }));
+  for (let c = 0; c < width; c += 1) handles.append(h('th', { class: `col-handle${chart && shadeOf('col', c) ? ' shaded' : ''}`, 'data-c': c, 'aria-label': `Column ${colLetter(c)}`, html: grip(chart ? shadeOf('col', c) : '', 'Drag to move column. Click for options') }));
   body.push(handles);
   SHEET.grid.rows.forEach((row, r) => {
     const kind = r < start || (r === 0 && head) ? 'head' : (r - Math.max(start, head ? 1 : 0)) % 2 ? 'band' : '';
-    const tr = h('tr', { class: [kind, total && r === SHEET.grid.rows.length - 1 && r >= Math.max(1, start) ? 'total' : ''].filter(Boolean).join(' ') }, h('th', { class: `row-handle${chart && shadeOf('row', r) ? ' shaded' : ''}`, 'data-r': r, 'aria-label': `Row ${r + 1}`, html: grip(chart ? shadeOf('row', r) : '') }));
+    const tr = h('tr', { class: [kind, total && r === SHEET.grid.rows.length - 1 && r >= Math.max(1, start) ? 'total' : ''].filter(Boolean).join(' ') }, h('th', { class: `row-handle${chart && shadeOf('row', r) ? ' shaded' : ''}`, 'data-r': r, 'aria-label': `Row ${r + 1}`, html: grip(chart ? shadeOf('row', r) : '', 'Drag to move row. Click for options') }));
     row.forEach((text, c) => {
       if (MERGE_MARKS.has(String(text).trim())) return;
       const td = h('td', { 'data-r': r, 'data-c': c, contenteditable: 'true', spellcheck: 'false' });
+      const hint = bare && (SHEET_HINTS[r] || [])[c];
+      if (hint) td.dataset.hint = hint;
       let across = 1;
       while (c + across < row.length && String(row[c + across]).trim() === '<<') across += 1;
       let down = 1;
@@ -1622,6 +1744,7 @@ function drawSheet() {
     body.push(tr);
   });
   table.replaceChildren(...body);
+  if (SHEET.watch) table.querySelectorAll('td[data-r]').forEach((td) => SHEET.watch.observe(td));
   if (table.style.tableLayout === 'fixed' && [...table.querySelectorAll('td[data-r]')].some((td) => td.scrollWidth > td.clientWidth + 1)) table.style.tableLayout = '';
   SHEET.geo = null;
   SHEET.hover = null;
@@ -1642,7 +1765,7 @@ function sheetCaption() {
   const real = (S.ranges || []).find((range) => range.start === SHEET.range.start);
   const span = real && ((S.regions || {})[String(real.id)] || [])[0];
   const crop = host.querySelector('.fb-view > .fb-crop');
-  const on = Boolean(SHEET.mode !== 'below' && !sheetWrapped() && span && (span.bare || (span.cap > span.y0 && span.grid >= span.cap)) && crop);
+  const on = Boolean(SHEET.mode !== 'below' && span && (span.bare || (span.cap > span.y0 && span.grid >= span.cap)) && crop);
   host.classList.toggle('capped', on);
   if (!on) {
     ['--sheet-cap', '--sheet-lift', '--sheet-rest'].forEach((name) => host.style.removeProperty(name));
@@ -1806,6 +1929,7 @@ function sheetAim(snap = false) {
   }
   g.table = geo.box;
   g.goal = aim.box;
+  sheetVerifySoon();
   if (snap || !g.layer.classList.contains('on') || !sheetFeel().k) {
     cancelAnimationFrame(g.frame);
     g.frame = 0;
@@ -1826,6 +1950,31 @@ function sheetAim(snap = false) {
     sheetPlusShow(list);
   }
   sheetPill();
+}
+
+function sheetVerifySoon() {
+  if (SHEET.verify) return;
+  SHEET.verify = requestAnimationFrame(() => {
+    SHEET.verify = 0;
+    const g = SHEET.glide;
+    if (!SHEET.root || !g || !g.goal || SHEET.drag || SHEET.sizing) return;
+    const live = sheetTarget();
+    const frame = sheetScale();
+    const table = frame.rect && SHEET.root.querySelector('.sheet-scroll > .sheet-table');
+    const off = (a, b) => !a || !b || ['x', 'y', 'w', 'h'].some((key) => Math.abs(a[key] - b[key]) > 0.5);
+    const geo = SHEET.geo;
+    const cols = table ? [...table.querySelectorAll('th.col-handle')] : [];
+    const rows = table ? [...table.querySelectorAll('th.row-handle')] : [];
+    const near = (list, lines, key) => list.length === lines.length && list.every((th, i) => {
+      const b = sheetLocal(th, frame);
+      return Math.abs(b[key] - lines[i].at) <= 0.5 && Math.abs(b[key === 'x' ? 'w' : 'h'] - lines[i].size) <= 0.5;
+    });
+    const drift = geo && table && !(near(cols, geo.cols, 'x') && near(rows, geo.rows, 'y'));
+    if (!live || off(live.box, g.goal) || drift) {
+      SHEET.geo = null;
+      sheetAim(!g.frame);
+    }
+  });
 }
 
 function sheetGlideRun() {
@@ -1870,12 +2019,13 @@ function sheetGlideRun() {
 
 function sheetGlidePaint() {
   const g = SHEET.glide;
-  const { x, y, w, h } = g.at;
-  g.el.style.transform = `translate(${x}px, ${y}px)`;
-  g.el.style.width = `${Math.max(0, w)}px`;
-  g.el.style.height = `${Math.max(0, h)}px`;
+  const { x: ax, y: ay, w: aw, h: ah } = g.at;
+  g.el.style.transform = `translate(${ax}px, ${ay}px)`;
+  g.el.style.width = `${Math.max(0, aw)}px`;
+  g.el.style.height = `${Math.max(0, ah)}px`;
   const t = g.table;
   if (!t) return;
+  const { x, y, w, h } = g.goal || g.at;
   const bands = [
     [t.x, y, x - t.x, h],
     [x + w, y, t.x + t.w - x - w, h],
@@ -2101,11 +2251,45 @@ function sheetPointer(event) {
   SHEET.hoverFrame = requestAnimationFrame(() => {
     SHEET.hoverFrame = 0;
     if (SHEET.root && !SHEET.drag && !SHEET.sizing && !SHEET.selecting) sheetHoverShow(sheetHoverAt(SHEET.point));
+    sheetGripPreview(SHEET.point);
   });
+}
+
+function sheetGripPreview(point) {
+  const el = SHEET.preview;
+  if (!el || !SHEET.root) return;
+  const grip = point && point.target instanceof Element && !SHEET.drag && !SHEET.sizing ? point.target.closest('.sheet-table th:is(.row-handle, .col-handle) .sheet-grip') : null;
+  const geo = grip ? sheetGeo() : null;
+  const th = grip ? grip.parentNode : null;
+  const row = th ? th.classList.contains('row-handle') : false;
+  const line = geo && th ? (row ? geo.rows : geo.cols)[Number(row ? th.dataset.r : th.dataset.c)] : null;
+  if (!line) {
+    el.classList.remove('on');
+    return;
+  }
+  const box = row ? { x: geo.box.x, y: line.at, w: geo.box.w, h: line.size } : { x: line.at, y: geo.box.y, w: line.size, h: geo.box.h };
+  el.style.transform = `translate(${box.x}px, ${box.y}px)`;
+  el.style.width = `${box.w}px`;
+  el.style.height = `${box.h}px`;
+  el.classList.add('on');
+}
+
+function sheetGripHint() {
+  if (!SHEET.root || SHEET.touch || typeof learnTip !== 'function' || typeof LEARN_TIPS === 'undefined' || typeof learnState !== 'function') return;
+  if (learnState().tips.table) return;
+  LEARN_TIPS.table = 'Drag the dots to move. Click them for options.';
+  const td = SHEET.active && SHEET.active.isConnected ? SHEET.active : SHEET.root.querySelector('td[data-r]');
+  const th = td ? SHEET.root.querySelector(`.row-handle[data-r="${td.dataset.r}"]`) : null;
+  const grip = th && th.querySelector('.sheet-grip');
+  if (!grip) return;
+  th.classList.add('hint');
+  learnTip('table', grip);
+  setTimeout(() => th.classList.remove('hint'), 7000);
 }
 
 function sheetPointerDown(event) {
   if (!SHEET.root) return;
+  if (typeof LEARN !== 'undefined' && LEARN.tip && LEARN.tip.dataset.tip === 'table' && typeof learnTipClose === 'function') learnTipClose();
   if (!(event.target instanceof Element && event.target.closest('.menu'))) SHEET.root.classList.remove('menued');
   const touch = event.pointerType !== 'mouse';
   if (touch === SHEET.touch) return;
@@ -2238,6 +2422,10 @@ function sheetHandleDown(event) {
     }
     if (press.moved || SHEET.menuAt >= press.t0 || next.type === 'pointercancel' || !SHEET.root) return;
     sheetPickLine(press);
+    if (!press.shift && !press.touch && !SHEET.root.classList.contains('menued')) {
+      const at = lineSpan(press.axis);
+      if (at) lineMenu(press.axis, press.at);
+    }
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
@@ -2579,6 +2767,7 @@ function sheetResize(event, edge) {
 }
 
 function openSheet(range) {
+  const old = SHEET.root && SHEET.root.isConnected && SHEET.mode === 'below' && range && SHEET.range && SHEET.range.uid && SHEET.range.uid === range.uid ? SHEET.root : null;
   closeSheet();
   if (!sheetable(range)) return;
   const grid = sheetRead(S.panel.model.body);
@@ -2611,7 +2800,8 @@ function openSheet(range) {
     });
     return button;
   });
-  SHEET.layer = h('div', { class: 'sheet-layer' }, ...cross, glide, SHEET.guide, ...SHEET.plus);
+  SHEET.preview = h('i', { class: 'sheet-preview', 'aria-hidden': 'true' });
+  SHEET.layer = h('div', { class: 'sheet-layer' }, ...cross, SHEET.preview, glide, SHEET.guide, ...SHEET.plus);
   SHEET.glide = { layer: SHEET.layer, el: glide, cross, at: { x: 0, y: 0, w: 0, h: 0 }, vel: { x: 0, y: 0, w: 0, h: 0 }, goal: null, table: null, frame: 0, last: 0 };
   SHEET.pill = sheetPillMake();
   SHEET.root = h('div', { class: `sheet${SHEET.mode === 'below' ? ' below' : ''}` }, sheetBar(SHEET.mode), h('div', { class: 'sheet-scroll' }, h('table', { class: 'sheet-table' }), SHEET.layer), SHEET.pill);
@@ -2670,7 +2860,13 @@ function openSheet(range) {
     if (!handle && !td) return;
     event.preventDefault();
     if (handle) lineMenu(handle.classList.contains('row-handle') ? 'row' : 'col', Number(handle.dataset.r || handle.dataset.c), handle);
-    else lineMenu('row', Number(td.dataset.r));
+    else {
+      const spot = h('i', { class: 'sheet-spot', 'aria-hidden': 'true' });
+      spot.style.cssText = `position:fixed;left:${event.clientX}px;top:${event.clientY}px;width:1px;height:1px`;
+      document.body.append(spot);
+      sheetCellMenu(td, spot);
+      setTimeout(() => spot.remove(), 30000);
+    }
   });
   table.addEventListener('paste', (event) => {
     const td = event.target.closest('td[data-r]');
@@ -2741,14 +2937,21 @@ function openSheet(range) {
     window.addEventListener('mouseup', up);
   });
   document.addEventListener('pointermove', sheetPointer, { passive: true });
+  document.addEventListener('keydown', sheetLooseKeys, true);
   document.addEventListener('pointerout', sheetPointerOut, { passive: true });
   document.addEventListener('pointerdown', sheetPointerDown, { passive: true, capture: true });
   drawSheet();
+  const again = Boolean(old && SHEET.mode === 'below');
+  if (again) {
+    SHEET.root.classList.add('again');
+    SHEET.root.dataset.shown = '1';
+    old.remove();
+  }
   positionSheet();
   sheetCaption();
   requestAnimationFrame(() => {
     if (SHEET.root) foldBar(SHEET.root.querySelector('.sheet-bar'));
-    if (!SHEET.root || SHEET.root.contains(document.activeElement)) return;
+    if (again || !SHEET.root || SHEET.root.contains(document.activeElement)) return;
     const click = SHEET.clickAt;
     const host = click && (click.host.isConnected ? click.host : document.querySelectorAll('.fb')[click.nth]);
     let td = null;
@@ -2757,9 +2960,11 @@ function openSheet(range) {
       const k = box.width / (host.offsetWidth || box.width || 1);
       td = sheetCellAt(box.left + click.x * k, box.top + click.y * k);
     }
-    td = td || SHEET.root.querySelector('td[data-r="1"][data-c="0"]') || SHEET.root.querySelector('td[data-r]');
+    const fresh = SHEET.grid && SHEET.grid.rows && SHEET.grid.rows[0] && SHEET.grid.rows[0].every((value) => !String(value || '').trim());
+    td = td || SHEET.root.querySelector(`td[data-r="${fresh ? 0 : 1}"][data-c="0"]`) || SHEET.root.querySelector('td[data-r]');
     if (!td) return;
     td.focus({ preventScroll: true });
+    setTimeout(sheetGripHint, 900);
     const range = document.createRange();
     range.selectNodeContents(td);
     range.collapse(false);
@@ -2780,6 +2985,7 @@ function closeSheet() {
   if (SHEET.root && S.panel && SHEET.root.contains(document.activeElement)) readSheet();
   if (SHEET.drag && SHEET.drag.ghost) SHEET.drag.ghost.node.remove();
   if (SHEET.root) {
+    if (typeof flowSheetRoom === 'function') flowSheetRoom(SHEET.root.parentNode, 0);
     conceal(SHEET.root, true);
     markEditing(null);
     document.querySelectorAll('#pages > .page.sheeting').forEach((page) => page.classList.remove('sheeting'));
@@ -2795,6 +3001,7 @@ function closeSheet() {
   cancelAnimationFrame(SHEET.foldFrame);
   cancelAnimationFrame(SHEET.hoverFrame);
   document.removeEventListener('pointermove', sheetPointer);
+  document.removeEventListener('keydown', sheetLooseKeys, true);
   document.removeEventListener('pointerout', sheetPointerOut);
   document.removeEventListener('pointerdown', sheetPointerDown, { capture: true });
   SHEET.watch = null;

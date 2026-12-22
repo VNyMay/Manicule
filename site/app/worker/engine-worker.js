@@ -251,9 +251,10 @@ function blobFor(path) {
 function rewrite(html, files = true) {
   const urls = {};
   const text = html.replace(/file:\/\/\/[^"'()\s<>]+/g, (found) => {
+    const cut = found.search(/[?#]/);
     let path;
     try {
-      path = decodeURIComponent(found.slice(7));
+      path = decodeURIComponent((cut < 0 ? found : found.slice(0, cut)).slice(7));
     } catch {
       return found;
     }

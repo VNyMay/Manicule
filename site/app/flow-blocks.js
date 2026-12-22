@@ -78,26 +78,39 @@ function flowBlockMenu(pos, anchor) {
     else if (value === 'ordered') FLOW.editor.chain().focus().toggleOrderedList().run();
     else flowSetBlock(value);
   };
-  const items = [
-    { label: 'Move up', icon: 'up', run: () => flowMoveNode(pos, -1) },
-    { label: 'Move down', icon: 'down', run: () => flowMoveNode(pos, 1) },
-    { label: 'Duplicate', icon: 'copy', run: () => flowDuplicate(pos) },
-  ];
+  const heading = node.type.name === 'heading';
+  const items = [];
+  const rare = [];
   if (textLike) {
     items.push(
-      { title: 'Turn into' },
       { label: 'Text', icon: 'paragraph', on: node.type.name === 'paragraph', run: into('p') },
       { label: 'Heading', icon: 'heading', cls: 'st-h1', on: node.type.name === 'heading' && node.attrs.level === 1, run: into('h1') },
-      { label: 'Sub-heading', icon: 'heading', cls: 'st-h2', on: node.type.name === 'heading' && node.attrs.level === 2, run: into('h2') },
-      { label: 'Sub-sub-heading', icon: 'heading', cls: 'st-h3', on: node.type.name === 'heading' && node.attrs.level === 3, run: into('h3') },
+      { label: 'Subheading', icon: 'heading', cls: 'st-h2', on: node.type.name === 'heading' && node.attrs.level === 2, run: into('h2') },
+      { label: 'Small heading', icon: 'heading', cls: 'st-h3', on: node.type.name === 'heading' && node.attrs.level === 3, run: into('h3') },
+    );
+    (heading ? rare : items).push(
       { label: 'Bulleted list', icon: 'list', on: node.type.name === 'bulletList', run: into('bullet') },
       { label: 'Numbered list', icon: 'listOrdered', on: node.type.name === 'orderedList', run: into('ordered') },
       { label: 'Quote', icon: 'quote', cls: 'st-quote', on: node.type.name === 'blockquote', run: into('quote') },
     );
   }
-  if (node.type.name === 'heading') items.push({ title: 'Heading' }, ...flowHeadingItems(pos, node).map((item) => ({ ...item, cls: String(item.cls || '').replace('sep-top', '').trim() })));
+  items.push(
+    { label: 'Move up', icon: 'up', cls: textLike ? 'sep-top' : '', run: () => flowMoveNode(pos, -1) },
+    { label: 'Move down', icon: 'down', run: () => flowMoveNode(pos, 1) },
+    { label: 'Make a copy', icon: 'copy', run: () => flowDuplicate(pos) },
+  );
+  if (heading) items.push(flowHeadingMore(anchor, pos, rare));
   items.push({ label: 'Delete', icon: 'trash', danger: true, run: () => flowDelete(pos) });
   flowMenu(anchor, items);
+}
+
+function flowHeadingMore(anchor, pos, rest = []) {
+  const run = () => setTimeout(() => {
+    const node = FLOW.editor.state.doc.nodeAt(pos);
+    if (!node || node.type.name !== 'heading') return;
+    flowMenu(anchor, [...flowHeadingItems(pos, node), ...rest.map((item, index) => ({ ...item, cls: `${item.cls || ''}${index ? '' : ' sep-top'}` }))]);
+  }, 0);
+  return { label: 'More', icon: 'more', cls: 'sep-top', next: true, run };
 }
 
 function flowHandleTrack(event) {
@@ -316,10 +329,10 @@ function flowHeadingItems(pos, node) {
     return now && now.type.name === 'heading' ? flowHeadingItems(pos, now) : [];
   };
   return [
-    { key: 'newpage', label: 'Starts a new page', check: ownPage, keep: true, refresh, cls: 'sep-top', run: breaks ? toggle(['samepage', 'nobreak'], ownPage) : toggle(['newpage', 'pagebreak'], !ownPage) },
+    { key: 'newpage', label: 'Start on a new page', check: ownPage, keep: true, refresh, run: breaks ? toggle(['samepage', 'nobreak'], ownPage) : toggle(['newpage', 'pagebreak'], !ownPage) },
     { key: 'number', label: 'Numbered', check: numbered, keep: true, refresh, run: toggle('nonumber', numbered) },
-    { key: 'toc', label: 'In contents', check: listed, keep: true, refresh, run: toggle('notoc', listed) },
-    ...(node.attrs.level === 1 ? [{ key: 'count', label: 'In word count', check: !has('nocount'), keep: true, refresh, run: toggle('nocount', !has('nocount')) }] : []),
+    { key: 'toc', label: 'Show in contents', check: listed, keep: true, refresh, run: toggle('notoc', listed) },
+    ...(node.attrs.level === 1 ? [{ key: 'count', label: 'Count its words', check: !has('nocount'), keep: true, refresh, run: toggle('nocount', !has('nocount')) }] : []),
     ...(node.attrs.level <= 2 && listed ? [{
       key: 'words',
       label: 'Word count in contents',
@@ -335,7 +348,7 @@ function flowHeadingItems(pos, node) {
     }] : []),
     ...(node.attrs.level <= 2 ? [{
       key: 'hwords',
-      label: 'Word count after the heading',
+      label: 'Word count after heading',
       check: shownAfter,
       keep: true,
       refresh,
@@ -352,7 +365,7 @@ function flowHeadingItems(pos, node) {
       run: () => {
         const dom = FLOW.editor.view.nodeDOM(pos);
         flowInputPop(dom || flowCaretAnchor(), {
-          value: shortName || node.textContent.trim(),
+          value: shortName || (typeof flowPrintSourceBetween === 'function' ? flowPrintSourceBetween(FLOW.editor.state.doc, pos + 1, pos + node.nodeSize - 1) : node.textContent).trim(),
           placeholder: 'Text shown in the contents',
           onDone: (text) => {
             const now = FLOW.editor.state.doc.nodeAt(pos);
@@ -410,6 +423,7 @@ function flowInsertBlocks(lines, kind) {
   if (first.type.name === 'figureBlock') {
     tr = tr.setSelection(TT.NodeSelection.create(tr.doc, at));
     FLOW.reveal = { uid: first.attrs.uid, until: Date.now() + 8000 };
+    FLOW.fresh = Date.now() + 3000;
     FLOW.openNext = !['pagebreak', 'blank', 'spacer', 'contents', 'list-of-figures', 'list-of-tables', 'wc-start', 'wc-end'].includes(first.attrs.kind);
   } else {
     const textEnd = at + first.nodeSize - 1;
@@ -655,6 +669,206 @@ function flowPasteCode(html) {
   return changed ? doc.body.innerHTML : html;
 }
 
+const FLOW_PASTE_DROP = 'script, style, noscript, template, button, nav, form, aside, input, select, textarea, iframe, svg, canvas, video, audio, object, embed, [role="navigation"], [role="button"], [role="banner"], [role="search"], [role="toolbar"], [role="menu"], [aria-hidden="true"], .mw-editsection, .noprint, sup.reference';
+const FLOW_PASTE = { images: [] };
+
+function flowPasteMd(node) {
+  if (node.nodeType === 3) return node.textContent.replace(/\s+/g, ' ').replace(/([*_\\])/g, '\\$1');
+  if (node.nodeType !== 1) return '';
+  const inner = [...node.childNodes].map(flowPasteMd).join('');
+  if (!inner.trim()) return node.tagName === 'BR' ? ' ' : inner;
+  const style = (node.getAttribute('style') || '').toLowerCase();
+  const tag = node.tagName;
+  const bold = (tag === 'B' || tag === 'STRONG' || /font-weight:\s*(bold|[6-9]00)/.test(style)) && !/font-weight:\s*(normal|[1-4]00)/.test(style);
+  const italic = tag === 'I' || tag === 'EM' || /font-style:\s*italic/.test(style);
+  const lead = inner.match(/^\s*/)[0];
+  const tail = inner.match(/\s*$/)[0];
+  let body = inner.trim();
+  if (italic) body = `*${body}*`;
+  if (bold) body = `**${body}**`;
+  return `${lead}${body}${tail}`;
+}
+
+function flowPasteDropEmpty(node, stop) {
+  let at = node;
+  while (at && at !== stop && at.parentElement && !at.textContent.trim() && !at.querySelector('img, [data-fb], .chip')) {
+    const up = at.parentElement;
+    at.remove();
+    at = up;
+  }
+}
+
+function flowPasteNotes(doc) {
+  [...doc.querySelectorAll('a[href^="#cite_note"], a[href^="#cite-note"]')].forEach((link) => (link.closest('sup') || link).remove());
+  const moved = [];
+  [...doc.querySelectorAll('a[href^="#"]')].forEach((link) => {
+    if (!link.isConnected) return;
+    const id = decodeURIComponent(link.getAttribute('href').slice(1));
+    const own = [link.id, link.getAttribute('name')].filter(Boolean);
+    const style = link.getAttribute('style') || '';
+    const word = /mso-(?:foot|end)note-id/i.test(style) || /^_(?:ftn|edn)\d+$/i.test(id);
+    const marker = /^\s*\[?\s*(?:\d{1,3}|[ivx]{1,5}|[*†‡])\s*\]?\s*$/i.test(link.textContent) || (word && !link.textContent.trim());
+    const named = /^(?:ftnt|fn|footnote|note|endnote|edn|ftn)[-_:]?\d+$/i.test(id);
+    if (!word && !(marker && (named || link.closest('sup')))) return;
+    const target = id ? doc.getElementById(id) || doc.querySelector(`[name="${CSS.escape(id)}"]`) : null;
+    let body = '';
+    if (target && target !== link && !link.contains(target)) {
+      const box = target.closest('[style*="mso-element:footnote"], [style*="mso-element:endnote"]') || target.closest('li, p') || target.closest('div') || target;
+      const copy = box.cloneNode(true);
+      copy.querySelectorAll('a').forEach((back) => {
+        const href = (back.getAttribute('href') || '').slice(1);
+        if ((href && own.includes(decodeURIComponent(href))) || back.getAttribute('name') === id || back.id === id) back.remove();
+      });
+      body = flowPasteMd(copy).replace(/^\s*(?:\[\s*\d{1,3}\s*\]|\d{1,3}[.)]?)\s+/, '').replace(/\s+/g, ' ').trim();
+      if (body) moved.push(box);
+    }
+    const host = link.closest('sup') && link.closest('sup').textContent.trim() === link.textContent.trim() ? link.closest('sup') : link;
+    if (!body) {
+      host.remove();
+      return;
+    }
+    const chip = doc.createElement('span');
+    chip.className = 'chip note';
+    chip.dataset.src = `^[${typeof flowNoteText === 'function' ? flowNoteText(body) : body}]`;
+    chip.textContent = '\u2020';
+    const before = host.previousSibling;
+    if (before && before.nodeType === 3) before.textContent = before.textContent.replace(/\s+$/, '');
+    host.replaceWith(chip);
+  });
+  moved.forEach((box) => {
+    if (!box.isConnected) return;
+    const parent = box.parentElement;
+    const rule = box.previousElementSibling;
+    box.remove();
+    if (rule && rule.tagName === 'HR') rule.remove();
+    if (parent) flowPasteDropEmpty(parent, doc.body);
+  });
+  doc.querySelectorAll('[style*="mso-element:footnote-list"], [style*="mso-element:endnote-list"]').forEach((list) => {
+    if (!list.textContent.trim()) list.remove();
+  });
+  [...doc.querySelectorAll('sup')].forEach((sup) => {
+    if (/^\s*\[\s*(?:\d{1,3}|[a-z]|citation needed|note \d+)\s*\]\s*$/i.test(sup.textContent)) sup.remove();
+  });
+}
+
+function flowPasteImageSrc(img) {
+  const set = (img.getAttribute('srcset') || img.getAttribute('data-srcset') || '').split(',').map((part) => part.trim().split(/\s+/)).filter(([url]) => url);
+  const widest = set.sort((a, b) => (parseFloat(b[1]) || 0) - (parseFloat(a[1]) || 0))[0];
+  const src = img.getAttribute('src') || '';
+  const lazy = img.getAttribute('data-src') || img.getAttribute('data-original') || '';
+  const pick = [lazy, widest && widest[0], src].find((url) => url && !/^data:image\/gif/i.test(url) && /^(https?:|file:|data:image\/)/i.test(url)) || (/^\/\//.test(src) ? `https:${src}` : '');
+  return pick;
+}
+
+function flowPasteImages(doc) {
+  [...doc.querySelectorAll('img')].forEach((img) => {
+    if (!img.isConnected) return;
+    const url = flowPasteImageSrc(img);
+    const wide = Number(img.getAttribute('width')) || 0;
+    const high = Number(img.getAttribute('height')) || 0;
+    const figure = img.closest('figure');
+    const tiny = (wide && wide < 48) || (high && high < 48) || /(?:spacer|pixel|blank|1x1|tracking)\.(?:gif|png)/i.test(url) || img.closest('a[href]') && !figure && !img.closest('p, li, td');
+    if (!url || tiny) {
+      const parent = img.parentElement;
+      img.remove();
+      if (figure && !figure.querySelector('img')) figure.remove();
+      else if (parent) flowPasteDropEmpty(parent, doc.body);
+      return;
+    }
+    const caption = figure && figure.querySelector('figcaption') ? flowPasteMd(figure.querySelector('figcaption')).replace(/\s+/g, ' ').trim() : '';
+    const token = `manicule-paste-${Date.now().toString(36)}-${FLOW_PASTE.images.length}`;
+    FLOW_PASTE.images.push({ token, url });
+    const block = doc.createElement('div');
+    block.setAttribute('data-fb', '');
+    block.dataset.kind = 'figure';
+    block.dataset.src = [':::figure', `src: ${token}`, 'width: 70%', caption && `caption: ${caption}`, ':::'].filter(Boolean).join('\n');
+    if (figure) {
+      figure.replaceWith(block);
+      return;
+    }
+    const home = img.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, td') || img;
+    if (home === img || home.tagName === 'TD') img.replaceWith(block);
+    else {
+      home.after(block);
+      img.remove();
+      if (!home.textContent.trim() && !home.querySelector('img')) home.remove();
+    }
+  });
+  doc.querySelectorAll('figcaption').forEach((caption) => {
+    if (!caption.closest('figure') || !caption.closest('figure').querySelector('img, [data-fb]')) caption.remove();
+  });
+}
+
+function flowPasteQuotes(doc) {
+  if (typeof flowSmartText !== 'function') return;
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  let last = null;
+  let prev = '';
+  let node = walker.nextNode();
+  while (node) {
+    const block = node.parentElement && node.parentElement.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, div');
+    if (block !== last) prev = '';
+    last = block;
+    if (!node.parentElement.closest('pre, code, kbd, samp, .chip, [data-fb]') && /['"]/.test(node.textContent)) node.textContent = flowSmartText(node.textContent, prev);
+    prev = (prev + node.textContent).slice(-40);
+    node = walker.nextNode();
+  }
+}
+
+function flowPasteClean(html) {
+  if (!html || /data-pm-slice/.test(html)) return html;
+  const doc = new DOMParser().parseFromString(html.replace(/<!\[if !supportLists\]>|<!\[endif\]>/gi, ''), 'text/html');
+  doc.querySelectorAll(FLOW_PASTE_DROP).forEach((node) => node.remove());
+  doc.querySelectorAll('a > div, a > p').forEach((node) => node.closest('a').replaceWith(...node.closest('a').childNodes));
+  flowPasteNotes(doc);
+  flowPasteImages(doc);
+  flowPasteQuotes(doc);
+  return doc.body.innerHTML;
+}
+
+function flowPasteRich(view, event) {
+  const data = event.clipboardData;
+  if (!data || !data.types.includes('text/html') || data.types.includes('application/x-essay-block') || data.types.includes('application/x-essay-inline')) return false;
+  const html = data.getData('text/html');
+  if (!/<img\b/i.test(html) || /data-pm-slice/.test(html)) return false;
+  FLOW_PASTE.images = [];
+  let clean = flowPasteClean(html);
+  const wanted = FLOW_PASTE.images;
+  FLOW_PASTE.images = [];
+  if (!wanted.length) return false;
+  event.preventDefault();
+  flowPasteRichFinish(clean, wanted);
+  return true;
+}
+
+async function flowPasteRichFinish(html, wanted) {
+  let clean = html;
+  const saved = await Promise.all(wanted.map(async ({ token, url }) => {
+    try {
+      let reply;
+      if (/^data:image\//i.test(url)) {
+        const [head, body] = url.split(',');
+        const ext = ((head.match(/image\/(\w+)/) || [])[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+        reply = await api('/api/upload', { name: `pasted.${ext}`, data: /;base64/i.test(head) ? body : btoa(unescape(encodeURIComponent(decodeURIComponent(body)))) });
+      } else reply = await Promise.race([api('/api/upload_url', { url }), new Promise((resolve) => setTimeout(() => resolve({}), 15000))]);
+      return { token, path: reply && !reply.error ? reply.path : '' };
+    } catch (error) {
+      return { token, path: '' };
+    }
+  }));
+  const doc = new DOMParser().parseFromString(clean, 'text/html');
+  doc.querySelectorAll('div[data-fb]').forEach((block) => {
+    const hit = saved.find(({ token }) => block.dataset.src.includes(`src: ${token}`));
+    if (!hit) return;
+    if (hit.path) block.dataset.src = block.dataset.src.replace(`src: ${hit.token}`, `src: ${hit.path}`);
+    else block.remove();
+  });
+  clean = doc.body.innerHTML;
+  if (!FLOW.editor || FLOW.editor.isDestroyed) return true;
+  FLOW.editor.view.pasteHTML(clean);
+  return true;
+}
+
 function flowPlainHtml(text) {
   const esc = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const bullet = /^\s*(?:[-*\u2022\u25aa\u2013])\s+/;
@@ -688,7 +902,7 @@ function flowPastePlain(view, event) {
   const { $from } = view.state.selection;
   if ($from.parent.type.spec.code || $from.parent.type.name === 'codeBlock') return false;
   event.preventDefault();
-  view.pasteHTML(flowPlainHtml(text));
+  view.pasteHTML(flowPlainHtml(flowSmartText(text)));
   return true;
 }
 

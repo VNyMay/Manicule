@@ -27,7 +27,7 @@ const BLOCKS = {
     keys: {
       src: 'f', sheet: 't', cols: 't', rows: 't', sort: 't', decimals: 't', thousands: 'y', sci: 't', 'group-digits': 'n',
       align: 't', place: ['', 'left', 'center', 'right'], wrap: ['', 'left', 'right', 'no'], group: 't', total: 'y', size: ['', 'normal', 'small', 'tiny'], width: 't', widths: 't', caption: 't', id: 't',
-      source: 't', note: 't', header: 'y', split: 'y', style: ['', 'classic', 'grid', 'striped', 'minimal'],
+      source: 't', note: 't', header: 'y', split: 'y', style: ['', 'classic', 'grid', 'striped', 'minimal', 'ruled'],
       transpose: 'y', 'head-color': 't', bands: 't',
     },
     body: 'Data',
@@ -70,9 +70,9 @@ const BLOCKS = {
     body: 'Text',
   },
   references: { label: 'References', keys: { sort: 'y' }, body: 'Entries' },
-  box: { ...CALLOUT, label: 'Box' },
+  box: { ...CALLOUT, label: 'Note box' },
   question: { ...CALLOUT, label: 'Question' },
-  note: { ...CALLOUT, label: 'Note' },
+  note: { ...CALLOUT, label: 'Note box' },
   proof: { ...CALLOUT, label: 'Proof' },
   definition: { ...CALLOUT, label: 'Definition' },
   theorem: { ...CALLOUT, label: 'Theorem' },
@@ -177,8 +177,9 @@ function inlinePlain(source, { cites = false, trim = true } = {}) {
   let text = inlineNoNotes(String(source ?? ''));
   text = text.replace(/\\([\\`*_$#[\]{}()|~@<>!+.-])/g, (all, char) => hold(char));
   text = text.replace(/(`+)([\s\S]+?)(?<!`)\1(?!`)/g, (all, tick, body) => hold(body.trim()));
-  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (all, body) => hold(body.trim()));
-  text = text.replace(/\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)/g, (all, body) => hold(body));
+  const tex = (body) => (typeof mathTex === 'function' ? mathTex(body) : body);
+  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (all, body) => hold(tex(body.trim())));
+  text = text.replace(/\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)/g, (all, body) => hold(tex(body)));
   const shown = typeof S !== 'undefined' && S.cites ? S.cites : {};
   text = text.replace(INLINE_FORM_CITE, (all, inner, form) => {
     if (!cites && !/(^|\s)(sentence|title)(\s|$)/.test(form.trim())) return '';
@@ -207,6 +208,7 @@ function inlinePlain(source, { cites = false, trim = true } = {}) {
     text = text.replace(pattern, '$1');
   });
   text = text.replace(/<[^>]+>/g, '');
+  if (typeof mathBare === 'function' && MATH_BARE.test(text)) text = mathBare(text);
   for (let i = 0; i < 4 && text.includes('\u0000'); i += 1) text = text.replace(/\u0000(\d+)\u0000/g, (all, n) => held[Number(n)]);
   text = text.replace(/\u0002/g, ' ').replace(/\s+/g, ' ');
   return trim ? text.trim() : text;
@@ -391,8 +393,8 @@ function serializeBlock(model) {
 
 const TEMPLATES = [
   { group: 'Text', id: 'heading', label: 'Heading', icon: 'heading', kind: 'heading', lines: ['# New section'] },
-  { group: 'Text', id: 'subheading', label: 'Sub-heading', icon: 'heading', kind: 'heading', lines: ['## New sub-heading'] },
-  { group: 'Text', id: 'subsubheading', label: 'Sub-sub-heading', icon: 'heading', kind: 'heading', lines: ['### New minor heading'] },
+  { group: 'Text', id: 'subheading', label: 'Subheading', icon: 'heading', kind: 'heading', lines: ['## New subheading'] },
+  { group: 'Text', id: 'subsubheading', label: 'Small heading', icon: 'heading', kind: 'heading', lines: ['### New minor heading'] },
   { group: 'Text', id: 'paragraph', label: 'Text', icon: 'paragraph', kind: 'para', lines: ['New paragraph.'] },
   { group: 'Text', id: 'list', label: 'List', icon: 'list', kind: 'list', lines: ['- First', '- Second', '- Third'] },
   { group: 'Media', id: 'image', label: 'Image', icon: 'image', kind: 'figure', upload: true },
@@ -428,7 +430,7 @@ const TEMPLATES = [
   },
   { group: 'Text', id: 'quote', label: 'Quote', icon: 'quote', kind: 'quote', lines: ['> Quotation text.'] },
   { group: 'Text', id: 'definition', label: 'Definition', icon: 'definition', kind: 'definition', lines: [':::definition Term', 'Meaning of the term.', ':::'] },
-  { group: 'Text', id: 'box', label: 'Box', icon: 'box', kind: 'box', lines: [':::box', 'Key statement.', ':::'] },
+  { group: 'Text', id: 'box', label: 'Note box', icon: 'box', kind: 'box', lines: [':::box', 'Key statement.', ':::'] },
   {
     group: 'Diagrams', id: 'tree', label: 'Tree', icon: 'tree', kind: 'tree',
     lines: [':::tree', 'caption: A simple classification of animals.', '---', 'Animals', '  Vertebrates', '    Mammals', '    Birds', '  Invertebrates', '    Insects', ':::'],
@@ -495,7 +497,7 @@ const ICONS = {
   table: 'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14',
   chart: 'M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3',
   map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14',
-  equation: 'M6 7h12M6 17h12M8 12h8',
+  equation: 'M2.5 13h2.4l3.4 7L12.6 4H21.5M14.2 11l5.6 7.4M19.8 11l-5.6 7.4',
   flask: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3',
   molecule: 'M12 3l7 4v10l-7 4-7-4V7zM12 12l7-5M12 12v9M12 12L5 7',
   music: 'M9 18V6l10-2v12M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM19 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z',

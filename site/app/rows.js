@@ -1,5 +1,5 @@
-const ROWS_AS_TEXT = new Set();
 let rowsListId = 0;
+const ROW_FIELDS = {};
 
 function rowsDepth(spec, item) {
   if (spec.outline) return item.depth || 0;
@@ -19,68 +19,238 @@ function rowsEnd(spec, items, index) {
   return end;
 }
 
-function rowsFilled(item) {
-  return Object.entries(item).some(([key, value]) => !['type', 'depth', 'mark', 'style', 'chain', 'way', 'reply', 'word', 'done'].includes(key) && String(value ?? '').trim() !== '');
+function rowsNest(spec, type, prev) {
+  const shape = spec.types[type] || {};
+  const depth = prev ? prev.depth || 0 : 0;
+  if (shape.at !== undefined) return shape.at;
+  if (shape.under && prev && prev.type === shape.under) return depth + 1;
+  return Math.max(shape.depth || 0, depth);
 }
 
-function rowsInput(item, field, ctx) {
-  const value = item[field.key] ?? '';
-  if (field.kind === 'check') {
-    const box = h('input', { type: 'checkbox', 'data-k': field.key });
-    box.checked = Boolean(value);
-    box.addEventListener('change', () => {
-      item[field.key] = box.checked;
-      ctx.changed(true);
-    });
-    switchMotion(box);
-    return h('div', { class: 'field rw-check' }, box);
-  }
-  if (field.kind === 'choice') {
-    const choices = field.choices.map(([v, label]) => ({ value: v, label }));
-    if (!choices.some((choice) => choice.value.toLowerCase() === String(value).toLowerCase())) choices.push({ value, label: value || 'None' });
-    const hit = choices.find((choice) => choice.value.toLowerCase() === String(value).toLowerCase());
-    const pick = dropdown({
-      choices,
-      value: hit ? hit.value : value,
-      onPick: (picked) => {
-        item[field.key] = picked;
-        ctx.changed(true);
-      },
-    });
-    pick.dataset.k = field.key;
-    return h('div', { class: `field rw-choice${field.size ? ` rw-${field.size}` : ''}`, style: field.grow ? `flex-grow:${field.grow}` : '' }, pick);
-  }
-  if (field.kind === 'file') {
-    const url = value && typeof fileUrl === 'function' ? fileUrl(value) : '';
-    const thumb = h('span', { class: 'rw-thumb' });
-    if (url && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(value)) thumb.append(h('img', { src: url, alt: '' }));
-    else thumb.innerHTML = icon('image', 16);
-    const choose = h('button', {
-      type: 'button',
-      class: 'rw-file',
-      title: value || 'Choose image',
-      html: `${thumb.outerHTML}<span>${value ? value.split(/[\\/]/).pop().replace(/</g, '&lt;') : 'Choose image'}</span>`,
-      onclick: async () => {
-        const [file] = (await chooseFiles({ accept: field.accept || '', bytes: true })) || [];
-        if (!file) return;
-        const path = await upload(file);
-        if (!path) return;
-        item[field.key] = path;
-        ctx.changed(true);
-        ctx.render();
-      },
-    });
-    return h('div', { class: 'field rw-filefield', style: field.grow ? `flex-grow:${field.grow}` : '' }, choose);
-  }
-  const input = h('input', {
-    type: field.kind === 'number' ? 'number' : 'text',
-    spellcheck: 'false',
-    placeholder: field.placeholder || '',
-    'data-k': field.key,
-    class: `${field.mono ? 'mono' : ''}${field.kind === 'number' ? ' rw-num' : ''}`.trim(),
+function rowsHome(spec, items, type, current) {
+  const shape = spec.types[type] || {};
+  if (!spec.outline || !shape.depth) return items.length;
+  let owner = current >= 0 && current < items.length ? current : items.length - 1;
+  while (owner >= 0 && (rowsDepth(spec, items[owner]) >= shape.depth || items[owner].type !== 'box')) owner -= 1;
+  if (owner < 0) owner = items.map((item) => item.type).lastIndexOf('box');
+  return owner < 0 ? items.length : rowsEnd(spec, items, owner);
+}
+
+function rowsFilled(item) {
+  return Object.entries(item).some(([key, value]) => !['type', 'depth', 'mark', 'style', 'chain', 'way', 'reply', 'word', 'done', 'sight', 'how', 'sort', 'tol', 'lead', 'kept', 'quiet', 'level', 'sex', 'trait', 'sex2', 'trait2', 'a', 'b'].includes(key) && String(value ?? '').trim() !== '') || ['a', 'b'].some((key) => !['one', 'many', 'zero or one', 'one or many', 'zero or many'].includes(item[key]) && String(item[key] ?? '').trim() !== '');
+}
+
+const ROWS_ROOM = 318;
+
+function rowsLines(fields, full) {
+  if (full) return [fields];
+  const groups = new Map();
+  fields.forEach((field, index) => {
+    const name = field.line === true ? `own ${index}` : `line ${field.line || 1}`;
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(field);
   });
-  if (field.kind === 'number') input.step = 'any';
-  input.value = value;
+  const place = (field, index) => (field.line === true ? (index ? 10 + index : 0) : field.line || 1);
+  return [...groups.values()].sort((a, b) => place(a[0], fields.indexOf(a[0])) - place(b[0], fields.indexOf(b[0])));
+}
+
+function rowsMini(field) {
+  return field.choices.every(([, label]) => String(label).length < 3);
+}
+
+function rowsSize(field, items) {
+  if (field.sep && !field.key) return { fixed: 8 + field.sep.length * 7 };
+  if (field.kind === 'check') return { fixed: 34 };
+  if (field.kind === 'mark') return { fixed: 46 };
+  if (field.kind === 'choice' && rowsMini(field)) return { fixed: 40 };
+  if (field.kind === 'choice') return { fixed: Math.min(136, Math.max(String(field.label || '').length * 6.3 + 22, 44 + Math.max(...field.choices.map(([, label]) => String(label).length)) * 7)) };
+  if (field.kind && field.kind !== 'number' && field.kind !== 'lines') return { least: field.kind === 'file' ? 96 : 110, share: 24 * (field.grow || 1) };
+  let longest = String(field.label || '').length;
+  let word = longest * 1.15;
+  items.forEach((item) => {
+    String(item[field.key] ?? '').split(' | ').forEach((text) => {
+      longest = Math.max(longest, text.length);
+      text.split(/\s+/).forEach((part) => {
+        word = Math.max(word, part.length);
+      });
+    });
+  });
+  const number = field.kind === 'number' || field.number;
+  return { least: Math.min(116, Math.max(number ? 50 : 46, word * 7.2 + 26)), share: number ? Math.min(12, Math.max(5, longest)) : Math.min(44, Math.max(6, longest)) };
+}
+
+const ROWS_NUMBER = /^[-+\u2212]?[$\u00a3\u20ac]?[\d.,\s]*\d[\d.,]*\s*(?:%|[x\u00d7*]\s*[\d.,]+)?$/;
+
+function rowsNumeric(field, items) {
+  if (!field.key || field.kind && field.kind !== 'number') return false;
+  if (field.kind === 'number' || field.number) return true;
+  const filled = items.map((item) => String(item[field.key] ?? '').trim()).filter(Boolean);
+  return filled.length > 1 && filled.filter((text) => ROWS_NUMBER.test(text)).length * 3 >= filled.length * 2 && ROWS_NUMBER.test(filled[0]);
+}
+
+function rowsWiden(size, other) {
+  if (size.fixed) return { fixed: Math.max(size.fixed, other.fixed || 0) };
+  return { least: Math.max(size.least, other.least || 0), share: Math.max(size.share, other.share || 0) };
+}
+
+function rowsColumns(fields, groups, full, depth = 0) {
+  if (fields.length === 1) return 'minmax(0, 1fr)';
+  const sizes = groups.map((group) => group.fields.map((field) => rowsSize(field, group.items))).reduce((all, next) => all.map((size, at) => rowsWiden(size, next[at])));
+  if (sizes[0].fixed) sizes[0].fixed += depth * 18 + (fields[0].key ? 0 : 8);
+  else sizes[0].least += depth * 18;
+  const fixed = sizes.reduce((total, size) => total + (size.fixed || 0), 0);
+  const least = sizes.reduce((total, size) => total + (size.least || 0), 0);
+  const scale = full || !least ? 1 : Math.min(1, Math.max(0.3, (ROWS_ROOM - fixed) / least));
+  return sizes.map((size) => (size.fixed ? `${Math.round(size.fixed)}px` : `minmax(${Math.floor(size.least * scale)}px, ${size.share}fr)`)).join(' ');
+}
+
+function rowsPlan(spec, items, full) {
+  const groups = new Map();
+  const sign = (shape) => shape.fields.map((field) => `${field.key}${field.line || ''}`).join(' ');
+  items.forEach((item) => {
+    const shape = rowsShape(spec, item);
+    const name = sign(shape);
+    if (!groups.has(name)) groups.set(name, { shape, items: [] });
+    groups.get(name).items.push(item);
+  });
+  const alike = (fields) => fields.map((field) => field.as || field.key || field.sep).join(' ');
+  const lines = new Map();
+  groups.forEach((group) => {
+    group.depth = Math.min(4, Math.max(0, ...group.items.map((item) => rowsDepth(spec, item))));
+    rowsLines(group.shape.fields, full).forEach((fields) => {
+      const name = alike(fields);
+      if (!lines.has(name)) lines.set(name, []);
+      lines.get(name).push({ fields, items: group.items, depth: group.depth });
+    });
+  });
+  const made = new Map();
+  return (shape) => {
+    const name = sign(shape);
+    if (!made.has(name)) {
+      const own = (groups.get(name) || { items: [] }).items;
+      made.set(name, rowsLines(shape.fields, full).map((fields) => {
+        const near = lines.get(alike(fields)) || [{ fields, items: own, depth: 0 }];
+        const beside = fields.some((field) => field.sep && !field.key);
+        return {
+          fields,
+          columns: rowsColumns(fields, near, full, Math.max(...near.map((group) => group.depth))),
+          numeric: new Set(fields.filter((field, at) => !beside && (at || field.number || field.kind === 'number') && rowsNumeric(field, own)).map((field) => field.key)),
+        };
+      }));
+    }
+    return made.get(name);
+  };
+}
+
+const ROWS_GROW = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('field-sizing', 'content');
+
+function rowsFit(area) {
+  if (ROWS_GROW || !area.isConnected || !area.clientWidth) return;
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight}px`;
+}
+
+function growArea(props, value) {
+  const area = h('textarea', { rows: '1', spellcheck: 'false', ...props });
+  area.value = value;
+  if (!ROWS_GROW) {
+    area.addEventListener('input', () => rowsFit(area));
+    new ResizeObserver(() => rowsFit(area)).observe(area);
+  }
+  return area;
+}
+
+function rowsChoice(item, field, ctx) {
+  const value = item[field.key] ?? '';
+  const choices = field.choices.map(([v, label]) => ({ value: v, label }));
+  const same = (choice) => choice.value.toLowerCase() === String(value).toLowerCase();
+  if (!choices.some(same)) choices.push({ value, label: value || 'None' });
+  const pick = dropdown({
+    choices,
+    value: choices.find(same).value,
+    onPick: (picked) => {
+      item[field.key] = picked;
+      ctx.changed(true);
+    },
+  });
+  pick.dataset.k = field.key;
+  pick.classList.toggle('mini', rowsMini(field));
+  return pick;
+}
+
+function rowsFile(item, field, ctx) {
+  const value = item[field.key] ?? '';
+  const url = value && typeof fileUrl === 'function' ? fileUrl(value) : '';
+  const thumb = h('span', { class: 'rw-thumb' });
+  if (url && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(value)) thumb.append(h('img', { src: url, alt: '' }));
+  else thumb.innerHTML = icon('image', 16);
+  const choose = h('button', { type: 'button', class: 'rw-file', title: value || 'Choose image', onclick: async () => {
+    const [file] = (await chooseFiles({ accept: field.accept || '', bytes: true })) || [];
+    if (!file) return;
+    const path = await upload(file);
+    if (!path) return;
+    item[field.key] = path;
+    ctx.changed(true);
+    ctx.render();
+  } }, thumb, h('span', { text: value ? value.split(/[\\/]/).pop() : 'Choose image' }));
+  return choose;
+}
+
+const MATHS_UP = { '-': '\u207b', 0: '\u2070', 1: '\u00b9', 2: '\u00b2', 3: '\u00b3', 4: '\u2074', 5: '\u2075', 6: '\u2076', 7: '\u2077', 8: '\u2078', 9: '\u2079' };
+const MATHS_DOWN = Object.fromEntries(Object.entries(MATHS_UP).map(([plain, raised]) => [raised, plain]));
+
+function mathsShow(text) {
+  return String(text ?? '')
+    .replace(/<=/g, '\u2264')
+    .replace(/>=/g, '\u2265')
+    .replace(/ \+- /g, ' \u00b1 ')
+    .replace(/(?<![A-Za-z])pi(?![A-Za-z])/g, '\u03c0')
+    .replace(/(?<![A-Za-z])theta(?![A-Za-z])/g, '\u03b8')
+    .replace(/\^(-?\d+)(?!\.?\d)/g, (whole, digits) => [...digits].map((digit) => MATHS_UP[digit]).join(''));
+}
+
+function mathsWrite(text) {
+  return String(text ?? '')
+    .replace(/\u2264/g, '<=')
+    .replace(/\u2265/g, '>=')
+    .replace(/\u00b1/g, '+-')
+    .replace(/(?<=[A-Za-z])(?=[\u03c0\u03b8])|(?<=[\u03c0\u03b8])(?=[A-Za-z])/g, ' ')
+    .replace(/\u03c0/g, 'pi')
+    .replace(/\u03b8/g, 'theta')
+    .replace(/[\u207b\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+/g, (raised) => `^${[...raised].map((digit) => MATHS_DOWN[digit]).join('')}`);
+}
+
+function rowsText(item, field, ctx) {
+  const lines = field.kind === 'lines';
+  const shown = ctx.maths ? mathsShow(item[field.key]) : String(item[field.key] ?? '');
+  const area = growArea({ class: 'rw-in', placeholder: ctx.maths ? mathsShow(field.placeholder || field.label) : field.placeholder || field.label || '', 'data-k': field.key, 'aria-label': field.label || field.placeholder || '' }, lines ? shown.split(/\s*\|\s*/).join('\n') : shown);
+  area.addEventListener('input', () => {
+    if (!lines && /\n/.test(area.value)) area.value = area.value.replace(/\s*\n\s*/g, ' ');
+    item[field.key] = lines ? area.value.split('\n').map((part) => part.trim().replace(/\|/g, '/')).join(' | ') : ctx.maths ? mathsWrite(area.value) : area.value;
+    ctx.changed(false);
+  });
+  if (ctx.maths) {
+    area.addEventListener('blur', () => {
+      const clean = mathsShow(item[field.key]);
+      if (area.value !== clean) area.value = clean;
+    });
+  }
+  return area;
+}
+
+function rowsNumber(item, field, ctx) {
+  const input = h('input', { type: 'text', inputmode: 'decimal', class: 'rw-in rw-num', spellcheck: 'false', placeholder: field.placeholder || field.label || '', 'data-k': field.key, 'aria-label': field.label || field.placeholder || '' });
+  input.value = item[field.key] ?? '';
+  input.addEventListener('input', () => {
+    item[field.key] = input.value;
+    ctx.changed(false);
+  });
+  return input;
+}
+
+function rowsLine(item, field, ctx) {
+  const input = h('input', { type: 'text', class: 'rw-in', spellcheck: 'false', placeholder: field.placeholder || field.label || '', 'data-k': field.key, 'aria-label': field.label || field.placeholder || '' });
+  input.value = item[field.key] ?? '';
   const suggest = typeof field.suggest === 'function' ? field.suggest(ctx.model) : field.suggest;
   if (suggest && suggest.length) {
     rowsListId += 1;
@@ -90,7 +260,7 @@ function rowsInput(item, field, ctx) {
   }
   if (field.size === 'auto') {
     const fit = () => {
-      input.style.width = `${Math.max(2.4, input.value.length + 1.2)}ch`;
+      input.style.width = `${Math.max(1.4, input.value.length + 0.4)}ch`;
     };
     fit();
     input.addEventListener('input', fit);
@@ -99,8 +269,29 @@ function rowsInput(item, field, ctx) {
     item[field.key] = input.value;
     ctx.changed(false);
   });
-  const cls = `field${field.size ? ` rw-${field.size}` : ''}${field.cls ? ` rw-${field.cls}` : ''}${field.line ? ' rw-line' : ''}`;
-  return h('div', { class: cls, style: `${field.grow ? `flex-grow:${field.grow};` : ''}${field.min ? `min-width:${field.min}px` : ''}` }, input);
+  return input;
+}
+
+function rowsInput(item, field, ctx) {
+  let control;
+  if (field.kind === 'check') {
+    control = h('input', { type: 'checkbox', 'data-k': field.key, 'aria-label': 'Done' });
+    control.checked = Boolean(item[field.key]);
+    control.addEventListener('change', () => {
+      item[field.key] = control.checked;
+      ctx.changed(true);
+    });
+  } else if (field.kind === 'choice') control = rowsChoice(item, field, ctx);
+  else if (field.kind === 'file') control = rowsFile(item, field, ctx);
+  else if (ROW_FIELDS[field.kind]) control = ROW_FIELDS[field.kind](item, field, ctx);
+  else if (field.kind === 'number' || field.number) control = rowsNumber(item, field, ctx);
+  else if (field.suggest || field.size === 'auto') control = rowsLine(item, field, ctx);
+  else control = rowsText(item, field, ctx);
+  const names = ['rw-cell'];
+  if (field.kind) names.push(`rw-${field.kind}`);
+  if (field.line === true && !ctx.full) names.push('rw-line');
+  if (!ctx.named.has(field.key) && !field.hush) names.push('rw-say');
+  return h('div', { class: names.join(' ') }, control);
 }
 
 function rowsCalm() {
@@ -137,29 +328,31 @@ function rowsSettle(list, before, leaving) {
   });
 }
 
-function rowsEditor({ items, spec, model, onChange }) {
+function rowsEditor({ items, spec, model, onChange, title = '', onWide = null, full = false }) {
   const box = h('div', { class: `rw${spec.inline ? ' rw-inline' : ''}${spec.outline ? ' rw-outline' : ''}${spec.lead ? ' rw-boxes' : ''}` });
   const list = h('div', { class: 'rw-list' });
   const lists = h('div', { hidden: true });
   const foot = h('div', { class: 'rw-foot' });
-  box.append(list, foot, lists);
+  const names = h('div', { class: 'rw-names' });
+  box.append(names, list, lists);
+  const holder = h('div', { class: 'rw-hold' }, box, foot);
   const changed = (structural) => onChange(structural);
   const focusRow = (index, which = 0, atEnd = true) => {
     const row = list.querySelector(`.rw-row[data-i="${index}"]:not(.rw-ghost)`);
     if (!row) return;
-    const inputs = [...row.querySelectorAll('input[type=text],input[type=number],button.drop,button.rw-file')];
-    const blank = which === 'empty' ? inputs.find((input) => input.tagName === 'INPUT' && !input.value && !input.closest('.rw-arrow')) : null;
+    const inputs = [...row.querySelectorAll('.rw-in, button.drop, button.rw-file')];
+    const blank = which === 'empty' ? inputs.find((input) => input.matches('.rw-in') && !input.value) : null;
     const target = blank || inputs[which === -1 ? inputs.length - 1 : which === 'empty' ? 0 : Math.min(which, inputs.length - 1)];
     if (!target) return;
     target.focus();
-    if (target.setSelectionRange && target.type === 'text') {
+    if (target.setSelectionRange && target.type !== 'number') {
       const at = atEnd ? target.value.length : 0;
       target.setSelectionRange(at, at);
     }
   };
   const insert = (index, type, prev) => {
     const item = rowBlank(spec, type, prev, items);
-    if (spec.outline) item.depth = prev ? prev.depth || 0 : 0;
+    if (spec.outline) item.depth = rowsNest(spec, type, prev);
     items.splice(index, 0, item);
     changed(true);
     render();
@@ -195,6 +388,33 @@ function rowsEditor({ items, spec, model, onChange }) {
     if (end >= items.length || rowsDepth(spec, items[end]) !== depth) return -1;
     return rowsEnd(spec, items, end);
   };
+  const paste = (index, key, text) => {
+    const table = tableCsvRows(text, '\t');
+    if (!table.length) return;
+    const shape = rowsShape(spec, items[index]);
+    const fields = shape.fields.filter((field) => field.key);
+    const from = Math.max(0, fields.findIndex((field) => field.key === key));
+    table.forEach((cells, r) => {
+      let item = items[index + r];
+      if (r > 0 && (!item || item.type !== items[index].type || rowsFilled(item))) {
+        item = rowBlank(spec, items[index].type, items[index + r - 1], items);
+        if (spec.outline) item.depth = items[index].depth || 0;
+        items.splice(index + r, 0, item);
+      }
+      cells.forEach((value, c) => {
+        const field = fields[from + c];
+        if (!field) return;
+        if (field.kind === 'check') item[field.key] = /^(yes|true|x|1|done)$/i.test(value);
+        else if (field.kind === 'choice') {
+          const hit = field.choices.find(([v, label]) => [v, label].some((word) => word.toLowerCase() === value.toLowerCase()));
+          if (hit) item[field.key] = hit[0];
+        } else item[field.key] = value;
+      });
+    });
+    changed(true);
+    render();
+    focusRow(index + table.length - 1, 0);
+  };
   const shiftDepth = (index, delta) => {
     if (!spec.outline) return;
     const item = items[index];
@@ -216,24 +436,29 @@ function rowsEditor({ items, spec, model, onChange }) {
   };
   const keys = (event, index, which) => {
     const target = event.target;
-    const text = target.tagName === 'INPUT';
+    const text = target.matches('.rw-in');
     const item = items[index];
     const shape = rowsShape(spec, item);
-    if (event.key === 'Enter' && text && !event.shiftKey && !event.isComposing) {
+    if (event.key === 'Enter' && text && !(event.shiftKey && target.closest('.rw-lines')) && !event.isComposing) {
       event.preventDefault();
       const type = shape.enter || item.type;
-      insert(index + 1, type === 'raw' ? Object.keys(spec.types)[0] : type, item);
+      insert(index + 1, type === 'raw' ? spec.add[0].type : type, item);
       return;
     }
     const single = shape.fields.filter((field) => field.key).length === 1;
-    const nudge = (event.key === 'Tab' && single && !event.ctrlKey && !event.altKey) || ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && event.altKey);
+    const nudge = (event.key === 'Tab' && single && text && !event.ctrlKey && !event.altKey) || ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && event.altKey);
     if (spec.outline && nudge) {
       event.preventDefault();
       shiftDepth(index, event.shiftKey || event.key === 'ArrowLeft' ? -1 : 1);
       focusRow(index, which);
       return;
     }
-    if (event.key === 'Backspace' && text && target.selectionStart === 0 && target.selectionEnd === 0 && which === 0 && !rowsFilled(item)) {
+    if (event.key === 'Tab' && text && !event.shiftKey && !spec.outline && index === items.length - 1 && rowsFilled(item) && target === [...target.closest('.rw-row').querySelectorAll('.rw-in')].pop()) {
+      event.preventDefault();
+      insert(index + 1, item.type === 'raw' ? spec.add[0].type : shape.enter || item.type, item);
+      return;
+    }
+    if (event.key === 'Backspace' && text && !target.value && !rowsFilled(item)) {
       event.preventDefault();
       remove(index);
       return;
@@ -245,9 +470,14 @@ function rowsEditor({ items, spec, model, onChange }) {
       if (slot >= 0) moveBlock(index, end, slot);
       return;
     }
-    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && text && target.type === 'text' && !event.shiftKey && !event.ctrlKey && !spec.inline) {
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && text && !event.shiftKey && !event.ctrlKey && !spec.inline && !target.closest('.rw-lines')) {
+      const up = event.key === 'ArrowUp';
+      const tall = target.tagName === 'TEXTAREA' && target.offsetHeight > 44;
+      if (tall && target.selectionStart !== (up ? 0 : target.value.length)) return;
       event.preventDefault();
-      focusRow(index + (event.key === 'ArrowUp' ? -1 : 1), which);
+      const next = [...list.querySelectorAll(':scope > .rw-row[data-i]:not(.rw-ghost, [hidden])')];
+      const at = next.findIndex((row) => row.contains(target)) + (up ? -1 : 1);
+      if (next[at]) focusRow(Number(next[at].dataset.i), which);
     }
   };
   const drag = (event, index) => {
@@ -325,54 +555,67 @@ function rowsEditor({ items, spec, model, onChange }) {
     grip.addEventListener('pointerup', up);
     grip.addEventListener('pointercancel', up);
   };
-  const ctx = { model, lists, changed, render: () => render() };
-  const row = (item, index) => {
+  const ctx = { model, lists, changed, full, maths: Boolean(spec.maths), named: new Set(), render: () => render() };
+  const row = (item, index, plan) => {
     const shape = rowsShape(spec, item);
     const depth = rowsDepth(spec, item);
-    const node = h('div', { class: `rw-row${shape.cls ? ` rw-${shape.cls}` : ''}`, 'data-i': String(index), style: `--d:${depth}` });
+    const node = h('div', { class: `rw-row${shape.cls ? ` rw-${shape.cls}` : ''}${rowsFilled(item) ? '' : ' blank'}`, 'data-i': String(index), style: `--d:${depth}` });
     node.rowItem = item;
-    const grip = h('span', { class: 'rw-grip', title: 'Drag to move', html: icon('grip', 14) });
+    node.hidden = Boolean(item.quiet);
+    const grip = h('span', { class: 'rw-grip', title: 'Drag to move', html: icon('grip', 13) });
     grip.addEventListener('pointerdown', (event) => drag(event, index));
-    const cells = h('div', { class: 'rw-cells' });
     let which = 0;
-    shape.fields.forEach((field) => {
-      if (field.sep) {
+    const lines = plan(shape).map(({ fields, columns, numeric }) => {
+      const cells = h('div', { class: 'rw-cells', style: spec.inline ? '' : `grid-template-columns:${columns}` });
+      fields.forEach((field) => add(cells, field, numeric.has(field.key)));
+      return cells;
+    });
+    function add(cells, field, numeric) {
+      if (field.sep && !field.key) {
         cells.append(h('span', { class: 'rw-sep', text: field.sep }));
         return;
       }
       const cell = rowsInput(item, field, ctx);
+      cell.classList.toggle('rw-figures', numeric);
       const at = which;
-      cell.addEventListener('keydown', (event) => keys(event, index, at));
+      cell.addEventListener('keydown', (event) => {
+        if (!event.defaultPrevented) keys(event, index, at);
+      });
+      cell.addEventListener('input', () => {
+        node.classList.toggle('blank', !rowsFilled(item));
+        const next = items[index + 1];
+        if (field.key !== 'to' || !next || !next.chain) return;
+        next.from = item.to;
+        const mate = node.nextElementSibling && node.nextElementSibling.querySelector('[data-k="from"]');
+        if (mate) mate.value = item.to;
+        changed(false);
+      });
+      cell.addEventListener('paste', (event) => {
+        if (!event.target.matches('.rw-in')) return;
+        const text = (event.clipboardData || window.clipboardData).getData('text/plain');
+        if (!/[\t\n]/.test(text.trim()) || (field.kind === 'lines' && !/\t/.test(text))) return;
+        event.preventDefault();
+        paste(index, field.key, text);
+      });
       cells.append(cell);
       which += 1;
-    });
-    const tools = h('span', { class: 'rw-tools' });
+    }
     node.addEventListener('focusin', () => {
       current = index;
     });
-    tools.append(h('button', { type: 'button', class: 'round small danger rw-tool rw-cut', tabindex: '-1', title: shape.group ? 'Remove with its items' : 'Remove', html: icon('close', 12), onclick: () => remove(index) }));
-    node.append(grip, cells, tools);
+    const cut = h('button', { type: 'button', class: 'rw-cut', tabindex: '-1', title: shape.group ? 'Remove with its items' : 'Remove', 'aria-label': 'Remove', html: icon('close', 11), onclick: () => remove(index) });
+    node.append(grip, ...lines, cut);
     return node;
-  };
-  const heads = () => {
-    const shape = spec.types.item;
-    if (spec.inline || !shape || !items.length || !shape.fields.some((field) => field.label)) return null;
-    const cells = h('div', { class: 'rw-cells' });
-    shape.fields.forEach((field) => {
-      if (field.line) return;
-      if (field.sep) cells.append(h('span', { class: 'rw-sep', text: field.sep }));
-      else cells.append(h('span', { class: `field${field.size ? ` rw-${field.size}` : ''}${field.kind === 'check' ? ' rw-check' : ''}`, style: field.grow ? `flex-grow:${field.grow}` : '', text: field.label || '' }));
-    });
-    return h('div', { class: 'rw-row rw-labels', style: '--d:0' }, h('span', { class: 'rw-grip' }), cells, h('span', { class: 'rw-tools' }, h('span', { class: 'rw-tool' })));
   };
   const render = (leaving = []) => {
     const before = rowsCalm() || !list.isConnected ? null : new Map([...list.querySelectorAll(':scope > .rw-row[data-i]:not(.rw-ghost)')].filter((node) => node.rowItem).map((node) => [node.rowItem, node.getBoundingClientRect()]));
     lists.replaceChildren();
     list.replaceChildren();
-    const top = heads();
-    if (top) list.append(top);
+    if (!items.some((item) => !item.quiet) && spec.add && spec.add.length) items.push(rowBlank(spec, spec.add[0].type, null, items));
+    const plan = rowsPlan(spec, items, full);
+    ctx.named = rowsNames(names, spec, title, plan, full);
     items.forEach((item, index) => {
-      list.append(row(item, index));
+      list.append(row(item, index, plan));
       if (!spec.lead) return;
       const owner = rowsOwner(index);
       if (owner < 0) return;
@@ -381,13 +624,12 @@ function rowsEditor({ items, spec, model, onChange }) {
       if (!shape.child || index !== end - 1) return;
       list.append(h('button', {
         type: 'button',
-        class: 'pill quiet small rw-addin',
+        class: 'rw-add rw-addin',
         style: '--d:1',
         html: `${icon('plus', 13)}<span>${shape.childLabel || 'Item'}</span>`,
         onclick: () => insert(end, shape.child, items[end - 1]),
       }));
     });
-    if (!items.length) list.append(h('div', { class: 'rw-empty', text: 'Nothing yet' }));
     if (before && before.size) rowsSettle(list, before, leaving);
   };
   const rowsOwner = (index) => {
@@ -403,18 +645,27 @@ function rowsEditor({ items, spec, model, onChange }) {
       focusRow(at);
     };
     foot.append(h('span', { class: 'rw-nudge' },
-      h('button', { type: 'button', class: 'round small rw-tool', 'data-dir': 'out', title: 'Move out (Alt+Left)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(-1) }),
-      h('button', { type: 'button', class: 'round small rw-tool', 'data-dir': 'in', title: 'Move in (Alt+Right)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(1) }),
+      h('button', { type: 'button', class: 'rw-tool', 'data-dir': 'out', title: 'Move out (Alt+Left)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(-1) }),
+      h('button', { type: 'button', class: 'rw-tool', 'data-dir': 'in', title: 'Move in (Alt+Right)', html: icon('chevron', 14), onmousedown: (event) => event.preventDefault(), onclick: () => nudge(1) }),
     ));
   }
   (spec.add || []).forEach((entry) => {
     foot.append(h('button', {
       type: 'button',
-      class: 'pill ghost small',
+      class: 'rw-add',
       html: `${icon('plus', 14)}<span>${entry.label}</span>`,
       onclick: () => {
-        const last = [...items].reverse().find((item) => item.type === entry.type) || items[items.length - 1];
-        insert(items.length, entry.type, last && last.type === entry.type ? last : null);
+        const near = current >= 0 && current < items.length ? current : items.length - 1;
+        if (entry.turn && items[near] && entry.turn(items[near])) {
+          changed(true);
+          render();
+          focusRow(near, 'empty', false);
+          return;
+        }
+        const at = rowsHome(spec, items, entry.type, current);
+        const last = items[at - 1];
+        const under = spec.types[entry.type] && spec.types[entry.type].under;
+        insert(at, entry.type, last && (last.type === entry.type || under === last.type) ? last : [...items].reverse().find((item) => item.type === entry.type) || null);
         if (spec.lead && rowsShape(spec, items[items.length - 1]).child) {
           const owner = items.length - 1;
           items.push(rowBlank(spec, rowsShape(spec, items[owner]).child, null, items));
@@ -425,8 +676,41 @@ function rowsEditor({ items, spec, model, onChange }) {
       },
     }));
   });
+  if (spec.mark) {
+    foot.append(h('button', { type: 'button', class: 'rw-add', text: spec.mark.label, onmousedown: (event) => event.preventDefault(), onclick: () => {
+      const area = list.contains(document.activeElement) ? document.activeElement : [...list.querySelectorAll('.rw-in')].pop();
+      if (!area || !area.matches('.rw-in')) return;
+      const at = area === document.activeElement ? area.selectionStart : area.value.length;
+      const from = area.selectionStart === area.selectionEnd ? at - area.value.slice(0, at).match(/[^\s[\]]*$/)[0].length : area.selectionStart;
+      const to = area.selectionStart === area.selectionEnd ? at + area.value.slice(at).match(/^[^\s[\].,;:!?]*/)[0].length : area.selectionEnd;
+      const [open, close] = spec.mark.pair;
+      area.focus();
+      if (area.value[from - 1] === open && area.value[to] === close) area.setRangeText(area.value.slice(from, to), from - 1, to + 1, 'end');
+      else {
+        const word = area.value.slice(from, to).trim();
+        area.setRangeText(`${open}${word}${close}`, from, to, 'end');
+        if (!word) area.setSelectionRange(from + 1, from + 1);
+      }
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    } }));
+  }
+  if (onWide) foot.append(dataWide(onWide));
   render();
-  return box;
+  return holder;
+}
+
+function rowsNames(head, spec, title, plan, full) {
+  const first = spec.types.item;
+  const lines = first && !spec.inline && !spec.lead ? plan(first).filter((group, index) => (full || !index || group.fields[0].line !== true) && group.fields.some((field) => field.label)) : [];
+  if (!lines.length && !title) {
+    head.remove();
+    return new Set();
+  }
+  const made = lines.length
+    ? lines.map(({ fields, columns, numeric }) => h('div', { class: 'rw-cells', style: `grid-template-columns:${columns}` }, ...fields.map((field) => (field.sep && !field.key ? h('span', { class: 'rw-sep' }) : h('span', { class: `rw-name${numeric.has(field.key) ? ' rw-num' : ''}`, text: field.label || '' })))))
+    : [h('div', { class: 'rw-cells' }, h('span', { class: 'rw-name', text: title }))];
+  head.replaceChildren(...made);
+  return new Set(lines.flatMap(({ fields }) => fields.filter((field) => field.label).map((field) => field.key)));
 }
 
 function rowsForm(spec, items, model, onChange) {
@@ -442,43 +726,3 @@ function rowsForm(spec, items, model, onChange) {
   });
 }
 
-function rowsSection(model, kind, title, { placeholder = '', rows = 9, mono = true } = {}) {
-  const spec = rowSpec(kind);
-  const holder = h('div', { class: 'sec rw-sec' });
-  const items = spec && !ROWS_AS_TEXT.has(kind) ? rowItems(kind, model.body) : null;
-  const toggle = spec ? h('button', {
-    type: 'button',
-    class: `pill ghost small rw-mode${items ? '' : ' on'}`,
-    title: items ? 'Edit as text' : 'Edit as a list',
-    html: `${icon(items ? 'code' : 'list', 14)}<span>${items ? 'Text' : 'List'}</span>`,
-    onclick: () => {
-      if (ROWS_AS_TEXT.has(kind)) ROWS_AS_TEXT.delete(kind);
-      else ROWS_AS_TEXT.add(kind);
-      renderPanel();
-    },
-  }) : null;
-  if (spec && !items && !ROWS_AS_TEXT.has(kind)) toggle.hidden = true;
-  holder.append(h('div', { class: 'rw-head' }, h('div', { class: 'group-title', text: title }), toggle));
-  if (!items) {
-    holder.append(bodyArea(model, { label: '', placeholder, mono, rows }));
-    return holder;
-  }
-  if (spec.grid) {
-    const width = Math.max(...items.map((cells) => cells.length));
-    const pipe = items.map((cells) => `| ${[...cells, ...Array(width - cells.length).fill('')].join(' | ')} |`);
-    pipe.splice(1, 0, `|${Array(width).fill(' --- ').join('|')}|`);
-    holder.append(dataGrid(pipe, (lines) => {
-      const rows = lines.filter((text, index) => index !== 1).map((text) => splitPipeLine(text));
-      model.body = rowLines(kind, rows);
-      commitPanel(600);
-    }));
-    return holder;
-  }
-  const save = (structural) => {
-    model.body = rowLines(kind, items);
-    commitPanel(structural ? 200 : 600);
-  };
-  if (spec.form) holder.append(...rowsForm(spec, items, model, save));
-  if (!spec.form || (spec.add && spec.add.length) || items.length) holder.append(rowsEditor({ items, spec, model, onChange: save }));
-  return holder;
-}

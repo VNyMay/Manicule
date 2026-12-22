@@ -1,5 +1,5 @@
 {
- "version": "f81e36174d2bba22",
+ "version": "2432aee9e38769b1",
  "boot": [
   "pyodide/pyodide.mjs",
   "pyodide/pyodide.asm.mjs",

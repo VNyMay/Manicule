@@ -92,7 +92,7 @@ function plainError(text) {
   return words;
 }
 
-function toast(text, bad = false, actions = []) {
+function toast(text, bad = false, actions = [], stay = 0) {
   const node = $('#toast');
   const swap = !node.hidden && !node.classList.contains('leaving') && node.getClientRects().length > 0;
   node.replaceChildren(h('span', { class: 'toast-text', text: keyLabel(bad === true ? plainError(text) : text) }));
@@ -110,14 +110,15 @@ function toast(text, bad = false, actions = []) {
   node.className = `${bad === true ? 'bad' : bad === 'ok' ? 'ok' : ''}${actions.length ? ' acts' : ''}${swap ? ' swap' : ''}`;
   node.setAttribute('role', bad === true ? 'alert' : 'status');
   reveal(node);
-  toast.span = actions.length ? 7000 : 3200;
+  toast.span = stay || (actions.length ? 7000 : 3200);
+  toast.rest = stay || 1800;
   toastWait(node, toast.span);
   if (!node.toastHover) {
     node.toastHover = true;
     node.addEventListener('pointerenter', () => clearTimeout(toast.timer));
     node.addEventListener('focusin', () => clearTimeout(toast.timer));
-    node.addEventListener('pointerleave', () => !node.contains(document.activeElement) && toastWait(node, 1800));
-    node.addEventListener('focusout', (event) => !node.contains(event.relatedTarget) && !node.matches(':hover') && toastWait(node, 1800));
+    node.addEventListener('pointerleave', () => !node.contains(document.activeElement) && toastWait(node, toast.rest));
+    node.addEventListener('focusout', (event) => !node.contains(event.relatedTarget) && !node.matches(':hover') && toastWait(node, toast.rest));
   }
 }
 
@@ -128,8 +129,11 @@ function toastWait(node, ms) {
 
 function setStatus(kind) {
   const node = $('#status');
-  node.className = kind === 'busy' || kind === 'stalled' ? 'busy' : kind === 'bad' ? 'bad' : '';
-  node.textContent = kind === 'busy' ? 'Saving' : kind === 'stalled' ? 'Redrawing' : kind === 'bad' ? 'Fix needed' : 'Saved';
+  if (S.saveFailed && S.name && S.source !== savedSource) kind = 'unsaved';
+  const look = kind === 'busy' || kind === 'stalled' ? 'busy' : kind === 'bad' || kind === 'unsaved' ? 'bad' : '';
+  const said = kind === 'unsaved' ? 'Not saved' : kind === 'busy' ? 'Saving' : kind === 'stalled' ? 'Redrawing' : kind === 'bad' ? 'Fix needed' : 'Saved';
+  if (node.className !== look) node.className = look;
+  if (node.textContent !== said) node.textContent = said;
   if (kind === 'ok' && S.source !== S.openedSource) S.savedAt = new Date();
   node.onclick = kind === 'bad' && typeof checkOpen === 'function' ? () => checkOpen() : null;
   node.title = kind === 'bad' ? 'See what to fix' : '';
@@ -144,8 +148,8 @@ function updatePill(kind) {
   pill.hidden = !open;
   if (!open) return;
   const parts = [];
-  const state = (kind === 'idle' ? '' : kind) || (S.dirty && S.source !== savedSource ? 'busy' : S.stalled ? 'stalled' : 'ok');
-  parts.push(state === 'busy' ? 'Saving' : state === 'stalled' ? 'Saved, redrawing' : state === 'bad' ? 'Fix needed' : S.savedAt ? `Saved ${S.savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saved');
+  const state = S.saveFailed && S.source !== savedSource ? 'unsaved' : (kind === 'idle' ? '' : kind) || (S.dirty && S.source !== savedSource ? 'busy' : S.stalled ? 'stalled' : 'ok');
+  parts.push(state === 'unsaved' ? 'Not saved' : state === 'busy' ? 'Saving' : state === 'stalled' ? 'Saved, redrawing' : state === 'bad' ? 'Fix needed' : S.savedAt ? `Saved ${S.savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saved');
   const limit = parseInt(String(headerValue('word-limit') || (S.settings && S.settings['word-limit']) || '').replace(/[^\d]/g, ''), 10) || 0;
   const words = Number(S.words) || 0;
   const picked = typeof flowSelectedWords === 'function' ? flowSelectedWords() : 0;
@@ -161,7 +165,7 @@ function updatePill(kind) {
   const sign = `${state}|${limit}|${picked}|${html}`;
   if (pill.paintSign === sign && pill.childElementCount) return;
   pill.paintSign = sign;
-  pill.className = `${state}${pill.classList.contains('ducked') ? ' ducked' : ''}`;
+  pill.className = `${state === 'unsaved' ? 'bad unsaved' : state}${pill.classList.contains('ducked') ? ' ducked' : ''}`;
   const focused = pill.contains(document.activeElement) ? [...pill.children].indexOf(document.activeElement) : -1;
   const wide = pill.childElementCount ? pill.offsetWidth : 0;
   if (pill.widthTween) pill.widthTween.cancel();
@@ -186,7 +190,7 @@ function updatePill(kind) {
     if (pill.fillWas && pill.fillWas !== fill && !motionCalm()) wordsPart.animate([{ '--fill': pill.fillWas }, { '--fill': fill }], { duration: 520, easing: MOTION_EASE });
     pill.fillWas = fill;
     wordsPart.parentElement.title = share > 1 ? `${(words - limit).toLocaleString()} over the limit` : `${(limit - words).toLocaleString()} left`;
-  } else if (wordsPart) wordsPart.parentElement.title = 'Words counted for the word limit';
+  } else if (wordsPart) wordsPart.parentElement.title = limit ? 'Statistics' : 'Set a word limit';
   if (wordsPart && !picked && pill.wordsWas !== undefined && pill.wordsWas !== words) countText(wordsPart, pill.wordsWas, words);
   if (!picked) pill.wordsWas = words;
   if (wordsPart && typeof flowStats === 'function') {
@@ -204,7 +208,8 @@ function updatePill(kind) {
     pagesPart.parentElement.title = 'Outline';
     pagesPart.parentElement.onclick = () => toggleOutline();
   }
-  raisePill();
+  cancelAnimationFrame(pill.raiseFrame);
+  pill.raiseFrame = requestAnimationFrame(raisePill);
 }
 
 function raisePill() {
@@ -281,6 +286,51 @@ function saveStamp() {
   return Math.round((performance.timeOrigin + performance.now()) * 10) / 10;
 }
 let savedSource = null;
+const JOURNAL = 'manicule.unsaved:';
+
+function journalWrite() {
+  if (!S.name || S.source === savedSource) return;
+  try {
+    localStorage.setItem(JOURNAL + S.path, JSON.stringify({ source: S.source, at: Date.now() }));
+  } catch (error) {
+    return;
+  }
+}
+
+function journalClear(text, path = S.path) {
+  try {
+    const kept = JSON.parse(localStorage.getItem(JOURNAL + path) || 'null');
+    if (!kept || kept.source === text) localStorage.removeItem(JOURNAL + path);
+  } catch (error) {
+    return;
+  }
+}
+
+function journalOffer(disk) {
+  const key = JOURNAL + S.path;
+  let kept = null;
+  try {
+    kept = JSON.parse(localStorage.getItem(key) || 'null');
+  } catch (error) {
+    kept = null;
+  }
+  if (!kept || typeof kept.source !== 'string') return;
+  if (kept.source === disk) {
+    localStorage.removeItem(key);
+    return;
+  }
+  const at = new Date(kept.at);
+  const today = at.toDateString() === new Date().toDateString();
+  const when = at.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const path = S.path;
+  setTimeout(() => {
+    if (S.path !== path) return;
+    toast(`Unsaved writing from ${when}`, false, [
+      { label: 'Restore', run: () => S.path === path && restoreSource(kept.source) },
+      { label: 'Discard', run: () => localStorage.removeItem(key) },
+    ]);
+  }, 1200);
+}
 
 function saveSoon() {
   clearTimeout(saveTimer);
@@ -293,6 +343,8 @@ async function saveNow() {
   saveTimer = null;
   if (!S.name || S.source === savedSource) return;
   const text = S.source;
+  const path = S.path;
+  journalWrite();
   try {
     const answer = await api('/api/save', { source: text, keep: keepVersions(), stamp: saveStamp(), path: S.path });
     if (answer && answer.conflict) {
@@ -301,22 +353,34 @@ async function saveNow() {
     }
     if (!answer || answer.error) throw new Error('save');
     savedSource = text;
+    journalClear(text, path);
+    if (typeof proofSaved === 'function') proofSaved();
   } catch (error) {
     savedSource = null;
     const lost = error instanceof TypeError || /fetch/i.test(String(error && error.message));
     if (!S.saveFailed) toast(lost ? 'Not saved yet. Connection lost.' : 'Not saved. The file may be read-only or in use.', true, [{ label: 'Try again', run: () => saveNow() }]);
     S.saveFailed = true;
+    setStatus('unsaved');
     clearTimeout(S.saveRetry);
     S.saveRetry = setTimeout(() => S.saveFailed && saveNow(), 4000);
     return;
   }
   clearTimeout(S.saveRetry);
-  S.saveFailed = false;
+  if (S.saveFailed) {
+    S.saveFailed = false;
+    toast('Saved');
+    setStatus(S.source !== savedSource ? 'busy' : S.stalled ? 'stalled' : 'ok');
+  }
 }
 
-function saveOnLeave() {
+function saveOnLeave(event) {
   if (typeof sheetFlush === 'function') sheetFlush();
   if (!S.name || S.source === savedSource) return;
+  journalWrite();
+  if (S.saveFailed && event && event.type === 'beforeunload') {
+    event.preventDefault();
+    event.returnValue = '';
+  }
   const body = JSON.stringify({ source: S.source, leaving: true, stamp: saveStamp(), path: S.path });
   if (!navigator.sendBeacon('/api/save', new Blob([body], { type: 'application/json' }))) fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
 }
@@ -459,7 +523,7 @@ async function applyResult(result, sent) {
   S.sources = result.sources || {};
   S.sourceGaps = result.sourceGaps || {};
   if (typeof FLOW !== 'undefined' && FLOW.citeWaiting && FLOW.citeWaiting()) FLOW.citeWaiting = null;
-  if (typeof srcGapsSync === 'function') srcGapsSync();
+  if (typeof srcHomeSync === 'function') srcHomeSync();
   S.pages = result.pages;
   S.dpi = result.dpi || 144;
   S.regions = result.regions;
@@ -479,7 +543,7 @@ async function applyResult(result, sent) {
     if (S.sel) S.edit.range = S.sel;
     else closeEditor(true);
   }
-  if (S.panel && !(S.panel.range && S.panel.range.uid)) {
+  if (S.panel && !S.panel.home && !(S.panel.range && S.panel.range.uid)) {
     if (S.sel) S.panel.range = S.sel;
     else closePanel();
   }
@@ -487,6 +551,7 @@ async function applyResult(result, sent) {
   unlockHits();
   setStatus(problems ? 'bad' : 'ok');
   syncTitle();
+  if (typeof settingsFresh === 'function') settingsFresh();
   document.querySelectorAll('.page.leaving').forEach((node) => node.classList.remove('leaving'));
   layout();
   renderOutline();
@@ -785,11 +850,12 @@ function drawHits() {
   const stacks = {};
   S.ranges.forEach((range) => {
     (S.regions[range.id] || []).forEach((span) => {
-      (stacks[span.page] = stacks[span.page] || []).push(span);
+      if (span.x0 === undefined) (stacks[span.page] = stacks[span.page] || []).push(span);
     });
   });
   Object.values(stacks).forEach((list) => list.sort((a, b) => a.y0 - b.y0));
   const room = (span) => {
+    if (span.x0 !== undefined) return [span.y0 - 3, span.y1 + 3];
     const list = stacks[span.page] || [];
     const at = list.indexOf(span);
     const before = list[at - 1];
@@ -811,7 +877,7 @@ function drawHits() {
       const hit = h('div', {
         class: `hit${blank ? ' blank' : ''}${S.sel === range ? ' sel' : ''}`,
         'data-id': range.id,
-        style: `left:${side}px;right:${side}px;top:${top}px;height:${Math.max(bottom - top, 8)}px`,
+        style: `${span.x0 === undefined ? `left:${side}px;right:${side}px` : `left:${(span.x0 - 6) * S.scale}px;right:${(page.w - span.x1 - 6) * S.scale}px;z-index:1`};top:${top}px;height:${Math.max(bottom - top, 8)}px`,
         onclick: (event) => {
           if (event.shiftKey) {
             pickThrough(range);
@@ -856,7 +922,7 @@ function placeOverlays() {
       ...(isVisual(S.sel.kind) ? toolbarLayout(S.sel) : []),
       h('button', { html: icon('up', 16), title: 'Move up', onmousedown: keep, onclick: () => move(-1) }),
       h('button', { html: icon('down', 16), title: 'Move down', onmousedown: keep, onclick: () => move(1) }),
-      h('button', { html: icon('copy', 16), title: 'Duplicate', onmousedown: keep, onclick: () => duplicate() }),
+      h('button', { html: icon('copy', 16), title: 'Make a copy', onmousedown: keep, onclick: () => duplicate() }),
       h('button', { class: 'danger', html: icon('trash', 16), title: 'Delete', onmousedown: keep, onclick: () => remove(S.sel) }),
     );
     tool.style.right = `${Math.max(marginPt() - 6, 8) * S.scale}px`;
@@ -1820,7 +1886,6 @@ function renderPanel() {
     'div',
     { class: 'panel-head' },
     h('span', { text: schema ? schema.label : prettyKey(range.kind) }),
-    panelHelpButton(range.kind),
     h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: deselect }),
   );
   const body = h('div', { class: 'panel-body', 'data-rid': String(range.id) });
@@ -1829,13 +1894,7 @@ function renderPanel() {
     body.scrollTop = scroll;
   });
   if (model.kind === 'raw') {
-    const area = h('textarea', { spellcheck: 'false' });
-    area.value = model.body.join('\n');
-    area.addEventListener('input', () => {
-      model.body = area.value.split('\n');
-      commitPanel(700);
-    });
-    body.append(area);
+    body.append(dataLost(range.kind, model));
     return;
   }
   if (curatedPanel(range.kind, model, body, range)) return;
@@ -1844,13 +1903,7 @@ function renderPanel() {
 
 function plainPanel(body, model, schema, range) {
   if (!schema) {
-    const area = h('textarea', { spellcheck: 'false', class: 'mono', rows: 9 });
-    area.value = serializeBlock(model).join('\n');
-    area.addEventListener('input', () => {
-      Object.assign(model, parseBlock(range.kind, area.value.split('\n')));
-      commitPanel(700);
-    });
-    body.append(section(null, stackLine('', area)));
+    body.append(dataLost(range.kind, model, true));
     return;
   }
   const rows = [];
@@ -1879,46 +1932,8 @@ function plainPanel(body, model, schema, range) {
     } else rows.push(textLine(label, model, key));
   });
   if (rows.length) body.append(section(null, ...rows));
-  if (schema.body) body.append(section(schema.body, bodyArea(model, { label: '', mono: true, rows: 8 })));
+  if (schema.body) body.append(blockData(model, range.kind, schema.body));
 }
-
-const SETTING_FIELDS = [
-  { group: 'Writing', id: 'writing', icon: 'proofPen' },
-  { key: 'language', label: 'Language', spec: [{ value: '', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'es', label: 'Español' }, { value: 'de', label: 'Deutsch' }, { value: 'it', label: 'Italiano' }, { value: 'pt', label: 'Português' }, { value: 'nl', label: 'Nederlands' }, { value: 'ar', label: 'العربية' }, { value: 'zh', label: '中文' }, { value: 'ja', label: '日本語' }, { value: 'ko', label: '한국어' }, { value: 'ru', label: 'Русский' }, { value: 'hi', label: 'हिन्दी' }, { value: 'tr', label: 'Türkçe' }] },
-  { key: 'citations', label: 'Citation style', spec: [{ value: 'apa', label: 'APA 7' }, { value: 'mla', label: 'MLA 9' }, { value: 'harvard', label: 'Harvard' }, { value: 'chicago', label: 'Chicago author-date' }, { value: 'chicago-notes', label: 'Chicago footnotes' }, { value: 'ieee', label: 'IEEE' }] },
-  { group: 'Document', id: 'essay', icon: 'file' },
-  { key: 'title', label: 'Title', spec: 't' },
-  { key: 'subject', label: 'Subject', spec: 't' },
-  { key: 'cover', label: 'Cover', spec: 'y' },
-  { key: 'embed-project', label: 'Editable PDF', spec: 'y' },
-  { group: 'Page', icon: 'page' },
-  { key: 'look', label: 'Design', spec: [{ value: '', label: 'Standard' }, { value: 'document', label: 'Document' }, { value: 'compact', label: 'Compact' }, { value: 'classic', label: 'Classic' }] },
-  { key: 'font', label: 'Font', spec: 'font' },
-  { key: 'font-size', label: 'Font size', num: ['10', '10.5', '11', '11.5', '12', '13', '14', '16', '18'], min: 6, max: 40, empty: '11' },
-  { key: 'line-spacing', label: 'Line spacing', num: [{ value: '', label: 'Automatic' }, ...['1', '1.15', '1.5', '2'].map((v) => ({ value: v, label: v === '2' ? 'Double' : v === '1' ? 'Single' : v }))], min: 1, max: 3, empty: 'Automatic' },
-  { key: 'paper', label: 'Paper', spec: ['A4', 'Letter', 'A5', 'Legal'] },
-  { key: 'margins', label: 'Margins', num: ['15', '20', '25', '30', '35'].map((v) => ({ value: v, label: `${v} mm` })), min: 5, max: 60, empty: '25' },
-  { key: 'accent', label: 'Accent', spec: 'c' },
-  { group: 'Headings', icon: 'heading' },
-  { key: 'heading-font', label: 'Font', spec: 'font' },
-  { key: 'heading-style', label: 'Style', spec: [{ value: '', label: 'Line under' }, { value: 'underline', label: 'Underlined' }, { value: 'plain', label: 'Plain' }, { value: 'bold', label: 'Bold' }, { value: 'accent', label: 'Accent colour' }] },
-  { key: 'heading-size', label: 'Size', num: [{ value: '', label: 'Automatic' }, ...['13', '14', '15', '16', '17', '18', '20', '22', '24'].map((v) => ({ value: v, label: `${v} pt` }))], min: 6, max: 72, empty: 'Automatic' },
-  { key: 'heading-color', label: 'Colour', spec: 'c' },
-  { key: 'heading-align', label: 'Align', spec: [{ value: '', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }] },
-  { key: 'heading-case', label: 'Capitals', spec: [{ value: '', label: 'Normal' }, { value: 'upper', label: 'ALL CAPS' }] },
-  { key: 'heading-numbers', label: 'Numbers', spec: 'y' },
-  { key: 'section-breaks', label: 'New page each', spec: 'y' },
-  { key: 'heading-words', label: 'Word counts', spec: [{ value: '', label: 'Off' }, { value: 'sections', label: 'Sections' }, { value: 'all', label: 'Sections + sub-sections' }] },
-  { group: 'Contents', icon: 'list' },
-  { key: 'contents', label: 'Show', spec: 'y' },
-  { key: 'contents-title', label: 'Title', spec: 't' },
-  { key: 'contents-depth', label: 'Depth', spec: [{ value: '', label: 'Sections + sub-sections' }, { value: '1', label: 'Sections only' }] },
-  { key: 'contents-numbers', label: 'Numbers', spec: 'y' },
-  { key: 'contents-dots', label: 'Dot leaders', spec: 'y' },
-  { key: 'contents-words', label: 'Word counts', spec: [{ value: '', label: 'Off' }, { value: 'sections', label: 'Sections' }, { value: 'all', label: 'Sections + sub-sections' }] },
-  { key: 'list-of-figures', label: 'List of figures', spec: 'y', off: true },
-  { key: 'list-of-tables', label: 'List of tables', spec: 'y', off: true },
-];
 
 function citationTitle(style) {
   return { mla: 'Works Cited', chicago: 'Bibliography', 'chicago-notes': 'Bibliography' }[String(style || 'apa').toLowerCase()] || 'References';
@@ -1951,14 +1966,33 @@ function headerSettings(source) {
   return out;
 }
 
+const HEADER_MEMO = { source: null, start: 0, end: 0, map: null };
+
+function headerMap() {
+  const [start, end] = S.front;
+  if (HEADER_MEMO.source === S.source && HEADER_MEMO.start === start && HEADER_MEMO.end === end) return HEADER_MEMO.map;
+  const map = new Map();
+  const source = S.source;
+  let at = 0;
+  for (let index = 1; index <= end && at <= source.length; index += 1) {
+    const next = source.indexOf('\n', at);
+    const line = next < 0 ? source.slice(at) : source.slice(at, next);
+    if (index >= start) {
+      const found = line.match(/^([A-Za-z][\w-]*)\s*:\s*(.*)$/);
+      if (found && !map.has(found[1].toLowerCase())) map.set(found[1].toLowerCase(), found[2].trim());
+    }
+    if (next < 0) break;
+    at = next + 1;
+  }
+  Object.assign(HEADER_MEMO, { source, start, end, map });
+  return map;
+}
+
 function headerValue(key) {
   if (S.front) {
-    const all = lines();
-    const pattern = new RegExp(`^${key}\\s*:\\s*(.*)$`, 'i');
-    for (let i = S.front[0] - 1; i <= S.front[1] - 1; i += 1) {
-      const match = (all[i] || '').match(pattern);
-      if (match) return match[1].trim();
-    }
+    const map = headerMap();
+    const name = String(key).toLowerCase();
+    if (map.has(name)) return map.get(name);
   }
   if (key === 'title') return S.title;
   return S.settings[key] || '';
@@ -2021,103 +2055,8 @@ function setHeader(key, value) {
   if (key === 'language' && typeof spellRefresh === 'function') spellRefresh();
 }
 
-function pdfFolderRow(body) {
-  const label = h('span', { class: 'folder-name' });
-  const pick = h('button', { type: 'button', class: 'pill ghost small folder-pick', html: icon('folder', 15) }, label);
-  const clear = h('button', { type: 'button', class: 'round small', title: 'Ask each time', html: icon('close', 14) });
-  const paint = (folder) => {
-    label.textContent = folder ? folder.split(/[\\/]/).filter(Boolean).pop() : 'Ask each time';
-    pick.title = folder || 'Choose where your PDFs go';
-    clear.hidden = !folder;
-  };
-  pick.addEventListener('click', async () => {
-    const [chosen] = (await chooseFiles({ folder: true, title: 'Where your PDFs go', purpose: 'export' })) || [];
-    const folder = chosen && chosen.path;
-    if (!folder) return;
-    const answer = await api('/api/pdf_folder', { folder }).catch(() => null);
-    if (answer) paint(answer.folder);
-  });
-  clear.addEventListener('click', async () => {
-    const answer = await api('/api/pdf_folder', { folder: '' }).catch(() => null);
-    if (answer) paint(answer.folder);
-  });
-  api('/api/export_target').then((where) => paint(where.folder || '')).catch(() => paint(''));
-  body.append(settingRow('PDF folder', h('div', { class: 'field folder-field' }, pick, clear)));
-}
-
 function settingRow(label, field, stack = false) {
   return h('div', { class: `row set-row${stack ? ' stack' : ''}` }, h('label', { text: label }), field);
-}
-
-const DESIGN_PARTS = ['writing', 'essay', 'page', 'headings', 'contents'];
-
-function openSettings(part) {
-  if (typeof modeHome === 'function') modeHome();
-  if (typeof part === 'string') spillRemember('settings', part);
-  closeEditor(true);
-  S.panel = null;
-  S.sel = null;
-  S.settingsOpen = true;
-  S.coverOpen = false;
-  const root = $('#panel');
-  root.replaceChildren();
-  root.classList.remove('wide');
-  reveal(root);
-  const body = h('div', { class: 'panel-body' });
-  const sections = typeof settingsAppearance === 'function' ? [settingsAppearance()] : [];
-  SETTING_FIELDS.forEach((item) => {
-    if (item.group) {
-      sections.push({ id: item.id || item.group.toLowerCase(), label: item.group, icon: item.icon, kids: [] });
-      return;
-    }
-    const given = placedPage(item.key) ? 'yes' : headerValue(item.key) || (item.key === 'citations' ? 'apa' : '');
-    const current = item.key === 'look' ? given.toLowerCase().replace(/^essay$/, '') : given;
-    const row = { value: item.spec === 'y' ? (item.off ? (/^(yes|on|true)$/i.test(current) ? 'yes' : 'no') : /^(no|off|false)$/i.test(current) ? 'no' : 'yes') : current };
-    let field;
-    if (item.num) {
-      field = h('div', { class: 'field' }, numberBox({ value: current, choices: item.num, min: item.min, max: item.max, empty: item.empty, base: () => parseFloat(current) || 11, onPick: (value) => setHeader(item.key, value) }));
-    } else if (item.spec === 'c') {
-      field = h('div', { class: 'field' }, colourButton(/^#[0-9a-f]{6}$/i.test(current) ? current : '', (value) => setHeader(item.key, value), item.key !== 'accent'));
-    } else if (item.spec === 'font') {
-      field = h('div', { class: 'field' }, fontPicker(current, (value) => setHeader(item.key, value), { empty: item.key === 'font' ? 'Cambria (default)' : 'Same as text' }));
-    } else if (item.spec === 't') {
-      field = h('div', { class: 'field' }, wrapText(current, (text) => setHeader(item.key, text)));
-    } else {
-      field = inputFor(row, item.spec, () => (item.key === 'citations' ? setCitationStyle(row.value) : placedSetting(item.key, row.value)));
-    }
-    sections[sections.length - 1].kids.push(settingRow(item.label, field, item.spec === 't'));
-    if (item.key === 'language' && typeof spellOn === 'function' && spellOn()) {
-      sections[sections.length - 1].kids.push(settingRow('Spelling', segmented([{ value: 'auto', label: 'Automatic' }, { value: 'en-GB', label: 'British' }, { value: 'en-US', label: 'American' }], spellMode(), spellPick), true));
-    }
-  });
-  const record = { id: 'record', label: 'Proof and record', icon: 'proofShield', kids: [] };
-  const store = { id: 'file', label: 'Storage', icon: 'folder', kids: [] };
-  const into = (section) => ({ append: (...kids) => section.kids.push(...kids) });
-  if (typeof settingsFolder === 'function') settingsFolder(into(store));
-  pdfFolderRow(into(store));
-  store.kids.push(settingRow('Copy', h('div', { class: 'field' }, h('button', { type: 'button', class: 'pill ghost small', html: `${icon('copy', 15)}<span>Make a copy</span>`, onclick: makeCopy }))));
-  if (typeof proofStampsSetting === 'function') proofStampsSetting(into(record));
-  record.kids.push(settingRow('Versions', h('div', { class: 'field' }, h('button', { type: 'button', class: 'pill ghost small', html: `${icon('clock', 15)}<span>Show</span>`, onclick: openVersions }))));
-  record.kids.push(settingRow('Keep versions', segmented(
-    [{ value: 0, label: 'Off' }, { value: 30, label: '30 days' }, { value: 365, label: '1 year' }, { value: 9999, label: 'Always' }],
-    keepVersions(),
-    (value) => {
-      localStorage.setItem('studio.keep', String(value));
-      api('/api/save', { source: S.source, keep: value, path: S.path });
-    },
-  ), true));
-  sections.push(record, store);
-  if (typeof settingsAbout === 'function') sections.push(settingsAbout());
-  const design = DESIGN_PARTS.includes(part);
-  const shown = sections.filter((section) => DESIGN_PARTS.includes(section.id || section.label.toLowerCase()) === design);
-  const title = design ? 'Design' : 'Settings';
-  body.append(typeof settingsScreen === 'function' ? settingsScreen(shown, part) : sectionPanel(shown, { key: 'settings', label: title }));
-  root.classList.toggle('design-doc', design);
-  root.append(
-    h('div', { class: 'panel-head' }, h('span', { text: title }), h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: closeSettings })),
-    body,
-  );
-  placeOverlays();
 }
 
 async function makeCopy() {
@@ -2132,6 +2071,7 @@ async function makeCopy() {
 }
 
 function openVersions() {
+  if (typeof thinkOn === 'function' && thinkOn() && !S.settingsOpen) return thinkHistoryOpen();
   return openHistory();
 }
 
@@ -2188,15 +2128,19 @@ function undo(step) {
   if (target < 0 || target >= S.history.length) return;
   S.index = target;
   S.source = S.history[target];
+  const home = Boolean(S.panel && S.panel.home);
   closeEditor(true);
-  closePanel();
-  closeSettings();
+  if (!home) {
+    closePanel();
+    closeSettings();
+  }
   S.sel = null;
   S.ranges = [];
   lockHits();
   placeOverlays();
   document.querySelectorAll('.hit').forEach((node) => node.remove());
   schedule(0);
+  if (home) srcHomeSync();
 }
 
 async function settle() {
@@ -2233,7 +2177,7 @@ function headingList() {
 
 function renderOutline() {
   const box = $('#outline');
-  const open = localStorage.getItem('studio.outline') === '1' && Boolean(S.name) && !document.documentElement.classList.contains('home');
+  const open = outlineWanted() && Boolean(S.name) && !document.documentElement.classList.contains('home');
   if (open) reveal(box);
   else conceal(box);
   $('#outlineBtn').classList.toggle('on', open);
@@ -2252,15 +2196,18 @@ function renderOutline() {
 }
 
 function toggleOutline() {
-  localStorage.setItem('studio.outline', localStorage.getItem('studio.outline') === '1' ? '0' : '1');
-  if (localStorage.getItem('studio.outline') === '1') focusKeep($('#outline'));
+  if (ROOM.tucked) {
+    ROOM.tucked = false;
+    ROOM.was.left = 0;
+  } else localStorage.setItem('studio.outline', localStorage.getItem('studio.outline') === '1' ? '0' : '1');
+  if (outlineWanted()) focusKeep($('#outline'));
   renderOutline();
   const box = $('#outline');
-  if (!box.hidden && !box.classList.contains('leaving')) menuGrow(box, $('#outlineBtn'), '.tab-row, .ol, .outline-head, .ol-total');
+  if (!box.hidden && !box.classList.contains('leaving')) menuGrow(box, $('#outlineBtn'), '.tab-row, .ol, .outline-head');
 }
 
 function tipParts(text) {
-  const match = String(text).match(/^(.*\S)\s*\(((?:Ctrl|Alt|Shift|Esc|F\d)[^()]*)\)$/);
+  const match = String(text).match(/^(.*\S)\s*\(((?:Ctrl|Alt|Shift|Esc|F\d)[^()]*|[/^_]|[!<>]=|~~|\+-|->|xx|oo|pi|theta)\)$/);
   return match ? [match[1], match[2]] : [String(text), ''];
 }
 
@@ -2294,7 +2241,8 @@ function bindTips() {
     const width = tip.offsetWidth * k;
     const height = tip.offsetHeight * k;
     const left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8);
-    const below = rect.bottom + 10 + height <= window.innerHeight - 8;
+    const above = node.closest('[data-tips=above]') && rect.top - 10 - height >= 8;
+    const below = !above && rect.bottom + 10 + height <= window.innerHeight - 8;
     tip.dataset.side = below ? 'below' : 'above';
     tip.style.left = `${left / k}px`;
     tip.style.top = `${(below ? rect.bottom + 10 : Math.max(8, rect.top - 10 - height)) / k}px`;
@@ -2359,6 +2307,12 @@ function setWindowMode(mode) {
   }
 }
 
+const PING_ID = Math.random().toString(36).slice(2, 12);
+
+function sayBye() {
+  navigator.sendBeacon(`/api/bye?c=${PING_ID}`, new Blob(['{}'], { type: 'application/json' }));
+}
+
 async function nativeLeave() {
   const win = nativeApi();
   if (!win || S.leaving) return;
@@ -2368,6 +2322,7 @@ async function nativeLeave() {
     if (typeof proofBefore === 'function') await Promise.resolve(proofBefore('/api/close')).catch(() => null);
   };
   await Promise.race([settle(), sleep(5000)]);
+  sayBye();
   win.close();
 }
 
@@ -2446,43 +2401,21 @@ const EXPORTS = {
     description: 'Word document',
     mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   },
-  slides: {
-    route: '/api/export_slides',
-    ext: 'pdf',
-    description: 'slides',
-    mime: 'application/pdf',
-    suffix: ' - Slides',
-    making: 'Making your slides…',
-    body: () => ({ path: S.path, theme: SHAPE.theme, density: SHAPE.density }),
-  },
 };
 
-const EXPORT_LABELS = { pdf: 'Export PDF', docx: 'Export Word', slides: 'Export slides' };
-
 function exportKind() {
-  const shaping = document.documentElement.classList.contains('shape-open') && typeof SHAPE !== 'undefined' && SHAPE.root;
-  return shaping && EXPORT_LABELS[SHAPE.format] ? SHAPE.format : 'pdf';
+  if (typeof thinkOn === 'function' && thinkOn()) return 'map';
+  return 'pdf';
 }
 
 function exportMain() {
   const button = $('#export');
   if (!button) return;
-  const kind = exportKind();
-  const label = EXPORT_LABELS[kind];
-  button.dataset.kind = kind;
-  button.title = label;
-  const text = button.querySelector('span');
-  if (!text) {
-    button.innerHTML = `${icon('export', 16)}<span>${label}</span>`;
-    return;
-  }
-  if (text.textContent === label) return;
-  const before = parseFloat(getComputedStyle(button).width);
-  text.textContent = label;
-  if (typeof motionCalm === 'function' && motionCalm()) return;
-  const after = parseFloat(getComputedStyle(button).width);
-  button.animate([{ width: `${before}px` }, { width: `${after}px` }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-  text.animate([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  button.dataset.kind = exportKind();
+  button.title = 'Export (Ctrl+E)';
+  button.setAttribute('aria-label', 'Export');
+  button.setAttribute('aria-haspopup', 'dialog');
+  if (!button.querySelector('span')) button.innerHTML = `${icon('export', 16)}<span>Export</span>`;
 }
 
 function exportBusy(on) {
@@ -2493,32 +2426,18 @@ function exportBusy(on) {
 }
 
 function exportPdf() {
-  return exportAs(exportKind());
+  return xpOpen($('#export'));
 }
 
 function exportDocx() {
-  return exportAs('docx');
+  return xpOpen($('#export'), 'docx');
 }
 
 function openExportMenu() {
-  const button = $('#exportMore');
-  if (openMenu && openMenu.button === button) {
-    closeMenu();
-    return;
-  }
-  showMenu(
-    button,
-    [
-      { value: 'pdf', label: 'PDF (.pdf)', icon: 'page' },
-      { value: 'docx', label: 'Word (.docx)', icon: 'file' },
-      ...(typeof openProof === 'function' ? [{ value: 'eb', label: 'Sealed copy (.manicule)', icon: 'proofShield', rule: true }] : []),
-    ],
-    null,
-    (kind) => (kind === 'eb' ? openProof() : exportAs(kind)),
-  );
+  return xpOpen($('#export'));
 }
 
-async function exportAs(kind) {
+async function exportAs(kind, extra = undefined) {
   if (S.busyExport) return;
   const format = EXPORTS[kind] || EXPORTS.pdf;
   const base = `${String(S.title || S.name || 'Document').replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Document'}${format.suffix || ''}`;
@@ -2531,7 +2450,7 @@ async function exportAs(kind) {
   }
   const native = nativeApi();
   if (native && native.choose_save) {
-    const where = await api('/api/export_target', { kind: kind === 'slides' ? 'slides' : format.ext }).catch(() => ({}));
+    const where = await api('/api/export_target', { kind: format.ext }).catch(() => ({}));
     const last = String(where.path || '');
     const parts = last.split(/[\\/]/);
     const lastName = parts.pop();
@@ -2555,7 +2474,7 @@ async function exportAs(kind) {
   toast(format.making || (kind === 'docx' ? 'Making your Word file\u2026' : 'Making your PDF\u2026'));
   try {
     await settle();
-    const answer = (await api(format.route, format.body ? format.body() : undefined).catch(() => ({ error: 'Could not export' }))) || { error: 'Could not export' };
+    const answer = (await api(format.route, format.body ? format.body() : extra).catch(() => ({ error: 'Could not export' }))) || { error: 'Could not export' };
     setStatus(answer.problems ? 'bad' : 'ok');
     if (answer.error) {
       toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems ? [{ label: 'Show me', run: () => checkOpen() }] : []);
@@ -2603,7 +2522,7 @@ function buildPalette() {
   const base = ['Text', 'Media', 'Data', 'Science', 'Diagrams'];
   const extra = [...new Set(TEMPLATES.map((template) => template.group))].filter((name) => ![...base, 'Layout'].includes(name));
   const groups = ['Common', ...base, ...extra, 'Layout'];
-  const common = ['Table', 'Image', 'Chart', 'Equation', 'Box', 'Page break', 'Reference list'];
+  const common = ['Table', 'Image', 'Chart', 'Equation', 'Note box', 'Page break', 'Reference list'];
   const search = h('input', { type: 'text', class: 'palette-search', spellcheck: 'false', placeholder: 'Search blocks' });
   search.addEventListener('input', () => {
     closeHelpCard();
@@ -2736,7 +2655,6 @@ function openHelpView(template, what, how) {
               else insertTemplate(template);
             },
           }),
-          moreHelpButton(template.id, close),
           h('button', { type: 'button', class: 'pill ghost small', text: 'Close', onclick: close }),
         ),
       ),
@@ -2785,7 +2703,6 @@ function openHelpCard(tile, template) {
       'div',
       { class: 'help-actions' },
       h('button', { type: 'button', class: 'pill solid small', html: `${icon('plus', 15)}<span>Insert</span>`, onclick: () => insertTemplate(template) }),
-      moreHelpButton(template.id),
       h('button', { type: 'button', class: 'pill ghost small', text: 'Close', onclick: closeHelpCard }),
     ),
   );
@@ -3105,18 +3022,21 @@ function showStart(state) {
     flipKeyed('#recent [data-path]', 'data-path', () => showStart(state));
   };
   const sortButton = $('#recentSort');
-  sortButton.textContent = { opened: 'Last opened', edited: 'Last edited', name: 'Name' }[order];
+  sortButton.innerHTML = `<span>${{ opened: 'Last opened', edited: 'Last edited', name: 'Name' }[order]}</span>${icon('chevron', 14)}`;
   sortButton.onclick = () => showMenu(sortButton, [{ value: 'opened', label: 'Last opened' }, { value: 'edited', label: 'Last edited' }, { value: 'name', label: 'Name' }], order, (value) => {
     localStorage.setItem('studio.recentSort', value);
     flipKeyed('#recent [data-path]', 'data-path', () => showStart(state));
   });
-  document.querySelector('#recentBox .recent-title').textContent = S.showAll && !query ? 'All documents' : query ? 'Search' : 'Recent';
+  const heading = document.querySelector('#recentBox .recent-title');
+  heading.textContent = S.showAll && !query ? 'All documents' : query ? 'Search' : 'Recent';
+  heading.dataset.count = S.showAll && S.library ? items.length : '';
   const back = $('#recentClose');
   if (back) {
     back.innerHTML = icon('close', 16);
-    back.hidden = !S.showAll || Boolean(query);
+    back.hidden = !S.showAll && !query;
     back.onclick = () => {
       S.showAll = false;
+      S.recentQuery = '';
       homeSwap(() => showStart(state));
     };
   }
@@ -3176,16 +3096,6 @@ function showStart(state) {
       });
       return h('div', { class: 'sheet-slot' }, card, more);
     }),
-    ...(!query && (S.showAll || (state.recent || []).length >= 1) ? [h('button', {
-      type: 'button',
-      class: 'sheet-more-all pill ghost',
-      html: `${icon(S.showAll ? 'arrowLeft' : 'folder', 18)}<span>${S.showAll ? 'Back to home' : 'Show all documents'}</span>`,
-      onclick: async () => {
-        if (!S.showAll && !(await homeLibrary())) return;
-        S.showAll = !S.showAll;
-        homeSwap(() => showStart(state));
-      },
-    })] : []),
   );
   $('#recentSelect').onclick = () => {
     S.recentPick = S.recentPick ? null : new Set();
@@ -3236,8 +3146,8 @@ function essayCard(state, path, index) {
     html: `<span class="sheet-title"></span><span class="sheet-lines"></span><span class="sheet-where"></span><span class="sheet-check">${icon('check', 16)}</span>`,
   });
   if (info.thumb) card.querySelector('.sheet-lines').append(h('img', { class: 'sheet-peek', alt: '', draggable: 'false', loading: 'lazy', src: info.thumb }));
-  card.querySelector('.sheet-title').textContent = name;
-  const when = info.modified ? (typeof homeDay === 'function' ? homeDay(info.modified).short : timeAgo(info.modified)) : '';
+  mathFill(card.querySelector('.sheet-title'), name);
+  const when = typeof homeWhen === 'function' ? homeWhen(path, info) : info.modified ? timeAgo(info.modified) : '';
   const where = card.querySelector('.sheet-where');
   where.textContent = [name !== stem ? stem : '', info.subject || '', when].filter(Boolean).join(' · ');
   where.title = path;
@@ -3266,7 +3176,7 @@ function essayCardActions(card, path, state, full = false) {
     { label: 'Open', run: () => openPath(path) },
     { label: 'Rename', rule: true, run: () => renameEssayCard(card, path, stem, state) },
     {
-      label: 'Duplicate',
+      label: 'Make a copy',
       run: async () => {
         const next = await api('/api/copy_file', { path });
         if (next.error) {
@@ -3488,6 +3398,7 @@ function load(state) {
   S.savedAt = null;
   S.saveFailed = false;
   clearTimeout(S.saveRetry);
+  journalOffer(state.source);
   S.issues = [];
   renderIssues();
   closeEditor(true);
@@ -3502,22 +3413,19 @@ function load(state) {
 }
 
 function bind() {
-  $('#export').innerHTML = `${icon('export', 16)}<span>Export PDF</span>`;
+  $('#export').innerHTML = `${icon('export', 16)}<span>Export</span>`;
   $('#insertBtn').innerHTML = `${icon('plus', 16)}<span>Insert</span>`;
   $('#themeBtn').innerHTML = `${icon('palette', 17)}<span>Theme</span>`;
   $('#coverBtn').innerHTML = `${icon('cover', 17)}<span>Cover</span>`;
   $('#zoomOut').innerHTML = icon('minus', 16);
   $('#zoomIn').innerHTML = icon('plus', 16);
   $('#export').onclick = exportPdf;
-  $('#exportMore').innerHTML = icon('chevron', 16);
-  $('#exportMore').onclick = openExportMenu;
   $('#coverBtn').onclick = () => (S.settingsOpen && S.coverOpen ? closeSettings() : openCover());
   $('#insertBtn').onclick = () => {
     cancelTarget();
     toggleShown($('#palette'));
   };
-  buildAppearance();
-  $('#themeBtn').onclick = () => openColours($('#designBtn') || $('#themeBtn'));
+  $('#themeBtn').onclick = () => openColours();
   $('#zoomOut').onclick = () => zoomStep(-1);
   $('#zoomIn').onclick = () => zoomStep(1);
   zoomPick = dropdown({
@@ -3637,8 +3545,7 @@ function bind() {
       event.preventDefault();
       undo(1);
     } else if (event.key === 'Escape') {
-      if (!$('#appearance').hidden) conceal($('#appearance'));
-      else if (!$('#palette').hidden) {
+      if (!$('#palette').hidden) {
         cancelTarget();
         conceal($('#palette'));
       } else if (S.edit) closeEditor();
@@ -3779,7 +3686,12 @@ function bind() {
     else insertLines(text.trim().split(/\n\s*\n/).map((part) => part.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean).join('\n\n').split('\n'), 'para');
     commitHistory();
   });
-  setInterval(() => fetch('/api/ping').catch(() => null), 5000);
+  const ping = () => fetch(`/api/ping?c=${PING_ID}`).catch(() => null);
+  ping();
+  setInterval(ping, 5000);
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) sayBye();
+  });
 }
 
 const BLOCK_MIME = 'application/x-essay-block';

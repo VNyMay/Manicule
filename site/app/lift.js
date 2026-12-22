@@ -90,6 +90,18 @@ function liftStart(drag) {
   const next = drag.rows[index + 1];
   const prev = drag.rows[index - 1];
   drag.gap = next ? next.rect.top - rect.top : prev ? rect.top - prev.rect.top : rect.height;
+  const carried = drag.options.carry ? Math.max(0, Math.min(drag.rows.length - 1 - index, drag.options.carry(index) || 0)) : 0;
+  drag.last = index + carried;
+  if (carried) {
+    const tail = drag.rows[drag.last];
+    const after = drag.rows[drag.last + 1];
+    drag.gap = (after ? after.rect.top : tail.rect.bottom + Math.max(0, drag.gap - rect.height)) - rect.top;
+    drag.carried = drag.rows.slice(index + 1, drag.last + 1).map((item) => item.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out', fill: 'forwards' }));
+  }
+  drag.scroller = drag.options.scroller ? drag.options.scroller() : null;
+  drag.scroll0 = drag.scroller ? drag.scroller.scrollTop : 0;
+  drag.px = drag.x;
+  drag.py = drag.y;
   drag.grabY = drag.y - rect.top;
   drag.home = { x: rect.left, y: rect.top };
   drag.at = { x: rect.left, y: rect.top, vx: 0, vy: 0 };
@@ -97,7 +109,8 @@ function liftStart(drag) {
   const ghost = drag.row.cloneNode(true);
   liftCopyStyle(drag.row, ghost);
   LIFT_OWN.forEach((name) => ghost.style.removeProperty(name));
-  ghost.className = 'lift-ghost';
+  ghost.className = carried ? 'lift-ghost lift-stack' : 'lift-ghost';
+  if (carried) ghost.dataset.more = `+${carried}`;
   ghost.removeAttribute('id');
   ghost.setAttribute('aria-hidden', 'true');
   const zoom = rect.width / Math.max(1, drag.row.offsetWidth) || 1;
@@ -112,8 +125,50 @@ function liftStart(drag) {
   drag.row.classList.add('lift-source');
   document.body.classList.add('lift-dragging');
   requestAnimationFrame(() => ghost.classList.add('up'));
+  if (drag.options.line) {
+    drag.line = document.createElement('div');
+    drag.line.className = 'lift-line';
+    drag.line.setAttribute('aria-hidden', 'true');
+    document.body.append(drag.line);
+  }
   liftSpin(drag);
   return true;
+}
+
+function liftShift(drag) {
+  return drag.scroller ? drag.scroller.scrollTop - drag.scroll0 : 0;
+}
+
+function liftLanding(drag, slot) {
+  const { rows, index } = drag;
+  const last = drag.last === undefined ? index : drag.last;
+  if (slot <= index) return rows[slot].rect.top;
+  const above = rows[slot - 1];
+  const pitch = rows[slot] ? rows[slot].rect.top - above.rect.top : above.rect.height + Math.max(0, drag.gap - (rows[last].rect.bottom - rows[index].rect.top));
+  return slot > last ? above.rect.top + pitch - drag.gap : rows[index].rect.top;
+}
+
+function liftLine(drag) {
+  if (!drag.line) return;
+  const { rows, slot, index } = drag;
+  const last = drag.last === undefined ? index : drag.last;
+  const still = drag.into !== null || (slot >= index && slot <= last + 1) || (drag.options.allow && !drag.options.allow(index, slot));
+  drag.line.classList.toggle('on', !still);
+  if (still) return;
+  const near = rows[Math.min(slot, rows.length - 1)].rect;
+  const y = liftLanding(drag, slot) - liftShift(drag) - 2;
+  drag.line.style.left = `${near.left + 6}px`;
+  drag.line.style.width = `${Math.max(24, near.width - 12)}px`;
+  drag.line.style.transform = `translateY(${y.toFixed(1)}px)`;
+}
+
+function liftEdge(drag, dt) {
+  if (!drag.scroller || drag.settling || LIFT.drag !== drag) return;
+  const step = edgeStep(drag.scroller, drag.py, 44, Math.max(1, Math.min(32, dt * 1000)));
+  if (!step) return;
+  const before = drag.scroller.scrollTop;
+  drag.scroller.scrollTop = before + step;
+  if (drag.scroller.scrollTop !== before) liftAim(drag, drag.px, drag.py);
 }
 
 function liftSpin(drag) {
@@ -122,6 +177,7 @@ function liftSpin(drag) {
     if (LIFT.drag !== drag && !drag.settling) return;
     const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
     last = now;
+    liftEdge(drag, dt);
     const [k, z] = drag.settling ? [520, 0.82] : [1100, 0.9];
     const at = drag.at;
     if (liftCalm()) {
@@ -138,39 +194,46 @@ function liftSpin(drag) {
 }
 
 function liftAim(drag, x, y) {
+  drag.px = x;
+  drag.py = y;
   drag.goal.x = drag.home.x + (x - drag.x) * 0.18;
   drag.goal.y = y - drag.grabY;
+  const last = drag.last === undefined ? drag.index : drag.last;
+  const shifted = y + liftShift(drag);
   let into = null;
   let slot = drag.rows.length;
   for (let index = 0; index < drag.rows.length; index += 1) {
-    if (index === drag.index) continue;
+    if (index >= drag.index && index <= last) continue;
     const { rect, el } = drag.rows[index];
-    const part = (y - rect.top) / rect.height;
+    const part = (shifted - rect.top) / rect.height;
     if (part >= 0 && part <= 1 && drag.options.nest && drag.options.nest(el, part)) {
       into = index;
       break;
     }
-    if (y < rect.top + rect.height / 2) {
+    if (shifted < rect.top + rect.height / 2) {
       slot = index;
       break;
     }
   }
+  if (slot > drag.index && slot <= last + 1) slot = drag.index;
   if (into !== drag.into) {
     if (drag.into !== null) drag.rows[drag.into].el.classList.remove('lift-into');
     drag.into = into;
     if (into !== null) drag.rows[into].el.classList.add('lift-into');
   }
   if (into !== null) slot = drag.index;
-  if (slot === drag.slot) return;
+  if (slot === drag.slot) return liftLine(drag);
   drag.slot = slot;
   liftRoom(drag);
+  liftLine(drag);
 }
 
 function liftRoom(drag) {
+  const last = drag.last === undefined ? drag.index : drag.last;
   drag.rows.forEach((item, index) => {
-    if (index === drag.index) return;
+    if (index >= drag.index && index <= last) return;
     let shift = 0;
-    if (index > drag.index && index < drag.slot) shift = -drag.gap;
+    if (index > last && index < drag.slot) shift = -drag.gap;
     if (index < drag.index && index >= drag.slot) shift = drag.gap;
     if (shift === item.shift) return;
     const from = item.anim ? getComputedStyle(item.el).transform : 'none';
@@ -218,6 +281,7 @@ function liftSwallowClick() {
 
 function liftSettle(drag, x, y, then) {
   drag.goal = { x, y };
+  if (drag.line) drag.line.classList.remove('on');
   drag.ghost.classList.remove('up');
   drag.settling = true;
   drag.done = () => {
@@ -225,6 +289,8 @@ function liftSettle(drag, x, y, then) {
     if (then) then();
     drag.rows.forEach((item) => item.anim && item.anim.cancel());
     if (drag.dim) drag.dim.cancel();
+    (drag.carried || []).forEach((anim) => anim.cancel());
+    if (drag.line) drag.line.remove();
     if (drag.into !== null) drag.rows[drag.into].el.classList.remove('lift-into');
     drag.row.classList.remove('lift-source');
     document.body.classList.remove('lift-dragging');
@@ -237,7 +303,7 @@ function liftBack(drag) {
   if (drag.into !== null) drag.rows[drag.into].el.classList.remove('lift-into');
   drag.into = null;
   liftRoom(drag);
-  liftSettle(drag, drag.home.x, drag.home.y, null);
+  liftSettle(drag, drag.home.x, drag.home.y - liftShift(drag), null);
 }
 
 function liftCancel() {
@@ -257,13 +323,14 @@ function liftUp() {
   const { index, slot, into, rows } = drag;
   if (into !== null) {
     const rect = rows[into].rect;
-    liftSettle(drag, rect.left + 18, rect.top + rect.height * 0.35, () => drag.options.onDrop({ from: index, into }));
+    liftSettle(drag, rect.left + 18, rect.top - liftShift(drag) + rect.height * 0.35, () => drag.options.onDrop({ from: index, into }));
     drag.ghost.classList.add('into');
     return;
   }
-  if (slot === index || slot === index + 1 || (drag.options.allow && !drag.options.allow(index, slot))) return liftBack(drag);
+  const last = drag.last === undefined ? index : drag.last;
+  if ((slot >= index && slot <= last + 1) || (drag.options.allow && !drag.options.allow(index, slot))) return liftBack(drag);
   const height = rows[index].rect.height;
-  const y = slot > index ? rows[slot - 1].rect.bottom - height : rows[slot].rect.top;
+  const y = last > index ? liftLanding(drag, slot) - liftShift(drag) : (slot > index ? rows[slot - 1].rect.bottom - height : rows[slot].rect.top) - liftShift(drag);
   liftSettle(drag, drag.home.x, y, () => drag.options.onDrop({ from: index, slot }));
 }
 

@@ -222,12 +222,21 @@ function regionsOf(doc, sizes) {
   const found = [];
   const boxes = [];
   const notes = [];
+  const floats = {};
   pages.forEach((pageEl, number) => {
     const rect = pageEl.getBoundingClientRect();
     const scale = sizes[number][1] / rect.height;
     pageEl.querySelectorAll('.mk').forEach((mark) => {
       const match = MARK.exec(mark.textContent);
-      if (match) found.push([Number(match[1]), number, (mark.getBoundingClientRect().top - rect.top) * scale]);
+      if (!match) return;
+      const y0 = (mark.getBoundingClientRect().top - rect.top) * scale;
+      const holder = mark.parentElement;
+      if (!holder.matches('figure.wrap')) {
+        found.push([Number(match[1]), number, y0]);
+        return;
+      }
+      const box = holder.getBoundingClientRect();
+      floats[match[1]] = [{ page: number, y0, y1: (box.bottom - rect.top) * scale, t: y0, x0: (box.left - rect.left) * scale, x1: (box.right - rect.left) * scale }];
     });
     boxes.push(spotsOf(pageEl, pageEl.querySelector('.mp-flow'), scale));
     const holder = pageEl.querySelector('.mp-notes');
@@ -274,6 +283,7 @@ function regionsOf(doc, sizes) {
     }
     regions[String(ident)] = spans.filter((span) => span.y1 - span.y0 > 4);
   });
+  Object.assign(regions, floats);
   return [regions, notes];
 }
 
@@ -347,6 +357,11 @@ function sweep() {
       shots.delete(key);
     }
   }
+}
+
+export function keepShots(urls) {
+  const wanted = new Set(urls);
+  for (const shot of shots.values()) if (wanted.has(shot.url)) shot.seen = generation;
 }
 
 export function dropFrame() {

@@ -1,4 +1,5 @@
 const UPDATE = { info: null };
+const NEWS_PAGE = 'https://github.com/VNyMay/Manicule/releases';
 
 async function updateCheck() {
   try {
@@ -69,28 +70,86 @@ async function updateInstall() {
   document.body.append(back);
 }
 
+const NEWS_GO = {
+  mani: { can: () => typeof openSettings === 'function', run: () => openSettings('mani') },
+  learn: { can: () => typeof learnCourse === 'function', run: () => learnCourse() },
+  export: { can: () => newsDoc() && typeof openExportMenu === 'function', run: () => openExportMenu() },
+  think: { can: () => newsDoc() && typeof modeSet === 'function', run: () => modeSet('think') },
+};
+
+function newsDoc() {
+  return !!S.name && !document.documentElement.classList.contains('home');
+}
+
+function newsRow([title, text, more = {}], index, close) {
+  const go = NEWS_GO[more.go];
+  const live = go && go.can();
+  const inside = [
+    h('span', { class: 'news-tile' }, more.pose ? h('img', { src: `mani/${more.pose}.svg`, alt: '', draggable: 'false' }) : null),
+    h('span', { class: 'news-words' }, h('b', { text: title }), h('span', { text })),
+  ];
+  if (!live) return h('div', { class: 'news-row', style: `--n:${index}` }, ...inside);
+  return h('button', { type: 'button', class: 'news-row live', style: `--n:${index}`, onclick: () => close(go.run) }, ...inside, h('span', { class: 'news-go', html: icon('chevron', 16) }));
+}
+
+function newsArt(news, current) {
+  const short = String(news.version || current || '').replace(/^(\d+\.\d+)\.0$/, '$1');
+  return h(
+    'div',
+    { class: 'news-art', 'aria-hidden': 'true' },
+    h('div', { class: 'news-mark' }, h('div', { class: 'news-big' }, ...[...short].map((c, i) => h('span', { text: c, style: `--n:${i}` })), h('i', { class: 'news-caret' })), h('i', { class: 'news-swipe' }), h('span', { class: 'news-hand' }, h('img', { class: 'news-hold', src: 'mani/hold.svg', alt: '', draggable: 'false' }), h('img', { class: 'news-point', src: 'mani/point.svg', alt: '', draggable: 'false' }))),
+    news.name ? h('div', { class: 'news-name', text: news.name }) : null,
+  );
+}
+
+function newsRest(rest) {
+  const list = h('div', { class: 'news-rest' }, ...rest.map(([title, text]) => h('div', { class: 'news-small' }, h('b', { text: title }), h('span', { text }))));
+  list.hidden = true;
+  const more = h('button', { type: 'button', class: 'news-more', 'aria-expanded': 'false', html: `<span>${rest.length} more</span>${icon('chevron', 16)}` });
+  more.addEventListener('click', () => {
+    const open = list.hidden;
+    more.setAttribute('aria-expanded', String(open));
+    foldTo(list, open);
+  });
+  return [more, list];
+}
+
 function whatsNew(force = false) {
   const info = UPDATE.info;
   if (!info || !info.news || !info.news.items) return;
   const seen = localStorage.getItem('studio.seen-version');
-  if (!force && !localStorage.getItem('studio.toured')) {
+  const newcomer = !localStorage.getItem('studio.toured') || (typeof LEARN !== 'undefined' && LEARN.newcomer);
+  if (!force && newcomer) {
     localStorage.setItem('studio.seen-version', info.current);
     return;
   }
+  if (!force && typeof LEARN !== 'undefined' && (LEARN.run || LEARN.opening)) return;
   if (!force && (seen === info.current || info.news.version !== info.current)) return;
   if (document.querySelector('#newsSheet:not(.leaving)')) return;
   if (!force && document.querySelector('.keys-back:not(.leaving), .tour, #gallery:not([hidden])')) return;
   localStorage.setItem('studio.seen-version', info.current);
   const back = h('div', { id: 'newsSheet', class: 'keys-back' });
-  const card = h('div', { class: 'keys-card news-card' });
+  const close = (then) => {
+    conceal(back, true);
+    if (typeof then === 'function') setTimeout(then, motionCalm() ? 0 : 160);
+  };
+  const main = info.news.items.filter((item) => item[2] && item[2].go);
+  const rest = main.length ? info.news.items.filter((item) => !main.includes(item)) : [];
+  const rows = main.length ? main : info.news.items;
+  const card = h('div', { class: 'keys-card news-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': `What's new in ${info.current}` });
   card.append(
-    h('div', { class: 'keys-head' }, h('span', { text: info.news.name ? `What's new in ${info.current} ${info.news.name}` : `What's new in ${info.current}` }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) })),
-    h('div', { class: 'news-list' }, ...info.news.items.map(([title, text]) => h('div', { class: 'news-item' }, h('b', { text: title }), h('span', { text })))),
-    h('div', { class: 'news-foot' }, h('button', { type: 'button', class: 'pill solid', text: 'Done', onclick: () => conceal(back, true) })),
+    newsArt(info.news, info.current),
+    h(
+      'div',
+      { class: 'news-side' },
+      h('div', { class: 'keys-head' }, h('span', { text: "What's new" }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => close() })),
+      h('div', { class: 'news-list' }, ...rows.map((item, index) => newsRow(item, index, close)), ...(rest.length ? newsRest(rest) : [])),
+      h('div', { class: 'news-foot' }, h('button', { type: 'button', class: 'news-all', text: 'All changes', onclick: () => api('/api/link', { url: NEWS_PAGE }).catch(() => window.open(NEWS_PAGE, '_blank', 'noopener')) }), h('button', { type: 'button', class: 'pill solid', text: 'Done', onclick: () => close() })),
+    ),
   );
   back.append(card);
   back.addEventListener('mousedown', (event) => {
-    if (event.target === back) conceal(back, true);
+    if (event.target === back) close();
   });
   document.body.append(back);
 }

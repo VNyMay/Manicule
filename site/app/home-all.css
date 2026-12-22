@@ -1,10 +1,43 @@
+html:not(.phone) #start.home-all .recent-head {
+  gap: 8px;
+  min-height: 40px;
+}
+
+html:not(.phone, [data-theme='classic']) #start.home-all #recentBox .recent-title {
+  margin: 0 auto 0 0;
+  font: 700 var(--type-big) / 1.15 var(--f-display);
+  font-variation-settings: 'SOFT' 50, 'opsz' 36;
+  letter-spacing: -0.01em;
+}
+
+#start.home-all .recent-title:not([data-count=''])::after {
+  content: attr(data-count);
+  margin-left: 10px;
+  font: 500 var(--type-lead) / 1 var(--f-ui);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-mat-2);
+}
+
+html:not(.phone) #start.home-all #recentClose {
+  margin-right: -9px;
+}
+
+html:not(.phone) #start.home-all #recentBox {
+  margin-top: 4px;
+}
+
+html:not(.phone) #start.home-all #recent.as-list {
+  margin: 14px -12px 0;
+}
+
 #start.home-all #recent.on-mat:not(.as-list) {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   align-items: start;
   gap: 34px 28px;
-  margin-top: 16px;
-  padding: 8px 4px 24px;
+  margin-top: 22px;
+  padding: 0 0 24px;
 }
 
 #start.home-all #recent > .sheet-slot {
@@ -55,7 +88,7 @@
   flex: none;
   margin-top: calc(10 * var(--dy) + var(--tail) + 8px);
   font-family: var(--f-display);
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 650;
   line-height: 1.25;
   letter-spacing: -0.005em;
@@ -268,7 +301,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--type-lead);
   -webkit-line-clamp: 1;
 }
 
@@ -329,11 +362,11 @@ html.phone #start.home-all #recent button.sheet.stacked .home-stack {
 }
 
 html.phone #start.home-all #recent button.sheet.stacked .sheet-title {
-  font-size: 14.5px;
+  font-size: var(--type-body);
 }
 
 html.phone #start.home-all #recent button.sheet.stacked .sheet-where {
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 @media (prefers-reduced-motion: reduce) {

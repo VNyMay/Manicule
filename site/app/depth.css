@@ -22,7 +22,6 @@ body {
 }
 
 .menu,
-#appearance,
 #outline,
 .cmd-box {
   background-color: var(--surface);
@@ -189,7 +188,7 @@ body {
   text-align: left;
   border: 1px solid var(--edge);
   background: var(--surface);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   font-weight: 600;
   color: var(--text);
 }
@@ -262,10 +261,6 @@ body {
   min-width: 0;
   line-height: 1.25;
   text-wrap: balance;
-}
-
-#appearance {
-  width: 380px;
 }
 
 [data-theme='ink'] .hero-brand .word::before {

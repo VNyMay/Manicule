@@ -1,15 +1,34 @@
-const AIHUB = { node: null, kinds: null, files: false, kind: localStorage.getItem('studio.aiKind') || 'general', made: {}, tab: 'ask', checked: null, seq: 0, timer: 0, anchor: null, drag: null };
-const AI_ROWS = '.ai-tabs, .ai-kinds > button, .ai-card, .ai-reply, .ai-foot';
+Object.assign(ICON_SET, {
+  aiPaste: '<rect x="8" y="3" width="8" height="4" rx="1.2"/><path d="M8 5H6.5A2.5 2.5 0 0 0 4 7.5v11A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5v-11A2.5 2.5 0 0 0 17.5 5H16"/><path d="M9 13h6M9 17h4"/>',
+});
+
+const AIHUB = { node: null, kinds: null, files: false, kind: localStorage.getItem('studio.aiKind') || 'general', made: {}, checked: null, seq: 0, timer: 0, anchor: null, drag: null, picked: false, copied: false };
+const AI_ROWS = '.ai-step, .ai-kinds > button, .ai-card, .ai-paste, .ai-foot';
 const AI_ICONS = { general: 'sparkle', essay: 'paragraph', report: 'chart', research: 'bibliography', science: 'flask', maths: 'equation', code: 'code', letter: 'page', worksheet: 'checklist', plan: 'gantt', everything: 'stack' };
 const AI_OLD_NAMES = { Everything: 'Full guide' };
+const AI_HINTS = {
+  general: 'Any document',
+  essay: 'Argued, cited',
+  report: 'Tables and charts',
+  research: 'Methods, references',
+  science: 'Method, data, graphs',
+  maths: 'Equations, workings',
+  code: 'Code, explained',
+  letter: 'Letters, CVs',
+  worksheet: 'Questions, answers',
+  plan: 'Timelines, budgets',
+  everything: 'Every feature',
+};
+const AI_TITLE = 'Draft with AI';
+const AI_PURPOSE = 'Get a draft from any AI, formatted here.';
 
 function aiNode() {
   if (AIHUB.node) return AIHUB.node;
-  const node = h('div', { id: 'aiHub', role: 'dialog', 'aria-label': 'AI help', hidden: true });
+  const node = h('div', { id: 'aiHub', role: 'dialog', 'aria-label': AI_TITLE, hidden: true });
   document.body.append(node);
   document.addEventListener('mousedown', (event) => {
     if (node.hidden || node.classList.contains('leaving')) return;
-    if (event.target.closest('#aiHub, .fp-back, .fp, #toast') || (AIHUB.anchor && AIHUB.anchor.contains && AIHUB.anchor.contains(event.target))) return;
+    if (event.target.closest('#aiHub, .fp-back, .fp, #toast, .learn-card, [class^="mani"], [id^="mani"]') || (AIHUB.anchor && AIHUB.anchor.contains && AIHUB.anchor.contains(event.target))) return;
     aiClose();
   });
   layer(() => !node.hidden && !node.classList.contains('leaving'), aiClose);
@@ -27,14 +46,14 @@ function aiShown() {
 
 async function aiOpen(anchor = null, tab = 'ask') {
   const node = aiNode();
+  if (tab === 'paste') AIHUB.copied = true;
   if (aiShown()) {
-    if (AIHUB.tab === tab && AIHUB.anchor === anchor) return aiClose();
-    AIHUB.tab = tab;
-    aiRender();
+    if (AIHUB.anchor === anchor && tab !== 'paste') return aiClose();
+    aiSteps();
+    if (tab === 'paste') aiFocusReply();
     return;
   }
   AIHUB.anchor = anchor;
-  AIHUB.tab = tab;
   if (!AIHUB.kinds) aiKinds();
   if (anchor && anchor.classList) anchor.classList.add('open');
   aiRender();
@@ -49,8 +68,8 @@ async function aiOpen(anchor = null, tab = 'ask') {
     aiPlace();
     menuGrow(node, anchor && anchor.getBoundingClientRect ? anchor : null, AI_ROWS);
   }
-  if (AIHUB.tab === 'ask') aiPick(AIHUB.kind, false);
-  else aiFocusReply();
+  aiPick(AIHUB.kind, false);
+  if (tab === 'paste') aiFocusReply();
 }
 
 function aiClose() {
@@ -64,22 +83,21 @@ function aiPlace() {
   const node = AIHUB.node;
   const k = UI.size || 1;
   const box = node.getBoundingClientRect();
-  const anchor = AIHUB.anchor && AIHUB.anchor.isConnected && AIHUB.anchor.getBoundingClientRect ? AIHUB.anchor.getBoundingClientRect() : null;
-  const tall = 560 * k;
-  let left = (window.innerWidth - box.width) / 2;
-  let top = Math.max(16, window.innerHeight * 0.12);
-  let bottom = null;
-  if (anchor && anchor.width) {
-    left = anchor.left + anchor.width / 2 - box.width / 2;
-    if (window.innerHeight - anchor.bottom >= tall || window.innerHeight - anchor.bottom > anchor.top) top = anchor.bottom + 10;
-    else bottom = Math.max(12, window.innerHeight - anchor.top + 10);
-  }
-  left = Math.max(12, Math.min(left, window.innerWidth - box.width - 12));
+  const left = Math.max(12, (window.innerWidth - box.width) / 2);
+  const top = Math.max(12, Math.min((window.innerHeight - box.height) * 0.42, window.innerHeight - box.height - 12));
   node.style.left = `${left / k}px`;
-  node.style.top = bottom === null ? `${Math.max(12, Math.min(top, window.innerHeight - box.height - 12)) / k}px` : 'auto';
-  node.style.bottom = bottom === null ? 'auto' : `${bottom / k}px`;
-  node.dataset.side = bottom === null ? 'down' : 'up';
+  node.style.top = `${top / k}px`;
+  node.style.bottom = 'auto';
+  node.dataset.side = 'down';
 }
+
+window.addEventListener('resize', () => {
+  if (aiShown() && !aiPhone()) aiPlace();
+});
+
+window.addEventListener('focus', () => {
+  if (aiShown() && AIHUB.copied && !(AIHUB.reply || '').trim()) aiFocusReply();
+});
 
 function aiKinds() {
   AIHUB.kindsLoad = AIHUB.kindsLoad || api('/api/ai_kinds')
@@ -94,9 +112,11 @@ function aiKinds() {
     .then(() => {
       if (!AIHUB.kinds.some((item) => item.id === AIHUB.kind)) AIHUB.kind = 'general';
       if (!aiShown()) return;
+      const reply = AIHUB.node.querySelector('.ai-reply');
+      if (reply) AIHUB.reply = reply.value;
       aiRender();
       if (!aiPhone()) aiPlace();
-      if (AIHUB.tab === 'ask') aiPick(AIHUB.kind, false);
+      aiPick(AIHUB.kind, false);
     });
   return AIHUB.kindsLoad;
 }
@@ -116,45 +136,38 @@ function aiWarm() {
 
 window.addEventListener('load', () => setTimeout(() => (window.requestIdleCallback || setTimeout)(() => aiWarm()), 2500));
 
+function aiStepHead(number, title) {
+  return h('div', { class: 'ai-step-head' }, h('span', { class: 'ai-num', 'aria-hidden': 'true', html: `<b>${number}</b>${icon('check', 14)}` }), h('h3', { text: title }));
+}
+
 function aiRender() {
   const node = aiNode();
-  const tabs = segmented(
-    [
-      { value: 'ask', label: 'Ask an AI' },
-      { value: 'paste', label: 'Paste reply' },
-    ],
-    AIHUB.tab,
-    (value) => {
-      AIHUB.tab = value;
-      aiBody();
-    },
-  );
-  tabs.classList.add('ai-tabs');
-  node.replaceChildren(
-    h('div', { class: 'ai-head' }, h('span', { class: 'ai-title', html: `${icon('sparkle', 17)}<span>AI help</span>` }), h('button', { type: 'button', class: 'round small ai-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 16), onclick: aiClose })),
-    tabs,
-    h('div', { class: 'ai-body' }),
-  );
-  aiBody(false);
+  const close = h('button', { type: 'button', class: 'round small ai-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 16), onclick: aiClose });
+  const head = h('div', { class: 'ai-head' }, h('div', { class: 'ai-heading' }, h('h2', { class: 'ai-title', text: AI_TITLE }), h('p', { class: 'ai-purpose', text: AI_PURPOSE })), close);
+  const one = h('section', { class: 'ai-step', 'data-step': '1' }, aiStepHead(1, 'Pick a type'), aiKindGrid());
+  const two = h('section', { class: 'ai-step', 'data-step': '2' }, aiStepHead(2, 'Copy the prompt'), h('p', { class: 'ai-sub', text: 'Works with any AI chat' }), aiCard());
+  const three = h('section', { class: 'ai-step', 'data-step': '3' }, aiStepHead(3, 'Paste the answer'), ...aiPastePane());
+  node.replaceChildren(head, h('div', { class: 'ai-body' }, one, h('div', { class: 'ai-side' }, two, three)));
+  aiSteps();
 }
 
-function aiBody(animate = true) {
-  const body = AIHUB.node.querySelector('.ai-body');
-  const before = body.offsetHeight;
-  body.replaceChildren(...(AIHUB.tab === 'ask' ? aiAskPane() : aiPastePane()));
-  body.dataset.tab = AIHUB.tab;
-  if (animate && AIHUB.tab === 'ask') aiPick(AIHUB.kind, false);
-  else if (animate) aiFocusReply();
-  if (!animate || motionCalm()) return;
-  const after = body.offsetHeight;
-  if (before && after && before !== after) body.animate([{ height: `${before}px` }, { height: `${after}px` }], { duration: 260, easing: MOTION_EASE });
-  body.querySelectorAll(AI_ROWS.replace('.ai-tabs, ', '')).forEach((row, index) => row.animate([{ opacity: 0, transform: 'translateY(6px) scale(0.97)' }, { opacity: 1, transform: 'none' }], { duration: 280, delay: Math.min(index, 8) * 14, easing: MOTION_EASE, fill: 'backwards' }));
+function aiSteps() {
+  if (!AIHUB.node) return;
+  const reply = (AIHUB.reply || '').trim();
+  const now = reply || AIHUB.copied ? 3 : AIHUB.picked ? 2 : 1;
+  AIHUB.node.querySelectorAll('.ai-step').forEach((step) => {
+    const number = Number(step.dataset.step);
+    step.classList.toggle('on', number === now);
+    step.classList.toggle('done', number < now);
+    if (number === now) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
+  });
 }
 
-function aiAskPane() {
+function aiKindGrid() {
   const kinds = h(
     'div',
-    { class: 'ai-kinds', role: 'radiogroup', 'aria-label': 'What are you making?' },
+    { class: 'ai-kinds', role: 'radiogroup', 'aria-label': "What you're making" },
     (AIHUB.kinds || []).map((item) =>
       h(
         'button',
@@ -162,30 +175,51 @@ function aiAskPane() {
           type: 'button',
           class: `list-row${item.id === AIHUB.kind ? ' on' : ''}`,
           role: 'radio',
+          tabindex: item.id === AIHUB.kind ? '0' : '-1',
           'aria-checked': String(item.id === AIHUB.kind),
           'data-kind': item.id,
-          html: icon(AI_ICONS[item.id] || 'page', 16),
+          html: icon(AI_ICONS[item.id] || 'page', 18),
           onclick: () => aiPick(item.id),
         },
-        h('span', { text: AI_OLD_NAMES[item.name] || item.name }),
+        h('span', { class: 'ai-kind-text' }, h('b', { text: AI_OLD_NAMES[item.name] || item.name }), h('small', { text: AI_HINTS[item.id] || '' })),
       ),
     ),
   );
-  return [h('div', { class: 'group-title', text: 'What are you making?' }), kinds, aiCard()];
+  if (!AIHUB.kinds) kinds.classList.add('busy');
+  kinds.addEventListener('keydown', aiKindKeys);
+  return kinds;
+}
+
+function aiKindKeys(event) {
+  const buttons = [...event.currentTarget.querySelectorAll(':scope > button')];
+  const at = buttons.indexOf(document.activeElement);
+  if (at < 0) return;
+  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 }[event.key];
+  let next = step === undefined ? (event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : -1) : at + step;
+  if (next === -1 && step === undefined) return;
+  event.preventDefault();
+  next = Math.max(0, Math.min(buttons.length - 1, next));
+  buttons[next].focus();
+  aiPick(buttons[next].dataset.kind);
+}
+
+function aiKindName(ident) {
+  const item = (AIHUB.kinds || []).find((entry) => entry.id === ident);
+  const name = item ? AI_OLD_NAMES[item.name] || item.name : '';
+  if (!name || ident === 'general') return 'Prompt for any document';
+  if (ident === 'everything') return 'Full guide prompt';
+  return `${name} prompt`;
 }
 
 function aiCard() {
   const made = AIHUB.made[AIHUB.kind];
-  const name = h('b', { class: 'ai-name', text: made ? made.file : '' });
-  const meta = h('span', { class: 'ai-meta', text: made ? `${made.words.toLocaleString()} words` : '' });
-  const copyText = h('button', { type: 'button', class: 'pill soft small ai-copy-text', html: `${icon('copy', 15)}<span>Copy text</span>`, onclick: () => aiCopyText(copyText) });
-  const copyFile = h('button', { type: 'button', class: 'pill soft small ai-copy-file', html: `${icon('file', 15)}<span>Copy file</span>`, hidden: !AIHUB.files, onclick: () => aiCopyFile(copyFile) });
+  const name = h('b', { class: 'ai-name', text: aiKindName(AIHUB.kind) });
+  const copyText = h('button', { type: 'button', class: 'pill solid ai-copy-text', disabled: !made, html: `${icon('copy', 16)}<span>Copy prompt</span>`, onclick: () => aiCopyText(copyText) });
+  const copyFile = h('button', { type: 'button', class: 'pill soft ai-copy-file', disabled: !made, html: `${icon('file', 16)}<span>Copy as file</span>`, hidden: !AIHUB.files, onclick: () => aiCopyFile(copyFile) });
   const card = h(
     'div',
     { class: `ai-card${made ? '' : ' busy'}`, title: 'Drag into a chat', 'data-kind': AIHUB.kind },
-    h('span', { class: 'ai-grip', html: icon('grip', 15) }),
-    h('span', { class: 'ai-doc', html: `${icon('file', 22)}<i>TXT</i>` }),
-    h('span', { class: 'ai-label' }, name, meta),
+    h('div', { class: 'ai-card-top' }, h('span', { class: 'ai-doc', html: `${icon('file', 22)}<i>TXT</i>` }), h('span', { class: 'ai-label' }, name), h('span', { class: 'ai-grip', html: icon('grip', 15) })),
     h('span', { class: 'ai-actions' }, copyText, copyFile),
   );
   aiDraggable(card);
@@ -195,12 +229,15 @@ function aiCard() {
 async function aiPick(ident, user = true) {
   if (!AIHUB.node) return;
   AIHUB.kind = ident;
+  if (user) AIHUB.picked = true;
   localStorage.setItem('studio.aiKind', ident);
   AIHUB.node.querySelectorAll('.ai-kinds > button').forEach((button) => {
     const on = button.dataset.kind === ident;
     button.classList.toggle('on', on);
     button.setAttribute('aria-checked', String(on));
+    button.tabIndex = on ? 0 : -1;
   });
+  aiSteps();
   const swap = () => {
     const old = AIHUB.node.querySelector('.ai-card');
     if (!old) return;
@@ -217,10 +254,10 @@ async function aiPick(ident, user = true) {
         if (made.error) throw new Error(made.error);
         AIHUB.made[ident] = made;
       })
-      .catch(() => toast('Could not load the guide', true))
+      .catch(() => toast('Could not load the prompt', true))
       .finally(() => delete AIHUB.loading[ident]);
   await AIHUB.loading[ident];
-  if (AIHUB.made[ident] && AIHUB.kind === ident && AIHUB.tab === 'ask') swap();
+  if (AIHUB.made[ident] && AIHUB.kind === ident) swap();
 }
 
 function aiCopied(button, label) {
@@ -257,8 +294,14 @@ async function aiWriteText(text) {
 async function aiCopyText(button) {
   const made = AIHUB.made[AIHUB.kind];
   if (!made) return;
-  if (await aiWriteText(made.text)) aiCopied(button, 'Copied');
+  if (await aiWriteText(made.text)) aiCopiedStep(button);
   else toast('Could not copy', true);
+}
+
+function aiCopiedStep(button) {
+  aiCopied(button, 'Copied');
+  AIHUB.copied = true;
+  aiSteps();
 }
 
 async function aiCopyFile(button) {
@@ -268,7 +311,7 @@ async function aiCopyFile(button) {
   try {
     const answer = await api('/api/ai_copy_file', { id: made.id });
     if (answer.error) throw new Error(answer.error);
-    aiCopied(button, 'Copied');
+    aiCopiedStep(button);
   } catch (error) {
     toast(error.message || 'Could not copy', true);
   } finally {
@@ -319,10 +362,14 @@ window.addEventListener('pointermove', (event) => {
 window.addEventListener('pointerup', () => (AIHUB.drag = null));
 
 function aiPastePane() {
-  const reply = h('textarea', { class: 'ai-reply', spellcheck: 'false', placeholder: "Paste the AI's reply" });
+  const reply = h('textarea', { class: 'ai-reply', spellcheck: 'false', 'aria-label': "The AI's answer", placeholder: 'Paste here (Ctrl+V)' });
   reply.value = AIHUB.reply || '';
+  const grab = h('button', { type: 'button', class: 'pill soft small ai-grab', html: `${icon('aiPaste', 15)}<span>Paste</span>`, onclick: () => aiPasteClip(reply) });
+  const field = h('div', { class: `ai-paste${reply.value.trim() ? ' filled' : ''}` }, reply, grab);
   reply.addEventListener('input', () => {
     AIHUB.reply = reply.value;
+    field.classList.toggle('filled', Boolean(reply.value.trim()));
+    aiSteps();
     aiSchedule();
   });
   reply.addEventListener('keydown', (event) => {
@@ -334,27 +381,43 @@ function aiPastePane() {
   reply.addEventListener('dragover', (event) => {
     if (![...event.dataTransfer.types].includes('Files')) return;
     event.preventDefault();
-    reply.classList.add('over');
+    field.classList.add('over');
   });
-  reply.addEventListener('dragleave', () => reply.classList.remove('over'));
+  reply.addEventListener('dragleave', () => field.classList.remove('over'));
   reply.addEventListener('drop', async (event) => {
     const file = [...(event.dataTransfer.files || [])].find((item) => /\.(txt|md|manicule)$/i.test(item.name) || item.type.startsWith('text/'));
-    reply.classList.remove('over');
+    field.classList.remove('over');
     if (!file) return;
     event.preventDefault();
     event.stopPropagation();
-    reply.value = await file.text();
-    AIHUB.reply = reply.value;
-    aiSchedule(0);
+    aiSetReply(reply, await file.text());
   });
   const state = h('div', { class: 'ai-state', 'aria-live': 'polite' });
   const issues = h('ul', { class: 'ai-issues' });
-  const fixes = h('button', { type: 'button', class: 'pill ghost small ai-fixes', html: `${icon('copy', 15)}<span>Copy fixes for the AI</span>`, hidden: true, onclick: () => aiCopyFixes(fixes) });
-  const create = h('button', { type: 'button', class: 'pill solid ai-create', html: '<span>Create</span>', disabled: true, onclick: aiCreate });
-  const pane = [reply, state, issues, h('div', { class: 'ai-foot' }, fixes, create)];
+  const fixes = h('button', { type: 'button', class: 'pill ghost ai-fixes', html: `${icon('copy', 15)}<span>Copy fixes for the AI</span>`, hidden: true, onclick: () => aiCopyFixes(fixes) });
+  const create = h('button', { type: 'button', class: 'pill solid ai-create', html: '<span>Create document</span>', disabled: true, onclick: aiCreate });
   if (AIHUB.checked && AIHUB.checked.reply === reply.value) setTimeout(() => aiShow(AIHUB.checked), 0);
   else if (reply.value.trim()) aiSchedule(0);
-  return pane;
+  return [field, state, issues, h('div', { class: 'ai-foot' }, fixes, create)];
+}
+
+function aiSetReply(reply, text) {
+  reply.value = text;
+  AIHUB.reply = text;
+  reply.closest('.ai-paste').classList.toggle('filled', Boolean(text.trim()));
+  aiSteps();
+  aiSchedule(0);
+}
+
+async function aiPasteClip(reply) {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text && text.trim()) return aiSetReply(reply, text);
+    toast('The clipboard is empty', true);
+  } catch (error) {
+    reply.focus();
+    toast('Press Ctrl+V to paste', 'ok');
+  }
 }
 
 function aiFocusReply() {
@@ -393,15 +456,18 @@ function aiShow(checked) {
   const fixes = AIHUB.node.querySelector('.ai-fixes');
   const create = AIHUB.node.querySelector('.ai-create');
   if (!state) return;
+  const label = create.querySelector('span');
   if (!checked || checked.error) {
     state.replaceChildren(...(checked ? [h('span', { class: 'ai-chip bad', html: icon('warn', 14) }, h('span', { text: plainError(checked.error) }))] : []));
     issues.replaceChildren();
     fixes.hidden = true;
     create.disabled = true;
+    label.textContent = 'Create document';
     return;
   }
   const chips = [];
   const errors = checked.errors || 0;
+  chips.push(h('span', { class: 'ai-chip ai-what' }, h('b', { text: checked.title || 'Untitled document' }), h('span', { text: `${(checked.words || 0).toLocaleString()} ${checked.words === 1 ? 'word' : 'words'}` })));
   chips.push(errors ? h('span', { class: 'ai-chip bad', html: `${icon('warn', 14)}<span>${errors} ${errors === 1 ? 'problem' : 'problems'}</span>` }) : h('span', { class: 'ai-chip ok', html: `${icon('check', 14)}<span>Ready</span>` }));
   if (checked.fixes.length) chips.push(h('span', { class: 'ai-chip', html: `${icon('sparkle', 14)}<span>${checked.fixes.length} fixed</span>` }));
   if (checked.slots.length) chips.push(h('span', { class: 'ai-chip', html: `${icon('image', 14)}<span>${checked.slots.length} ${checked.slots.length === 1 ? 'picture' : 'pictures'} to add</span>` }));
@@ -411,6 +477,7 @@ function aiShow(checked) {
   if (checked.problems.length > shown.length) issues.append(h('li', { class: 'more', text: `${checked.problems.length - shown.length} more` }));
   fixes.hidden = !checked.message;
   create.disabled = false;
+  label.textContent = errors ? 'Create anyway' : 'Create document';
   if (!motionCalm()) [...state.children, ...issues.children].forEach((row, index) => row.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: index * 22, easing: MOTION_EASE, fill: 'backwards' }));
 }
 
@@ -431,6 +498,8 @@ async function aiCreate() {
     if (state.error) throw new Error(state.error.replace(/^\w+: /, ''));
     AIHUB.reply = '';
     AIHUB.checked = null;
+    AIHUB.copied = false;
+    AIHUB.picked = false;
     aiClose();
     if (typeof galleryNode === 'function' && document.getElementById('gallery')) conceal(document.getElementById('gallery'));
     load(state);
@@ -440,6 +509,47 @@ async function aiCreate() {
     create.classList.remove('busy');
   }
 }
+
+
+function aiLesson() {
+  if (typeof LEARN_LESSONS === 'undefined' || LEARN_LESSONS.some((lesson) => lesson.id === 'ai')) return;
+  LEARN_LESSONS.push({
+    id: 'ai',
+    title: 'Draft with AI',
+    time: '1 min',
+    end: 'Your draft opens as a normal document',
+    steps: [
+      {
+        id: 'kind',
+        guide: () => ({ at: 'aiKind', text: 'Pick what you are making' }),
+        done: () => Boolean(AIHUB.picked),
+        said: '',
+        show: async (hand) => {
+          await hand.point('aiKind', 'Pick what you are making');
+          await aiPick(document.querySelector('#aiHub .ai-kinds > button').dataset.kind);
+        },
+      },
+      {
+        id: 'copy',
+        guide: () => ({ at: 'aiCopy', text: 'Copy the prompt and paste it into any AI chat' }),
+        done: () => Boolean(AIHUB.copied),
+        said: 'Prompt copied',
+        show: async (hand) => {
+          await hand.press('aiCopy');
+        },
+      },
+      {
+        id: 'paste',
+        guide: () => ({ at: 'aiPaste', text: 'Copy the answer and paste it here' }),
+        done: () => Boolean((AIHUB.reply || '').trim()),
+        said: '',
+      },
+    ],
+  });
+  if (typeof learnHomePaint === 'function') learnHomePaint();
+}
+
+window.addEventListener('load', aiLesson);
 
 function aiSlotName(src) {
   const line = flowLines(src).find((item) => /^\s*slot\s*:/i.test(item));

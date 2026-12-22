@@ -13,13 +13,23 @@ function flowGuessWords(node) {
   return (text.match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
 }
 
+function flowShown(node) {
+  let out = '';
+  node.forEach((child) => {
+    if (child.isText) out += child.text.replace(/\$/g, '\\$');
+    else if (child.type.name === 'chip' && child.attrs.kind === 'math') out += `$${String(child.attrs.src || '').replace(/^\$+|\$+$/g, '')}$`;
+    else out += child.textContent || (child.type.spec.leafText ? child.type.spec.leafText(child) : '');
+  });
+  return out;
+}
+
 function flowSections(doc = FLOW.editor.state.doc) {
   const numbers = new Map(flowHeadingNumbers(doc).map((item) => [item.pos - 1, item.text]));
   const out = [];
   const own = [];
   doc.forEach((node, offset) => {
     if (node.type.name === 'heading') {
-      out.push({ level: node.attrs.level, text: node.textContent.trim() || 'Untitled', offset, size: node.nodeSize, number: numbers.get(offset) || '', words: 0 });
+      out.push({ level: node.attrs.level, text: node.textContent.trim() || 'Untitled', show: flowShown(node).trim() || 'Untitled', offset, size: node.nodeSize, number: numbers.get(offset) || '', words: 0 });
       own.push(flowGuessWords(node));
     } else if (out.length) own[own.length - 1] += flowGuessWords(node);
   });
@@ -58,33 +68,37 @@ layer(() => !shut(document.getElementById('outline')) && !document.documentEleme
 function flowOutline() {
   if (TABS.renaming) return;
   const box = $('#outline');
-  const open = localStorage.getItem('studio.outline') === '1' && FLOW.on;
+  const open = outlineWanted() && FLOW.on;
   if (open) reveal(box);
   else conceal(box);
   $('#outlineBtn').classList.toggle('on', open);
   if (!open) return;
   const items = flowSections();
   const list = h('div', { class: 'outline-list flow-outline' });
-  list.addEventListener('dragover', (event) => {
-    const step = edgeStep(list, event.clientY, 40, 50);
-    if (step) list.scrollBy({ top: step, behavior: motionCalm() ? 'auto' : 'smooth' });
-  });
   items.forEach((item, index) => {
     const row = h('button', { type: 'button', class: `ol l${item.level}`, 'data-i': index });
     row.append(
       h('span', { class: 'ol-num', text: item.number }),
-      h('span', { class: 'ol-text', text: item.text }),
+      mathFill(h('span', { class: 'ol-text' }), item.show || item.text),
       h('span', { class: `ol-words${item.exact ? '' : ' guess'}${item.out ? ' out' : ''}`, text: item.words.toLocaleString(), title: item.out ? 'Not in the word count' : '' }),
     );
-    row.title = `${item.text}: ${item.words.toLocaleString()} ${item.words === 1 ? 'word' : 'words'}${item.level === 1 && items.some((other, j) => j > index && other.level > 1 && other.offset < item.end) ? ', including its sub-headings' : ''}${item.out ? '. Not in the word count' : ''}`;
     row.addEventListener('click', () => {
       const dom = FLOW.editor.view.nodeDOM(item.offset);
       const scroll = $('#scroll');
       if (dom) glideScroll(scroll, scroll.scrollTop + scrollUnits(scroll, dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 40), dom);
       FLOW.editor.chain().setTextSelection(item.offset + item.size - 1).focus(null, { scrollIntoView: false }).run();
     });
+    row.addEventListener('keydown', (event) => {
+      if (!event.altKey || !event.shiftKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      flowSectionStep(index, event.key === 'ArrowUp' ? -1 : 1, true);
+    });
     liftPress(row, (event) => liftDown(event, row, {
       rows: () => [...list.querySelectorAll('.ol')],
+      carry: (from) => items.filter((other, j) => j > from && other.offset < items[from].end).length,
+      scroller: () => flowScrollParent(list),
+      line: true,
       allow: (from, slot) => !(slot < items.length && items[slot].offset > items[from].offset && items[slot].offset < items[from].end),
       onDrop: ({ from, slot }) => {
         flowMoveSection(items[from], slot < items.length ? items[slot].offset : FLOW.editor.state.doc.content.size);
@@ -93,32 +107,118 @@ function flowOutline() {
     }));
     list.append(row);
   });
-  const total = items.reduce((sum, item) => sum + item.words, 0);
-  const counted = Number(S.words) || 0;
   box.replaceChildren(
     h(
       'div',
       { class: 'outline-head' },
-      h('span', { text: 'Document tabs' }),
+      h('span', { text: 'Outline' }),
       h('span', { class: 'tabs-tools' }, h('button', { class: 'round', html: icon('plus', 15), title: 'Add tab', onclick: () => tabsAdd() }), h('button', { class: 'round', html: icon('close', 14), title: 'Close', onclick: toggleOutline })),
     ),
     tabsPanel(items.length ? list : null),
-    counted ? h('div', { class: 'ol-total', title: 'Words counted for the word limit: main text only' }, h('span', { text: 'Counted words' }), h('span', { text: counted.toLocaleString() })) : '',
   );
-  if (total) list.title = '';
   flowOutlineActive();
+  const keep = FLOW.outlineFocus;
+  if (keep && performance.now() < keep.until) {
+    const at = items.findIndex((item) => item.offset === keep.at);
+    const row = at < 0 ? null : list.querySelector(`.ol[data-i="${at}"]`);
+    if (row) requestAnimationFrame(() => row.isConnected && row.focus({ preventScroll: true }));
+  }
 }
 
-function flowMoveSection(item, target) {
-  if (target > item.offset && target < item.end) return;
+function flowScrollParent(el) {
+  for (let node = el; node && node !== document.body; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+    if (node.id === 'outline') return node;
+  }
+  return null;
+}
+
+function flowSectionTarget(items, index, direction) {
+  const item = items[index];
+  if (!item) return null;
+  if (direction < 0) {
+    for (let j = index - 1; j >= 0; j -= 1) {
+      if (items[j].level < item.level) return null;
+      if (items[j].level === item.level) return items[j].offset;
+    }
+    return null;
+  }
+  const next = items.find((other) => other.offset >= item.end);
+  if (!next || next.level !== item.level) return null;
+  return next.end;
+}
+
+function flowOutlineKey(rows) {
+  const seen = new Map();
+  return rows.map((row) => {
+    const base = `${row.className.match(/\bl\d/) || ''}|${row.querySelector('.ol-text') ? row.querySelector('.ol-text').textContent : ''}`;
+    const count = (seen.get(base) || 0) + 1;
+    seen.set(base, count);
+    return `${base}|${count}`;
+  });
+}
+
+function flowSectionStep(index, direction, fromOutline) {
+  const items = flowSections();
+  const item = items[index];
+  const target = flowSectionTarget(items, index, direction);
+  const box = $('#outline');
+  const row = box && box.querySelector(`.flow-outline .ol[data-i="${index}"]`);
+  if (target === null) {
+    if (row && !motionCalm()) row.animate([{ translate: '0 0' }, { translate: `0 ${direction * 3}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    return false;
+  }
+  const before = new Map();
+  const rows = box ? [...box.querySelectorAll('.flow-outline .ol')] : [];
+  flowOutlineKey(rows).forEach((key, at) => before.set(key, rows[at].getBoundingClientRect().top));
+  const caret = FLOW.editor.state.selection.from - item.offset;
+  const at = flowMoveSection(item, target, fromOutline ? null : caret, fromOutline);
+  if (at === undefined) return false;
+  if (!box || box.hidden) return true;
+  flowOutline();
+  const fresh = [...box.querySelectorAll('.flow-outline .ol')];
+  if (!motionCalm()) {
+    flowOutlineKey(fresh).forEach((key, i) => {
+      const old = before.get(key);
+      const delta = old === undefined ? 0 : old - fresh[i].getBoundingClientRect().top;
+      if (Math.abs(delta) > 0.5) fresh[i].animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    });
+  }
+  const moved = flowSections().findIndex((other) => other.offset === at);
+  const landed = box.querySelector(`.flow-outline .ol[data-i="${moved}"]`);
+  if (fromOutline) FLOW.outlineFocus = { at, until: performance.now() + 1500 };
+  if (landed && fromOutline) {
+    landed.focus({ preventScroll: true });
+    if (typeof feelReveal === 'function') feelReveal(landed);
+    else landed.scrollIntoView({ block: 'nearest' });
+  }
+  return true;
+}
+
+function flowMoveSectionAtCaret(direction) {
+  const { state } = FLOW.editor;
+  const { $from } = state.selection;
+  if ($from.depth < 1 || $from.node(1).type.name !== 'heading') return flowMoveCurrent(direction);
+  const items = flowSections();
+  const index = items.findIndex((item) => item.offset === $from.before(1));
+  if (index < 0) return flowMoveCurrent(direction);
+  flowSectionStep(index, direction, false);
+  return true;
+}
+
+function flowMoveSection(item, target, caret = null, stay = false) {
+  if (target > item.offset && target < item.end) return undefined;
   const { state } = FLOW.editor;
   const slice = state.doc.slice(item.offset, item.end);
   let tr = state.tr.delete(item.offset, item.end);
   const at = tr.mapping.map(target, -1);
   tr = tr.insert(at, slice.content);
-  tr = tr.setSelection(TT.TextSelection.create(tr.doc, at + 1));
+  const inside = caret === null ? 1 : Math.max(1, Math.min(item.size - 1, caret));
+  tr = tr.setSelection(TT.TextSelection.create(tr.doc, at + inside));
+  tr.setMeta(FLOW_CLOSE_HISTORY, true);
   FLOW.editor.view.dispatch(tr);
-  FLOW.editor.commands.focus(null, { scrollIntoView: false });
+  if (!stay) FLOW.editor.commands.focus(null, { scrollIntoView: false });
   const scroll = $('#scroll');
   let moved = false;
   const stop = () => {
@@ -133,6 +233,7 @@ function flowMoveSection(item, target) {
   requestAnimationFrame(place);
   [400, 1500, 3500].forEach((wait) => setTimeout(place, wait));
   toast('Section moved', false, [{ label: 'Undo', run: () => FLOW.editor.chain().focus().undo().run() }]);
+  return at;
 }
 
 function flowOutlineActive() {
@@ -162,8 +263,10 @@ function flowOutlineActive() {
   if (rows[0]) glideMark(rows[0].parentElement, rows[active] || null, 'ol-mark');
 }
 
-function flowFocusMode(on) {
+function flowFocusMode(on, quiet) {
   const want = on === undefined ? !document.documentElement.classList.contains('focus-mode') : on;
+  if (!quiet && typeof FOCUS_KEY !== 'undefined') localStorage.setItem(FOCUS_KEY, want ? '1' : '0');
+  if (!want && typeof focusSleep === 'function') focusSleep();
   if (want && !FLOW.on) flowShow(true);
   if (!want && FLOW.focusExit && document.documentElement.classList.contains('focus-mode')) {
     const exit = FLOW.focusExit;
@@ -189,6 +292,7 @@ function flowFocusMode(on) {
 
 function flowFocusPaint() {
   if (!document.documentElement.classList.contains('focus-mode') || !FLOW.editor) return;
+  if (typeof focusTypewriter === 'function') return focusTypewriter(true);
   const at = FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from);
   const scroll = $('#scroll');
   const box = scroll.getBoundingClientRect();
@@ -199,16 +303,20 @@ function flowFocusPaint() {
 const FLOW_SHORTCUTS = [
   ['Writing', [
     ['Ctrl+B', 'Bold'], ['Ctrl+I', 'Italic'], ['Ctrl+U', 'Underline'], ['Ctrl+Shift+S', 'Strikethrough'], ['Ctrl+.', 'Superscript'], ['Ctrl+,', 'Subscript'], ['Ctrl+Shift+> / <', 'Bigger / smaller text'], ['Ctrl+Enter', 'New page'],
-    ['Ctrl+M', 'Maths'], ['Shift+Enter', 'Line break'], ['/', 'Insert anything'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'],
+    ['Ctrl+M', 'Equation in a sentence'], ['Ctrl+Alt+F', 'Footnote'], ['Ctrl+\\ / Ctrl+Space', 'Clear formatting'], ['Shift+Enter', 'Line break'], ['/', 'Insert anything'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'],
   ]],
   ['Paragraphs', [
-    ['Ctrl+Alt+1 / 2 / 3', 'Heading / Sub-heading / Sub-sub-heading'], ['Ctrl+Alt+0', 'Text'], ['Ctrl+Shift+8', 'Bullets'], ['Ctrl+Shift+7', 'Numbers'],
-    ['Alt+PgDn / Alt+PgUp', 'Next / previous comment'], ['Tab / Shift+Tab', 'Indent list item'], ['Ctrl+Shift+L / E / R / J', 'Left / Centre / Right / Justify'], ['Alt+↑ / Alt+↓', 'Move paragraph or block'],
+    ['Ctrl+Alt+1 / 2 / 3', 'Heading / Subheading / Small heading'], ['Ctrl+Alt+0', 'Text'], ['Ctrl+Shift+8', 'Bullets'], ['Ctrl+Shift+7', 'Numbers'],
+    ['Alt+PgDn / Alt+PgUp', 'Next / previous comment'], ['Tab / Shift+Tab', 'Indent list item'], ['Ctrl+Shift+L / E / R / J', 'Left / Centre / Right / Justify'], ['Alt+↑ / Alt+↓', 'Move paragraph or block'], ['Alt+Shift+↑ / Alt+Shift+↓', 'Move section with its sub-sections'],
     ['# then space', 'Heading'], ['- then space', 'Bullet list'], ['1. then space', 'Numbered list'], ['> then space', 'Quote'],
   ]],
   ['Document', [
-    ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+K', 'Add a link'], ['Ctrl+Shift+K', 'Search actions'], ['Ctrl+Shift+P', 'Print preview'], ['Ctrl+Shift+F', 'Focus mode'],
-    ['Ctrl+= / Ctrl+−', 'Zoom in / out'], ['Ctrl+Enter', 'New page'], ['Ctrl+Alt+M', 'Comment'], ['Ctrl+O', 'Files'], ['F1', 'Help'], ['Ctrl+/', 'Shortcuts'],
+    ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+K', 'Add a link'], ['Ctrl+Shift+K', 'Search'], ['Ctrl+Shift+P', 'Print view'], ['Ctrl+Shift+F', 'Focus mode'],
+    ['Ctrl+= / Ctrl+−', 'Zoom in / out'], ['Ctrl+Enter', 'New page'], ['Ctrl+Alt+M', 'Comment'], ['Ctrl+O', 'Files'], ['Ctrl+E', 'Export'], ['F1', 'Help'], ['Ctrl+/', 'Shortcuts'],
+  ]],
+  ['Think', [
+    ['C / X / N / S / Q / D / I', 'Pick a card kind'], ['Enter', 'Edit the card, or add the picked kind'], ['Tab', 'Add the next card under this one'], ['Ctrl+Enter', 'Add a card beside this one'],
+    ['Ctrl+0', 'See the whole map'], ['Space + drag', 'Move around'],
   ]],
 ];
 
@@ -289,8 +397,19 @@ function flowStatsData() {
   };
 }
 
-function flowGoalKey() {
-  return `studio.goal.${S.name || 'essay'}`;
+function flowGoalMove() {
+  const key = `studio.goal.${S.name || 'essay'}`;
+  const kept = localStorage.getItem(key);
+  if (!kept) return;
+  localStorage.removeItem(key);
+  let old = {};
+  try {
+    old = JSON.parse(kept) || {};
+  } catch (error) {
+    return;
+  }
+  if (Number(old.target) > 0 && !headerValue('word-limit')) setHeader('word-limit', String(Math.round(Number(old.target))));
+  if (/^\d{4}-\d\d-\d\d$/.test(old.due || '') && !headerValue('deadline')) setHeader('deadline', old.due);
 }
 
 function flowStats() {
@@ -302,40 +421,31 @@ function flowStats() {
   flowMount();
   if (FLOW.lastSource === null) flowLoad();
   else flowPull();
+  flowGoalMove();
   const data = flowStatsData();
-  const limit = parseInt(String(headerValue('word-limit') || '').replace(/[^\d]/g, ''), 10) || 0;
-  let goal = {};
-  try {
-    goal = JSON.parse(localStorage.getItem(flowGoalKey()) || '{}');
-  } catch (error) {
-    goal = {};
-  }
   const was = document.activeElement;
   const fromPage = FLOW.on && FLOW.editor && (!was || was === document.body || FLOW.editor.view.dom.contains(was) || Boolean(was.closest && was.closest('#statusPill')));
   const back = h('div', { id: 'statsSheet', class: 'keys-back' });
   const card = h('div', { class: 'keys-card stats-card', tabindex: '-1', style: 'outline: none' });
   const head = h('div', { class: 'keys-head' }, h('span', { text: 'Statistics' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: () => conceal(back, true) }));
   const tile = (value, label) => h('div', { class: 'stat-tile' }, h('b', { text: value }), h('span', { text: label }));
-  const grade = data.ease >= 60 ? 'Easy' : data.ease >= 45 ? 'Standard' : data.ease >= 30 ? 'Academic' : 'Very dense';
+  const english = flowLang((S.settings && S.settings.language) || headerValue('language')).startsWith('en');
   const tiles = h(
     'div',
     { class: 'stat-tiles' },
-    tile(data.counted.toLocaleString(), limit ? `of ${limit.toLocaleString()} counted` : 'words counted'),
-    tile(data.words.toLocaleString(), 'all words'),
-    tile(data.characters.toLocaleString(), 'characters'),
-    tile(String(data.paragraphs), 'paragraphs'),
-    tile(String(data.sentences), 'sentences'),
+    tile(data.counted.toLocaleString(), data.counted === 1 ? 'word' : 'words'),
     tile(`${data.minutes} min`, 'reading time'),
-    tile(data.average.toFixed(1), 'words per sentence'),
-    tile(grade, `readability ${Math.round(data.ease)}`),
+    english && data.sentences ? tile(data.ease >= 55 ? 'Easy' : data.ease >= 35 ? 'Fine' : 'Hard', 'to read') : null,
   );
-  const words = h('div', { class: 'stat-words' }, h('span', { class: 'stat-label', text: 'Top words' }), h('div', { class: 'stat-chips' }, ...data.top.map(([word, count]) => h('span', { class: 'stat-chip' }, h('span', { text: word }), h('i', { text: String(count) })))));
-  const target = h('input', { type: 'number', min: '0', step: '50', class: 'fpop-input', value: String(goal.target || limit || '') });
-  const due = h('input', { type: 'date', class: 'fpop-input', value: goal.due || '' });
-  const plan = h('div', { class: 'stat-plan' });
+  const target = h('input', { type: 'number', min: '0', step: '50', placeholder: 'None', value: String(headerValue('word-limit') || '').replace(/[^\d]/g, '') });
+  const due = h('input', { type: 'date', value: headerValue('deadline') || '' });
+  const field = (label, input) => h('label', { class: 'stat-field' }, h('span', { text: label }), input);
+  const dueRow = field('Deadline', due);
   const bar = h('div', { class: 'stat-bar' }, h('i'));
   const line = h('div', { class: 'stat-line' });
-  const shown = { open: false, left: null, daily: null };
+  const plan = h('div', { class: 'stat-plan' }, dueRow, bar, line);
+  plan.hidden = true;
+  const shown = { left: null, daily: null };
   const num = (value, before) => {
     const node = h('span', { class: 'stat-num', text: value.toLocaleString() });
     if (before !== null) countText(node, before, value);
@@ -344,48 +454,68 @@ function flowStats() {
   const paintPlan = () => {
     const want = parseInt(target.value, 10) || 0;
     const date = due.value ? new Date(`${due.value}T23:59:00`) : null;
-    localStorage.setItem(flowGoalKey(), JSON.stringify({ target: want, due: due.value }));
     if (!want) {
-      if (shown.open) {
-        shown.open = false;
-        growOut(plan, () => !shown.open && plan.replaceChildren());
+      if (!plan.hidden && !plan.closing) {
+        plan.closing = true;
+        growOut(plan, () => {
+          if (plan.closing) plan.hidden = true;
+          plan.closing = false;
+        });
       }
       shown.left = null;
       shown.daily = null;
       return;
     }
-    const left = Math.max(0, want - data.counted);
-    const share = Math.min(1, data.counted / want);
-    if (!shown.open) {
-      shown.open = true;
+    const left = want - data.counted;
+    if (plan.hidden || plan.closing) {
+      plan.closing = false;
+      plan.hidden = false;
       plan.getAnimations().forEach((anim) => anim.cancel());
       bar.firstChild.style.width = '0%';
-      plan.replaceChildren(bar, line);
       growIn(plan);
       void bar.offsetWidth;
     }
-    bar.firstChild.style.width = `${share * 100}%`;
-    line.className = 'stat-line';
+    bar.firstChild.style.width = `${Math.min(1, data.counted / want) * 100}%`;
+    bar.classList.toggle('over', left < 0);
+    line.classList.toggle('late', left < 0);
     const days = date ? Math.ceil((date - new Date()) / 86400000) : 0;
-    const daily = date && days > 0 && left ? Math.ceil(left / days) : null;
-    if (!left) line.replaceChildren('Target reached');
-    else if (!date) line.replaceChildren(num(left, shown.left), ' words to go');
-    else if (days <= 0) {
-      line.classList.add('late');
-      line.replaceChildren(num(left, shown.left), ' words to go, deadline passed');
-    } else line.replaceChildren(h('b', {}, num(daily, shown.daily), ' words a day'), h('span', {}, ` for ${days} ${days === 1 ? 'day' : 'days'} · `, num(left, shown.left), ' to go'));
-    shown.left = left;
+    const daily = days > 0 && left > 0 ? Math.ceil(left / days) : null;
+    const away = Math.abs(left);
+    if (!left) line.replaceChildren('Exactly at the limit');
+    else if (left < 0) line.replaceChildren(num(away, shown.left), ' over the limit');
+    else if (daily) line.replaceChildren(num(away, shown.left), ' left, ', h('b', {}, num(daily, shown.daily), daily === 1 ? ' word a day' : ' words a day'));
+    else line.replaceChildren(num(away, shown.left), ' left');
+    shown.left = away;
     shown.daily = daily;
   };
-  target.addEventListener('input', paintPlan);
-  due.addEventListener('input', paintPlan);
-  const goalBox = h(
-    'div',
-    { class: 'stat-goal' },
-    h('div', { class: 'stat-goal-row' }, h('label', {}, h('span', { text: 'Goal' }), target), h('label', {}, h('span', { text: 'Deadline' }), due)),
-    plan,
-  );
-  card.append(head, tiles, h('div', { class: 'stat-cols' }, goalBox, words));
+  let saving = 0;
+  const save = () => {
+    clearTimeout(saving);
+    saving = 0;
+    const want = parseInt(target.value, 10) || 0;
+    [['word-limit', want ? String(want) : ''], ['deadline', want ? due.value : '']].forEach(([key, value]) => {
+      if (String(headerValue(key) || '').replace(key === 'word-limit' ? /[^\d]/g : /\s/g, '') !== value) setHeader(key, value);
+    });
+    updatePill();
+  };
+  [target, due].forEach((input) => {
+    input.addEventListener('input', () => {
+      paintPlan();
+      clearTimeout(saving);
+      saving = setTimeout(save, 400);
+    });
+    input.addEventListener('change', save);
+  });
+  const row = (label, value) => h('div', { class: 'stat-row' }, h('span', { text: label }), h('b', { text: value }));
+  const more = blockMore('stats', [
+    row('Words with headings', data.words.toLocaleString()),
+    row('Characters', data.characters.toLocaleString()),
+    row('Paragraphs', data.paragraphs.toLocaleString()),
+    row('Sentences', data.sentences.toLocaleString()),
+    row('Words in a sentence', data.average.toFixed(1)),
+    ...(data.top.length ? [h('div', { class: 'stat-chips', title: 'Words you use most' }, ...data.top.map(([word, count]) => h('span', { class: 'stat-chip' }, h('span', { text: word }), h('i', { text: String(count) }))))] : []),
+  ]);
+  card.append(head, tiles, field('Word limit', target), plan, more);
   back.append(card);
   back.addEventListener('mousedown', (event) => {
     if (event.target === back) conceal(back, true);
@@ -480,7 +610,7 @@ const FLOW_TOUR = [
     text: 'Main text only. Select text to count just that.',
     points: [() => $('#statusPill .words') || $('#statusPill span:nth-child(2)')],
   },
-  { title: 'Write or preview', text: 'Preview shows the exact PDF.', points: [() => $('.view-switch')] },
+  { title: 'Edit or Print view', text: 'Print view shows the exact PDF.', points: [() => $('.view-switch')] },
   { title: 'Export', text: 'It saves as you go. Export when ready.', points: [() => $('#export')] },
 ];
 

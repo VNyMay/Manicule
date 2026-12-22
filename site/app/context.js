@@ -8,7 +8,7 @@ function ctxOpen(event, items) {
   if (typeof flowPopClose === 'function' && typeof FLOW !== 'undefined' && FLOW.pop) flowPopClose();
   const anchor = h('span', { class: 'ctx-anchor', style: `left:${event.clientX}px;top:${event.clientY}px` });
   document.body.append(anchor);
-  showMenu(anchor, shown.map((item, at) => ({ value: String(at), label: item.label, hint: item.hint, icon: item.icon, disabled: item.disabled, rule: item.rule, danger: item.danger, style: item.strong ? 'font-weight:700' : '' })), '', (value) => shown[Number(value)].run());
+  showMenu(anchor, shown.map((item, at) => ({ value: String(at), label: item.label, hint: item.hint, icon: item.icon, disabled: item.disabled, rule: item.rule, danger: item.danger, tool: item.tool, on: item.on, swatch: item.swatch, style: item.strong ? 'font-weight:700' : '' })), '', (value) => shown[Number(value)].run());
   anchor.remove();
   const node = openMenu && openMenu.node;
   if (!node) return;
@@ -87,8 +87,52 @@ function ctxWord(doc, pos) {
   return { from: spot.start() + a, to: spot.start() + b };
 }
 
+function ctxFigure(event) {
+  const dom = event.target.closest('.ProseMirror .fb');
+  if (!dom || !FLOW.on || !FLOW.editor || event.target.closest('.fb-bar, .fb-cap, .sheet')) return null;
+  let pos = null;
+  FLOW.editor.state.doc.forEach((item, offset) => {
+    if (pos === null && FLOW.editor.view.nodeDOM(offset) === dom) pos = offset;
+  });
+  const node = pos === null ? null : FLOW.editor.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'figureBlock') return null;
+  FLOW.editor.chain().setNodeSelection(pos).run();
+  return [
+    typeof annotateCan === 'function' && annotateCan(node) && { label: 'Mark up', run: () => annotateFigure(pos) },
+    { label: 'Make a copy', run: () => flowDuplicate(pos) },
+    { label: 'Delete', danger: true, run: () => flowDelete(pos) },
+  ];
+}
+
+function ctxTools() {
+  const editor = FLOW.editor;
+  const mark = floatbarStored('bg').toLowerCase();
+  const lit = floatbarText('bg');
+  return [
+    { label: 'Bold', hint: 'Ctrl+B', icon: 'bold', on: editor.isActive('bold'), run: () => editor.chain().focus().toggleBold().run() },
+    { label: 'Italic', hint: 'Ctrl+I', icon: 'italic', on: editor.isActive('italic'), run: () => editor.chain().focus().toggleItalic().run() },
+    { label: 'Underline', hint: 'Ctrl+U', icon: 'underline', on: editor.isActive('underline'), run: () => editor.chain().focus().toggleUnderline().run() },
+    { label: 'Highlight', hint: 'Ctrl+Shift+H', icon: 'fbMark', swatch: mark, on: lit.length > 0 && lit.every((item) => item === mark), run: () => floatbarApply('bg') },
+    { label: 'Link', hint: 'Ctrl+K', icon: 'link', on: editor.isActive('rlink'), run: () => flowLinkPop(flowCaretAnchor()) },
+    { label: 'Comment', hint: 'Ctrl+Alt+M', icon: 'note', run: () => flowNoteAdd() },
+  ].map((item) => ({ ...item, tool: true }));
+}
+
+function ctxCite() {
+  const editor = FLOW.editor;
+  const { doc, selection } = editor.state;
+  const end = TT.TextSelection.near(doc.resolve(selection.to), -1).$head;
+  const said = end.parent.textBetween(0, end.parentOffset, '', String.fromCharCode(0xfffc));
+  const at = end.pos - (said.length - said.trimEnd().length);
+  editor.view.focus();
+  editor.commands.setTextSelection(Math.max(end.start(), at));
+  flowCitePop(flowCaretAnchor());
+}
+
 function ctxEditor(event) {
   if (!FLOW.on || !FLOW.editor || event.target.closest('.fb-bar, .sheet, .fchip, input, textarea')) return null;
+  const figure = ctxFigure(event);
+  if (figure) return figure;
   const { view } = FLOW.editor;
   const { from, to, empty } = view.state.selection;
   const spot = view.posAtCoords({ left: event.clientX, top: event.clientY });
@@ -102,18 +146,14 @@ function ctxEditor(event) {
     FLOW.editor.commands.focus(null, { scrollIntoView: false });
     document.execCommand(kind);
   };
-  const more = [
-    picked && typeof flowNoteAdd === 'function' && { label: 'Comment', hint: 'Ctrl+Alt+M', run: () => flowNoteAdd() },
-    picked && typeof flowLinkPop === 'function' && { label: 'Link', hint: 'Ctrl+K', run: () => flowLinkPop(flowCaretAnchor()) },
-    picked && typeof quizCanConvert === 'function' && quizCanConvert() && { label: 'Turn into questions', run: () => quizFromSelection() },
-  ].filter(Boolean);
-  if (more.length) more[0] = { ...more[0], rule: true };
   return [
     ...(miss ? flowSpellMenu(miss) : []),
-    { label: 'Cut', hint: 'Ctrl+X', rule: Boolean(miss), disabled: !picked, run: copy('cut') },
+    ...(picked ? ctxTools() : []),
+    { label: 'Cut', hint: 'Ctrl+X', disabled: !picked, run: copy('cut') },
     { label: 'Copy', hint: 'Ctrl+C', disabled: !picked, run: copy('copy') },
     { label: 'Paste', hint: 'Ctrl+V', run: ctxPaste },
-    ...more,
+    { label: 'Cite', run: ctxCite },
+    picked && typeof quizCanConvert === 'function' && quizCanConvert() && { label: 'Turn into questions', run: () => quizFromSelection() },
   ];
 }
 
@@ -131,43 +171,6 @@ function ctxThink(event) {
   ];
 }
 
-function ctxShape(event) {
-  const thumb = event.target.closest('.sh-thumb');
-  if (!thumb || typeof SHAPE === 'undefined') return null;
-  const index = [...thumb.parentNode.querySelectorAll('.sh-thumb')].indexOf(thumb);
-  const page = shapePages()[index];
-  return [
-    { label: 'View', run: () => shapeGo(index) },
-    page && {
-      label: 'Copy image',
-      run: async () => {
-        try {
-          const blob = await (await fetch(page.url)).blob();
-          const png = blob.type === 'image/png' ? blob : await ctxPng(page.url);
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-          toast('Copied', 'ok');
-        } catch (error) {
-          toast('Could not copy the image', true);
-        }
-      },
-    },
-    SHAPE.format === 'slides' && { label: 'Export slides', run: () => shapeExportSlides() },
-  ];
-}
-
-function ctxPng(url) {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => {
-      const canvas = h('canvas', { width: image.naturalWidth, height: image.naturalHeight });
-      canvas.getContext('2d').drawImage(image, 0, 0);
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('empty'))), 'image/png');
-    };
-    image.onerror = reject;
-    image.src = url;
-  });
-}
-
 function ctxCard(event) {
   const card = event.target.closest('#recent button.sheet[data-path]');
   if (!card || card.classList.contains('renaming')) return null;
@@ -175,7 +178,7 @@ function ctxCard(event) {
 }
 
 function ctxInit() {
-  holdOn('#recent button.sheet[data-path]:not(.renaming), .tk-card, .sh-thumb, .ProseMirror .sp-miss');
+  holdOn('#recent button.sheet[data-path]:not(.renaming), .tk-card, .ProseMirror .sp-miss, .ProseMirror .gr-miss');
   document.addEventListener('contextmenu', (event) => {
     if (event.shiftKey) return;
     const target = event.target;
@@ -183,7 +186,7 @@ function ctxInit() {
     if (target.closest('input, textarea, [contenteditable=true]:not(.ProseMirror), .ProseMirror [contenteditable=true]')) return;
     const chosen = window.getSelection();
     if (!target.closest('.ProseMirror') && chosen && !chosen.isCollapsed && chosen.containsNode(target, true)) return;
-    const items = (target.closest('#recent') && ctxCard(event)) || (target.closest('.tk-card') && ctxThink(event)) || (target.closest('.sh-thumb') && ctxShape(event)) || (target.closest('.ProseMirror') && ctxEditor(event));
+    const items = (target.closest('#recent') && ctxCard(event)) || (target.closest('.tk-card') && ctxThink(event)) || (target.closest('.ProseMirror') && ctxEditor(event));
     if (items) ctxOpen(event, items);
     else event.preventDefault();
   });

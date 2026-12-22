@@ -536,7 +536,7 @@ function tabsMenu(index, anchor) {
     { label: 'Rename', icon: 'pencil', run: () => requestAnimationFrame(() => tabsRename(index)) },
     { label: tab.icon ? 'Change emoji' : 'Choose emoji', icon: 'smile', run: () => requestAnimationFrame(() => tabsEmoji(index, anchor)) },
     ...(tab.level < 3 ? [{ label: 'Add subtab', icon: 'subtab', run: () => tabsAdd(index) }] : []),
-    { label: 'Duplicate', icon: 'copy', run: () => tabsDuplicate(index) },
+    { label: 'Make a copy', icon: 'copy', run: () => tabsDuplicate(index) },
     { label: 'Print this tab', icon: 'printer', cls: 'sep-top', check: tab.print, run: () => tabsSetPrint(index, !tab.print) },
     { label: 'Delete', icon: 'trash', danger: true, run: () => tabsDelete(index) },
   ]);
@@ -545,7 +545,7 @@ function tabsMenu(index, anchor) {
 function tabsRow(tab, index, active, kids, closed, box) {
   const settle = TABS.settle && TABS.settle.index === index && performance.now() < TABS.settle.until;
   const row = h('div', { class: `tab-row${index === active ? ' now' : ''}${tab.print ? '' : ' off'}${settle ? ' settle' : ''}`, 'data-i': String(index), 'data-key': tab.name, 'data-level': String(tab.level), role: 'button', tabindex: '0' });
-  row.style.paddingLeft = `${4 + (tab.level - 1) * 18}px`;
+  row.style.paddingLeft = `${10 + (tab.level - 1) * 18}px`;
   const turn = TABS.turned && TABS.turned.path === S.path && TABS.turned.name === tab.name && TABS.turned.closed === closed ? performance.now() - TABS.turned.at : -1;
   const turned = turn >= 0 && turn < 400;
   const twist = h('button', { type: 'button', class: `tab-twist${kids ? '' : ' none'}${closed ? ' closed' : ''}${turned ? (closed ? ' turn-shut' : ' turn-open') : ''}`, tabindex: '-1', html: kids ? icon('chevron', 14) : '' });
@@ -659,6 +659,10 @@ function tabsPanel(headings) {
   const lit = Boolean(TABS.lit && TABS.lit.path === S.path && TABS.lit.index === active && performance.now() - TABS.lit.at < 1500);
   if (lit) TABS.lit = null;
   const box = h('div', { class: 'outline-list tabs-box' });
+  if (shown.length < 2 && shown[0].print) {
+    box.append(headings || h('div', { class: 'empty', text: 'No headings yet' }));
+    return box;
+  }
   let hideBelow = Infinity;
   let holder = null;
   shown.forEach((tab, index) => {
@@ -676,10 +680,7 @@ function tabsPanel(headings) {
       holder = row;
     }
     box.append(row);
-    if (index === active && headings) {
-      headings.style.setProperty('--tab-in', `${26 + (tab.level - 1) * 18}px`);
-      box.append(headings);
-    }
+    if (index === active && headings) box.append(headings);
   });
   return box;
 }

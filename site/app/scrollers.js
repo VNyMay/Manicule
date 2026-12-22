@@ -4,7 +4,7 @@ const SCROLLERS = {
   calm: window.matchMedia('(prefers-reduced-motion: reduce)'),
 };
 
-const SCROLLERS_BARE = '#scroll, #pages, .ProseMirror, .flow-doc, .tk-canvas, .sh-strip, textarea, input';
+const SCROLLERS_BARE = '#scroll, #pages, .ProseMirror, .flow-doc, .tk-canvas, textarea, input';
 const SCROLLERS_DRAWN = '#scroll, #start';
 
 function scrollersAxes(el) {

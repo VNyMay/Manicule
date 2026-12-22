@@ -54,14 +54,13 @@ const INSERT_ALIAS = {
   note: 'footnote comment',
 };
 
-const INSERT_COMMON = ['table', 'image', 'chart', 'equation', 'box', 'pagebreak', 'bibliography'];
 const INSERT_RECENT = 'studio.insert.recent';
 const INSERT_SYMBOL_RECENT = 'studio.symbols.recent';
 const INSERT_TURNS = [
   ['p', 'Text', 'paragraph'],
   ['h1', 'Heading', 'heading'],
-  ['h2', 'Sub-heading', 'heading'],
-  ['h3', 'Sub-sub-heading', 'heading'],
+  ['h2', 'Subheading', 'heading'],
+  ['h3', 'Small heading', 'heading'],
   ['bullet', 'Bulleted list', 'list'],
   ['ordered', 'Numbered list', 'listOrdered'],
   ['quote', 'Quote', 'quote'],
@@ -109,6 +108,8 @@ function insertRank(item, term) {
   const low = String(term || '').trim().toLowerCase();
   if (!low) return 0;
   const label = item.label.toLowerCase();
+  const best = low.length > 2 && Object.keys(INSERT_BEST).find((word) => word.startsWith(low));
+  if (best && INSERT_BEST[best] === insertKey(item)) return -2;
   if (label === low) return -1;
   if (label.startsWith(low)) return 0;
   const words = low.split(/\s+/).filter(Boolean);
@@ -408,7 +409,7 @@ function insertSymbolPicker(anchor = null) {
 const INSERT_STARS = 'studio.insert.starred';
 const INSERT_FAMILIES = [
   ['Writing', ['Text', 'References', 'Documents', 'Letters and CVs', 'Papers and reports', 'Book', 'News', 'Scripts']],
-  ['Pictures and media', ['Media']],
+  ['Images and media', ['Media']],
   ['Tables and charts', ['Data', 'Charts', 'Statistics']],
   ['Diagrams', ['Diagrams']],
   ['Maths', ['Maths']],
@@ -421,7 +422,7 @@ const INSERT_FAMILIES = [
   ['Page and layout', ['Layout']],
 ];
 const INSERT_SHORT = {
-  'Pictures and media': 'Media',
+  'Images and media': 'Media',
   'Tables and charts': 'Tables, charts',
   'Planning and money': 'Planning',
   'Forms and worksheets': 'Worksheets',
@@ -438,7 +439,7 @@ const INSERT_GUESS = [
   [/business|money|plan|financ|econom|market|project|people|team/i, 'Planning and money'],
   [/form|worksheet|quiz|puzzle|exam|test|paper|class/i, 'Forms and worksheets'],
   [/histor|geograph|language|litera|music|art|relig|philos|law/i, 'Humanities and arts'],
-  [/image|photo|picture|media|video|audio|icon/i, 'Pictures and media'],
+  [/image|photo|picture|media|video|audio|icon/i, 'Images and media'],
   [/text|writ|letter|report|book|news|script|document|citation|reference/i, 'Writing'],
   [/page|layout|print/i, 'Page and layout'],
 ];
@@ -448,8 +449,33 @@ const INSERT_WHO = {
   university: ['table', 'chart', 'figures', 'equation', 'bibliography', 'abstract', 'regression', 'keypoints'],
   teaching: ['answerbox', 'cloze', 'matching', 'lines', 'rubric', 'crossword', 'truefalse', 'flashcards'],
   work: ['letterhead', 'agenda', 'minutes', 'budget', 'gantt', 'invoice', 'signature', 'actions'],
-  '': ['table', 'image', 'chart', 'equation', 'box', 'timeline', 'quote', 'bibliography'],
+  '': ['table', 'image', 'chart', 'equation', 'box', 'timeline', 'quote', 'bibliography', 'checklist', 'pagebreak'],
 };
+const INSERT_MOVED = {
+  tip: 'Text',
+  info: 'Text',
+  warning: 'Text',
+  important: 'Text',
+  checklist: 'Text',
+  steps: 'Text',
+  abstract: 'Papers and reports',
+  glossary: 'Papers and reports',
+  equation: 'Maths',
+  music: 'Music',
+  confusion: 'Computer science',
+  metrics: 'Computer science',
+  venn: 'Diagrams',
+  fishbone: 'Diagrams',
+  decisiontree: 'Diagrams',
+  causechain: 'Diagrams',
+  sankey: 'Diagrams',
+};
+const INSERT_DIAGRAMS = ['flow', 'flowchart', 'process', 'cycle', 'chain', 'swimlane', 'blockdiagram', 'ladder', 'timeline', 'storyarc', 'mindmap', 'conceptmap', 'tree', 'orgchart', 'familytree', 'decisiontree', 'fishbone', 'causechain', 'argument', 'venn', 'concentric', 'hub', 'levels', 'swot', 'quadrants', 'tchart', 'continuum', 'kanban', 'sankey'];
+const INSERT_QUIET = new Set(['heading', 'subheading', 'subsubheading', 'paragraph', 'bullets', 'numbers', 'link', 'comment', 'landscape-start', 'landscape-end', 'mermaid', 'regex', 'grammar', 'sql', 'endpoint']);
+const INSERT_TYPED = new Set(['heading', 'subheading', 'bullets', 'numbers']);
+const INSERT_LEAD = 10;
+const INSERT_SLASH_LEAD = 6;
+const INSERT_BEST = { figure: 'image', picture: 'image', photo: 'image', photograph: 'image', note: 'box', callout: 'box', box: 'box', landscape: 'landscape', diagram: 'flow', pyramid: 'levels' };
 const INSERT_PAL = { cards: [], active: null, results: false, spy: 0, detail: null, detailFrame: 0, peek: 0, drag: null };
 const INSERT_LAYOUT = 'studio.insertLayout';
 const INSERT_LAYOUTS = [
@@ -748,12 +774,25 @@ function insertFamily(group) {
   return guess ? guess[1] : 'More';
 }
 
+function insertGroup(item) {
+  return INSERT_MOVED[item.id] || item.group;
+}
+
+function insertPlain(item) {
+  return !INSERT_QUIET.has(insertKey(item));
+}
+
+function insertTyped(item) {
+  return insertPlain(item) || INSERT_TYPED.has(insertKey(item));
+}
+
 function insertFamilyOrder(item) {
-  const family = insertFamily(item.group);
+  const group = insertGroup(item);
+  const family = insertFamily(group);
   const at = INSERT_FAMILIES.findIndex(([name]) => name === family);
-  const groups = INSERT_FAMILIES[at][1];
-  const sub = groups.indexOf(item.group);
-  return at * 100 + (sub < 0 ? 99 : sub);
+  const sub = INSERT_FAMILIES[at][1].indexOf(group);
+  const kin = group === 'Diagrams' ? INSERT_DIAGRAMS.indexOf(item.id) : 0;
+  return at * 100 + (sub < 0 ? 99 : sub) + (kin < 0 ? 99 : kin) / 100;
 }
 
 function insertStarred(items) {
@@ -778,7 +817,7 @@ function insertUsed() {
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([kind]) => kind);
 }
 
-function insertSuggest(items, shown) {
+function insertSuggest(items, shown, count = 6) {
   const blocks = items.filter((item) => !item.action);
   const byKey = (key) => blocks.find((item) => item.id === key || item.kind === key);
   const out = [];
@@ -796,7 +835,7 @@ function insertSuggest(items, shown) {
   (INSERT_WHO[who] || INSERT_WHO['']).map(byKey).forEach(add);
   used.forEach(add);
   INSERT_WHO[''].map(byKey).forEach(add);
-  return out.slice(0, 6);
+  return out.slice(0, count);
 }
 
 function insertThumb(item) {
@@ -835,21 +874,26 @@ function insertPaletteSign(items) {
   return `${items.map(insertKey).join('|')}#${insertRead(INSERT_RECENT).slice(0, 5).join('|')}#${insertRead(INSERT_STARS).join('|')}#${insertUsed().slice(0, 6).join('|')}`;
 }
 
+function insertFirst(items) {
+  const shown = new Set([...insertStarred(items), ...insertRecent(items)].map(insertKey));
+  return insertSuggest(items, shown, Math.max(0, INSERT_SLASH_LEAD - shown.size));
+}
+
 function insertSections(items) {
   const blocks = items.filter((item) => !item.action);
   const shown = new Set();
   const starred = insertStarred(blocks);
   starred.forEach((item) => shown.add(insertKey(item)));
-  const recent = insertRecent(blocks, 6).filter((item) => !shown.has(insertKey(item)));
+  const recent = insertRecent(blocks, 5).filter((item) => !shown.has(insertKey(item)));
   recent.forEach((item) => shown.add(insertKey(item)));
-  const suggest = insertSuggest(items, shown);
-  const mine = [['Starred', starred], ['Recent', recent], ['Suggested', suggest]].filter(([, list]) => list.length);
-  const families = [['For you', mine, []]];
+  const suggest = insertSuggest(items, shown, Math.max(0, INSERT_LEAD - shown.size));
+  const families = [['For you', [['For you', [...starred, ...recent, ...suggest]]], []]];
+  const plain = items.filter(insertPlain);
   INSERT_FAMILIES.forEach(([family]) => {
-    const inFamily = items.filter((item) => insertFamily(item.group) === family);
+    const inFamily = plain.filter((item) => insertFamily(insertGroup(item)) === family);
     if (!inFamily.length) return;
-    const groups = [...new Set(inFamily.filter((item) => !item.action).map((item) => item.group))];
-    families.push([family, groups.map((group) => [group, inFamily.filter((item) => !item.action && item.group === group)]), inFamily.filter((item) => item.action)]);
+    const groups = [...new Set(inFamily.filter((item) => !item.action).map(insertGroup))];
+    families.push([family, groups.map((group) => [group, inFamily.filter((item) => !item.action && insertGroup(item) === group)]), inFamily.filter((item) => item.action)]);
   });
   return families;
 }
@@ -1299,7 +1343,7 @@ function insertPaletteDetailNow(item) {
     acts.push(more);
   }
   const line = insertLine(item);
-  box.replaceChildren(sheet, h('div', { class: 'iv-about' }, h('div', { class: 'iv-title', text: item.label }), h('div', { class: 'iv-line', text: line || insertFamily(item.group) }), h('div', { class: 'iv-acts' }, ...acts)));
+  box.replaceChildren(sheet, h('div', { class: 'iv-about' }, h('div', { class: 'iv-title', text: item.label }), h('div', { class: 'iv-line', text: line || insertFamily(insertGroup(item)) }), h('div', { class: 'iv-acts' }, ...acts)));
 }
 
 function insertPalettePick(card, source = null) {
@@ -1719,3 +1763,25 @@ window.addEventListener('keydown', (event) => {
 }, true);
 
 holdOn('#palette .iv-scroll .iv-card');
+
+function insertWarm() {
+  const palette = document.getElementById('palette');
+  const where = typeof S !== 'undefined' ? S.path || S.name || '' : '';
+  if (!palette || !document.documentElement.classList.contains('flow-mode') || (INSERT_PAL.warmed === where && palette.querySelector('.iv-main'))) return;
+  clearTimeout(INSERT_PAL.warmTimer);
+  INSERT_PAL.warmTimer = setTimeout(() => {
+    const go = (deadline) => {
+      if (!palette.hidden || !document.documentElement.classList.contains('flow-mode') || (typeof FLOW !== 'undefined' && (!FLOW.editor || FLOW.holding))) return;
+      if (deadline && !deadline.didTimeout && deadline.timeRemaining() < 30) {
+        requestIdleCallback(go, { timeout: 5000 });
+        return;
+      }
+      INSERT_PAL.warmed = where;
+      insertPaletteFill();
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 5000 });
+    else go();
+  }, 1500);
+}
+
+new MutationObserver(insertWarm).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });

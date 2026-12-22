@@ -1,12 +1,17 @@
 import { EngineClient } from '../worker/engine-client.js';
 import { pageRunners } from '../runners/runners.js';
 import { internals } from './api.js';
-import { layoutPages, keptFrame } from './pages.js';
+import { layoutPages, keptFrame, keepShots } from './pages.js';
 
 const HERE = new URL('./', import.meta.url);
 const PAGINATOR = new URL('paginator.js', HERE).href;
 const HELPER = new URL('ipad.py', HERE).href;
 const HUB = new URL('aihub.py', HERE).href;
+const STUDIO_PY = ['record.py', 'maphistory.py', 'process.py', 'annotate.py'].map((name) => [name, new URL(name, HERE).href]);
+const PROCESS = ' - How I wrote this';
+const PROCESS_OLD = ' - How this developed';
+const FONT_CDN = 'https://cdn.jsdelivr.net/npm/@fontsource/';
+const BUNDLED_FONTS = new Set(['arimo', 'caladea', 'carlito', 'cousine', 'gelasio', 'noto-naskh-arabic', 'tinos']);
 const SKIP = /(^|\/)\.|(^|\/)(backups|__pycache__)(\/|$)/;
 const LIMIT = 24 * 1024 * 1024;
 const THUMB_AFTER = 2500;
@@ -37,8 +42,8 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     const runners = pageRunners((input) => client.dom(input));
     client = new EngineClient({ base, runners });
     client.ready = client.ready.then(async (ready) => {
-      const [helper, hub] = await Promise.all([HELPER, HUB].map(async (url) => (await fetch(url)).text()));
-      await client.files([{ path: '/bridge/ipad.py', data: helper }, { path: '/bridge/aihub.py', data: hub }]);
+      const [helper, hub, ...studio] = await Promise.all([HELPER, HUB, ...STUDIO_PY.map(([, url]) => url)].map(async (url) => (await fetch(url)).text()));
+      await client.files([{ path: '/bridge/ipad.py', data: helper }, { path: '/bridge/aihub.py', data: hub }, ...STUDIO_PY.map(([name], index) => ({ path: `/bridge/${name}`, data: studio[index] }))]);
       await client.python('import sys\nsys.modules.pop("ipad", None)\nimport ipad\nipad.install()');
       timings.boot = { ms: Math.round(performance.now() - began), marks: ready.marks, snapshot: ready.snapshot };
       return ready;
@@ -96,7 +101,9 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
   }
 
   function fixFonts(css) {
-    return String(css || '').replace(/file:\/\/\/engine\//g, `${base}engine/`);
+    return String(css || '')
+      .replace(/file:\/\/\/engine\/fonts\/node_modules\/(?:@|%40)fontsource\/([^/]+)\//g, (found, ident) => (BUNDLED_FONTS.has(ident) ? found : `${FONT_CDN}${ident}/`))
+      .replace(/file:\/\/\/engine\//g, `${base}engine/`);
   }
 
   async function compile(essay, source, studio) {
@@ -144,6 +151,10 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
       if (result.errors.length) return result;
       return { ...result, fatal: `Page layout failed: ${error.message}`, internal: true };
     }
+    const labels = (laid.book && laid.book.labels) || [];
+    laid.pages.forEach((page, index) => {
+      if (labels[index]) page.label = labels[index];
+    });
     const held = keptFrame();
     if (last.frame && last.frame !== laid.frame && !(held && held.frame === last.frame)) last.frame.remove();
     last.frame = laid.frame;
@@ -175,7 +186,39 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     write();
   }
 
-  async function print(ctx) {
+  function pickPages(text, limit) {
+    const picked = new Set();
+    for (const part of String(text || '').trim().split(/[,;\s]+/)) {
+      if (!part) continue;
+      const found = part.match(/^(\d+)(?:\s*[-\u2013]\s*(\d+)?)?$|^[-\u2013]\s*(\d+)$/);
+      if (!found) return null;
+      const low = found[3] ? 1 : Number(found[1]);
+      const high = found[3] ? Number(found[3]) : found[2] ? Number(found[2]) : /[-\u2013]/.test(part) ? limit : low;
+      for (let page = low; page <= Math.min(high, limit); page += 1) picked.add(page);
+    }
+    return picked;
+  }
+
+  async function printMade(made, title, range = '') {
+    const laid = await layoutPages(made.html, { paginator: PAGINATOR, images: false });
+    const doc = laid.frame.contentDocument;
+    const sheets = [...doc.querySelectorAll('.mp-page')];
+    const picked = range ? pickPages(range, sheets.length) : null;
+    if (range && (!picked || !picked.size)) {
+      laid.frame.remove();
+      return { error: 'Choose pages that are in the document' };
+    }
+    if (picked) sheets.forEach((sheet, index) => {
+      if (!picked.has(index + 1)) sheet.remove();
+    });
+    doc.title = title;
+    laid.frame.contentWindow.focus();
+    laid.frame.contentWindow.print();
+    setTimeout(() => laid.frame.remove(), 60000);
+    return { ok: true, printed: true, pages: picked ? picked.size : laid.book.pages, labels: laid.book.pageLabels, outline: laid.book.outline };
+  }
+
+  async function print(ctx, options = {}) {
     const essay = ctx.path;
     if (!essay) return { error: 'No document is open' };
     const source = new TextDecoder().decode((await ctx.store.read(essay)) || new Uint8Array());
@@ -183,13 +226,80 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     await sync(ctx.store, essay, source);
     const made = await client.compile(essay, source, false);
     if (made.errors && made.errors.length) return { error: made.errors[0], problems: true };
-    const laid = await layoutPages(made.html, { paginator: PAGINATOR, images: false });
-    const title = internals.displayTitle(source, String(made.title || 'Document'));
-    laid.frame.contentDocument.title = title;
-    laid.frame.contentWindow.focus();
-    laid.frame.contentWindow.print();
-    setTimeout(() => laid.frame.remove(), 60000);
-    return { ok: true, printed: true, pages: laid.book.pages, labels: laid.book.pageLabels, outline: laid.book.outline };
+    return printMade(made, internals.displayTitle(source, String(made.title || 'Document')), options.pages || '');
+  }
+
+  const textOf = async (store, path) => new TextDecoder().decode((await store.read(path)) || new Uint8Array());
+  const processTarget = async (ctx) => {
+    const stem = ctx.path.replace(/\.[^./]*$/, '');
+    const there = (end) => ctx.store.stat(`${stem}${end}.txt`).then((found) => Boolean(found) && !found.dir, () => false);
+    return `${stem}${!(await there(PROCESS)) && (await there(PROCESS_OLD)) ? PROCESS_OLD : PROCESS}.txt`;
+  };
+
+  async function processInfo(ctx) {
+    const target = await processTarget(ctx);
+    const name = target.split('/').pop();
+    const found = await ctx.store.stat(target).catch(() => null);
+    if (!found || found.dir) return { exists: false, name };
+    return { exists: true, name, path: target, changed: Math.round(found.mtime || Date.now()) };
+  }
+
+  async function processSource(body, ctx, reflect = false) {
+    if (!ctx.path) return { error: 'Open a document first' };
+    await start();
+    await sync(ctx.store, ctx.path, await textOf(ctx.store, ctx.path));
+    const old = await textOf(ctx.store, await processTarget(ctx));
+    const parts = body.parts && typeof body.parts === 'object' ? body.parts : {};
+    return JSON.parse(await client.python(`import ipad, json\nipad.process_source(${JSON.stringify(ctx.path)}, json.loads(${JSON.stringify(JSON.stringify(old.replace(/^\ufeff/, '')))}), json.loads(${JSON.stringify(JSON.stringify(parts))}), ${reflect ? 'True' : 'False'})`));
+  }
+
+  async function processPreview(body, ctx) {
+    const made = await processSource(body, ctx);
+    const info = ctx.path ? await processInfo(ctx) : {};
+    if (made.error) return { error: made.error, ...info };
+    const built = await client.compile(made.path, made.source, false);
+    if (!built.html) return { error: (built.errors && built.errors[0]) || 'The pages could not be drawn', ...info };
+    const laid = await layoutPages(built.html, { paginator: PAGINATOR, reuse: false });
+    laid.frame.remove();
+    keepShots(last.pages.map((page) => page.url));
+    return { pages: laid.pages.map(({ url, w, h }) => ({ url, w, h })), ...info };
+  }
+
+  async function processExport(body, ctx) {
+    const made = await processSource(body, ctx);
+    if (made.error) return { error: made.error };
+    const built = await client.compile(made.path, made.source, false);
+    if (!built.html) return { error: (built.errors && built.errors[0]) || 'No PDF was produced' };
+    return printMade(built, made.name.replace(/\.txt$/i, ''));
+  }
+
+  async function annotate(name, body, ctx) {
+    if (!ctx.path) return { error: 'Open a document first' };
+    await start();
+    await sync(ctx.store, ctx.path, await textOf(ctx.store, ctx.path));
+    const folder = parent(ctx.path);
+    const src = String(body.src || '').trim().replace(/^["']+|["']+$/g, '').replace(/\\/g, '/');
+    if (src && !src.startsWith('/') && !src.split('/').includes('..')) {
+      const file = `${folder}/${src}`;
+      const bytes = await ctx.store.read(file).catch(() => null);
+      if (bytes) await client.files([{ path: file, data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) }]);
+    }
+    const call = name === '/api/annotate_load'
+      ? `import ipad, json\nipad.annotate_load(${JSON.stringify(ctx.path)}, json.loads(${JSON.stringify(JSON.stringify(src))}))`
+      : `import ipad, json\nipad.annotate_save(${JSON.stringify(ctx.path)}, json.loads(${JSON.stringify(JSON.stringify(src))}), json.loads(${JSON.stringify(JSON.stringify(Array.isArray(body.marks) ? body.marks : []))}), json.loads(${JSON.stringify(JSON.stringify(String(body.name || '')))}))`;
+    for (let pass = 0; pass < 3; pass += 1) {
+      const reply = JSON.parse(await client.python(call));
+      if (reply.packages) {
+        await client.packages(reply.packages);
+        continue;
+      }
+      if (reply.error || name === '/api/annotate_load') return reply;
+      const target = `${folder}/${reply.src}`;
+      await ctx.store.mkdir(parent(target)).catch(() => null);
+      await ctx.store.write(target, await client.bytes(target));
+      return reply;
+    }
+    return { error: 'That picture can\'t be marked up' };
   }
 
   async function check(body, ctx) {
@@ -247,6 +357,10 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
       return JSON.parse(await client.python('import ipad\nipad.font_lists()'));
     }
     if (name === '/api/check') return check(body, ctx);
+    if (name === '/api/process_preview') return processPreview(body, ctx);
+    if (name === '/api/process_export') return processExport(body, ctx);
+    if (name === '/api/process_source') return processSource(body, ctx, true);
+    if (name === '/api/annotate_load' || name === '/api/annotate_save') return annotate(name, body, ctx);
     if (name === '/api/links') {
       await start();
       await sync(ctx.store, body.path, body.source);
@@ -271,7 +385,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     register: (name, handler) => routes.set(name, handler),
     route,
     importFile,
-    print: (ctx) => print(ctx),
+    print: (ctx, options) => print(ctx, options),
     compile,
     attach(handle) {
       api = handle;

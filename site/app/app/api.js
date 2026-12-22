@@ -23,8 +23,8 @@ const STARTERS = [
   ['tok-exhibition', 'TOK Exhibition', 'Core', ''],
   ['cas-reflection', 'CAS Reflection', 'Core', 'One experience'],
   ['cas-project', 'CAS Project', 'Core', 'Five stages'],
-  ['science-ia', 'Science IA', 'Subjects', 'Biology, Chemistry, Physics'],
-  ['maths-ia', 'Maths IA', 'Subjects', 'AA and AI, 12\u201320 pages'],
+  ['science-ia', 'Science IA', 'Subjects', ''],
+  ['maths-ia', 'Maths IA', 'Subjects', '12 to 20 pages'],
   ['cs-ia', 'Computer Science IA', 'Subjects', ''],
   ['business-ia', 'Business Management IA', 'Subjects', ''],
   ['digital-society-ia', 'Digital Society IA', 'Subjects', ''],
@@ -86,7 +86,7 @@ const GENERIC_TITLES = new Set([
 const CLIENT_EVENTS = new Set(['open', 'close', 'type', 'paste', 'cite']);
 const PINNED = new Set(['/api/render', '/api/save', '/api/record_event', '/api/words', '/api/capture_clipboard', '/api/capture_pdf']);
 const EVIDENCE = new Set(['/api/capture_clipboard', '/api/capture_url', '/api/capture_pdf', '/api/capture_snapshot', '/api/source_view', '/api/source_quote', '/api/evidence', '/api/evidence_match']);
-const ENGINE_ROUTES = new Set(['/api/sharpen', '/api/peek_page', '/api/version_pages', '/api/export', '/api/export_docx', '/api/export_slides', '/api/slides_preview', '/api/fonts', '/api/reference', '/api/lookup', '/api/source_paste', '/api/check']);
+const ENGINE_ROUTES = new Set(['/api/sharpen', '/api/peek_page', '/api/version_pages', '/api/export', '/api/export_docx', '/api/fonts', '/api/reference', '/api/lookup', '/api/source_paste', '/api/check', '/api/process_preview', '/api/process_export', '/api/annotate_load', '/api/annotate_save']);
 const ENGINE_EVIDENCE = new Set(['/api/capture_clipboard', '/api/capture_url', '/api/capture_pdf', '/api/capture_snapshot', '/api/source_view']);
 const BOARD_KINDS = new Set(['thesis', 'claim', 'source', 'quote', 'data', 'note', 'counter', 'image']);
 const BOARD_BARE = new Set(['pagebreak', 'blank', 'numbering', 'spacer', 'wc-start', 'wc-end', 'list-of-figures', 'list-of-tables', 'contents']);
@@ -108,7 +108,7 @@ const EXTENSIONS = ['.manicule', '.eb'];
 const NOT_OURS = 'This is not a Manicule file';
 const TOO_LARGE = 'This file would be too large to open';
 const LIMIT = 2000000000;
-const SIDECARS = ['.board.json', '.record.jsonl', '.evidence', '.linked'];
+const SIDECARS = ['.board.json', '.record.jsonl', '.maps.jsonl', '.evidence', '.linked'];
 const RESERVED_NAMES = new Set(['con', 'prn', 'aux', 'nul', ...Array.from({ length: 9 }, (_, i) => `com${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `lpt${i + 1}`)]);
 const OUTSIDE = "This can't be changed here";
 const PLACES_AT = '/Folders';
@@ -124,7 +124,7 @@ const DATAFILES = new Set([...SHEETS, '.json', '.geojson']);
 const LISTING_LIMIT = 3000;
 const PICKS_MAX = 24;
 const TEXT_LIMIT = 20000;
-const EXTRA = ['kind', 'url', 'title', 'author', 'site', 'published', 'context', 'locator'];
+const EXTRA = ['kind', 'url', 'title', 'author', 'site', 'published', 'context', 'locator', 'shot', 'figure'];
 const MIME = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp',
   '.pdf': 'application/pdf', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json', '.geojson': 'application/geo+json', '.tsv': 'text/tab-separated-values',
@@ -1470,6 +1470,70 @@ function cut(old, fresh) {
   return [head, old.length - head - end, wellFormed(fresh.slice(head, fresh.length - end)), 0, 0];
 }
 
+const LINE_PART = /[^\n]*\n|[^\n]+/g;
+const HUNKS_MOST = 200;
+
+function longest(a, spots, i1, i2, j1, j2) {
+  let best = [i1, j1, 0];
+  let runs = new Map();
+  for (let i = i1; i < i2; i += 1) {
+    const next = new Map();
+    for (const j of spots.get(a[i]) || []) {
+      if (j < j1) continue;
+      if (j >= j2) break;
+      const run = (runs.get(j - 1) || 0) + 1;
+      next.set(j, run);
+      if (run > best[2]) best = [i - run + 1, j - run + 1, run];
+    }
+    runs = next;
+  }
+  return best;
+}
+
+function lineChanges(a, b) {
+  const spots = new Map();
+  b.forEach((line, index) => (spots.has(line) ? spots.get(line).push(index) : spots.set(line, [index])));
+  const queue = [[0, a.length, 0, b.length]];
+  const kept = [];
+  while (queue.length) {
+    const [i1, i2, j1, j2] = queue.pop();
+    const [i, j, size] = longest(a, spots, i1, i2, j1, j2);
+    if (!size) continue;
+    kept.push([i, j, size]);
+    if (i1 < i && j1 < j) queue.push([i1, i, j1, j]);
+    if (i + size < i2 && j + size < j2) queue.push([i + size, i2, j + size, j2]);
+  }
+  kept.sort((one, two) => one[0] - two[0] || one[1] - two[1]);
+  kept.push([a.length, b.length, 0]);
+  const out = [];
+  let at = 0;
+  let to = 0;
+  for (const [i, j, size] of kept) {
+    if (at < i || to < j) out.push([at, i, to, j]);
+    at = i + size;
+    to = j + size;
+  }
+  return out;
+}
+
+function hunks(old, fresh, most = HUNKS_MOST) {
+  const all = cut(old, fresh);
+  if (!all[1] || !all[2]) return [all];
+  const end = old.length - all[0] - all[1];
+  const gone = old.slice(all[0], old.length - end).match(LINE_PART) || [];
+  const made = fresh.slice(all[0], fresh.length - end).match(LINE_PART) || [];
+  const starts = [0];
+  gone.forEach((line) => starts.push(starts[starts.length - 1] + line.length));
+  const ops = [];
+  for (const [i1, i2, j1, j2] of lineChanges(gone, made)) {
+    const part = cut(gone.slice(i1, i2).join(''), made.slice(j1, j2).join(''));
+    if (part[1] || part[2]) ops.push([all[0] + starts[i1] + part[0], part[1], part[2], 0, 0]);
+  }
+  if (!ops.length || ops.length > most) return [all];
+  ops.sort((one, two) => two[0] - one[0]);
+  return ops.reduce(put, old) === fresh ? ops : [all];
+}
+
 function fits(state, op) {
   if (!Array.isArray(op) || op.length < 3 || typeof op[2] !== 'string') return false;
   if (op.slice(0, 2).some((item) => !isInt(item) || item < 0)) return false;
@@ -1497,6 +1561,16 @@ function advance(state, event) {
   return state;
 }
 
+function replayed(items) {
+  let state = null;
+  return items.map((event) => {
+    const [detail, ops] = facts(event);
+    const before = truthy(detail.outside) ? state : null;
+    state = advance(state, event);
+    return { event, detail, ops: before !== null && state !== null ? hunks(before, state) : ops, text: state };
+  });
+}
+
 function finalState(items) {
   let state = null;
   for (const event of items) state = advance(state, event);
@@ -1511,7 +1585,7 @@ function settle(items, kind, detail) {
   const state = finalState(items);
   if (state === null) return kind === 'open' ? { ...rest, base: text, sum: crcUnits(text) } : rest;
   if (state === text) return { ...rest, sum: crcUnits(text) };
-  return { ...rest, ops: [cut(state, text)], sum: crcUnits(text), outside: true };
+  return { ...rest, ops: hunks(state, text), sum: crcUnits(text), outside: true };
 }
 
 function linesOf(text) {
@@ -1568,8 +1642,33 @@ function cited(items, index) {
 const stamped = (event) => event.kind === 'milestone' && isDict(event.detail) && isDict(event.detail.stamp);
 const sealedEvent = (event) => event.kind === 'milestone' && isDict(event.detail) && truthy(event.detail.sealed);
 
-function inserted(event) {
-  const [detail, ops] = facts(event);
+function aiOutline(detail) {
+  const ops = Array.isArray(detail.ops) ? detail.ops : [];
+  const text = ops.filter((op) => Array.isArray(op) && op.length > 2 && typeof op[2] === 'string').map((op) => op[2]).join('');
+  let lines = text.split('\n').map(pyStrip);
+  if (lines.slice(0, 60).includes('---')) lines = lines.slice(lines.indexOf('---') + 1);
+  let heads = 0;
+  let body = 0;
+  let words = 0;
+  let inside = false;
+  for (const bare of lines) {
+    if (!bare || bare.startsWith('%%')) continue;
+    if (bare.startsWith(':::')) {
+      inside = bare !== ':::' && !inside;
+      continue;
+    }
+    if (bare.startsWith('#')) {
+      heads += 1;
+      continue;
+    }
+    if (inside && /^[A-Za-z][\p{L}\p{N}_-]*\s*:/u.test(bare)) continue;
+    body += 1;
+    words += bare.split(/\s+/).filter(Boolean).length;
+  }
+  return words < 60 || (heads > body && words < 150);
+}
+
+function inserted(detail, ops) {
   if (!truthy(detail.outside)) return 0;
   return ops.filter((op) => Array.isArray(op) && op.length > 2 && typeof op[2] === 'string').reduce((total, op) => total + Array.from(op[2]).length, 0);
 }
@@ -1615,6 +1714,10 @@ export function recordSummary(text) {
   const milestones = [];
   const points = [];
   const marks = [];
+  const outs = [];
+  let replies = 0;
+  let drafted = 0;
+  let shape = null;
   let typed = 0;
   let pasted = 0;
   let pastes = 0;
@@ -1623,35 +1726,43 @@ export function recordSummary(text) {
   let changed = 0;
   let earlier = null;
   let before = null;
-  items.forEach((event, index) => {
+  replayed(items).forEach(({ event, detail, ops, text: written }, index) => {
     if (stamped(event)) return;
     const moment = num(event.t);
     const words = num(event.words);
     const delta = num(event.delta);
     const kind = event.kind;
-    let moved = inserted(event);
+    const added = inserted(detail, ops);
+    let moved = added;
     if (earlier === null) earlier = words;
     else if (kind === 'open' && before !== null && words !== before) {
       changed += Math.max(0, words - before);
       moved = moved || 1;
     }
     before = words;
-    outside += inserted(event);
+    outside += added;
+    if (added) outs.push({ t: moment, words, chars: added });
     points.push([moment, words]);
     if (kind === 'milestone') {
       milestones.push({ t: moment, words, detail: event.detail ?? null, code: recordCode(event.hash) });
       if (sealedEvent(event)) return;
     }
     if (!sessions.length || moment - sessions[sessions.length - 1].end > GAP) {
-      sessions.push({ start: moment, end: moment, base: sessions.length && kind !== 'open' ? sessions[sessions.length - 1].words : words, words, busy: false, moved: false });
+      sessions.push({ start: moment, end: moment, base: sessions.length && kind !== 'open' ? sessions[sessions.length - 1].words : words, words, busy: false, moved: false, known: false });
     }
     const last = sessions[sessions.length - 1];
     last.end = moment;
+    if (written !== null) last.known = true;
     last.words = words;
     if (['type', 'paste', 'cite'].includes(kind)) last.busy = true;
     if (moved) last.moved = true;
     if (kind === 'type' || slight(event)) typed += Math.max(0, delta);
-    else if (kind === 'paste') {
+    else if (kind === 'paste' && detail.from === 'ai') {
+      drafted += Math.max(0, delta);
+      replies += 1;
+      shape = shape || (aiOutline(detail) ? 'outline' : 'draft');
+      marks.push({ t: moment, words, chars: Math.max(0, delta), cited: false, ai: true, outline: aiOutline(detail) });
+    } else if (kind === 'paste') {
       pasted += Math.max(0, delta);
       pastes += 1;
       const hit = cited(items, index);
@@ -1667,7 +1778,7 @@ export function recordSummary(text) {
     head: state.head,
     code: recordCode(state.head),
     minutes: pyRound(pySum(busy.map((item) => (item.end - item.start) / 60000)), 1),
-    sessions: busy.map((item) => ({ start: item.start, minutes: pyRound((item.end - item.start) / 60000, 1), words: item.words - item.base })),
+    sessions: busy.map((item) => ({ start: item.start, minutes: pyRound((item.end - item.start) / 60000, 1), words: item.words - item.base, known: item.known })),
     spans: sessions.filter((item) => item.busy || item.moved).map((item) => item.start),
     started: items.length ? num(items[0].t) : null,
     words: items.length ? num(items[items.length - 1].words) : 0,
@@ -1677,31 +1788,32 @@ export function recordSummary(text) {
     pasted,
     outside,
     pastes,
+    ai: replies,
+    ai_chars: drafted,
+    ai_kind: shape,
     cited: linked,
     milestones,
     points: thin(points),
     marks,
+    outs,
   };
 }
 
 export function recordStory(text) {
   const items = recordEvents(text);
   let steps = [];
-  let state = null;
   let known = false;
   let began = null;
-  items.forEach((event, index) => {
-    const [detail, ops] = facts(event);
+  replayed(items).forEach(({ event, detail, ops, text: state }, index) => {
     const moment = num(event.t);
     const made = [];
     if (typeof detail.base === 'string') made.push([moment, 0, 0, 0, detail.base, 'b']);
-    state = advance(state, event);
     if (state === null) {
       if (known) steps.push([moment, 0, 0, 0, '', 'l']);
       known = false;
       return;
     }
-    const how = truthy(detail.outside) ? 'x' : event.kind === 'paste' && !slight(event) ? (cited(items, index) ? 'c' : 'p') : '';
+    const how = truthy(detail.outside) ? 'x' : event.kind === 'paste' && truthy(detail.restore) ? 'r' : event.kind === 'paste' && detail.from === 'ai' ? (aiOutline(detail) ? 'u' : 'a') : event.kind === 'paste' && !slight(event) ? (cited(items, index) ? 'c' : 'p') : '';
     for (const op of ops) {
       const at = op.length > 3 ? num(op[3]) : 0;
       const span = op.length > 4 ? num(op[4]) : 0;
@@ -1848,6 +1960,7 @@ function destination(name, stem) {
   if (name === 'essay.txt') return `${stem}.txt`;
   if (name === 'board.json') return `${stem}.board.json`;
   if (name === 'record.jsonl') return `${stem}.record.jsonl`;
+  if (name === 'maps.jsonl') return `${stem}.maps.jsonl`;
   const [top, , rest] = partition(name, '/');
   if (top === 'evidence' && rest) return `${stem}.evidence/${rest}`;
   if (top === LINKED_DIR && /^\d+\/[^/]+$/.test(rest)) return `${stem}.linked/${rest}`;
@@ -1909,14 +2022,14 @@ export function verifyBundle(bytes, tsa = null) {
   const text = log !== null ? fromUtf8(log) : null;
   const state = text !== null ? checkRecord(text) : null;
   if (state && !state.ok) reasons.push(`The writing record is broken at line ${state.bad}`);
-  if (state && hasSeal && (state.head !== seal.head || state.count !== seal.events)) reasons.push('The writing record does not match the seal');
-  if (hasSeal && !codes(seal.head).has(seal.code)) reasons.push('The code does not match the seal');
+  if (state && hasSeal && (state.head !== seal.head || state.count !== seal.events)) reasons.push('The writing record does not match this copy');
+  if (hasSeal && !codes(seal.head).has(seal.code)) reasons.push('The verification code does not match this copy');
   if (essay !== null && hasSeal) {
     const essaySha = sha256(essay);
     const last = text ? recordEvents(text).slice(-1) : [];
     const detail = last.length ? last[0].detail : null;
-    if (essaySha !== seal.essay_sha256) reasons.push('The document was edited after it was sealed');
-    else if (!isDict(detail) || detail.sealed !== essaySha) reasons.push('The seal is not the last entry in the writing record');
+    if (essaySha !== seal.essay_sha256) reasons.push('The document was edited after it was shared');
+    else if (!isDict(detail) || detail.sealed !== essaySha) reasons.push('The writing record goes on after it was shared');
   }
   const sealedFiles = isDict(seal.files) ? seal.files : null;
   if (sealedFiles !== null) {
@@ -1926,13 +2039,13 @@ export function verifyBundle(bytes, tsa = null) {
         if (!REQUIRED.includes(name)) reasons.push(`${name} is missing`);
         continue;
       }
-      if (sha256(zip.files[name]) !== value) reasons.push(`${name} was changed after sealing`);
+      if (sha256(zip.files[name]) !== value) reasons.push(`${name} was changed after it was shared`);
     }
-    sortedStrings([...names].filter((name) => !(name in sealedFiles) && name !== 'seal.json')).forEach((name) => reasons.push(`${name} was added after sealing`));
-  } else if (hasSeal) reasons.push('The seal has no file list');
+    sortedStrings([...names].filter((name) => !(name in sealedFiles) && name !== 'seal.json')).forEach((name) => reasons.push(`${name} was added after it was shared`));
+  } else if (hasSeal) reasons.push('The list of files is missing');
   const outside = Array.isArray(seal.stamps) ? seal.stamps.filter(isDict) : [];
   const timed = assess(text ? recordEvents(text) : [], Boolean(state && state.ok), outside, tsa);
-  if (timed.bad || outside.some((item) => item.head !== seal.head)) reasons.push('A timestamp does not verify');
+  if (timed.bad || outside.some((item) => item.head !== seal.head)) reasons.push('A date confirmed online does not match');
   const head = state ? state.head : seal.head ?? '';
   const code = codes(head).has(seal.code) ? seal.code : recordCode(head);
   return { ok: !reasons.length, code, reasons, stamps: timed };
@@ -2249,6 +2362,98 @@ function boardClean(board) {
   return { version: 1, layout, nodes, inbox };
 }
 
+const MARK_KINDS = new Set(['arrow', 'box', 'highlight', 'text']);
+const MARK_COLOUR = /^#[0-9a-fA-F]{6}$/;
+const MARK_LIMIT = 200;
+const MARK_TEXT = 160;
+
+function marksClean(marks, width, height) {
+  const out = [];
+  const span = Math.max(width, height);
+  const fit = (value, top) => new PyFloat(Math.min(Math.max(pyFloat(value), -span), top + span));
+  const lineFor = () => Math.max(2, pyRound(width / 320));
+  const sizeFor = () => Math.max(14, pyRound(width / 42));
+  const need = (mark, key) => {
+    if (!(key in mark)) fail('KeyError', key);
+    return mark[key];
+  };
+  for (const mark of Array.isArray(marks) ? marks : []) {
+    if (!isDict(mark) || !MARK_KINDS.has(mark.kind)) continue;
+    try {
+      const kind = mark.kind;
+      const raw = pyStr(truthy(mark.color) ? mark.color : '');
+      const item = { kind, color: MARK_COLOUR.test(raw) ? raw.toLowerCase() : kind === 'highlight' ? '#ffd23f' : '#e5484d' };
+      if (kind === 'arrow') {
+        for (const key of ['x1', 'y1', 'x2', 'y2']) item[key] = fit(need(mark, key), key[0] === 'x' ? width : height);
+        item.line = new PyFloat(Math.min(Math.max(pyFloat(truthy(mark.line) ? mark.line : lineFor()), 1), 60));
+        if (Math.hypot(item.x2 - item.x1, item.y2 - item.y1) < 2) continue;
+      } else if (kind === 'text') {
+        const text = pyStr(truthy(mark.text) ? mark.text : '').split(/\s+/).filter(Boolean).join(' ').slice(0, MARK_TEXT);
+        if (!text) continue;
+        Object.assign(item, { x: fit(need(mark, 'x'), width), y: fit(need(mark, 'y'), height), text });
+        item.size = new PyFloat(Math.min(Math.max(pyFloat(truthy(mark.size) ? mark.size : sizeFor()), 6), 400));
+      } else {
+        let [x, y, w, h] = ['x', 'y', 'w', 'h'].map((key) => pyFloat(need(mark, key)));
+        if (w < 0) [x, w] = [x + w, -w];
+        if (h < 0) [y, h] = [y + h, -h];
+        if (w < 2 || h < 2) continue;
+        Object.assign(item, { x: fit(x, width), y: fit(y, height), w: new PyFloat(Math.min(w, 3 * span)), h: new PyFloat(Math.min(h, 3 * span)) });
+        if (kind === 'box') item.line = new PyFloat(Math.min(Math.max(pyFloat(truthy(mark.line) ? mark.line : lineFor()), 1), 60));
+      }
+      out.push(item);
+    } catch (error) {
+      if (!(error instanceof PyErr)) throw error;
+      continue;
+    }
+    if (out.length >= MARK_LIMIT) break;
+  }
+  return out;
+}
+
+function jpegPdf(pages) {
+  const parts = [];
+  const offsets = [];
+  let size = 0;
+  const put = (data) => {
+    const bytes = typeof data === 'string' ? utf8(data) : data;
+    parts.push(bytes);
+    size += bytes.length;
+  };
+  const num = (value) => String(Math.round(value * 100) / 100);
+  const object = (id, head, stream) => {
+    offsets[id] = size;
+    put(`${id} 0 obj\n${head}\n`);
+    if (stream) {
+      put('stream\n');
+      put(stream);
+      put('\nendstream\n');
+    }
+    put('endobj\n');
+  };
+  put(new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52, 10, 37, 226, 227, 207, 211, 10]));
+  const kids = pages.map((_, index) => `${3 + index * 3} 0 R`).join(' ');
+  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  object(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
+  pages.forEach((page, index) => {
+    const id = 3 + index * 3;
+    const draw = utf8(`q ${num(page.w)} 0 0 ${num(page.h)} 0 0 cm /Im0 Do Q`);
+    object(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(page.w)} ${num(page.h)}] /Resources << /XObject << /Im0 ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`);
+    object(id + 1, `<< /Length ${draw.length} >>`, draw);
+    object(id + 2, `<< /Type /XObject /Subtype /Image /Width ${page.pw} /Height ${page.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpeg.length} >>`, page.jpeg);
+  });
+  const xref = size;
+  const count = 3 + pages.length * 3;
+  put(`xref\n0 ${count}\n0000000000 65535 f \n${offsets.slice(1).map((at) => `${String(at).padStart(10, '0')} 00000 n \n`).join('')}`);
+  put(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
 function plainError(error) {
   const type = error instanceof PyErr ? error.type : '';
   if (type === 'FileNotFoundError') return 'That is not there any more';
@@ -2425,6 +2630,7 @@ export async function createApi(options = {}) {
     evidence: withName(essay, `${stemOf(essay)}.evidence`),
     linked: withName(essay, `${stemOf(essay)}.linked`),
     'record.jsonl': withName(essay, `${stemOf(essay)}.record.jsonl`),
+    'maps.jsonl': withName(essay, `${stemOf(essay)}.maps.jsonl`),
     'received.json': withName(essay, `${stemOf(essay)}.received.json`),
   });
   const recordPath = (essay) => sidecars(essay)['record.jsonl'];
@@ -2892,7 +3098,7 @@ export async function createApi(options = {}) {
     const note = loadJson(await readText(marker)) || {};
     const source = truthy(note.from) ? norm(pyStr(note.from)) : '';
     let checked = truthy(note.from) && (await isFile(source)) ? verifyBundle(await readBytes(source), tsa) : note.verify;
-    if (!isDict(checked)) checked = { ok: false, code: '', reasons: ['The seal could not be checked'] };
+    if (!isDict(checked)) checked = { ok: false, code: '', reasons: ['This copy could not be checked'] };
     return { name: pyStr(truthy(note.name) ? note.name : ''), verify: checked };
   }
 
@@ -3039,7 +3245,7 @@ export async function createApi(options = {}) {
     if (text.startsWith('\ufeff')) text = text.slice(1);
     const essaySha = sha256(raw);
     const paths = sidecars(essay);
-    if (await isFile(paths['received.json'])) fail('ValueError', 'A received file cannot be sealed again');
+    if (await isFile(paths['received.json'])) fail('ValueError', 'A file you received cannot be shared again');
     const extra = new Map();
     for (const [relative, file] of await bundleAssets(essay, text)) extra.set(relative, await readBytes(file));
     const { links, linked, problems } = await gather(essay, text, new Set(extra.keys()));
@@ -3056,6 +3262,8 @@ export async function createApi(options = {}) {
     const stamps = [];
     const board = (await isFile(paths['board.json'])) ? await readBytes(paths['board.json']) : dumps({ version: 1, nodes: [], inbox: [] });
     const files = new Map([['essay.txt', raw], ['board.json', board], ['record.jsonl', log], ...extra]);
+    await mapSettle(essay);
+    if (await isFile(paths['maps.jsonl'])) files.set('maps.jsonl', await readBytes(paths['maps.jsonl']));
     const manifest = { format: 'eb', version: 1, title: displayTitleOr(text, stemOf(essay)), created: stampUtc(), app: version };
     if (links.size) manifest.links = Object.fromEntries(sortedStrings(links.keys()).map((key) => [key, links.get(key)]));
     files.set('manifest.json', dumps(manifest));
@@ -3216,7 +3424,7 @@ export async function createApi(options = {}) {
         id: `mine:${stemOf(item.name)}`,
         name: stemOf(item.name),
         group: 'Mine',
-        note: limit ? `${thousands(Number(limit[1]))} words` : 'Your template',
+        note: limit ? `${thousands(Number(limit[1]))} words` : '',
         thumb: thumb && !thumb.dir ? `${base}mytemplates/${pyQuote(`${stemOf(item.name)}.png`)}?t=${Math.trunc(thumb.mtime / 1000)}` : '',
         mine: true,
       });
@@ -3473,6 +3681,7 @@ export async function createApi(options = {}) {
 
   async function upload(name, data) {
     if (!S.path) fail('AttributeError', "'NoneType' object has no attribute 'parent'");
+    const bytes = data instanceof Uint8Array ? data : fromBase64(data);
     const folder = join(dirname(S.path), 'assets');
     await store.mkdir(folder);
     const stem = stripChars(stemOf(basename(String(name))).replace(py(String.raw`[^\w.-]+`, 'g'), '-'), '-') || 'file';
@@ -3483,7 +3692,7 @@ export async function createApi(options = {}) {
       target = join(folder, `${stem}-${number}${suffix}`);
       number += 1;
     }
-    await store.write(target, fromBase64(data));
+    await store.write(target, bytes);
     return target.slice(dirname(S.path).length + 1);
   }
 
@@ -3536,6 +3745,257 @@ export async function createApi(options = {}) {
     return boardSeed(await mustText(essay, true));
   }
 
+  const MAP_IDLE = 45000;
+  const MAP_MOVED = 40;
+  const MAP_GENESIS = '0'.repeat(64);
+  const mapPending = new Map();
+  const mapKnown = new Set();
+  const mapsFile = (essay) => sidecars(essay)['maps.jsonl'];
+  const mapShape = (board) => {
+    if (!isDict(board)) return { nodes: [], inbox: [] };
+    const nodes = (Array.isArray(board.nodes) ? board.nodes : []).filter((node) => isDict(node) && truthy(node.id));
+    const inbox = (Array.isArray(board.inbox) ? board.inbox : []).map(pyStr);
+    return { nodes, inbox };
+  };
+  const mapSeal = (entry) => {
+    const body = { ...entry };
+    delete body.hash;
+    return sha256(canonical(body));
+  };
+
+  async function mapRead(essay) {
+    const text = await readText(mapsFile(essay));
+    if (text === null) return [];
+    const entries = [];
+    for (const line of text.split(/\r\n|\r|\n/)) {
+      if (!pyStrip(line)) continue;
+      try {
+        const entry = pyParse(line);
+        entries.push(isDict(entry) ? entry : null);
+      } catch (error) {
+        entries.push(null);
+      }
+    }
+    return entries;
+  }
+
+  async function mapVerify(essay, entries = null) {
+    const all = entries || (await mapRead(essay));
+    let previous = MAP_GENESIS;
+    for (let index = 0; index < all.length; index += 1) {
+      const entry = all[index];
+      if (entry === null || entry.prev !== previous || Number(entry.n) !== index + 1 || !isInt(entry.n) || entry.digest !== sha256(canonical(mapShape(entry.board))) || entry.hash !== mapSeal(entry)) return { ok: false, count: all.length, broken: index + 1 };
+      previous = entry.hash;
+    }
+    return { ok: true, count: all.length, broken: null };
+  }
+
+  async function mapVersions(essay) {
+    const entries = await mapRead(essay);
+    const checked = await mapVerify(essay, entries);
+    const broken = checked.broken ?? Infinity;
+    const out = [];
+    entries.forEach((entry, index) => {
+      if (entry === null) return;
+      out.push({ n: entry.n ?? null, at: entry.at ?? null, time: entry.time ?? null, board: mapShape(entry.board), hash: entry.hash ?? null, ok: index + 1 < broken });
+    });
+    return { versions: out, verify: checked };
+  }
+
+  const mapPlaced = (board) => {
+    const shaped = mapShape(board);
+    const inbox = new Set(shaped.inbox);
+    return new Map(shaped.nodes.filter((node) => !inbox.has(pyStr(node.id))).map((node) => [pyStr(node.id), node]));
+  };
+  const mapBrief = (node) => ({ id: pyStr(node.id), kind: node.kind ?? '', text: pyStr(truthy(node.text) ? node.text : '') });
+  const mapSpot = (node) => ({ x: node.x ?? 0, y: node.y ?? 0, parent: node.parent ?? null });
+
+  function mapDiff(oldBoard, newBoard) {
+    const old = mapPlaced(oldBoard);
+    const fresh = mapPlaced(newBoard);
+    const added = [...fresh].filter(([ident]) => !old.has(ident)).map(([, node]) => mapBrief(node));
+    const dropped = [...old].filter(([ident]) => !fresh.has(ident)).map(([, node]) => mapBrief(node));
+    const moved = [];
+    const reworded = [];
+    for (const [ident, node] of fresh) {
+      const before = old.get(ident);
+      if (!before) continue;
+      const far = Math.hypot(pyFloat(node.x ?? 0) - pyFloat(before.x ?? 0), pyFloat(node.y ?? 0) - pyFloat(before.y ?? 0));
+      const parentNow = truthy(node.parent) ? node.parent : null;
+      const parentThen = truthy(before.parent) ? before.parent : null;
+      if (far > MAP_MOVED || parentNow !== parentThen) moved.push({ ...mapBrief(node), from: mapSpot(before), to: mapSpot(node) });
+      if (pyStrip(pyStr(truthy(node.text) ? node.text : '')) !== pyStrip(pyStr(truthy(before.text) ? before.text : ''))) reworded.push({ id: ident, kind: node.kind ?? '', old: pyStr(truthy(before.text) ? before.text : ''), new: pyStr(truthy(node.text) ? node.text : '') });
+    }
+    return { added, dropped, moved, reworded };
+  }
+
+  const mapLocal = (seconds) => {
+    const [year, month, day, hour, minute, second] = localParts(Math.floor(seconds));
+    const offset = -new Date(Math.floor(seconds) * 1000).getTimezoneOffset();
+    const two = (value) => String(value).padStart(2, '0');
+    return `${String(year).padStart(4, '0')}-${two(month)}-${two(day)}T${two(hour)}:${two(minute)}:${two(second)}${offset < 0 ? '-' : '+'}${two(Math.floor(Math.abs(offset) / 60))}:${two(Math.abs(offset) % 60)}`;
+  };
+
+  async function mapSave(essay, board, force = false) {
+    const shaped = mapShape(board);
+    if (!(await isFile(essay))) return null;
+    const entries = await mapRead(essay);
+    const head = [...entries].reverse().find((entry) => entry !== null) || null;
+    const digest = sha256(canonical(shaped));
+    if (head) {
+      if (head.digest === digest) return null;
+      const found = mapDiff(head.board, shaped);
+      if (!force && !Object.values(found).some((list) => list.length)) return null;
+    } else if (!mapPlaced(shaped).size) return null;
+    const now = seconds();
+    const entry = { n: entries.length + 1, at: mapLocal(now), time: new PyFloat(pyRound(now, 3)), prev: head && truthy(head.hash) ? head.hash : MAP_GENESIS, digest, board: shaped };
+    entry.hash = mapSeal(entry);
+    await store.append(mapsFile(essay), utf8(`${canonical(entry)}\n`));
+    return entry;
+  }
+
+  async function mapObserve(essay, board) {
+    const key = norm(essay);
+    if (!mapKnown.has(key)) {
+      const entries = await mapRead(key);
+      if (!entries.some((entry) => entry !== null)) await mapSave(key, await loadBoard(key), true);
+      mapKnown.add(key);
+    }
+    const held = mapPending.get(key);
+    if (held) clearTimeout(held.timer);
+    const timer = setTimeout(() => exclusive(() => mapSettle(key)).catch(() => null), MAP_IDLE);
+    mapPending.set(key, { board, timer });
+  }
+
+  async function mapSettle(essay = null) {
+    const keys = essay ? [norm(essay)] : [...mapPending.keys()];
+    const saved = [];
+    for (const key of keys) {
+      const held = mapPending.get(key);
+      if (!held) continue;
+      mapPending.delete(key);
+      clearTimeout(held.timer);
+      const made = await mapSave(key, held.board);
+      if (made) saved.push(made);
+    }
+    return saved;
+  }
+
+  async function mapExport(body) {
+    const kind = pyStr(body.format ?? '');
+    if (!['png', 'svg', 'pdf'].includes(kind)) return { error: 'Choose PNG, SVG or PDF' };
+    const name = cp(pyStr(truthy(body.name) ? body.name : 'Map').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '').replace(/^[ .]+|[ .]+$/g, ''), 120) || 'Map';
+    const file = `${name}.${kind}`;
+    try {
+      const setExport = (named, bytes, type) => exports.set(basename(named), { bytes, type });
+      if (kind === 'svg') setExport(file, utf8(pyStr(body.svg ?? '')), 'image/svg+xml');
+      else if (kind === 'png') setExport(file, fromBase64(pyStr(body.png ?? '').split(',').pop()), 'image/png');
+      else {
+        const pages = (Array.isArray(body.pages) ? body.pages : []).filter((page) => isDict(page) && truthy(page.svg));
+        if (!pages.length) return { error: 'Nothing to export' };
+        const made = [];
+        for (const page of pages) made.push(await mapJpeg(page));
+        setExport(file, jpegPdf(made), 'application/pdf');
+      }
+    } catch (error) {
+      return { error: `Could not export the map: ${error && error.message ? error.message : error}` };
+    }
+    return { name: file };
+  }
+
+  async function mapJpeg(page) {
+    const w = Math.max(1, pyFloat(page.w || 1));
+    const h = Math.max(1, pyFloat(page.h || 1));
+    const scale = Math.min(3, 6000 / Math.max(w, h));
+    const img = new Image();
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(pyStr(page.svg))}`;
+    await img.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) });
+    const pen = canvas.getContext('2d');
+    pen.fillStyle = '#ffffff';
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve, reject) => canvas.toBlob((made) => (made ? resolve(made) : reject(new Error('the picture could not be drawn'))), 'image/jpeg', 0.92));
+    return { jpeg: new Uint8Array(await blob.arrayBuffer()), pw: canvas.width, ph: canvas.height, w: w * 0.75, h: h * 0.75 };
+  }
+
+  async function restoreCopy(source, at) {
+    if (!S.path || typeof source !== 'string' || !pyStrip(source)) return null;
+    const [year, month, day, hour, minute] = localParts(Math.max(0, at) / 1000);
+    const two = (value) => String(value).padStart(2, '0');
+    const moment = `${year}-${two(month)}-${two(day)} ${two(hour)}.${two(minute)}`;
+    const stem = stemOf(S.path).replace(/ restored \d{4}-\d\d-\d\d \d\d\.\d\d( \d+)?$/, '');
+    let target = withName(S.path, `${stem} restored ${moment}.txt`);
+    let number = 2;
+    while (await exists(target)) {
+      target = withName(S.path, `${stem} restored ${moment} ${number}.txt`);
+      number += 1;
+    }
+    await writeText(target, source);
+    await freshVersions(target);
+    await open(target);
+    return target;
+  }
+
+  async function uploadUrl(url) {
+    const kinds = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg', 'image/bmp': '.bmp', 'image/tiff': '.tif' };
+    let parsed;
+    try {
+      parsed = new URL(pyStr(url ?? ''));
+    } catch (error) {
+      fail('ValueError', 'Not an image link');
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol)) fail('ValueError', 'Not an image link');
+    let response;
+    try {
+      response = await fetch(parsed.href, { headers: { Accept: 'image/*' }, signal: AbortSignal.timeout(12000) });
+    } catch (error) {
+      fail('ValueError', 'That site does not share its pictures. Save it, then insert it from your files.');
+    }
+    const kind = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (!response.ok || !(kind in kinds) || data.length > 30000000) fail('ValueError', 'Not an image');
+    let name = '';
+    try {
+      name = decodeURIComponent(parsed.pathname).split('/').pop();
+    } catch (error) {
+      name = parsed.pathname.split('/').pop();
+    }
+    return upload(`${stemOf(name || 'image') || 'image'}${kinds[kind]}`, data);
+  }
+
+  async function peek(item) {
+    const text = await readText(item, true);
+    if (text === null) return {};
+    const flat = text.replace(/\r\n/g, '\n');
+    const at = flat.indexOf('\n---\n');
+    const body = at < 0 ? text : flat.slice(at + 5);
+    let heading = '';
+    const paras = [];
+    let fence = false;
+    for (const line of body.split('\n')) {
+      const bare = pyStrip(line);
+      if (bare.startsWith('```')) {
+        fence = !fence;
+        continue;
+      }
+      if (bare.startsWith(':::')) {
+        fence = bare !== ':::';
+        continue;
+      }
+      if (fence || !bare || ['%%', '|', '!', '<', '[^', '---'].some((lead) => bare.startsWith(lead))) continue;
+      if (bare.startsWith('#')) {
+        if (!heading && !paras.length) heading = cp(pyStrip(plain(pyStrip(bare.replace(/^#+/, '')))), 120);
+        continue;
+      }
+      const words = pyStrip(plain(bare.replace(/^(?:[-*+]|\d+[.)])\s+/, '')).replace(/\s*\(\s*\)/g, '').replace(/\(,\s*/g, '(').replace(/\s+([.,;:])/g, '$1'));
+      if (words) paras.push(cp(words, 400));
+      if (paras.length >= 4) break;
+    }
+    return { head: heading, paras };
+  }
+
   async function evidenceSave(essay, data) {
     const folder = evidenceFolder(essay);
     await store.mkdir(folder);
@@ -3557,8 +4017,31 @@ export async function createApi(options = {}) {
       captured: (truthy(old.captured) && old.captured) || (truthy(data.captured) && data.captured) || stampUtc(),
     };
     for (const key of EXTRA) if (truthy(data[key])) entry[key] = cp(pyStrip(pyStr(data[key])), key === 'context' ? TEXT_LIMIT : 2000);
+    const size = data.size;
+    if (Array.isArray(size) && size.length === 2 && size.every((value) => isInt(value) && value > 0 && value < 100000)) {
+      entry.size = size.map(Number);
+      entry.marks = marksClean(data.marks, ...entry.size);
+    }
     await store.write(join(folder, `${ident}.json`), dumps(entry));
     return entry;
+  }
+
+  async function evidenceMarks(body) {
+    const essay = norm(pyStr(truthy(body.path) ? body.path : S.path || ''));
+    if (suffixOf(essay).toLowerCase() !== '.txt' || !(await isFile(essay))) fail('ValueError', 'Open a document first');
+    const ident = pyStr(truthy(body.id) ? body.id : '');
+    const folder = evidenceFolder(essay);
+    const entry = IDENT.test(ident) ? await evidenceLoad(join(folder, `${ident}.json`)) : null;
+    const picture = join(folder, `${ident}.png`);
+    if (entry === null || !(await isFile(picture))) fail('ValueError', 'That evidence was not found');
+    let size = entry.size;
+    if (!(Array.isArray(size) && size.length === 2)) {
+      const png = await readBytes(picture);
+      const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+      size = [view.getUint32(16), view.getUint32(20)];
+    }
+    const saved = await evidenceSave(essay, { ...entry, marks: marksClean(body.marks, ...size.map(Number)), size });
+    return { evidence: { ...saved, png: `${basename(folder)}/${ident}.png` } };
   }
 
   async function evidenceLoad(file) {
@@ -3637,8 +4120,15 @@ export async function createApi(options = {}) {
   async function places() {
     const raw = await assets('data/countries.json');
     const data = raw ? JSON.parse(fromUtf8(raw)) : [];
-    const names = new Set(data.filter((item) => truthy(item.a2)).map((item) => SHORT[item.name] ?? item.name));
-    return { countries: sortedStrings(names), regions: REGIONS };
+    const named = new Map(data.filter((item) => truthy(item.a2) && item.a2 !== 'IL').map((item) => [item.a2, SHORT[item.name] ?? item.name]));
+    const list = await assets('data/cities.json');
+    const cities = [];
+    for (const [name, , home, lat, lon, people] of list ? JSON.parse(fromUtf8(list)) : []) {
+      if (people < 60000 && home !== 'PS' && home !== 'IL') continue;
+      const code = home !== 'IL' ? home : lat > 32.65 && lon > 35.62 ? 'SY' : 'PS';
+      cities.push(named.has(code) ? `${name}, ${named.get(code)}` : name);
+    }
+    return { countries: sortedStrings(new Set(named.values())), regions: REGIONS, cities };
   }
 
   async function loadPrefs() {
@@ -4609,9 +5099,10 @@ export async function createApi(options = {}) {
     }
     if (route === '/api/record_event') {
       if (!S.path) return { ok: false };
-      if (!CLIENT_EVENTS.has(body.kind)) return { ok: false, error: 'Not a writing event' };
+      const items = Array.isArray(body.list) ? body.list : [body];
+      if (!items.every((item) => isDict(item) && CLIENT_EVENTS.has(item.kind))) return { ok: false, error: 'Not a writing event' };
       if (await isFile(sidecars(S.path)['received.json'])) return { ok: true, received: true };
-      await append(S.path, { kind: body.kind, words: body.words ?? null, delta: body.delta ?? null, detail: body.detail ?? null });
+      for (const item of items) await append(S.path, { kind: item.kind, words: item.words ?? null, delta: item.delta ?? null, detail: item.detail ?? null });
       return { ok: true };
     }
     if (route === '/api/record') {
@@ -4627,7 +5118,7 @@ export async function createApi(options = {}) {
     if (route === '/api/eb_export') {
       const essay = norm(pyStr(truthy(body.path) ? body.path : S.path || ''));
       if (suffixOf(essay).toLowerCase() !== '.txt' || !(await isFile(essay))) fail('ValueError', 'Open a document first');
-      if (await isFile(sidecars(essay)['received.json'])) fail('ValueError', 'A received file cannot be sealed again');
+      if (await isFile(sidecars(essay)['received.json'])) fail('ValueError', 'A file you received cannot be shared again');
       const chosen = pyStrip(pyStr(truthy(body.target) ? body.target : ''));
       let target = chosen ? norm(chosen) : withSuffix(essay, EXTENSION);
       if (chosen && (!chosen.startsWith('/') || !(await isDir(dirname(target))))) fail('ValueError', 'Choose a folder that exists');
@@ -4871,9 +5362,60 @@ export async function createApi(options = {}) {
     if (route === '/api/board_save') {
       const essay = norm(pyStr(truthy(body.path) ? body.path : ''));
       if (suffixOf(essay).toLowerCase() !== '.txt' || !(await isFile(essay))) return { stale: true };
-      await writeText(boardFile(essay), `${pyDumps(boardClean(body.board ?? null), { indent: 1 })}\n`);
+      if (body.board === null || body.board === undefined) {
+        if (truthy(body.settle)) await mapSettle(essay);
+        return { ok: true };
+      }
+      const board = boardClean(body.board);
+      await mapObserve(essay, board);
+      await writeText(boardFile(essay), `${pyDumps(board, { indent: 1 })}\n`);
+      if (truthy(body.settle)) await mapSettle(essay);
       return { ok: true };
     }
+    if (route === '/api/map_versions') {
+      const essay = norm(pyStr(truthy(body.path) ? body.path : ''));
+      if (suffixOf(essay).toLowerCase() !== '.txt' || !(await isFile(essay))) return { stale: true };
+      await mapSettle(essay);
+      return mapVersions(essay);
+    }
+    if (route === '/api/map_export') return mapExport(body);
+    if (route === '/api/upload_url') {
+      try {
+        return { path: await uploadUrl(body.url) };
+      } catch (error) {
+        return { error: (error instanceof PyErr && error.message) || 'Not an image' };
+      }
+    }
+    if (route === '/api/restore_copy') {
+      const made = await restoreCopy(body.source, Number.isFinite(Number(body.at)) ? Number(body.at) : 0);
+      if (made === null) return { error: 'Nothing to restore at this point' };
+      return { ...(await snapshot()), made: basename(made) };
+    }
+    if (route === '/api/process_doc') {
+      if (!S.path) return { error: 'Open a document first' };
+      const made = await callEngine('/api/process_source', { parts: isDict(body.parts) ? body.parts : {} }, null);
+      if (!made || made.error || !made.path) return { error: (made && made.error) || 'Could not make the pages' };
+      await writeText(made.path, made.source);
+      await open(made.path);
+      return snapshot();
+    }
+    if (route === '/api/evidence_marks') {
+      try {
+        return await evidenceMarks(body);
+      } catch (error) {
+        if (error instanceof PyErr && error.type === 'ValueError') return { error: error.message };
+        throw error;
+      }
+    }
+    if (route === '/api/capture_web_snapshot') return { error: 'Snapshots work in the desktop app' };
+    if (route === '/api/peek') {
+      const item = pyStr(truthy(body.path) ? body.path : '');
+      if (!item.toLowerCase().endsWith('.txt') || !(await isFile(item))) return {};
+      return peek(item);
+    }
+    if (route === '/api/first_page') return {};
+    if (route === '/api/bye' || route === '/api/client_error') return { ok: true };
+    if (route === '/api/storage_cloud' || route === '/api/storage_undo') return { error: 'Your documents stay in this browser' };
     if (route === '/api/upload') {
       if (!('name' in body)) fail('KeyError', "'name'");
       if (!('data' in body)) fail('KeyError', "'data'");
@@ -4892,11 +5434,20 @@ export async function createApi(options = {}) {
     return undefined;
   }
 
+  async function news() {
+    try {
+      const raw = await assets('whatsnew.json');
+      return raw ? JSON.parse(fromUtf8(raw)) : {};
+    } catch (error) {
+      return {};
+    }
+  }
+
   async function get(route, query) {
     if (route === '/api/state') return json(await snapshot());
     if (route === '/api/places') return json(await places());
     if (route === '/api/ping') return json({ ok: true });
-    if (route === '/api/update') return json({ current: version, latest: '', url: '', newer: false, news: {}, installer: null, canInstall: false, progress: { stage: 'idle', done: 0, total: 0 } });
+    if (route === '/api/update') return json({ current: version, latest: '', url: '', newer: false, news: await news(), installer: null, canInstall: false, progress: { stage: 'idle', done: 0, total: 0 } });
     if (route === '/api/file_bytes' || route === '/api/thumb_file') {
       try {
         const path = await cleanPath(query.get('path'), 'file');

@@ -1,0 +1,300 @@
+html body {
+  --keyboard-zindex: 200;
+  --keyboard-background: color-mix(in srgb, var(--calm-field) 82%, var(--calm-surface));
+  --keyboard-border: var(--calm-line);
+  --keyboard-horizontal-rule: 1px solid var(--calm-line);
+  --keyboard-toolbar-text: var(--calm-ink-2);
+  --keyboard-toolbar-text-active: var(--calm-accent);
+  --keyboard-toolbar-background: transparent;
+  --keyboard-toolbar-background-hover: var(--calm-hover);
+  --keyboard-toolbar-background-selected: transparent;
+  --keyboard-accent-color: var(--calm-accent);
+  --keycap-background: var(--calm-surface);
+  --keycap-background-hover: var(--calm-hover);
+  --keycap-background-active: var(--calm-soft);
+  --keycap-background-pressed: var(--calm-soft);
+  --keycap-border: var(--calm-line);
+  --keycap-border-bottom: var(--calm-line-2);
+  --keycap-text: var(--calm-ink);
+  --keycap-text-active: var(--calm-accent);
+  --keycap-text-hover: var(--calm-ink);
+  --keycap-text-pressed: var(--calm-accent);
+  --keycap-secondary-background: var(--calm-press);
+  --keycap-secondary-background-hover: var(--calm-line);
+  --keycap-secondary-text: var(--calm-ink);
+  --keycap-secondary-border: var(--calm-line);
+  --keycap-secondary-border-bottom: var(--calm-line-2);
+  --keycap-primary-background: var(--calm-accent);
+  --keycap-primary-background-hover: var(--calm-accent-2);
+  --keycap-primary-text: #ffffff;
+  --keycap-shift-color: var(--calm-accent);
+  --keycap-shift-text: var(--calm-accent);
+}
+
+.ML__keyboard.is-visible .MLK__backdrop {
+  animation: mk-rise 300ms var(--calm-ease) backwards;
+}
+
+.ML__keyboard .MLK__backdrop {
+  box-shadow: 0 -1px 0 var(--calm-edge), 0 -18px 40px -28px rgb(var(--calm-shadow) / 0.35);
+}
+
+.ML__keyboard .MLK__keycap {
+  border-radius: var(--corner-xs);
+  corner-shape: var(--corner-shape);
+  transition:
+    background-color 140ms var(--calm-ease),
+    color 140ms var(--calm-ease),
+    scale 160ms var(--calm-ease);
+}
+
+.ML__keyboard .MLK__keycap:active {
+  scale: 0.96;
+}
+
+.mk-close {
+  flex: none;
+  align-self: center;
+  margin-left: 6px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  color: var(--calm-ink-2);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--calm-ease),
+    color 140ms var(--calm-ease),
+    scale 180ms var(--calm-ease);
+  animation: mk-close-in 260ms var(--calm-ease) backwards;
+}
+
+.mk-close:hover {
+  background: var(--calm-hover);
+  color: var(--calm-ink);
+}
+
+.mk-close:active {
+  scale: 0.92;
+}
+
+.mk-close:focus-visible {
+  outline: none;
+  box-shadow: var(--calm-glow);
+}
+
+.mk-close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+@keyframes mk-close-in {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+
+@media (pointer: coarse) {
+  .mk-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.mf-field::part(virtual-keyboard-toggle) {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  margin: 0 0 0 4px;
+  padding: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  color: var(--calm-ink-2);
+  background: transparent;
+  transition:
+    background-color 140ms var(--calm-ease),
+    color 140ms var(--calm-ease),
+    scale 160ms var(--calm-ease);
+}
+
+.mf-field::part(virtual-keyboard-toggle):hover {
+  color: var(--calm-accent);
+  background: var(--calm-soft);
+}
+
+.mf-field::part(virtual-keyboard-toggle):active {
+  scale: 0.92;
+}
+
+@media (pointer: coarse) {
+  .mf-field::part(virtual-keyboard-toggle) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+  }
+}
+
+@keyframes mk-rise {
+  from {
+    translate: 0 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ML__keyboard.is-visible .MLK__backdrop {
+    animation-duration: 1ms;
+  }
+}
+
+.mf-field.has-shapes::part(placeholder) {
+  color: var(--calm-ink-2);
+  font-size: 0.72em;
+}
+
+.mf-field.has-shapes::part(virtual-keyboard-toggle) {
+  display: none;
+}
+
+.mf-shapes {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.finput .mf-keys {
+  margin-bottom: 6px;
+}
+
+.mf-holder .mf-shapes {
+  flex-wrap: wrap;
+}
+
+.mf-shape span {
+  font: 500 19px/1 'Cambria Math', 'STIX Two Math', var(--f-ui);
+}
+
+.mf-shape {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--calm-ink);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--calm-ease),
+    scale 160ms var(--calm-ease);
+}
+
+.mf-shape:hover {
+  background: var(--calm-hover);
+}
+
+.mf-shape:active {
+  scale: 0.92;
+}
+
+.mf-shape svg {
+  width: 21px;
+  height: 21px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mf-shape .ms-box {
+  fill: var(--calm-soft);
+  stroke: var(--calm-accent);
+  stroke-width: 1.5;
+  transition: fill 140ms var(--calm-ease);
+}
+
+.mf-shape:hover .ms-box {
+  fill: color-mix(in srgb, var(--calm-accent) 34%, var(--calm-surface));
+}
+
+.mf-next {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--calm-ink-2);
+  font: inherit;
+  font-size: var(--type-small);
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0;
+  translate: 6px 0;
+  transition:
+    opacity 180ms var(--calm-ease),
+    translate 220ms var(--calm-ease),
+    color 140ms var(--calm-ease);
+}
+
+.mf-next.on {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.mf-next:hover {
+  color: var(--calm-ink);
+}
+
+.mf-next kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--calm-line-2);
+  border-bottom-width: 2px;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
+  background: var(--calm-surface);
+  color: var(--calm-ink);
+  font: inherit;
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  .mf-shapes button.mf-shape.round.small.square {
+    flex: 1 1 44px;
+    min-width: 44px;
+    max-width: 60px;
+    height: 44px;
+  }
+
+  .mf-keys {
+    position: relative;
+  }
+
+  .mf-next {
+    position: absolute;
+    right: 0;
+    bottom: -56px;
+    z-index: 1;
+    min-height: 44px;
+    margin-right: 58px;
+    background: var(--calm-surface);
+  }
+
+  .mf-holder .mf-next {
+    position: static;
+    margin-right: 0;
+  }
+}

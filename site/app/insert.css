@@ -179,7 +179,7 @@ html.flow-mode #palette.ins-vis {
   background: var(--iv-bed);
   color: var(--text);
   font-family: var(--f-ui);
-  font-size: 17px;
+  font-size: var(--type-title);
   font-weight: 700;
   line-height: 1.2;
 }
@@ -190,7 +190,7 @@ html.flow-mode #palette.ins-vis {
   gap: 10px;
   padding: 8px 2px 10px;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 
@@ -238,7 +238,7 @@ html.flow-mode #palette.ins-vis {
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--type-text);
   text-align: left;
   cursor: pointer;
   animation: none;
@@ -387,6 +387,7 @@ html.flow-mode #palette.ins-vis {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -395,7 +396,7 @@ html.flow-mode #palette.ins-vis {
   display: none;
   flex: none;
   color: #b8860b;
-  font-size: 11px;
+  font-size: var(--type-tiny);
 }
 
 .iv-card.starred .iv-star {
@@ -412,7 +413,7 @@ html.flow-mode #palette.ins-vis {
   border-radius: 999px;
   corner-shape: round;
   color: var(--b-ink);
-  font-size: 13px;
+  font-size: var(--type-text);
   animation: none;
   scroll-margin: 44px 0 10px;
 }
@@ -578,7 +579,7 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.v-gallery .iv-look-text {
-  font-size: 26px;
+  font-size: var(--type-head);
 }
 
 .iv-about {
@@ -590,7 +591,7 @@ html.flow-mode #palette.ins-vis {
 }
 
 .iv-title {
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 600;
 }
 
@@ -599,8 +600,8 @@ html.flow-mode #palette.ins-vis {
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  color: var(--muted);
-  font-size: 12.5px;
+  color: var(--calm-ink-2);
+  font-size: var(--type-text);
   line-height: 1.4;
 }
 
@@ -645,10 +646,10 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.ins-vis.v-gallery {
-  --iv-min: 128px;
+  --iv-min: 124px;
   display: grid;
   gap: 0;
-  grid-template-columns: 164px minmax(0, 1fr) 268px;
+  grid-template-columns: 164px minmax(0, 1fr) 300px;
   grid-template-rows: auto minmax(0, 1fr);
   padding: 14px 0 0;
 }
@@ -685,7 +686,7 @@ html.flow-mode #palette.ins-vis {
   min-height: 34px;
   padding: 6px 12px;
   background-color: transparent;
-  font-size: 14px;
+  font-size: var(--type-body);
   font-weight: 500;
 }
 
@@ -717,34 +718,74 @@ html.flow-mode #palette.ins-vis {
   grid-row: 2;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
   min-height: 0;
-  padding: 18px 18px 16px;
+  margin: 4px 16px 16px 4px;
+  padding: 20px 18px 16px;
   overflow: hidden;
-  border-top: 0;
-  border-left: 1px solid var(--line);
+  border: 0;
+  border-radius: var(--corner-2xl);
+  corner-shape: var(--corner-shape);
+  background: var(--calm-field);
 }
 
 #palette.v-gallery .iv-look {
   flex: 0 1 auto;
-  width: 100%;
-  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 14px;
+  width: auto;
+  min-height: 160px;
+  aspect-ratio: 0.68;
+  margin-block: auto;
+  padding: 22px 18px;
+  overflow: hidden;
+  border-radius: 2px;
+  corner-shape: round;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgb(20 24 50 / 0.08), 0 10px 24px -14px rgb(20 24 50 / 0.4);
 }
 
-#palette.v-gallery .iv-look img {
-  inset: 10px;
-  width: calc(100% - 20px);
-  height: calc(100% - 20px);
+#palette.v-gallery .iv-look::before,
+#palette.v-gallery .iv-look::after {
+  content: '';
+  flex: 1 1 0;
+  min-height: 0;
+  background: linear-gradient(#e4e6ee 0 5px, transparent 5px) top / 100% 15px repeat round;
+}
+
+#palette.v-gallery .iv-look::before {
+  mask: linear-gradient(#000000 0 0) top left / 100% calc(100% - 18px) no-repeat, linear-gradient(#000000 0 0) bottom left / 58% 18px no-repeat;
+}
+
+#palette.v-gallery .iv-look::after {
+  mask: linear-gradient(#000000 0 0) top / 100% calc(100% - 3px) no-repeat;
+}
+
+#palette.v-gallery .iv-look > :is(img, .iv-look-text, .iv-look-icon) {
+  position: static;
+  flex: none;
+  align-self: center;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 66%;
+}
+
+#palette.v-gallery .iv-look > .iv-look-text {
+  align-self: flex-start;
 }
 
 #palette.v-gallery .iv-about {
   flex: none;
-  gap: 6px;
+  gap: 4px;
 }
 
 #palette.v-gallery .iv-title {
   overflow: hidden;
-  font-size: 16px;
+  font-size: var(--type-lead);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -752,11 +793,17 @@ html.flow-mode #palette.ins-vis {
 #palette.v-gallery .iv-line {
   min-height: calc(1.4em * 3);
   -webkit-line-clamp: 3;
-  font-size: 13px;
 }
 
 #palette.v-gallery .iv-acts {
-  margin-top: 6px;
+  flex-wrap: nowrap;
+  margin-top: 8px;
+}
+
+#palette.v-gallery .iv-go {
+  flex: 1;
+  justify-content: center;
+  padding-inline: 12px;
 }
 
 #palette.ins-vis.v-gallery.iv-tight {
@@ -797,13 +844,13 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.v-gallery.iv-tight .iv-title {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 #palette.v-gallery.iv-tight .iv-line {
   min-height: 0;
   -webkit-line-clamp: 2;
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 #palette.v-gallery.iv-tight .iv-acts {
@@ -811,7 +858,7 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.v-gallery.iv-tight .iv-look-text {
-  font-size: 15px;
+  font-size: var(--type-lead);
 }
 
 #palette.v-gallery.iv-narrow .iv-famwrap {
@@ -825,7 +872,17 @@ html.flow-mode #palette.ins-vis {
 }
 
 #palette.v-gallery.iv-narrow .iv-look {
-  width: 96px;
+  width: 84px;
+}
+
+#palette.v-gallery.iv-narrow .iv-acts {
+  gap: 4px;
+}
+
+#palette.v-gallery.iv-narrow .iv-acts > * {
+  flex-shrink: 1;
+  min-width: 0;
+  padding-inline: 10px;
 }
 
 html.phone #palette.ins-vis .iv-main .iv-peek {
@@ -853,7 +910,7 @@ html.phone #palette.ins-vis .iv-scroll .iv-grid {
 
 html.phone #palette.ins-vis .iv-scroll .iv-card {
   gap: 5px;
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 #palette.ins-vis.helping .palette-grid button {

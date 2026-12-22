@@ -33,6 +33,11 @@
   --tool-ink: var(--surface);
 }
 
+:is([data-theme='light'], [data-theme='docs'], [data-theme='aqua'], [data-theme='notebook']) {
+  --tool: color-mix(in srgb, var(--mat) 90%, var(--green));
+  --tool-deep: color-mix(in srgb, var(--mat) 80%, var(--green));
+}
+
 :is([data-theme='dark'], [data-theme='ink']) {
   --tool: color-mix(in srgb, var(--mat) 88%, #ffffff);
   --tool-deep: color-mix(in srgb, var(--mat) 80%, #ffffff);
@@ -127,6 +132,14 @@ html body #bar .title-wrap {
   margin-left: 16px;
 }
 
+html body #bar.fit-outline .title-wrap {
+  margin-left: 10px;
+}
+
+html body #bar.fit-outline .title-wrap::before {
+  left: -6px;
+}
+
 html body #bar .title-wrap::before {
   content: '';
   position: absolute;
@@ -144,7 +157,7 @@ html body #bar .title-wrap .title-view {
   align-content: center;
   padding: 0 12px;
   font-family: var(--f-display);
-  font-size: 15.5px;
+  font-size: var(--type-lead);
   font-weight: 560;
   letter-spacing: 0.005em;
   line-height: 1.2;
@@ -158,7 +171,7 @@ html body #bar .title-wrap.two .title-view {
   display: -webkit-box;
   inset: auto 0;
   top: 50%;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   line-height: 1.22;
   white-space: normal;
 }
@@ -177,7 +190,7 @@ html:not(.home) body #bar .title-wrap.two {
 
 html body #bar .title-wrap #title {
   font-family: var(--f-display);
-  font-size: 15.5px;
+  font-size: var(--type-lead);
   font-weight: 560;
   background: transparent;
   border-color: transparent;
@@ -214,6 +227,22 @@ html body #modeSwitch.tk-modes {
   box-shadow: inset 0 1px 2px rgb(var(--shadow) / 0.45);
 }
 
+html:is([data-theme='notebook'], [data-theme='paper'], [data-theme='docs'], [data-theme='light']) body #modeSwitch .tk-mode:not(.on) {
+  color: color-mix(in srgb, var(--on-mat) 92%, var(--mat));
+}
+
+html:is([data-theme='dark'], [data-theme='ink']):not(.home) body #dock .view-thumb {
+  background: var(--text);
+}
+
+html:is([data-theme='dark'], [data-theme='ink']):not(.home) body #dock .view-opt.on {
+  color: var(--surface);
+}
+
+html:is([data-theme='light'], [data-theme='docs'], [data-theme='aqua'], [data-theme='notebook']) body #modeSwitch.tk-modes {
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--deep) 38%, transparent);
+}
+
 html body #modeSwitch .tk-mode:not(.on) {
   color: var(--rail-ink-2);
 }
@@ -238,15 +267,15 @@ html[data-theme='periwinkle']:not(.home) body #dock .view-thumb {
 html:not(.home) body :is(#statusPill, #dock) {
   border: 0 !important;
   background-image: none !important;
-  box-shadow: var(--lift-shadow) !important;
+  box-shadow: 0 0 0 1px var(--calm-edge), var(--lift-shadow) !important;
 }
 
 html:not(.home) body #statusPill span {
   font-variant-numeric: tabular-nums;
 }
 
-html:not(.home) body #statusPill:hover {
-  box-shadow: var(--lift-shadow) !important;
+html:not(.home, .phone) body #statusPill > .pill > span {
+  padding-block: 10px 8px;
 }
 
 html[data-theme='periwinkle']:not(.home) body :is(#statusPill, #dock) {
@@ -255,7 +284,7 @@ html[data-theme='periwinkle']:not(.home) body :is(#statusPill, #dock) {
 }
 
 html[data-theme='periwinkle']:not(.home) body #statusPill :is(.state, .words, span),
-html[data-theme='periwinkle']:not(.home) body #dock :is(.view-opt:not(.on), .drop-chevron, .drop-chevron svg) {
+html[data-theme='periwinkle']:not(.home) body #dock .view-opt:not(.on) {
   color: var(--rail-ink-2);
 }
 
@@ -284,14 +313,32 @@ html[data-theme='periwinkle']:not(.home) body #dock .view-switch {
   box-shadow: none;
 }
 
-html[data-theme='periwinkle']:not(.home) body #dock .drop.zoom {
-  color: var(--rail-ink);
-  background: transparent;
+html:not(.home) body #dock .drop.zoom {
+  justify-content: center;
+  min-width: 52px;
+  padding: 0 6px;
   border-color: transparent;
+  background: transparent;
   box-shadow: none;
 }
 
-html[data-theme='periwinkle']:not(.home) body #dock .drop.zoom:hover {
+html:not(.home) body #dock .drop.zoom:is(:hover, .open) {
+  background: var(--calm-hover);
+}
+
+html:not(.home) body #dock .drop.zoom .drop-chevron {
+  display: none;
+}
+
+html:not(.home) body #dock .drop.zoom .drop-text {
+  text-align: center;
+}
+
+html[data-theme='periwinkle']:not(.home) body #dock .drop.zoom {
+  color: var(--rail-ink);
+}
+
+html[data-theme='periwinkle']:not(.home) body #dock .drop.zoom:is(:hover, .open) {
   background: rgb(255 255 255 / 0.12);
 }
 
@@ -332,44 +379,39 @@ html.flow-mode {
   --pad-r: 0px;
 }
 
-html.flow-mode:has(#outline:not([hidden], .leaving)) {
-  --pad-l: calc(276px * var(--ui));
-}
-
-html.flow-mode:has(#panel:not([hidden], .leaving)),
-html.flow-mode:has(#checkSheet:not([hidden], .leaving)) {
-  --pad-r: calc(350px * var(--ui));
+html.flow-mode #flow {
+  min-width: max-content;
+  padding: 0 var(--pad-r) 0 var(--pad-l);
 }
 
 html.flow-mode body #fbar[data-floating] {
-  left: var(--pad-l);
-  right: var(--pad-r);
-  max-width: calc(100vw / var(--ui) - 40px - var(--pad-l) - var(--pad-r));
-  transition:
-    left 320ms var(--ease-out),
-    right 320ms var(--ease-out);
+  left: calc(var(--pad-l) / var(--ui));
+  right: calc((var(--pad-r) + var(--scroll-w, 0px)) / var(--ui));
+  min-width: calc(min(var(--page-w, 0px), var(--bar-most)) / var(--ui));
+  max-width: calc(var(--bar-most) / var(--ui));
+  --bar-most: var(--bar-room, 100vw);
 }
 
-html.flow-mode:has(#checkSheet:not([hidden], .leaving)) {
-  --pad-r: calc(350px * var(--ui));
+html.flow-mode body #fbar[data-floating].fits {
+  --bar-most: max(var(--bar-room, 100vw), var(--page-w, 0px));
 }
 
-html.flow-mode body #fbar[data-floating] {
-  left: var(--pad-l);
-  right: var(--pad-r);
-  max-width: calc(100vw / var(--ui) - 40px - var(--pad-l) - var(--pad-r));
-  transition:
-    left 320ms var(--ease-out),
-    right 320ms var(--ease-out);
+html.flow-mode.room-glide :is(#flow, body #fbar[data-floating]) {
+  transition-duration: 320ms;
+  transition-timing-function: var(--ease-out);
+}
+
+html.flow-mode.room-glide #flow {
+  transition-property: padding;
+}
+
+html.flow-mode.room-glide body #fbar[data-floating] {
+  transition-property: left, right;
 }
 
 html body #bar .wbtn.close:hover {
   color: #ffffff;
   background: #e5484d;
-}
-
-html.flow-mode:has(#checkSheet:not([hidden], .leaving)) {
-  --pad-r: calc(360px * var(--ui));
 }
 
 html.focus-mode body :is(#statusPill, #dock) {

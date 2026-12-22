@@ -43,7 +43,7 @@ html.fp-open #tip {
   min-width: 0;
   padding: 4px 10px 16px;
   font-family: var(--f-display);
-  font-size: 18px;
+  font-size: var(--type-title);
   font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -53,7 +53,7 @@ html.fp-open #tip {
 .fp-side-head {
   padding: 18px 10px 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-small);
   font-weight: 600;
 }
 
@@ -67,7 +67,7 @@ html.fp-open #tip {
 .fp-place {
   position: relative;
   z-index: 1;
-  font-size: 13.5px;
+  font-size: var(--type-body);
 }
 
 .fp-places:has(.fp-place-glow.shown) .list-row.on {
@@ -192,7 +192,7 @@ html.fp-open #tip {
   background: var(--panel);
   color: var(--text);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: var(--type-body);
   outline: none;
   transition: width 260ms var(--ease), border-color 160ms ease, background-color 160ms ease;
 }
@@ -208,7 +208,7 @@ html.fp-open #tip {
   width: auto;
   min-height: 32px;
   height: 32px;
-  font-size: 13px;
+  font-size: var(--type-text);
 }
 
 .fp-views.segments {
@@ -247,7 +247,7 @@ html.fp-open #tip {
 .fp-filter.segments button {
   flex: none;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--type-text);
 }
 
 .fp-filter-drop.drop {
@@ -276,7 +276,7 @@ html.fp-open #tip {
   margin-left: auto;
   margin-right: 2px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   white-space: nowrap;
 }
 
@@ -372,7 +372,7 @@ html.fp-open #tip {
   margin: 0 -6px;
   padding: 0 6px;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--type-small);
 }
 
 .fp-head .fp-col.on {
@@ -424,7 +424,7 @@ html.fp-open #tip {
 .fp-more {
   padding: 0 16px 22px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--type-text);
   text-align: center;
 }
 
@@ -603,9 +603,21 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   transition: opacity 200ms ease;
 }
 
+.fp-glyph-art .file-art {
+  width: 44px;
+  height: 44px;
+  filter: drop-shadow(0 2px 3px rgb(var(--calm-shadow, 30 37 80) / 0.2));
+}
+
+.fp-grid.list .fp-glyph-art .file-art {
+  width: 22px;
+  height: 22px;
+  filter: none;
+}
+
 .fp-ext {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--type-tiny);
   font-weight: 600;
 }
 
@@ -697,7 +709,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
 .fp-name {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 550;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -708,7 +720,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
 .fp-meta {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--type-small);
   white-space: nowrap;
 }
 
@@ -822,7 +834,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   flex: none;
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-small);
   white-space: nowrap;
 }
 
@@ -848,7 +860,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   justify-items: center;
   gap: 12px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--type-body);
   pointer-events: none;
   animation: fp-rise 320ms var(--ease) both;
 }
@@ -875,7 +887,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   corner-shape: round;
   background: var(--tool-ink, var(--text));
   color: #ffffff;
-  font-size: 13px;
+  font-size: var(--type-text);
   font-weight: 550;
   white-space: nowrap;
   overflow: hidden;
@@ -911,7 +923,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   flex: 1;
   margin-left: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--type-text);
 }
 
 .fp-name-wrap {
@@ -944,14 +956,14 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   background: transparent;
   color: var(--text);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--type-body);
   outline: none;
 }
 
 .fp-name-ext {
   flex: none;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 .fp-go {
@@ -1011,7 +1023,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
 }
 
 .fp-big .fp-mini {
-  font-size: 11.5px;
+  font-size: var(--type-small);
   line-height: 1.7;
 }
 
@@ -1021,7 +1033,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
 }
 
 .fp-big .fp-page-title {
-  font-size: 11px;
+  font-size: var(--type-tiny);
 }
 
 .fp-big .fp-page-line {
@@ -1034,7 +1046,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
 }
 
 .fp-pname {
-  font-size: 15px;
+  font-size: var(--type-lead);
   font-weight: 650;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -1042,7 +1054,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
 
 .fp-pname.doc {
   font-family: var(--f-display);
-  font-size: 19px;
+  font-size: var(--type-title);
   font-weight: 600;
   line-height: 1.25;
 }
@@ -1051,7 +1063,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   display: grid;
   gap: 3px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--type-text);
 }
 
 .fp-pfile {
@@ -1178,5 +1190,19 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   .fp-grid.grid .fp-card:hover .fp-thumb :is(img.fp-paper, .fp-page, .fp-mini) {
     scale: none;
     translate: none;
+  }
+}
+
+@media (hover: hover) {
+  html:not([data-hover-still]) .fp-place.list-row.on:hover {
+    background-color: color-mix(in srgb, var(--calm-field) 72%, var(--calm-line));
+  }
+
+  html:not([data-hover-still]) .fp-crumb.here.pill:hover {
+    --b-bg-hover: color-mix(in srgb, var(--calm-field) 72%, var(--calm-line));
+  }
+
+  html:not([data-hover-still]) .fp-sheet .segments button.on:hover {
+    color: var(--calm-accent);
   }
 }

@@ -1,0 +1,14 @@
+#newDocBtn {
+  display: none;
+  place-items: center;
+  flex: none;
+}
+
+html.home #bar #newDocBtn {
+  display: inline-grid;
+}
+
+html.home.phone body #bar #newDocBtn {
+  width: 44px;
+  height: 44px;
+}

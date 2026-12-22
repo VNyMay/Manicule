@@ -59,6 +59,13 @@ const KINDS = {
   },
 };
 const TYPES = [["bar", "Bar"], ["line", "Line"], ["pie", "Pie"]];
+const MOLECULES = [
+  ["Caffeine", "Cn1cnc2c1c(=O)n(C)c(=O)n2C"],
+  ["Aspirin", "CC(=O)OC1=CC=CC=C1C(=O)O"],
+  ["Vanilla", "COC1=C(C=CC(=C1)C=O)O"],
+  ["Menthol", "CC1CCC(C(C1)O)C(C)C"],
+  ["Dopamine", "NCCC1=CC(=C(C=C1)O)O"],
+];
 const GRID_ROWS = 5;
 
 const esc = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -733,74 +740,7 @@ const draws = {
 
 const attr = (text) => esc(text).replace(/"/g, "&quot;");
 const PLACEHOLDER = /\\placeholder(?:\[[^\]]*\])?\{[^{}]*\}/g;
-const MORPH = "cubic-bezier(0.22, 1.12, 0.36, 1)";
 const SETTLE = "cubic-bezier(0.16, 1, 0.3, 1)";
-
-function cellSpans(line, r, ph = false) {
-  const t = line.trim();
-  const lead = line.slice(0, line.length - line.trimStart().length);
-  const parts = t.split(/(?<!\\)\|/);
-  let c = 0;
-  return (
-    lead +
-    parts
-      .map((part, i) => {
-        if (i === 0 || i === parts.length - 1) return esc(part);
-        const body = part.trim();
-        const pad = part.match(/^\s*/)[0];
-        const tail = part.slice(pad.length + body.length);
-        const cls = `${toFloat(body) !== null ? "lv-num" : "lv-cellt"}${ph ? " lv-ph" : ""}`;
-        const out = body ? `${pad}<span class="${cls}" data-m="c:${r},${c}">${esc(body)}</span>${esc(tail)}` : esc(part);
-        c += 1;
-        return out;
-      })
-      .join('<span class="lv-dim">|</span>')
-  );
-}
-
-function paintSource(kind, text, ex = { keys: new Set(), body: false }) {
-  const lines = text.split("\n");
-  const muted = (cls, on) => (on ? `${cls} lv-ph` : cls);
-  if (kind === "equation") {
-    return lines
-      .map((l) => {
-        const m = /^(\s*)(\$\$)?(.*?)(\$\$)?(\s*)$/.exec(l);
-        const open = m[2] ? `<span class="lv-dim" data-m="k:$$">$$</span>` : "";
-        const close = m[4] ? '<span class="lv-dim">$$</span>' : "";
-        const body = m[3] ? `<span class="${muted("lv-val", ex.body)}" data-m="v:$">${esc(m[3].trim())}</span>` : "";
-        const gap = m[3] ? m[3].match(/^\s*/)[0] : "";
-        const end = m[3] ? m[3].match(/\s*$/)[0] : "";
-        return `${m[1]}${open}${esc(gap)}${body}${esc(end)}${close}${m[5]}`;
-      })
-      .join("\n");
-  }
-  let inTable = false;
-  let row = 0;
-  return lines
-    .map((l, i) => {
-      if (/^\s*---\s*$/.test(l)) {
-        inTable = true;
-        return `<span class="lv-dim" data-m="k:---">${esc(l)}</span>`;
-      }
-      if (/^\s*:::/.test(l)) return `<span class="lv-dim">${esc(l)}</span>`;
-      if (inTable || /^\s*\|/.test(l)) {
-        if (/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l)) return `<span class="lv-dim">${esc(l)}</span>`;
-        if (/^\s*\|/.test(l)) {
-          const out = cellSpans(l, row, ex.body);
-          row += 1;
-          return out;
-        }
-      }
-      const m = /^(\s*)([A-Za-z][\w-]*)(\s*:)(\s*)(.*)$/.exec(l);
-      if (m && i > 0) {
-        const key = m[2].toLowerCase();
-        const value = m[5] ? `<span class="${muted(toFloat(m[5]) !== null ? "lv-num" : "lv-val", ex.keys.has(key))}" data-m="v:${attr(key)}">${esc(m[5])}</span>` : "";
-        return `${m[1]}<span class="lv-key" data-m="k:${attr(key)}">${esc(m[2])}</span><span class="lv-dim">${esc(m[3])}</span>${m[4]}${value}`;
-      }
-      return esc(l);
-    })
-    .join("\n");
-}
 
 function example(kind) {
   return { head: KINDS[kind].head.map((pair) => [...pair]), body: [...KINDS[kind].body] };
@@ -844,28 +784,6 @@ function write(model, key, value) {
     if (at >= 0) model.head.splice(at, 1);
   } else if (at >= 0) model.head[at][1] = v;
   else model.head.push([key, v]);
-}
-
-export function source(kind, model) {
-  if (kind === "equation") return `$$ ${model.body.join(" ").trim()} $$`;
-  const lines = [`:::${kind}`, ...model.head.map(([k, v]) => `${k}: ${v}`)];
-  if (model.body.some((l) => l.trim())) lines.push("---", ...model.body);
-  lines.push(":::");
-  return lines.join("\n");
-}
-
-function parse(kind, text) {
-  if (kind === "equation") {
-    const m = /^\s*\$\$([\s\S]*?)\$\$\s*$/.exec(text);
-    const expr = m ? m[1] : text.replace(/\$\$/g, "");
-    return { head: [], body: expr.split("\n").map((l) => l.trim()).filter(Boolean) };
-  }
-  let lines = text.split("\n");
-  if (lines.length && /^\s*:::/.test(lines[0])) lines = lines.slice(1);
-  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  if (lines.length && lines[lines.length - 1].trim() === ":::") lines.pop();
-  const [head, rest] = splitOptions(lines, KINDS[kind].keys);
-  return { head: options(head).pairs, body: rest.filter((l) => l.trim()) };
 }
 
 function inner(kind, model) {
@@ -912,8 +830,8 @@ const mathlive = once(async () => {
 });
 
 const well = (control, extra = "") => `<span class="lv-well${extra}"><i class="lv-ink" aria-hidden="true"></i>${control}</span>`;
-const line = (label, control, m, top = false) => `<div class="lv-row${top ? " lv-top" : ""}"><span class="lv-label" data-m="${m}">${label}</span>${control}</div>`;
-const text = (key, value, label, hint, extra = "") => well(`<input class="lv-text${extra}" type="text" data-key="${key}" data-m="v:${key}" value="${attr(value)}" placeholder="${attr(hint)}" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="${label}">`);
+const line = (label, control, top = false) => `<div class="lv-row${top ? " lv-top" : ""}"><span class="lv-label">${label}</span>${control}</div>`;
+const text = (key, value, label, hint, extra = "") => well(`<input class="lv-text${extra}" type="text" data-key="${key}" value="${attr(value)}" placeholder="${attr(hint)}" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="${label}">`);
 
 export function panel(kind, model = fresh(kind)) {
   const ex = example(kind);
@@ -921,35 +839,35 @@ export function panel(kind, model = fresh(kind)) {
   if (kind === "chart") {
     const type = (read(model, "type") || "line").toLowerCase();
     const at = Math.max(0, TYPES.findIndex(([v]) => v === type));
-    const seg = TYPES.map(([v, label]) => `<button type="button" role="radio" aria-checked="${type === v}"${type === v ? ' data-m="v:type"' : ""} data-type="${v}">${label}</button>`).join("");
+    const seg = TYPES.map(([v, label]) => `<button type="button" role="radio" aria-checked="${type === v}" data-type="${v}">${label}</button>`).join("");
     const real = model.body.some((l) => l.trim());
     const hints = cells(ex);
     const grid = cells(model)
       .map((row, r) =>
         row
           .slice(0, 2)
-          .map((value, c) => well(`<input class="lv-cell" type="text" data-cell="${r},${c}" data-m="c:${r},${c}" value="${attr(value)}" placeholder="${real ? "" : attr((hints[r] || [])[c] || "")}"${c && r ? ' inputmode="decimal"' : ""} spellcheck="false" autocomplete="off" aria-label="${r ? `Row ${r} ${c ? "value" : "label"}` : `Column ${c + 1} name`}">`, r ? (c ? " lv-num-well" : "") : " lv-head-well"))
+          .map((value, c) => well(`<input class="lv-cell" type="text" data-cell="${r},${c}" value="${attr(value)}" placeholder="${real ? "" : attr((hints[r] || [])[c] || "")}"${c && r ? ' inputmode="decimal"' : ""} spellcheck="false" autocomplete="off" aria-label="${r ? `Row ${r} ${c ? "value" : "label"}` : `Column ${c + 1} name`}">`, r ? (c ? " lv-num-well" : "") : " lv-head-well"))
           .join("")
       )
       .join("");
     return (
-      line("Type", `<div class="lv-seg" role="radiogroup" aria-label="Chart type" style="--i:${at}"><span class="lv-seg-pill" aria-hidden="true"></span>${seg}</div>`, "k:type") +
-      line("Data", `<div class="lv-grid">${grid}</div>`, "k:---", true) +
-      line("Caption", text("caption", read(model, "caption"), "Caption", hint("caption")), "k:caption")
+      line("Type", `<div class="lv-seg" role="radiogroup" aria-label="Chart type" style="--i:${at}"><span class="lv-seg-pill" aria-hidden="true"></span>${seg}</div>`) +
+      line("Data", `<div class="lv-grid">${grid}</div>`, true) +
+      line("Caption", text("caption", read(model, "caption"), "Caption", hint("caption")))
     );
   }
   if (kind === "equation") {
-    return line("Equation", well(`<math-field class="lv-math" data-key="$" data-m="v:$" placeholder="${attr(ex.body.join(" "))}" aria-label="Equation">${esc(mathStart(model.body))}</math-field>`, " lv-math-well"), "k:$$", true);
+    return line("Equation", well(`<math-field class="lv-math" data-key="$" placeholder="${attr(ex.body.join(" "))}" aria-label="Equation">${esc(mathStart(model.body))}</math-field>`, " lv-math-well"), true);
   }
   if (kind === "molecule") {
     const on = !NO.has((read(model, "color") || "yes").toLowerCase());
     return (
-      line("SMILES", text("smiles", read(model, "smiles"), "SMILES", hint("smiles"), " lv-mono"), "k:smiles") +
-      line("Colours", `<button type="button" class="lv-switch" role="switch" aria-checked="${on}" data-switch="color" aria-label="Colours"><i></i></button>`, "k:color") +
-      line("Caption", text("caption", read(model, "caption"), "Caption", hint("caption")), "k:caption")
+      line("Which", `<div class="lv-picks" role="radiogroup" aria-label="Molecule">${MOLECULES.map(([name, code]) => `<button type="button" role="radio" aria-checked="${code === (read(model, "smiles") || hint("smiles"))}" data-smiles="${code}">${name}</button>`).join("")}</div>`, true) +
+      line("Colours", `<button type="button" class="lv-switch" role="switch" aria-checked="${on}" data-switch="color" aria-label="Colours"><i></i></button>`) +
+      line("Caption", text("caption", read(model, "caption"), "Caption", hint("caption")))
     );
   }
-  return line("Where", text("focus", read(model, "focus"), "Where", hint("focus")), "k:focus") + line("Caption", text("caption", read(model, "caption"), "Caption", hint("caption")), "k:caption");
+  return line("Where", text("focus", read(model, "focus"), "Where", hint("focus"))) + line("Caption", text("caption", read(model, "caption"), "Caption", hint("caption")));
 }
 
 function svgBox(el, ctm) {
@@ -1030,12 +948,6 @@ export function start(root) {
   const chips = [...root.querySelectorAll(".lv-chip")];
   const panelEl = root.querySelector(".lv-panel");
   const front = root.querySelector(".lv-front");
-  const back = root.querySelector(".lv-back");
-  const surface = root.querySelector(".lv-surface");
-  const field = root.querySelector(".lv-field");
-  const input = root.querySelector(".lv-input");
-  const hl = root.querySelector(".lv-hl");
-  const code = root.querySelector(".lv-code");
   const reset = root.querySelector(".lv-reset");
   const sheetEl = root.querySelector(".lv-sheet");
   const col = root.querySelector(".lv-col");
@@ -1047,18 +959,9 @@ export function start(root) {
   let queued = false;
   let current = col.querySelector(".lv-fig");
   let area = { w: sheetEl.clientWidth, h: sheetEl.clientHeight };
-  let morphing = null;
   const shown = {};
 
-  const paintHl = (text, ex) => {
-    hl.innerHTML = `${paintSource(kind, text, ex)}${text.endsWith("\n") ? " " : ""}`;
-  };
-
   const sync = () => {
-    const shown = effective(kind, models[kind]);
-    const text = source(kind, shown.model);
-    if (input.value !== text) input.value = text;
-    paintHl(text, shown.ex);
     reset.hidden = same(models[kind], fresh(kind));
   };
 
@@ -1178,13 +1081,8 @@ export function start(root) {
     });
   };
 
-  const finishMorph = () => {
-    if (morphing) morphing();
-  };
-
   const select = (next, focus) => {
     if (next === kind) return;
-    finishMorph();
     kind = next;
     chips.forEach((c) => {
       const on = c.dataset.kind === next;
@@ -1283,15 +1181,19 @@ export function start(root) {
     const model = models[kind];
     const seg = e.target.closest("[data-type]");
     const flip = e.target.closest("[data-switch]");
+    const pick = e.target.closest("[data-smiles]");
     if (seg) {
       write(model, "type", seg.dataset.type);
       const group = seg.closest(".lv-seg");
       group.style.setProperty("--i", TYPES.findIndex(([v]) => v === seg.dataset.type));
       group.querySelectorAll("[data-type]").forEach((b) => {
         b.setAttribute("aria-checked", b === seg);
-        if (b === seg) b.dataset.m = "v:type";
-        else delete b.dataset.m;
       });
+    } else if (pick) {
+      write(model, "smiles", pick.dataset.smiles);
+      write(model, "caption", `${pick.textContent}.`);
+      pick.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b === pick));
+      front.querySelector('[data-key="caption"]').value = `${pick.textContent}.`;
     } else if (flip) {
       const on = flip.getAttribute("aria-checked") !== "true";
       flip.setAttribute("aria-checked", on);
@@ -1312,200 +1214,7 @@ export function start(root) {
     to.select();
   });
 
-  input.addEventListener("input", () => {
-    models[kind] = parse(kind, input.value);
-    paintHl(input.value, effective(kind, models[kind]).ex);
-    reset.hidden = same(models[kind], fresh(kind));
-    schedule();
-  });
-
-  const spots = (scope, P, pick) => {
-    const out = new Map();
-    scope.querySelectorAll("[data-m]").forEach((el) => {
-      if (out.has(el.dataset.m)) return;
-      const info = pick(el, P);
-      if (info) out.set(el.dataset.m, info);
-    });
-    return out;
-  };
-
-  const frontSpot = (el, P) => {
-    const r = el.getBoundingClientRect();
-    if (!r.width) return null;
-    const cs = getComputedStyle(el);
-    const isField = el.matches("input");
-    const isMath = el.matches("math-field");
-    const hinted = isField && !el.value && el.placeholder;
-    const words = isField ? el.value || el.placeholder : isMath ? "" : el.textContent;
-    const align = el.matches("button") ? "center" : cs.textAlign === "right" || cs.textAlign === "end" ? "right" : "left";
-    return {
-      el,
-      words,
-      x: r.left - P.left,
-      y: r.top - P.top,
-      w: r.width,
-      h: r.height,
-      align,
-      padL: isField ? parseFloat(cs.paddingLeft) || 0 : 0,
-      padR: isField ? parseFloat(cs.paddingRight) || 0 : 0,
-      font: { fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: hinted ? getComputedStyle(root).getPropertyValue("--lv-ph").trim() || cs.color : cs.color, letterSpacing: cs.letterSpacing },
-    };
-  };
-
-  const backSpot = (el, P) => {
-    const rect = el.getClientRects()[0];
-    if (!rect || !rect.width) return null;
-    const cs = getComputedStyle(el);
-    return {
-      el,
-      words: el.textContent,
-      x: rect.left - P.left,
-      y: rect.top - P.top,
-      w: rect.width,
-      h: rect.height,
-      align: "left",
-      padL: 0,
-      padR: 0,
-      font: { fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, color: cs.color, letterSpacing: cs.letterSpacing },
-    };
-  };
-
-  const ghost = (layer, spot, words) => {
-    const g = document.createElement("span");
-    g.className = "lv-ghost";
-    g.textContent = words;
-    Object.assign(g.style, spot.font, { lineHeight: `${spot.h}px`, height: `${spot.h}px` });
-    layer.append(g);
-    const gw = g.offsetWidth;
-    const left = spot.align === "center" ? spot.x + (spot.w - gw) / 2 : spot.align === "right" ? spot.x + spot.w - spot.padR - gw : spot.x + spot.padL;
-    g.style.left = `${left.toFixed(1)}px`;
-    g.style.top = `${spot.y.toFixed(1)}px`;
-    return { g, x: left, y: spot.y + spot.h / 2 };
-  };
-
-  const union = (scope, P, B) => {
-    let box = null;
-    scope.querySelectorAll(".lv-well").forEach((w) => {
-      const r = w.getBoundingClientRect();
-      if (!r.width) return;
-      const b = { l: r.left, t: r.top, r: r.right, b: r.bottom };
-      box = box ? { l: Math.min(box.l, b.l), t: Math.min(box.t, b.t), r: Math.max(box.r, b.r), b: Math.max(box.b, b.b) } : b;
-    });
-    if (!box) return "inset(0px round 14px)";
-    return `inset(${Math.max(0, box.t - B.top).toFixed(1)}px ${Math.max(0, B.right - box.r).toFixed(1)}px ${Math.max(0, B.bottom - box.b).toFixed(1)}px ${Math.max(0, box.l - B.left).toFixed(1)}px round 10px)`;
-  };
-
-  const settleFaces = (on) => {
-    box.classList.toggle("code", on);
-    code.setAttribute("aria-pressed", on);
-    code.setAttribute("aria-label", on ? "Hide the saved text" : "Show the text Manicule saves");
-    front.inert = on;
-    back.inert = !on;
-    front.setAttribute("aria-hidden", on);
-    back.setAttribute("aria-hidden", !on);
-  };
-
-  const view = (on) => {
-    finishMorph();
-    if (on === box.classList.contains("code")) return;
-    if (!on) fill();
-    sync();
-    if (!front.animate || !box.classList.contains("ready")) {
-      settleFaces(on);
-      return;
-    }
-    if (calm.matches) {
-      box.classList.add("morph");
-      const out = on ? front : back;
-      const into = on ? back : front;
-      const a = out.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "linear", fill: "forwards" });
-      const b = into.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "linear", fill: "backwards" });
-      const done = () => {
-        a.cancel();
-        b.cancel();
-        box.classList.remove("morph");
-        settleFaces(on);
-        morphing = null;
-      };
-      morphing = done;
-      b.onfinish = done;
-      return;
-    }
-    const P = panelEl.getBoundingClientRect();
-    const B = back.getBoundingClientRect();
-    const fronts = spots(front, P, frontSpot);
-    const backs = spots(hl, P, backSpot);
-    const layer = document.createElement("div");
-    layer.className = "lv-ghosts";
-    layer.setAttribute("aria-hidden", "true");
-    panelEl.append(layer);
-    box.classList.add("morph");
-    const runs = [];
-    const hidden = [];
-    const ms = 440;
-    const leave = (blur) => [
-      { opacity: 1, filter: "blur(0)", offset: 0 },
-      { opacity: 0.15, filter: `blur(${blur}px)`, offset: 0.38 },
-      { opacity: 0, filter: `blur(${blur + 1}px)`, offset: 0.52 },
-      { opacity: 0, offset: 1 },
-    ];
-    const arrive = (blur) => [
-      { opacity: 0, filter: `blur(${blur}px)`, offset: 0 },
-      { opacity: 0, offset: 0.46 },
-      { opacity: 0.15, filter: `blur(${blur * 0.6}px)`, offset: 0.6 },
-      { opacity: 1, filter: "blur(0)", offset: 1 },
-    ];
-    const hide = (el) => {
-      el.classList.add("lv-hide");
-      hidden.push(el);
-    };
-    const from = on ? fronts : backs;
-    const to = on ? backs : fronts;
-    for (const [m, a] of from) {
-      const b = to.get(m);
-      if (!b) continue;
-      const anchor = (spot) => ({ g: null, x: spot.x + (spot.padL || 12), y: spot.y + spot.h / 2 });
-      const ga = a.words ? ghost(layer, a, a.words) : anchor(a);
-      const gb = b.words ? ghost(layer, b, b.words) : anchor(b);
-      const dx = gb.x - ga.x;
-      const dy = gb.y - ga.y;
-      const travel = (x, y) => [{ transform: `translate(${x[0]}px, ${y[0]}px)`, offset: 0 }, { transform: `translate(${x[1]}px, ${y[1]}px)`, offset: 1 }];
-      if (ga.g) {
-        hide(a.el);
-        runs.push(ga.g.animate(travel([0, dx], [0, dy]), { duration: ms, easing: MORPH, fill: "forwards" }));
-        runs.push(ga.g.animate(leave(on ? 1.5 : 1), { duration: ms, easing: "linear", fill: "forwards" }));
-      } else runs.push(a.el.animate(leave(3), { duration: ms, easing: "linear", fill: "forwards" }));
-      if (gb.g) {
-        hide(b.el);
-        runs.push(gb.g.animate(travel([-dx, 0], [-dy, 0]), { duration: ms, easing: MORPH, fill: "forwards" }));
-        runs.push(gb.g.animate(arrive(on ? 2.5 : 1.5), { duration: ms, easing: "linear", fill: "forwards" }));
-      } else runs.push(b.el.animate(arrive(3), { duration: ms, easing: "linear", fill: "forwards" }));
-    }
-    const shape = union(front, P, B);
-    const whole = "inset(0px 0px 0px 0px round 14px)";
-    runs.push(surface.animate([{ clipPath: on ? shape : whole, opacity: on ? 0.6 : 1 }, { clipPath: on ? whole : shape, opacity: on ? 1 : 0 }], { duration: ms, easing: MORPH, fill: "forwards" }));
-    if (on) {
-      runs.push(front.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "linear", fill: "forwards" }));
-      runs.push(field.animate([{ opacity: 0, filter: "blur(2px)" }, { opacity: 0, filter: "blur(2px)", offset: 0.55 }, { opacity: 1, filter: "blur(0)" }], { duration: ms, easing: "linear", fill: "forwards" }));
-    } else {
-      runs.push(field.animate([{ opacity: 1, filter: "blur(0)" }, { opacity: 0, filter: "blur(2px)" }], { duration: Math.round(ms * 0.3), easing: "linear", fill: "forwards" }));
-      runs.push(front.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }], { duration: ms, easing: "linear", fill: "forwards" }));
-    }
-    const done = () => {
-      morphing = null;
-      runs.forEach((r) => r.cancel());
-      hidden.forEach((el) => el.classList.remove("lv-hide"));
-      layer.remove();
-      box.classList.remove("morph");
-      settleFaces(on);
-    };
-    morphing = done;
-    Promise.all(runs.map((r) => r.finished)).then(done, () => {});
-  };
-  code.addEventListener("click", () => view(!box.classList.contains("code")));
-
   reset.addEventListener("click", () => {
-    finishMorph();
     models[kind] = fresh(kind);
     fill();
     sync();
@@ -1521,7 +1230,6 @@ export function start(root) {
   }
 
   fill();
-  settleFaces(false);
   sync();
   box.classList.add("ready");
   draw(false);

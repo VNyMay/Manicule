@@ -117,7 +117,7 @@ def fake_pymupdf(sizes):
     sys.modules["fitz"] = module
 
 
-def docx(essay, output, result_path):
+def docx(essay, output, result_path, comments=True):
     want = missing("docx")
     if want:
         return json.dumps({"packages": want})
@@ -134,7 +134,7 @@ def docx(essay, output, result_path):
     original = build.studio_build
     build.studio_build = lambda *args, **kwargs: dict(result)
     try:
-        docx_export.export(Path(essay), target)
+        docx_export.export(Path(essay), target, comments=comments)
     except bridge.NeedPackages as need:
         return json.dumps({"packages": need.args[0]})
     except (SystemExit, ValueError) as error:

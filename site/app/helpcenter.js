@@ -1,30 +1,58 @@
+const HELP_MAIN = 8;
+
 const HELP_QUESTIONS = [
+  ['How do I cite a source?', 'Open Sources at the top and paste a link, DOI, ISBN or title. Then type @ in your text and pick it, or press Cite beside it.'],
+  ['How do I add a chart, table or image?', 'Press Insert in the toolbar, or type / on an empty line. You can also drag an image onto the page.'],
+  ['How do I change fonts, margins or the cover?', 'Press Design at the top. Page has the look, font and margins. Cover has the title page. Headings and Contents have their own places in the list.'],
   ['How is my word count worked out?', 'Only your main text. The cover, contents, captions, tables, code, footnotes, citations, references and appendices are not counted. The outline shows the count for each section. Click the word count for more.'],
-  ['Can the contents page show word counts?', 'Yes. Open Design, Fonts, margins and page, and under Contents set Word counts. To choose a single heading, open its text style menu and tick Word count in contents.'],
-  ['How do I cite a source?', 'Type @ and pick the source, or press Add in the toolbar and choose Citation. To add a new source, press Add source in that list and paste a DOI, ISBN or link.'],
-  ['How do I add a chart, table or picture?', 'Press Add in the toolbar, or type / on an empty line. You can also drag a picture onto the page.'],
+  ['How do I check my document before I hand it in?', 'Press Check at the top. Problems come first, each with a button that takes you there. Below is a checklist you can tick.'],
+  ['How do I save a PDF or a Word file?', 'Press Export, pick PDF or Word and press the button. For part of a PDF, click the pages you want.'],
+  ['Can I get an older version back?', 'Click Saved at the bottom left to open Version history. Every version is kept and you can restore any of them.'],
+  ['How can I show that I wrote it myself?', 'Open Proof at the top. It shows when and how you wrote. To share it, press Export and pick Review copy.'],
   ['How do I change a chart or table?', 'Click it. Tables are edited right on the page, everything else in the panel on the right.'],
-  ['How do I change fonts, margins or the cover?', 'Press Design at the top. Fonts, margins and page changes the whole document. Cover page designs the title page.'],
-  ['How do tabs work?', 'Open Document tabs with the button at the top left and press + to add a tab. Each tab is its own page for notes, extracts or a part of your document. Use the ⋮ menu to rename it, add a subtab, pick an emoji or choose Print this tab. Tabs that are not printed never go in your PDF or word count. Drag a tab to move it, or drop it on another tab to make it a subtab.'],
-  ['How do I add a footnote?', 'Press Add in the toolbar and choose Footnote, or type /footnote. Footnotes do not count toward your words.'],
-  ['Can I get an older version back?', 'Click Saved at the bottom left. Every version is kept and you can restore any of them.'],
-  ['How do I save a Word file?', 'Use the arrow next to Export PDF and pick Word document.'],
+  ['How do I add a footnote?', 'Press Ctrl+Alt+F, or press Insert and choose Footnote. Footnotes do not count toward your words. Click a footnote at the bottom of the page to edit it.'],
+  ['How do I plan my argument?', 'Open Think at the top. Your main question is the big card. Select it and press Tab to add a claim, then add sources and quotes under each claim. Claims without evidence turn amber.'],
+  ['How do I change the page numbers, header or footer?', 'Point at the top or bottom of a page and click. Type your text and add Page, Pages, Section, Title or Date. The # button sets where page numbers go and how they look.'],
+  ['How do I change the citation style (APA, MLA, Harvard, Chicago, IEEE)?', 'Open Sources at the top and pick the Citation style. Every citation and the reference list change at once. Chicago notes turns every citation into a numbered footnote.'],
+  ['Can the contents page show word counts?', 'Yes. Press Design, open Contents, then More, and set Word counts. To choose a single heading, open its text style menu and tick Word count in contents.'],
+  ['How do tabs work?', 'Open the Outline with the button at the top left and press + to add a tab. Each tab is its own page for notes, extracts or a part of your document. Use the \u22ee menu to rename it, add a subtab, pick an emoji or choose Print this tab. Tabs that are not printed never go in your PDF or word count. Drag a tab to move it, or drop it on another tab to make it a subtab.'],
+  ['How do I refer to a figure or table?', 'Type @ and pick the figure or table. The number updates by itself when things move.'],
+  ['Where is my reference list (bibliography or works cited)?', 'It is made for you from the sources you cite, under References at the end. If it is missing, open Sources and press Add reference list to the page.'],
+  ['How do I add an appendix?', 'Add a heading at the end that starts with Appendix, for example Appendix A: Raw data. It is not numbered and not counted.'],
+  ['How do I leave an appendix or a section out of the word count?', 'Start the heading with Appendix and it is left out automatically, like References. For any other section, open the heading text style menu and untick Counts toward the word limit.'],
+  ['How do I change the colours or size of the app?', 'Press Design, then App settings at the bottom of the list. On Home, press the palette at the top right.'],
   ['Is what I see what prints?', 'Yes. The pages you write on are the pages of your PDF, with the same breaks, page numbers and footnotes. They settle a moment after you stop typing.'],
   ['Is my work saved?', 'Yes, as you type. Nothing is lost if the app closes.'],
-  ['How do I change the citation style (APA, MLA, Harvard, Chicago, IEEE)?', 'Open Design, Fonts, margins and page, and pick the Citation style. Every citation and the reference list change at once. Chicago footnotes turns every citation into a numbered footnote.'],
-  ['How do I leave an appendix or a section out of the word count?', 'Start the heading with Appendix and it is left out automatically, like References. For any other section, open the heading text style menu and untick Counts toward the word limit.'],
-  ['How do I add an appendix?', 'Add a heading at the end that starts with Appendix, for example Appendix A: Raw data. It is not numbered and not counted.'],
-  ['How do I refer to a figure or table?', 'Type @ and pick the figure or table. The number updates by itself when things move.'],
-  ['Where is my reference list (bibliography or works cited)?', 'It is made for you from the sources you cite, under References at the end. Its title follows your citation style.'],
 ];
 
 const HELP_ALSO = {
   mla: 'citation style', apa: 'citation style', harvard: 'citation style', chicago: 'citation style', ieee: 'citation style',
   referencing: 'cite citation', reference: 'reference', references: 'reference', bibliography: 'reference', 'works cited': 'reference',
-  appendices: 'appendix', footnotes: 'footnote', pictures: 'picture', images: 'picture', image: 'picture', photo: 'picture',
+  appendices: 'appendix', footnotes: 'footnote', pictures: 'image', picture: 'image', images: 'image', photo: 'image',
   graph: 'chart', graphs: 'chart', words: 'word', wordcount: 'word count', toc: 'contents', margin: 'margins', font: 'fonts',
-  docx: 'word', pdf: 'export', backup: 'version', undo: 'version', history: 'version',
+  docx: 'word', pdf: 'export', backup: 'version', undo: 'version', history: 'version', theme: 'colours', dark: 'colours', settings: 'design app',
 };
+
+const HELP_LESSONS = {
+  'How do I cite a source?': 'cite',
+  'How do I add a chart, table or image?': 'insert',
+  'How do I save a PDF or a Word file?': 'export',
+  'Is what I see what prints?': 'print',
+  'How do I plan my argument?': 'think',
+  'How do I check my document before I hand it in?': 'check',
+};
+
+function helpShowMe(question) {
+  const lesson = HELP_LESSONS[question];
+  if (!lesson || typeof learnRun !== 'function') return null;
+  const button = h('button', { type: 'button', class: 'pill soft small help-show', html: `${icon('learn', 15)}<span>Show me</span>` });
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+    helpClose();
+    learnRun(lesson);
+  });
+  return button;
+}
 
 function helpMatch(text, term) {
   const low = text.toLowerCase();
@@ -36,10 +64,10 @@ function helpClose() {
   conceal(document.querySelector('#helpSheet:not(.leaving)'), true);
 }
 
-function helpOpen() {
+function helpOpen(question) {
   if (document.querySelector('#helpSheet:not(.leaving)')) {
     helpClose();
-    return;
+    if (typeof question !== 'string') return;
   }
   const open = Boolean(S.name) && !document.documentElement.classList.contains('home');
   const action = (iconName, label, run, show = true) => {
@@ -55,22 +83,30 @@ function helpOpen() {
     'div',
     { class: 'help-acts' },
     ...[
-      action('signpost', 'Take the tour', () => startTour(true), open),
+      action('learn', 'Learn Manicule', () => (typeof learnCourse === 'function' ? learnCourse() : startTour(true))),
       action('keyboard', 'Keyboard shortcuts', () => flowShortcuts(), typeof flowShortcuts === 'function'),
       action('box', 'What each block does', () => {
         reveal($('#palette'));
         const toggle = $('#palette .palette-help');
         if (toggle && !$('#palette').classList.contains('helping')) toggle.click();
       }, open),
-      action('copy', 'Save as template', () => saveAsTemplate(), open && typeof saveAsTemplate === 'function'),
-      action('folder', 'Show this document in its folder', () => api('/api/reveal', {}), open),
-      action('bibliography', 'Look at the sample', () => openSample()),
+      action('page', 'See the sample', () => openSample()),
       action('news', "What's new", () => whatsNew(true), typeof whatsNew === 'function'),
       action('warn', 'Report a problem', () => reportOpen(), typeof reportOpen === 'function'),
     ].filter(Boolean),
   );
-  const search = h('input', { type: 'search', class: 'fpop-input help-search', placeholder: 'Search questions', spellcheck: 'false' });
+  const search = h('input', { type: 'search', class: 'fpop-input help-search', placeholder: 'What do you want to do?', 'aria-label': 'Search help', spellcheck: 'false' });
   const list = h('div', { class: 'help-list' });
+  let all = typeof question === 'string';
+  const more = h('button', { type: 'button', class: 'help-all', html: `<span>All questions</span>${icon('chevron', 15)}` });
+  more.addEventListener('click', () => {
+    all = true;
+    const known = new Set([...list.querySelectorAll('.help-q')].map((row) => row.dataset.key));
+    draw();
+    const fresh = [...list.querySelectorAll('.help-q')].filter((row) => !known.has(row.dataset.key));
+    fresh.forEach((row) => typeof growIn === 'function' && growIn(row));
+    if (fresh[0]) fresh[0].querySelector('summary').focus({ preventScroll: true });
+  });
   const draw = () => {
     const term = search.value.trim().toLowerCase();
     const rows = HELP_QUESTIONS.filter(([q, a]) => !term || helpMatch(`${q} ${a}`, term))
@@ -81,17 +117,17 @@ function helpOpen() {
       TEMPLATES.forEach((template) => {
         const [what, how] = HELP[template.id] || HELP[template.kind] || [];
         if (!what) return;
-        const guide = typeof GUIDE !== 'undefined' && (GUIDE[template.id] || GUIDE[template.kind]);
-        const extra = guide ? `${guide.intro || ''} ${(guide.items || []).map((item) => item.join(' ')).join(' ')}` : '';
-        const text = `${template.label} ${template.group || ''} ${what} ${how || ''} ${extra}`.toLowerCase();
-        if (helpMatch(text, term)) rows.push([`${template.label} (block)`, `${what}${how ? ` ${how}` : ''} Add it with the Add button.`]);
+        const text = `${template.label} ${template.group || ''} ${what} ${how || ''}`.toLowerCase();
+        if (helpMatch(text, term)) rows.push([`${template.label} (block)`, `${what}${how ? ` ${how}` : ''} Add it with the Insert button.`]);
       });
     }
     const fill = () => {
-      list.replaceChildren(...rows.slice(0, 40).map(([q, a]) => h('details', { class: 'help-q', 'data-key': q }, h('summary', { text: q }), h('p', { text: keyLabel(a) }))));
+      const short = !term && !all;
+      list.replaceChildren(...rows.slice(0, short ? HELP_MAIN : 40).map(([q, a]) => h('details', { class: 'help-q', name: 'help-q', 'data-key': q }, helpAsk(q), h('p', { text: keyLabel(a) }), helpShowMe(q))));
       if (!rows.length) list.append(h('div', { class: 'fempty', text: 'Nothing found' }));
+      if (short) list.append(more);
     };
-    if (list.isConnected) flipKeyed('#helpSheet .help-q', 'data-key', fill);
+    if (list.isConnected && !all) flipKeyed('#helpSheet .help-q', 'data-key', fill);
     else fill();
   };
   search.addEventListener('input', draw);
@@ -121,9 +157,9 @@ function helpOpen() {
     'div',
     { class: 'keys-card help-sheet' },
     h('div', { class: 'keys-head' }, h('span', { text: 'Help' }), h('button', { type: 'button', class: 'round', html: icon('close', 16), title: 'Close', onclick: helpClose })),
-    actions,
     search,
     list,
+    actions,
   );
   back.append(card);
   back.addEventListener('mousedown', (event) => {
@@ -131,6 +167,17 @@ function helpOpen() {
   });
   focusKeep(back);
   document.body.append(back);
+  const asked = typeof question === 'string' && [...list.querySelectorAll('.help-q')].find((row) => row.dataset.key === question);
+  if (asked) {
+    asked.open = true;
+    setTimeout(() => {
+      const head = asked.querySelector('summary');
+      head.focus({ preventScroll: true });
+      if (typeof feelReveal === 'function') feelReveal(head);
+      else head.scrollIntoView({ block: 'nearest' });
+    }, 0);
+    return;
+  }
   setTimeout(() => search.focus({ preventScroll: true }), 0);
 }
 
@@ -160,12 +207,33 @@ document.addEventListener('keydown', (event) => {
   }
 }, true);
 
+function helpAsk(question) {
+  const row = h('summary', { html: icon('chevron', 16) });
+  row.prepend(h('span', { text: question }));
+  return row;
+}
+
+function helpButton(id) {
+  const button = h('button', { id, type: 'button', class: 'round help-btn', title: 'Help (F1)', 'aria-label': 'Help', text: '?' });
+  button.addEventListener('click', () => helpOpen());
+  return button;
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+  const dock = document.getElementById('dock');
+  if (dock) dock.append(helpButton('helpBtn'));
   const search = document.getElementById('searchBtn');
-  if (!search || document.getElementById('helpBtn')) return;
-  const button = h('button', { id: 'helpBtn', class: 'round', type: 'button', title: 'Help (F1)', html: icon('help', 18) });
-  button.addEventListener('click', helpOpen);
-  search.after(button);
+  if (search) {
+    search.title = 'Search (Ctrl+Shift+K)';
+    search.setAttribute('aria-label', 'Search');
+  }
+  if (typeof cmdItems !== 'function') return;
+  const base = cmdItems;
+  cmdItems = function () {
+    const items = base.apply(this, arguments);
+    HELP_QUESTIONS.forEach(([q, a]) => items.push({ label: q, group: 'Help', run: () => helpOpen(q), words: `${q} help ${a}`.toLowerCase(), icon: 'info', answer: true }));
+    return items;
+  };
 });
 
 async function openSample() {

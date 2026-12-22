@@ -161,6 +161,7 @@ function wrapText(value, onInput, placeholder = '') {
     }
   });
   if (!grows) new ResizeObserver(fit).observe(area);
+  if (typeof citeDress === 'function') citeDress(area);
   return area;
 }
 
@@ -491,74 +492,6 @@ function serializeGrid(grid) {
   const out = rows.map((row) => `| ${row.join(' | ')} |`);
   out.splice(1, 0, `|${sep.map((cell) => ` ${cell} `).join('|')}|`);
   return out;
-}
-
-function dataGrid(lines, onChange) {
-  const grid = parseGrid(lines);
-  const box = h('div', { class: 'grid-edit' });
-  const emit = () => onChange(serializeGrid(grid));
-  const build = () => {
-    const width = Math.max(...grid.rows.map((row) => row.length));
-    grid.rows = grid.rows.map((row) => [...row, ...Array(width - row.length).fill('')]);
-    const table = h('div', { class: 'cells', style: `grid-template-columns:repeat(${width},minmax(104px,1fr)) 24px` });
-    for (let c = 0; c < width; c += 1) {
-      table.append(h('button', {
-        type: 'button',
-        class: 'round small danger cut',
-        html: icon('close', 11),
-        title: 'Remove column',
-        disabled: width < 2,
-        onclick: () => {
-          grid.rows.forEach((row) => row.splice(c, 1));
-          if (grid.sep) grid.sep.splice(c, 1);
-          build();
-          emit();
-        },
-      }));
-    }
-    table.append(h('span'));
-    grid.rows.forEach((row, r) => {
-      row.forEach((cell, c) => {
-        const input = h('input', { type: 'text', class: `cell${r === 0 ? ' head' : ''}`, spellcheck: 'false' });
-        input.value = cell;
-        input.addEventListener('input', () => {
-          grid.rows[r][c] = input.value;
-          emit();
-        });
-        table.append(input);
-      });
-      table.append(h('button', {
-        type: 'button',
-        class: 'round small danger cut',
-        html: icon('close', 11),
-        title: 'Remove row',
-        disabled: grid.rows.length < 2,
-        onclick: () => {
-          grid.rows.splice(r, 1);
-          build();
-          emit();
-        },
-      }));
-    });
-    const add = h(
-      'div',
-      { class: 'grid-add' },
-      h('button', { type: 'button', class: 'pill ghost small', html: `${icon('plus', 14)}<span>Row</span>`, onclick: () => {
-        grid.rows.push(Array(width).fill(''));
-        build();
-        emit();
-      } }),
-      h('button', { type: 'button', class: 'pill ghost small', html: `${icon('plus', 14)}<span>Column</span>`, onclick: () => {
-        grid.rows.forEach((row, r) => row.push(r === 0 ? `Column ${width + 1}` : ''));
-        if (grid.sep) grid.sep.push('---');
-        build();
-        emit();
-      } }),
-    );
-    box.replaceChildren(h('div', { class: 'cells-wrap' }, table), add);
-  };
-  build();
-  return box;
 }
 
 function tagPicker(value, choices, onChange, label = 'Add place') {

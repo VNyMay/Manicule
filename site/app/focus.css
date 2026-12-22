@@ -1,0 +1,46 @@
+html.focus-mode #bar,
+html.focus-mode #fbar,
+html.focus-mode #focusExit {
+  transition: opacity 520ms var(--calm-ease);
+}
+
+html.focus-mode #focusExit {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html.focus-mode body :is(#statusPill, #dock) {
+  transition: opacity 520ms var(--calm-ease) !important;
+}
+
+html.focus-mode.focus-awake #bar,
+html.focus-mode.focus-awake #fbar,
+html.focus-mode.focus-awake body #statusPill {
+  opacity: 1 !important;
+  pointer-events: auto;
+  transition-duration: 240ms !important;
+}
+
+html.focus-mode.focus-awake #focusExit {
+  opacity: 0.86;
+  pointer-events: auto;
+  transition-duration: 240ms;
+}
+
+html.focus-mode.focus-awake #focusExit:hover {
+  opacity: 1;
+}
+
+html.focus-mode .flow-doc > * {
+  opacity: 0.34;
+  transition: opacity 420ms var(--calm-ease);
+}
+
+html.focus-mode .flow-doc > .focus-now {
+  opacity: 1;
+  transition-duration: 220ms;
+}
+
+html.focus-mode #scroll {
+  scroll-behavior: auto;
+}

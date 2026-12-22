@@ -158,6 +158,7 @@ export function installDevice(api) {
   function offer(result, again = null) {
     if (typeof toast !== 'function') return;
     const label = 'Save';
+    const waits = 120000;
     if (result.saved) {
       toast(`Saved ${result.saved}`, 'ok', again ? [{ label: 'Save as', run: again }] : []);
       return;
@@ -167,10 +168,10 @@ export function installDevice(api) {
       return;
     }
     if (result.failed) {
-      toast(`Could not save ${result.failed}`, true, [{ label, run: () => shareNow(result.file) }]);
+      toast(`Could not save ${result.failed}`, true, [{ label, run: () => shareNow(result.file) }], waits);
       return;
     }
-    if (result.ready) toast(result.ready, 'ok', [{ label, run: () => shareNow(result.file) }]);
+    if (result.ready) toast(result.ready, 'ok', [{ label, run: () => shareNow(result.file) }], waits);
   }
 
   async function flush(path) {

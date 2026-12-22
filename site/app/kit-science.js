@@ -115,7 +115,7 @@ registerKit({
     },
     {
       kind: 'pyramid',
-      label: 'Pyramid',
+      label: 'Energy pyramid',
       icon: 'list',
       bodyTitle: 'Levels, producers first',
       hint: 'Producers: 20000\nPrimary consumers: 3000\nSecondary consumers: 300',

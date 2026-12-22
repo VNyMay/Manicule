@@ -282,11 +282,9 @@ function cvDrawPage() {
 function cvInspectPanel() {
   const panel = $('#panel');
   panel.classList.remove('wide');
-  const box = CV.boxes[CV.sel];
-  const title = box ? { text: 'Text box', rect: 'Shape', ellipse: 'Shape', line: 'Line', image: 'Picture' }[box.kind] : CV.target ? 'Page' : 'Cover';
   CV.inspector = h('div', { class: 'panel-body cv-panel rowsview' });
   panel.replaceChildren(
-    h('div', { class: 'panel-head' }, h('span', { text: title }), h('button', { class: 'round', html: icon('close', 16), title: 'Done', onclick: cvExitPage })),
+    h('div', { class: 'panel-head' }, h('span', { text: cvTitle() }), h('button', { class: 'round', html: icon('close', 16), title: 'Done', onclick: cvExitPage })),
     CV.inspector,
   );
   reveal(panel);
@@ -296,12 +294,12 @@ function cvInspectPanel() {
 function cvTools() {
   if (cvFrame) cvFrame.remove();
   const shape = h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('shapes', 18)}<span>Shape</span>`, onclick: () => cvShapeMenu(shape) });
-  const field = h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('braces', 18)}<span>Field</span>`, onclick: () => cvFieldMenu(field) });
+  const field = h('button', { type: 'button', class: 'cv-tool pill quiet', title: 'Title, author, date', html: `${icon('list', 18)}<span>Details</span>`, onclick: () => cvFieldMenu(field) });
   const layouts = h('button', {
     type: 'button',
     class: 'cv-tool pill quiet',
     html: `${icon('swot', 18)}<span>Layouts</span>`,
-    onclick: () => showMenu(layouts, Object.keys(CV_PRESETS).map((key) => ({ value: key, label: { classic: COVER_LABELS[0].label, formal: 'Formal', modern: 'Modern', minimal: 'Minimal', banner: 'Banner', split: 'Split', image: 'Photo' }[key] })), '', (value) => {
+    onclick: () => showMenu(layouts, Object.keys(CV_PRESETS).map((key) => ({ value: key, label: coverName(key) })), '', (value) => {
       cvSnapshot();
       CV.boxes = cvKeepContent(CV_PRESETS[value](cvInk()));
       CV.sel = -1;
@@ -316,7 +314,7 @@ function cvTools() {
     h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('textIcon', 18)}<span>Text</span>`, onclick: () => cvAdd(cvTextBox('Text', { x: '20', y: '40', w: '60', size: '20' }), true) }),
     field,
     shape,
-    h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('image', 18)}<span>Picture</span>`, onclick: cvAddImage }),
+    h('button', { type: 'button', class: 'cv-tool pill quiet', html: `${icon('image', 18)}<span>Image</span>`, onclick: cvAddImage }),
     h('span', { class: 'cv-sep' }),
     layouts,
     make,
@@ -450,11 +448,15 @@ function cvRichText(index) {
     document.execCommand('insertText', false, text);
   });
   el.addEventListener('pointerdown', (event) => event.stopPropagation());
+  el.addEventListener('click', (event) => {
+    const node = event.target.closest && event.target.closest('.chip.cite');
+    if (node) openChipPop(node);
+  });
   el.addEventListener('focusout', () => {
     setTimeout(() => {
       if (!S.edit || S.edit.ta !== el) return;
       const active = document.activeElement;
-      if (el.contains(active) || (active && active.closest && active.closest('.menu, .cpop, .fpop, .fmtbar, .chip-pop, #palette, #panel'))) return;
+      if (el.contains(active) || (active && active.closest && active.closest('.menu, .cpop, .fpop, .fcite, .fmtbar, .chip-pop, #palette, #panel'))) return;
       closeEditor();
     }, 0);
   });

@@ -1,9 +1,7 @@
 .segments.ready .seg-thumb,
 :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments.ready .seg-thumb,
 .ai-tabs.segments.ready .seg-thumb,
-:is(.src-box, .srcs-view) .srcf-types.segments.ready .seg-thumb,
-.rowsview .segments.ready:not(.fcite-forms) .seg-thumb,
-#shape .sh-seg.ready .seg-thumb {
+.rowsview .segments.ready .seg-thumb {
   transition: left var(--slow) var(--ease), width var(--slow) var(--ease);
 }
 
@@ -17,13 +15,6 @@
     transform var(--mid) var(--ease),
     scale var(--fast) var(--ease),
     translate var(--mid) var(--ease);
-}
-
-#shape .sh-seg button {
-  transition:
-    background-color var(--fast) ease,
-    color var(--fast) ease,
-    scale var(--fast) var(--ease-out);
 }
 
 :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .field input[type='checkbox'] {
@@ -52,9 +43,6 @@
     scale 160ms var(--ease-out);
 }
 
-#shape .sh-format,
-#shape .sh-format:hover,
-#shape .sh-format.sel,
 .list-row.pf-row {
   transition:
     background-color 140ms ease,
@@ -62,20 +50,11 @@
     scale 160ms var(--ease-out);
 }
 
-#shape .sh-format:not(:disabled):active {
-  transition-duration: 70ms;
-}
-
 .set-tab.list-row svg,
-.ai-kinds .list-row svg,
-#shape .sh-icon svg {
+.ai-kinds .list-row svg {
   transition:
     color 140ms ease,
     transform 320ms var(--ease-spring);
-}
-
-.sh-icon {
-  transition: color 160ms ease;
 }
 
 .theme,
@@ -107,7 +86,6 @@
 
 .fpop-input,
 .fpop-search,
-.cmd-head,
 #palette .palette-search,
 .check-own-input {
   transition:
@@ -143,11 +121,9 @@
 .rowsview .field input[type='text'],
 .rowsview .field input[type='number'],
 .rowsview .line textarea,
-.rowsview .cell:not(.head),
 .rowsview .field input[type='text']:focus,
 .rowsview .field input[type='number']:focus,
-.rowsview .line textarea:focus,
-.rowsview .cell:not(.head):focus {
+.rowsview .line textarea:focus {
   transition:
     border-color var(--fast) ease,
     box-shadow var(--mid) var(--ease);
@@ -163,8 +139,7 @@
     box-shadow 160ms ease;
 }
 
-.rowsview .line > label,
-:is(.src-box, .srcs-view) .srcf-f > label {
+.rowsview .line > label {
   transition: color var(--fast) ease;
 }
 
@@ -191,36 +166,7 @@
   transition: transform var(--mid) var(--ease);
 }
 
-.rowsview .rows-src {
-  transition: box-shadow var(--mid) var(--ease);
-}
-
-.rowsview .rows-face.morph-in .rows-src {
-  animation: rows-src-in 420ms var(--ease-out) both;
-}
-
-:is(.src-box, .srcs-view) .srcf :is(input[type='text'], input[type='url'], input[type='date']) {
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease,
-    box-shadow 220ms var(--ease-out),
-    color 160ms ease;
-}
-
-:is(.srcs-view, .src-box) .srcs-paste {
-  transition:
-    border-color 180ms ease,
-    background-color 180ms ease,
-    box-shadow 260ms var(--ease-out);
-}
-
-.srcs-view .srcs-face {
-  transition:
-    background-color 160ms ease,
-    color 160ms ease;
-}
-
-:is(.srcs-view .srcs-add, .src-panel-add, .cover-make).pill svg,
+.cover-make.pill svg,
 .tk-inbox-head .tk-add svg,
 #proof .pf-big svg {
   transition:
@@ -343,16 +289,6 @@
     box-shadow 200ms ease;
 }
 
-.cmd-row .cmd-group {
-  transition:
-    opacity var(--fast) ease,
-    translate var(--mid) var(--ease);
-}
-
-.stat-bar i {
-  transition: width 640ms var(--ease-out);
-}
-
 .tour-dots span {
   transition:
     width var(--slow) var(--ease),
@@ -453,45 +389,6 @@
   animation: none;
 }
 
-#shape.sh-enter .sh-side {
-  animation: sh-side-in 420ms var(--ease-out) 130ms backwards;
-}
-
-.sh-format-mark {
-  transition:
-    transform 320ms var(--ease-swing),
-    width 320ms var(--ease-out),
-    height 320ms var(--ease-out),
-    opacity 160ms ease;
-}
-
-.sh-strip-mark {
-  transition:
-    transform 360ms var(--ease-spring),
-    width 300ms var(--ease-out),
-    height 300ms var(--ease-out);
-}
-
-.sh-format-mark.snap,
-.sh-strip-mark.snap {
-  transition: none;
-}
-
-.sh-swatch {
-  transition:
-    box-shadow 200ms var(--ease),
-    translate 300ms var(--ease-lift),
-    scale 140ms var(--ease-out);
-}
-
-.sh-swatch:active {
-  transition-duration: 200ms, 300ms, 60ms;
-}
-
-.sh-label {
-  transition: color 160ms ease;
-}
-
 .pf-band {
   transition: opacity 200ms ease;
 }
@@ -553,8 +450,6 @@
 @media (prefers-reduced-motion: reduce) {
   .cvh,
   .cvrot,
-  .sh-format-mark,
-  .sh-strip-mark,
   #think .tk-rail .spill.vert .mode-thumb,
   #think .tk-rail .spill.vert .tk-tool,
   #think .tk-rail .spill.vert .tk-tool svg,
@@ -570,13 +465,11 @@
   .tk-dtrack i,
   .ev-panel,
   .ev-result,
-  #shape.sh-enter .sh-side,
   #proof.pf-enter .pf-share,
   #proof.pf-enter .pf-fact,
   #proof .pb-side,
   .list-row.pb-moment,
-  .pb-list > .pf-none,
-  .rowsview .rows-face.morph-in .rows-src {
+  .pb-list > .pf-none {
     animation: none;
   }
 }

@@ -42,10 +42,23 @@ function menuMotion(node, pick = '.frow', list = false) {
     hold(row);
     let x = 0;
     let y = 0;
+    let out = false;
     for (let el = row; el && el !== node; el = el.offsetParent) {
       x += el.offsetLeft + (el === row ? 0 : el.clientLeft);
       y += el.offsetTop + (el === row ? 0 : el.clientTop);
       if (!node.contains(el.offsetParent)) break;
+    }
+    for (let el = row.parentElement; el && el !== node; el = el.parentElement) {
+      if (!el.scrollTop && !el.scrollLeft) continue;
+      x -= el.scrollLeft;
+      y -= el.scrollTop;
+      const view = el.getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      out = out || at.top < view.top - at.height / 2 || at.bottom > view.bottom + at.height / 2;
+    }
+    if (out) {
+      hl.classList.remove('on');
+      return;
     }
     hl.style.width = `${row.offsetWidth}px`;
     hl.style.height = `${row.offsetHeight}px`;
@@ -71,13 +84,22 @@ function menuMotion(node, pick = '.frow', list = false) {
     node.kbIndex = -1;
     node.menuMove(null);
   });
+  node.addEventListener('scroll', (event) => {
+    if (event.target === node || !held || !held.isConnected) return;
+    hl.classList.add('snap');
+    node.menuMove(held);
+    clearTimeout(node.hlSnap);
+    node.hlSnap = setTimeout(() => hl.classList.remove('snap'), 90);
+  }, { passive: true, capture: true });
   node.kbIndex = -1;
 }
 
 function menuPicked(row) {
   if (!row.matches('.now, .on, .active, .tk-sel')) return false;
   const fill = getComputedStyle(row).backgroundColor;
-  return fill !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(fill);
+  if (fill !== 'transparent' && !/^rgba\(.*,\s*0\)$/.test(fill)) return true;
+  const mark = row.parentElement && row.parentElement.querySelector(':scope > :is(.ol-mark, .hv-mark, .glide-hl)');
+  return Boolean(mark && mark.style.opacity !== '0');
 }
 
 function menuOwner(row) {
@@ -88,7 +110,7 @@ function menuOwner(row) {
 const LIST_HOVER = [
   ['#outline .outline-list', '.ol, .tab-row'],
   ['#recent.as-list', 'button.sheet'],
-  ['#helpSheet .help-list', '.help-q'],
+  ['#helpSheet .help-list', '.help-q > summary, .help-all'],
   ['#checkSheet .check-body', '.check-row'],
   ['#panel .srcs-list', '.srcs-card'],
 ];
@@ -145,7 +167,8 @@ function menuKeys(event) {
     event.preventDefault();
     event.stopImmediatePropagation();
     flowPopClose();
-    if (FLOW.on && FLOW.editor) FLOW.editor.view.dom.focus({ preventScroll: true });
+    if (pop.popBack) pop.popBack();
+    else if (FLOW.on && FLOW.editor) FLOW.editor.view.dom.focus({ preventScroll: true });
     return;
   }
   if (pop.querySelector('input, textarea') || pop.classList.contains('fslash')) return;
@@ -191,28 +214,17 @@ function shellSources() {
 function shellDesign() {
   const check = document.getElementById('checkBtn');
   if (!check || document.getElementById('designBtn')) return;
-  const button = h('button', { id: 'designBtn', class: 'pill soft', type: 'button', title: 'Design', 'aria-haspopup': 'menu', html: `${icon('palette', 17)}<span>Design</span>${icon('chevron', 14)}` });
+  const button = h('button', { id: 'designBtn', class: 'pill soft', type: 'button', title: 'Design', html: `${icon('palette', 17)}<span>Design</span>` });
+  button.addEventListener('click', openDesign);
   check.before(button);
-  const later = (run) => () => setTimeout(run, 0);
-  button.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    if (shellToggled(button)) return;
-    flowMenu(button, [
-      { label: 'Cover page', icon: 'cover', run: later(() => openCover()) },
-      { label: 'Fonts, margins and page', icon: 'page', run: later(() => openSettings('page')) },
-      ...(typeof classicDesign === 'function' ? [{ label: classicDesignLabel(), icon: 'textIcon', run: later(() => classicDesign()) }] : []),
-      { label: 'App colours', icon: 'palette', cls: 'sep-top', run: later(() => openColours(button)) },
-      { label: 'Settings', icon: 'gear', run: later(() => openSettings()) },
-    ]);
-  });
 }
 
 function shellDock() {
   const dock = document.getElementById('dock');
   if (!dock || dock.querySelector('.view-switch')) return;
   const thumb = h('span', { class: 'view-thumb' });
-  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Write', html: `${icon('paragraph', 15)}<span>Write</span>` });
-  const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'Preview (Ctrl+Shift+P)', html: `${icon('page', 15)}<span>Preview</span>` });
+  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Edit', html: `${icon('paragraph', 15)}<span>Edit</span>` });
+  const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'Print view (Ctrl+Shift+P)', html: `${icon('page', 15)}<span>Print view</span>` });
   const toggle = h('div', { class: 'view-switch', role: 'group', 'aria-label': 'View' }, thumb, write, look);
   write.addEventListener('click', () => !FLOW.on && flowShow(true));
   look.addEventListener('click', () => FLOW.on && flowShow(false));
@@ -257,105 +269,77 @@ function shellDock() {
   });
 }
 
-function shellZoomBack(memo) {
-  const scroll = $('#scroll');
-  const from = S.scale;
-  const top = scroll.scrollTop;
-  const left = scroll.scrollLeft;
-  const target = memo.zoom === 'fit' ? flowFitScale() : memo.scale;
-  if (memo.moved) memo.top = top * (target / from);
-  cancelAnimationFrame(FLOW.fitAnim);
-  S.zoom = memo.zoom;
-  const finish = () => {
-    S.scale = target;
-    flowZoomBox();
-    scroll.scrollTop = memo.top;
-    scroll.scrollLeft = memo.left;
-    if (zoomPick) zoomSay(`${Math.round((target / (96 / 72)) * 100)}%`);
-    const until = performance.now() + 500;
-    let touched = false;
-    const touch = () => {
-      touched = true;
-    };
-    ['wheel', 'keydown', 'pointerdown'].forEach((name) => scroll.addEventListener(name, touch, { once: true, passive: true }));
-    const hold = () => {
-      if (touched || performance.now() > until) return;
-      if (Math.abs(scroll.scrollTop - memo.top) > 1) scroll.scrollTop = memo.top;
-      requestAnimationFrame(hold);
-    };
-    requestAnimationFrame(hold);
-  };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
-  let start = 0;
-  const tick = (time) => {
-    if (!start) start = time;
-    const t = Math.min(1, (time - start) / 320);
-    const ease = 1 - Math.pow(1 - t, 4);
-    S.scale = from + (target - from) * ease;
-    flowZoomBox();
-    scroll.scrollTop = top * (S.scale / from) + (memo.top - top * (target / from)) * ease;
-    scroll.scrollLeft = left + (memo.left - left) * ease;
-    if (zoomPick) zoomSay(`${Math.round((S.scale / (96 / 72)) * 100)}%`);
-    if (t < 1) FLOW.fitAnim = requestAnimationFrame(tick);
-    else finish();
-  };
-  FLOW.fitAnim = requestAnimationFrame(tick);
+function shellReadingLine(scroll) {
+  const box = scroll.getBoundingClientRect();
+  const zoomer = FLOW.zoomer.getBoundingClientRect();
+  let y = box.top + box.height * 0.4;
+  try {
+    const sel = FLOW.editor.state.selection;
+    const dom = sel.node ? FLOW.editor.view.nodeDOM(sel.from) : null;
+    const caret = dom && dom.getBoundingClientRect ? dom.getBoundingClientRect().top + 20 : FLOW.editor.view.coordsAtPos(sel.from).top;
+    if (caret >= box.top + 8 && caret <= box.bottom - 32) y = caret;
+  } catch (error) {
+    y = box.top + box.height * 0.4;
+  }
+  return { y, local: (y - zoomer.top) / flowZoom() };
+}
+
+function shellPlace() {
+  return `${S.path}|${typeof TABS === 'undefined' ? 0 : TABS.index}`;
 }
 
 function shellFitTween() {
   const baseLayout = layout;
   layout = function () {
     const scroll = $('#scroll');
-    const side = FLOW.on && FLOW.zoomer && S.scale ? flowSideWidth(false) : 0;
-    const notes = Boolean(FLOW.notes && FLOW.notes.length) && !document.documentElement.classList.contains('notes-float');
-    if (side && !FLOW.sideMemo && FLOW.on && FLOW.styled) FLOW.sideMemo = { zoom: S.zoom, scale: S.scale, top: scroll.scrollTop, left: scroll.scrollLeft, width: innerWidth, notes };
+    const live = Boolean(FLOW.on && FLOW.zoomer && S.scale && FLOW.styled);
+    const side = live && flowSideWidth(false) > 0;
+    const place = shellPlace();
+    const run = FLOW.fitRun && FLOW.fitRun.place === place ? FLOW.fitRun : null;
+    let back = run && !side ? run.back : null;
+    FLOW.fitRun = null;
+    if (FLOW.sideMemo && FLOW.sideMemo.place !== place) FLOW.sideMemo = null;
+    if (side && !FLOW.sideMemo) FLOW.sideMemo = { top: scroll.scrollTop, width: innerWidth, rest: scroll.scrollTop, place };
     if (!side && FLOW.sideMemo) {
       const memo = FLOW.sideMemo;
       FLOW.sideMemo = null;
-      if (FLOW.on && FLOW.zoomer && memo.width === innerWidth && !FLOW.resizing && (memo.notes || !notes)) return shellZoomBack(memo);
+      if (memo.width === innerWidth && (run || Math.abs(scroll.scrollTop - memo.rest) <= 1)) back = memo.top;
     }
-    if (!FLOW.on || !FLOW.zoomer || S.zoom !== 'fit' || !FLOW.styled || FLOW.resizing || !S.scale || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      cancelAnimationFrame(FLOW.fitAnim);
-      return baseLayout();
-    }
+    cancelAnimationFrame(FLOW.fitAnim);
+    if (!live || S.zoom !== 'fit' || FLOW.resizing) return baseLayout();
     const target = flowFitScale();
     const from = S.scale;
-    if (Math.abs(target - from) < 0.004) return baseLayout();
-    cancelAnimationFrame(FLOW.fitAnim);
-    let anchorY = 0;
-    let goalY = 0;
-    let local = 0;
+    const finish = () => {
+      FLOW.fitRun = null;
+      baseLayout();
+      if (shellPlace() !== place) return;
+      if (back !== null) scroll.scrollTop = back;
+      if (FLOW.sideMemo) FLOW.sideMemo.rest = scroll.scrollTop;
+    };
+    if (Math.abs(target - from) < 0.004) return run || back !== null ? finish() : baseLayout();
+    const line = shellReadingLine(scroll);
     let start = 0;
-    const tick = (time) => {
-      if (!start) {
-        start = time;
-        const box = scroll.getBoundingClientRect();
-        anchorY = box.top + box.height * 0.4;
-        try {
-          const sel = FLOW.editor.state.selection;
-          const dom = sel.node ? FLOW.editor.view.nodeDOM(sel.from) : null;
-          const focusY = dom && dom.getBoundingClientRect ? dom.getBoundingClientRect().top + 20 : FLOW.editor.view.coordsAtPos(sel.from).top;
-          if (focusY >= box.top - box.height / 2 && focusY <= box.bottom + box.height / 2) anchorY = focusY;
-        } catch (error) {
-          anchorY = box.top + box.height * 0.4;
-        }
-        goalY = Math.max(box.top + 8, Math.min(box.bottom - 32, anchorY));
-        local = (anchorY - FLOW.zoomer.getBoundingClientRect().top) / flowZoom();
-      }
-      const t = Math.min(1, (time - start) / 300);
-      const ease = 1 - Math.pow(1 - t, 4);
+    const step = (ease) => {
       S.scale = from + (target - from) * ease;
       flowZoomBox();
-      scroll.scrollTop += FLOW.zoomer.getBoundingClientRect().top + local * flowZoom() - (anchorY + (goalY - anchorY) * ease);
+      if (shellPlace() === place) scroll.scrollTop += FLOW.zoomer.getBoundingClientRect().top + line.local * flowZoom() - line.y;
       if (zoomPick) zoomSay(`${Math.round((S.scale / (96 / 72)) * 100)}%`);
-      if (t < 1) FLOW.fitAnim = requestAnimationFrame(tick);
-      else baseLayout();
     };
+    if (typeof motionCalm === 'function' && motionCalm()) {
+      step(1);
+      return finish();
+    }
+    const tick = (time) => {
+      if (!start) start = time;
+      const t = Math.min(1, (time - start) / 300);
+      step(1 - Math.pow(1 - t, 4));
+      if (t < 1) FLOW.fitAnim = requestAnimationFrame(tick);
+      else if (S.zoom === 'fit' && Math.abs(flowFitScale() - target) > 0.004) layout();
+      else finish();
+    };
+    FLOW.fitRun = { place, back };
     FLOW.fitAnim = requestAnimationFrame(tick);
   };
-  $('#scroll').addEventListener('wheel', () => {
-    if (FLOW.sideMemo) FLOW.sideMemo.moved = true;
-  }, { passive: true });
   window.addEventListener('resize', () => {
     FLOW.resizing = true;
     clearTimeout(FLOW.resizeTimer);
@@ -464,9 +448,14 @@ function shellPalette() {
 }
 
 function shellRefit() {
-  const again = () => {
+  const again = (force = true) => {
     cancelAnimationFrame(FLOW.refitFrame);
-    FLOW.refitFrame = requestAnimationFrame(() => FLOW.on && FLOW.pageInfo && flowFitPages());
+    FLOW.refitFrame = requestAnimationFrame(() => {
+      if (!FLOW.on || !FLOW.pageInfo) return;
+      const dom = FLOW.editor && FLOW.editor.view.dom;
+      if (!force && dom && FLOW.fitSize === `${dom.offsetWidth}x${dom.offsetHeight}`) return;
+      flowFitPages();
+    });
   };
   document.addEventListener(
     'load',
@@ -475,8 +464,8 @@ function shellRefit() {
     },
     true,
   );
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
-  const watch = new ResizeObserver(again);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => again(true));
+  const watch = new ResizeObserver(() => again(false));
   let watched = null;
   setInterval(() => {
     const dom = FLOW.editor && FLOW.editor.view && FLOW.editor.view.dom;
@@ -608,7 +597,6 @@ function shellBetween() {
 const GLIDE_LISTS = [
   ['.menu-list', 'button', 'active'],
   ['.fpop-list', '.fpop-item', 'active'],
-  ['.cmd-list', '.cmd-row', 'on'],
 ];
 
 function glide(list, itemSelector, activeClass) {
@@ -667,8 +655,7 @@ function shellSizeKeys() {
       event.preventDefault();
       event.stopPropagation();
       const sizes = FLOW_SIZES.map(Number);
-      const set = (flowFmtAt().find((item) => item.key === 'size') || {}).value;
-      const now = parseFloat(set) || parseFloat(S.settings && S.settings['font-size']) || 11;
+      const now = parseFloat(flowSizeNow()) || flowBaseSize();
       const next = event.code === 'Period' ? sizes.find((size) => size > now) : [...sizes].reverse().find((size) => size < now);
       if (!next) return;
       flowSetFmt('size', String(next));

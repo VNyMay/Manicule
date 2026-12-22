@@ -42,13 +42,9 @@
 }
 
 html.focus-mode .note-rail,
-html.flow-mode:has(#panel:not([hidden])) .note-rail,
-html.flow-mode:has(#checkSheet:not([hidden])) .note-rail {
+html.flow-mode.with-panel .note-rail,
+html.flow-mode.with-check .note-rail {
   display: none;
-}
-
-html.flow-mode:has(.flow-sheet.has-notes) #flow {
-  padding-right: 260px;
 }
 
 .note-card {
@@ -304,7 +300,7 @@ html.flow-mode:has(.flow-sheet.has-notes) #flow {
 
 .note-reply-box {
   margin-top: 0;
-  font-size: 13px;
+  font-size: var(--type-text);
 }
 
 .note-pick {
@@ -667,11 +663,11 @@ html.notes-float:not(.phone) #noteFloat .note-in {
 
 html.notes-float:not(.phone) #noteFloat :is(.note-body, .note-reply-box) {
   min-height: 44px;
-  font-size: 16px;
+  font-size: var(--type-lead);
 }
 
 html.notes-float:not(.phone) #noteFloat :is(.note-quote, .note-when) {
-  font-size: 14px;
+  font-size: var(--type-body);
 }
 
 html.notes-float:not(.phone) #noteFloat .note-quote {
@@ -683,10 +679,6 @@ html.notes-float:not(.phone) #noteFloat :is(.note-done, .note-del) {
   height: 44px;
   opacity: 1;
   pointer-events: auto;
-}
-
-html.notes-float:not(.phone).flow-mode:has(.flow-sheet.has-notes) #flow {
-  padding-right: 0;
 }
 
 @media (pointer: coarse) {

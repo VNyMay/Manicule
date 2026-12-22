@@ -39,24 +39,29 @@ const THINK_KINDS = {
 };
 
 const THINK_HINTS = {
-  thesis: 'Thesis',
-  claim: 'Claim',
-  counter: 'Counterpoint',
-  note: 'Note',
+  thesis: 'Your main point',
+  claim: 'One reason',
+  counter: 'The other side',
+  note: 'A thought',
   source: 'Title or link',
   quote: 'Exact words',
   data: 'What it shows',
   image: 'Caption',
 };
 
+const THINK_TYPING = new Set([...'acvxzybiu']);
 const THINK_KEYS = { select: 'V', claim: 'C', counter: 'X', note: 'N', source: 'S', quote: 'Q', data: 'D', image: 'I' };
 
 const THINK_TOOLS = [['select'], ['claim', 'counter', 'note'], ['source', 'quote', 'data', 'image']];
 const THINK_EVIDENCE = new Set(['source', 'quote', 'data', 'image']);
+const THINK_GIVE = ['quote', 'data', 'image'];
+const THINK_TABLES = new Set(['table', 'pipetable', 'confusion', 'metrics']);
+const THINK_IMAGES = new Set(['figure', 'figures', 'image']);
+const THINK_MET = 320;
 const THINK_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 const THINK_IMAGE = /\.(png|jpe?g|gif|webp|svg|bmp)(\?.*)?$/i;
 const THINK_LAYOUT = 2;
-const THINK_READABLE = 0.88;
+const THINK_READABLE = 0.85;
 const THINK_GRID = { claim: 288, gap: 55, rise: 89, first: 34, stack: 21, bus: 44, turn: 13, margin: 21, top: 34, dock: 110 };
 
 Object.assign(ICON_SET, {
@@ -65,8 +70,8 @@ Object.assign(ICON_SET, {
   tkStar: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.3 6-5.4-3.1-5.4 3.1 1.3-6L3.4 9.3l6-.7z"/>',
   tkClaim: '<path d="M5 21V4h12l-2.5 4.5L17 13H5"/>',
   tkBook: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
-  tkQuote: '<path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.7-1.3 4.3-4 5"/><path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.7-1.3 4.3-4 5"/>',
-  tkCounter: '<path d="M5 3h10l4 4v14H5z"/><path d="M9 11h6M9 15h4"/>',
+  tkQuote: '<path d="M10.5 12.5H5a1.5 1.5 0 0 1-1.5-1.5V6.5A1.5 1.5 0 0 1 5 5h4a1.5 1.5 0 0 1 1.5 1.5V13c0 3.4-1.8 5.4-5 6.2"/><path d="M20.5 12.5H15a1.5 1.5 0 0 1-1.5-1.5V6.5A1.5 1.5 0 0 1 15 5h4a1.5 1.5 0 0 1 1.5 1.5V13c0 3.4-1.8 5.4-5 6.2"/>',
+  tkCounter: '<path d="M3.5 8.5h16M15.5 4.5l4 4-4 4"/><path d="M20.5 15.5h-16M8.5 11.5l-4 4 4 4"/>',
   tkNote: '<path d="M5 4h14v10l-6 6H5z"/><path d="M13 20v-6h6"/>',
   tkChart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
   tkLink: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -76,6 +81,7 @@ Object.assign(ICON_SET, {
   tkInbox: '<path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5 5h14l2 8v6H3v-6z"/>',
   tkPlus: '<path d="M12 5v14M5 12h14"/>',
   tkMinus: '<path d="M5 12h14"/>',
+  tkHistory: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/><path d="M12 8.2v4.3l2.9 1.8"/>',
 });
 
 function thinkOn() {
@@ -116,7 +122,7 @@ function thinkSetMode(mode, remember = true) {
     thinkLoad();
     requestAnimationFrame(() => THINK.root.classList.contains('tk-enter') || thinkRender());
   } else {
-    thinkFlush();
+    thinkFlush({ type: 'mode' });
     if (typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor) FLOW.editor.commands.focus(null, { scrollIntoView: false });
   }
 }
@@ -124,22 +130,26 @@ function thinkSetMode(mode, remember = true) {
 function thinkPaintModes() {
   const on = thinkOn();
   document.querySelectorAll('#modeSwitch .tk-mode').forEach((button) => button.classList.toggle('on', (button.dataset.mode === 'think') === on));
+  if (!on) thinkHistoryClose();
+  if (typeof exportMain === 'function') exportMain();
   requestAnimationFrame(thinkFitTitle);
 }
 
 function thinkFitBar(bar, box, modes, late = 0) {
-  const steps = ['fit-sources', 'fit-check', 'fit-design', 'fit-export', 'fit-caret', 'fit-arrow', 'fit-files'];
-  const spare = ['fit-help', 'fit-search'];
+  const steps = ['fit-sources', 'fit-check', 'fit-design', 'fit-export', 'fit-caret', 'fit-files'];
+  const spare = ['fit-search'];
   bar.classList.remove(...steps, ...spare, 'fit-outline');
   bar.style.removeProperty('zoom');
   bar.style.removeProperty('height');
+  bar.style.removeProperty('--hit');
   const right = bar.querySelector('.right');
   if (!right || !modes || !box) return;
   thinkBarMore(bar);
   const tablet = matchMedia('(pointer: coarse)').matches && !document.documentElement.classList.contains('phone');
   const least = tablet ? 180 : 60;
   const tall = bar.offsetHeight;
-  const lean = bar.classList.contains('tk-tight') ? modes.offsetWidth : modes.offsetWidth - 50;
+  if (tablet) bar.style.setProperty('--hit', 'calc(44px / (var(--ui) * 0.9))');
+  const lean = thinkModeWidths(modes).tight;
   const gap = Math.max(12, 2 * (parseFloat(getComputedStyle(bar).columnGap) || 0)) + 24;
   const short = () => {
     const scale = bar.getBoundingClientRect().width / Math.max(1, bar.offsetWidth);
@@ -151,17 +161,35 @@ function thinkFitBar(bar, box, modes, late = 0) {
   };
   const fit = () => Math.floor((1000 * bar.clientWidth) / (bar.clientWidth + Math.max(0, short()))) / 1000;
   for (const step of tablet ? [...spare, ...steps, 'fit-outline'] : steps) {
-    if (short() <= 0) return;
+    if (short() <= 0) {
+      bar.style.removeProperty('--hit');
+      return;
+    }
     bar.classList.add(step);
   }
   for (const step of tablet ? [] : spare) {
     if (fit() >= 0.9) break;
     bar.classList.add(step);
   }
+  if (!tablet && fit() < 0.9) bar.classList.add('fit-outline');
   const zoom = Math.max(0.9, fit());
-  if (zoom >= 1) return;
+  if (zoom >= 1) {
+    bar.style.removeProperty('--hit');
+    return;
+  }
   bar.style.zoom = `calc(var(--ui) * ${zoom})`;
   bar.style.height = `${Math.round(tall / zoom)}px`;
+  if (tablet) bar.style.setProperty('--hit', `calc(44px / (var(--ui) * ${zoom}))`);
+}
+
+function thinkModeWidths(modes) {
+  const buttons = modes ? [...modes.querySelectorAll('.tk-mode:not([hidden])')] : [];
+  const count = Math.max(1, buttons.length || 3);
+  const style = modes ? getComputedStyle(modes) : null;
+  const pad = style ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0) : 6;
+  const unit = buttons.length ? Math.max(38, ...buttons.map((button) => parseFloat(getComputedStyle(button).minWidth) || 0)) : 38;
+  const label = Math.max(88, unit);
+  return { tight: pad + unit * count, normal: pad + label + unit * (count - 1), labelled: pad + label * count };
 }
 
 function thinkBarMore(bar) {
@@ -172,11 +200,9 @@ function thinkBarMore(bar) {
   more.addEventListener('click', () => {
     const choices = [
       { value: 'searchBtn', label: 'Search', fit: 'fit-search' },
-      { value: 'helpBtn', label: 'Help', fit: 'fit-help' },
-      { value: 'outlineBtn', label: 'Document tabs', fit: 'fit-outline' },
+      { value: 'outlineBtn', label: 'Outline', fit: 'fit-outline' },
     ].filter((item) => document.getElementById(item.value) && bar.classList.contains(item.fit));
     showMenu(more, choices, null, (id) => {
-      if (id === 'helpBtn' && typeof helpOpen === 'function') return helpOpen();
       const target = document.getElementById(id);
       if (target) target.click();
     });
@@ -188,16 +214,6 @@ function thinkExportGrow() {
   const button = document.getElementById('export');
   if (!button || !button.getAnimations) return null;
   return button.getAnimations().find((move) => move.playState === 'running' && move.effect && move.effect.getKeyframes().some((frame) => frame.width)) || null;
-}
-
-function thinkExportSpare() {
-  const text = document.querySelector('#export span');
-  if (!text || !text.getClientRects().length || typeof EXPORT_LABELS === 'undefined') return 0;
-  const style = getComputedStyle(text);
-  const pen = thinkFitTitle.pen || (thinkFitTitle.pen = document.createElement('canvas').getContext('2d'));
-  pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const widest = Math.max(...Object.values(EXPORT_LABELS).map((label) => pen.measureText(label).width));
-  return Math.max(0, Math.ceil(widest - pen.measureText(text.textContent).width));
 }
 
 function thinkFitTitle() {
@@ -227,8 +243,9 @@ function thinkFitTitle() {
   const pen = thinkFitTitle.pen || (thinkFitTitle.pen = document.createElement('canvas').getContext('2d'));
   pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const pad = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-  const want = Math.ceil(pen.measureText(title.value || title.placeholder || '').width + pad + 4);
-  const words = (title.value || '').split(/\s+/).filter(Boolean);
+  const face = mathFlat(title.value);
+  const want = Math.ceil(pen.measureText(face || title.placeholder || '').width + pad + 4);
+  const words = (face || '').split(/\s+/).filter(Boolean);
   const word = words.length ? Math.ceil(Math.max(...words.map((part) => pen.measureText(part).width)) + pad + 4) : 0;
   const before = box.style.width;
   box.style.transition = 'none';
@@ -241,49 +258,52 @@ function thinkFitTitle() {
   const right = bar.querySelector('.right');
   const shown = right ? [...right.children].filter((el) => el.getClientRects().length) : [];
   const edge = shown.length ? Math.min(...shown.map((el) => el.getBoundingClientRect().left)) : bar.getBoundingClientRect().right;
-  const spare = thinkExportSpare();
-  const seen = (edge - title.getBoundingClientRect().left) / scale - late - spare;
-  const steady = `${innerWidth}:${typeof UI !== 'undefined' ? UI.size : 1}:${S.path || ''}`;
-  if (thinkFitTitle.steady !== steady) thinkFitTitle.free = seen - 24;
-  thinkFitTitle.steady = steady;
-  const free = (thinkFitTitle.free = Math.min(thinkFitTitle.free, seen));
-  const padTo = spare ? `${spare}px` : '';
-  if (right && right.style.paddingLeft !== padTo) {
-    const padFrom = right.style.paddingLeft || '0px';
-    right.style.paddingLeft = padTo;
-    if (grow) {
-      const timing = grow.effect.getTiming();
-      const pad = right.animate([{ paddingLeft: padFrom }, { paddingLeft: padTo || '0px' }], { duration: timing.duration, easing: timing.easing });
-      pad.startTime = grow.startTime;
-    }
-  }
+  const seen = (edge - title.getBoundingClientRect().left) / scale - late;
+  const free = (thinkFitTitle.free = seen - (matchMedia('(pointer: coarse)').matches ? 0 : 24));
   box.style.width = before;
   void box.offsetWidth;
   box.style.transition = '';
-  const wide = (thinkFitTitle.wide = Math.max(thinkFitTitle.steady === thinkFitTitle.wideKey ? thinkFitTitle.wide : 0, bar.classList.contains('tk-tight') ? modes.offsetWidth + 50 : modes.offsetWidth));
-  thinkFitTitle.wideKey = thinkFitTitle.steady;
-  const tight = free - wide - 40 < 160;
+  const sizes = thinkModeWidths(modes);
+  const tight = free - sizes.normal - 40 < 160;
   if (tight !== bar.classList.contains('tk-tight')) {
     modes.classList.add('mode-snap');
     bar.classList.toggle('tk-tight', tight);
     void modes.offsetWidth;
     requestAnimationFrame(() => requestAnimationFrame(() => modes.classList.remove('mode-snap')));
   }
-  const room = Math.max(60, Math.floor(free - (bar.classList.contains('tk-tight') ? wide - 50 : wide) - Math.max(12, 2 * (parseFloat(getComputedStyle(bar).columnGap) || 0))));
+  const slack = matchMedia('(pointer: coarse)').matches ? 120 : 0;
+  const labelled = !tight && !document.documentElement.classList.contains('phone') && free - sizes.labelled - 40 - slack >= Math.min(want, 360);
+  if (labelled !== bar.classList.contains('tk-wide')) {
+    if (!labelled) modes.classList.add('mode-snap');
+    bar.classList.toggle('tk-wide', labelled);
+    if (!labelled) {
+      void modes.offsetWidth;
+      requestAnimationFrame(() => requestAnimationFrame(() => modes.classList.remove('mode-snap')));
+    }
+  }
+  const shownModes = labelled ? sizes.labelled : tight ? sizes.tight : sizes.normal;
+  const across = parseFloat(getComputedStyle(bar).columnGap) || 0;
+  const start = (box.getBoundingClientRect().left - bar.getBoundingClientRect().left) / scale;
+  const centred = Math.floor((bar.clientWidth - shownModes) / 2 - start - Math.max(12, 2 * across));
+  const middle = !tight && centred >= Math.min(want, 280) && (bar.clientWidth + shownModes) / 2 + 12 <= start + seen;
+  const room = Math.max(60, Math.min(middle ? centred : Infinity, Math.floor(free - shownModes - Math.max(12, 2 * across))));
   const wrap = title.parentNode.classList.contains('title-wrap') ? title.parentNode : title;
   const view = wrap.querySelector('.title-view');
-  if (view && view.textContent !== title.value) view.textContent = title.value;
+  if (view && view.dataset.src !== title.value) {
+    view.dataset.src = title.value;
+    mathFill(view, title.value);
+  }
   wrap.style.width = `${Math.round(Math.min(want, room))}px`;
   bar.dataset.fitWidth = wrap.style.width;
   title.style.width = wrap === title ? wrap.style.width : '100%';
   title.style.maxWidth = 'none';
   const two = want > room && word <= room && room >= 140;
   wrap.classList.toggle('two', two);
-  const across = parseFloat(getComputedStyle(bar).columnGap) || 0;
-  const lead = two ? 0 : Math.floor((Math.min(seen, free + 24) - Math.min(want, room) - 2 * across - (bar.classList.contains('tk-tight') ? wide - 50 : wide)) / 2);
+  const lead = middle ? (bar.clientWidth - shownModes) / 2 - start - Math.min(want, room) - across : two ? 0 : Math.floor((Math.min(seen, free + 24) - Math.min(want, room) - 2 * across - shownModes) / 2);
   const held = parseFloat(modes.style.marginLeft);
-  modes.style.marginLeft = two ? '' : `${Math.abs(held - lead) <= 2 ? held : Math.max(0, lead)}px`;
-  modes.style.marginRight = two ? '' : 'auto';
+  const free2 = two && !middle;
+  modes.style.marginLeft = free2 ? '' : `${Math.abs(held - lead) <= (middle ? 0.5 : 2) ? held : Math.max(0, lead)}px`;
+  modes.style.marginRight = free2 ? '' : 'auto';
   requestAnimationFrame(() => (view ? tipIfClipped(view, title) : tipIfClipped(title)));
   if (typeof modeThumb === 'function') modeThumb();
 }
@@ -316,7 +336,7 @@ function thinkBuild() {
     group.forEach((tool) => {
       const kind = THINK_KINDS[tool];
       const name = kind ? kind.label : 'Select';
-      const button = h('button', { type: 'button', class: 'tk-tool round square', 'data-tool': tool, 'aria-label': name, 'aria-keyshortcuts': THINK_KEYS[tool], 'data-label': name, 'data-key': THINK_KEYS[tool], html: icon(kind ? kind.icon : 'tkCursor', 18) });
+      const button = h('button', { type: 'button', class: 'tk-tool round square', 'data-tool': tool, 'aria-label': name, 'aria-keyshortcuts': THINK_KEYS[tool], title: `${name}, key ${THINK_KEYS[tool]}`, html: `${icon(kind ? kind.icon : 'tkCursor', 19)}<span>${name}</span>` });
       button.addEventListener('click', () => thinkArm(THINK.tool === tool ? 'select' : tool));
       well.append(button);
     });
@@ -326,10 +346,15 @@ function thinkBuild() {
   const into = h('button', { type: 'button', class: 'tk-zoom-btn round', title: 'Zoom in', 'aria-label': 'Zoom in', html: icon('tkPlus', 16) });
   out.addEventListener('click', () => thinkStep(-1));
   into.addEventListener('click', () => thinkStep(1));
-  label.addEventListener('click', () => thinkFit(true));
-  const go = h('button', { type: 'button', class: 'tk-go pill solid tall', html: `${icon('tkWrite', 16)}<span>Write from this</span>` });
+  label.addEventListener('click', () => thinkFit(true, true));
+  const go = h('button', { type: 'button', class: 'tk-go pill solid tall', html: `${icon('tkWrite', 16)}<span>Turn into a draft</span>` });
   go.addEventListener('click', thinkWriteFrom);
-  const dock = h('div', { class: 'tk-dock' }, h('div', { class: 'tk-zoom' }, out, label, into), go);
+  const past = h('button', { type: 'button', class: 'tk-past round', title: 'Version history', 'aria-label': 'Version history', html: icon('tkHistory', 17) });
+  past.addEventListener('click', thinkHistoryOpen);
+  const health = h('button', { type: 'button', class: 'tk-health pill quiet small', hidden: 'hidden', html: '<i class="tk-need-dot" aria-hidden="true"></i><span></span>' });
+  health.addEventListener('click', thinkHealthStep);
+  const rule = () => h('span', { class: 'tk-dock-rule', 'aria-hidden': 'true' });
+  const dock = h('div', { class: 'tk-dock' }, health, h('div', { class: 'tk-zoom' }, rule(), past, rule(), out, label, into, rule()), go);
   const wires = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   wires.setAttribute('class', 'tk-wires');
   const cards = h('div', { class: 'tk-cards' });
@@ -346,7 +371,7 @@ function thinkBuild() {
   const inbox = h('aside', { class: 'tk-inbox', 'aria-label': 'Inbox' }, h('div', { class: 'tk-inbox-head' }, h('span', { class: 'tk-inbox-name', text: 'Inbox' }), count, add), list, placed);
   const root = h('section', { id: 'think', 'aria-label': 'Think' }, canvas, inbox);
   document.body.append(root);
-  Object.assign(THINK, { root, canvas, world, wires, cards, rail, label, inbox, add, go, list, placed, count });
+  Object.assign(THINK, { root, canvas, world, wires, cards, rail, label, inbox, add, go, list, placed, count, health });
   if (typeof menuMotion === 'function') {
     menuMotion(inbox, '.tk-item, .tk-row', true);
     inbox.classList.add('list-hl');
@@ -546,15 +571,19 @@ function thinkCard(node) {
     card.append(url ? h('div', { class: 'tk-thumb' }, h('img', { src: url, alt: '', draggable: 'false' })) : h('div', { class: 'tk-thumb tk-blank' }));
   }
   const text = h('div', { class: 'tk-text', 'data-ph': THINK_HINTS[node.kind] || kind.label });
-  text.textContent = node.text;
+  mathFill(text, node.text);
   card.append(text);
   if (node.kind === 'data') card.append(thinkDataView(node));
   const from = node.kind === 'quote' && !node.ref && node.evidence ? thinkNode(node.evidence) : null;
   const line = from ? thinkRefLine(from) || from.text : thinkRefLine(node);
   if (line && !['thesis', 'claim', 'image'].includes(node.kind)) card.append(h('div', { class: 'tk-sub', text: line }));
-  if (node.kind === 'claim') {
-    const count = thinkDescendants(node.id).filter((item) => THINK_EVIDENCE.has(item.kind)).length;
-    if (count) card.append(h('div', { class: 'tk-meta', text: `${count} source${count === 1 ? '' : 's'}` }));
+  const part = node.kind === 'claim' && !THINK.plain ? thinkPart(node) : null;
+  if (node.kind === 'claim') card.append(thinkFoot(node, card));
+  if (part || (node.kind !== 'claim' && thinkInEssay(node))) {
+    const words = part ? `${part.words.toLocaleString()} ${part.words === 1 ? 'word' : 'words'}` : 'In the text';
+    const jump = thinkCardButton('tk-in pill', `${icon('tkWrite', 12)}<span>${words}</span>`, () => thinkJump(node.id));
+    jump.title = 'Show in Write';
+    card.querySelector('.tk-tag').append(jump);
   }
   if (typeof evidenceCard === 'function') evidenceCard(node, card);
   if (node.kind !== 'thesis') card.append(h('span', { class: 'tk-handle', title: 'Link' }));
@@ -568,6 +597,342 @@ function thinkCard(node) {
     thinkWires();
   });
   return card;
+}
+
+function thinkCardButton(name, html, run) {
+  const button = h('button', { type: 'button', class: name, html });
+  button.addEventListener('pointerdown', (event) => event.stopPropagation());
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('dblclick', (event) => event.stopPropagation());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    run(button);
+  });
+  return button;
+}
+
+function thinkLead(key, dated = false) {
+  const ref = thinkRefTable()[key] || {};
+  const name = srcLead(ref.author || ref.publisher) || inlinePlain(ref.title || '') || key;
+  return dated && ref.year ? `${name}, ${ref.year}` : name;
+}
+
+function thinkCase(claim) {
+  const kids = thinkDescendants(claim.id);
+  const refs = thinkRefTable();
+  const part = THINK.plain ? null : thinkPart(claim);
+  const keys = new Set();
+  let loose = 0;
+  kids.forEach((node) => {
+    const key = thinkCiteKey(node);
+    if (key && refs[key]) keys.add(key);
+    else if (node.kind === 'source') loose += 1;
+  });
+  if (part) part.keys.forEach((key) => keys.add(key));
+  const rest = [];
+  const say = (count, one, many = `${one}s`) => count && rest.push(`${count} ${count === 1 ? one : many}`);
+  const placed = (kind) => kids.filter((node) => node.kind === kind).length;
+  say(loose, 'source');
+  say(placed('quote'), 'quote');
+  say(placed('data'), 'data set');
+  if (part) {
+    say(part.tables, 'table');
+    say(part.charts, 'chart');
+  }
+  say(placed('image') + (part && !keys.size && !rest.length ? part.images : 0), 'image');
+  return { keys: [...keys], rest, any: Boolean(keys.size || rest.length) };
+}
+
+function thinkFoot(node, card) {
+  const found = thinkCase(node);
+  const foot = h('div', { class: 'tk-meta tk-foot' });
+  const weak = THINK.weak || (THINK.weak = new Map());
+  if (!found.any) {
+    card.classList.add('tk-weak');
+    foot.append(thinkNeed(node.id));
+    if (!THINK.plain) weak.set(node.id, 0);
+    return foot;
+  }
+  if (!THINK.plain && weak.has(node.id)) {
+    const now = performance.now();
+    const at = weak.get(node.id) || now;
+    if (now - at < THINK_MET && !motionCalm()) {
+      weak.set(node.id, at);
+      foot.classList.add('tk-met');
+      foot.style.setProperty('--tk-met', `${Math.round(at - now)}ms`);
+      const ghost = h('span', { class: 'tk-met-was', 'aria-hidden': 'true' }, thinkNeed(node.id));
+      ghost.inert = true;
+      foot.append(ghost);
+    } else weak.delete(node.id);
+  }
+  const names = found.keys.map((key) => thinkLead(key));
+  const twice = new Set(names.filter((name, index) => names.indexOf(name) !== index));
+  const label = (key) => thinkLead(key, twice.has(thinkLead(key)));
+  const open = (key, anchor) => typeof openSourcePeek === 'function' && openSourcePeek(key, anchor);
+  const line = h('span', { class: 'tk-foot-line' });
+  found.keys.slice(0, 2).forEach((key, index) => {
+    if (index) line.append(', ');
+    line.append(thinkCardButton('ev-link tk-cite', thinkEsc(label(key)), (button) => open(key, button)));
+  });
+  if (found.keys.length > 2) {
+    const more = found.keys.slice(2);
+    line.append(' ', thinkCardButton('ev-link tk-cite tk-more', `+${more.length}`, (button) => showMenu(button, more.map((key) => ({ value: key, label: thinkEsc(thinkLead(key, true)) })), null, (key) => open(key, button))));
+  }
+  const rest = found.rest.join(' \u00b7 ');
+  if (rest) line.append(`${found.keys.length ? ' \u00b7 ' : ''}${rest}`);
+  foot.append(line);
+  const add = thinkCardButton('tk-give round', icon('tkPlus', 14), (button) => thinkGiveMenu(button, node.id));
+  add.title = 'Add evidence';
+  add.setAttribute('aria-label', 'Add evidence');
+  foot.append(add);
+  return foot;
+}
+
+function thinkNeed(id) {
+  const button = thinkCardButton('tk-need pill', '<i class="tk-need-dot" aria-hidden="true"></i><span>Add evidence</span>', () => thinkGiveMenu(button, id));
+  button.setAttribute('aria-haspopup', 'menu');
+  return button;
+}
+
+function thinkGiveMenu(button, id) {
+  if (openMenu && openMenu.button === button) return closeMenu();
+  if (THINK.editing) {
+    thinkEndEdit();
+    button = thinkCardEl(id).querySelector('.tk-need, .tk-give');
+  }
+  thinkPick([id], id);
+  THINK.lastCard = id;
+  const waiting = thinkInboxOrder();
+  const choices = waiting.map((item) => {
+    const node = thinkNode(item);
+    const line = thinkRefLine(node) || THINK_KINDS[node.kind].label;
+    return { value: `inbox:${item}`, icon: thinkRefIcon(node), label: `<span class="tk-pick"><b>${thinkEsc(inlinePlain(node.text) || line)}</b>${node.text ? `<small>${thinkEsc(line)}</small>` : ''}</span>` };
+  });
+  const kinds = waiting.length ? THINK_GIVE : ['source', ...THINK_GIVE];
+  kinds.forEach((kind, index) => choices.push({ value: kind, icon: THINK_KINDS[kind].icon, label: THINK_KINDS[kind].label, rule: !index && waiting.length > 0 }));
+  showMenu(button, choices, null, (value) => {
+    if (value.startsWith('inbox:')) thinkGive(id, value.slice(6));
+    else thinkQuick(value, id);
+  });
+  if (openMenu && openMenu.button === button) openMenu.node.classList.add('tk-give-menu');
+  button.focus({ preventScroll: true });
+}
+
+function thinkGive(id, item) {
+  const row = THINK.list.querySelector(`.tk-item[data-id="${CSS.escape(item)}"]`);
+  const box = row && row.getClientRects().length ? row.getBoundingClientRect() : null;
+  thinkPlace(item, id, null, box && thinkPoint({ clientX: box.left, clientY: box.top }));
+  THINK.canvas.focus({ preventScroll: true });
+  requestAnimationFrame(() => (THINK.touched ? thinkShow([id, item]) : thinkFit(true)));
+}
+
+function thinkPlain(text) {
+  const base = typeof inlinePlain === 'function' ? inlinePlain(String(text || '')) : String(text || '');
+  return base
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function thinkBlockSort(name) {
+  if (THINK_TABLES.has(name)) return 'tables';
+  if (THINK_IMAGES.has(name)) return 'images';
+  if (!THINK.charts) {
+    THINK.charts = new Set(['chart']);
+    if (typeof TEMPLATES !== 'undefined') TEMPLATES.forEach((item) => ['Charts', 'Statistics'].includes(item.group) && item.kind && THINK.charts.add(item.kind));
+  }
+  return THINK.charts.has(name) ? 'charts' : '';
+}
+
+function thinkEssayText() {
+  const source = (typeof S !== 'undefined' && S.source) || '';
+  const exact = (typeof S !== 'undefined' && S.sectionWords) || null;
+  if (THINK.essayMemo && THINK.essayMemo.source === source && THINK.essayMemo.exact === exact) return THINK.essayMemo;
+  const refs = thinkRefTable();
+  const heads = new Set();
+  const body = [];
+  const parts = new Map();
+  const cited = new Set();
+  let open = [];
+  let cursor = 0;
+  const count = (sort) => open.forEach((part) => (part[sort] += 1));
+  source.split('\n').forEach((line) => {
+    const found = line.match(/^(#{1,4})\s+(.+?)\s*(\{[^}]*\})?\s*$/);
+    if (found) {
+      const name = thinkPlain(found[2]);
+      const level = found[1].length;
+      heads.add(name);
+      const part = { level, keys: new Set(), tables: 0, charts: 0, images: 0, words: 0 };
+      const at = (exact || []).findIndex((row, index) => index >= cursor && row[0] === level && thinkPlain(row[1]) === name);
+      if (at >= 0) {
+        cursor = at + 1;
+        part.exact = true;
+        part.words = exact[at][2];
+      }
+      open = [...open.filter((item) => item.level < level), part];
+      if (!parts.has(name)) parts.set(name, part);
+      return;
+    }
+    const block = line.match(/^:::\s*([a-z][\w-]*)/i);
+    const sort = block ? thinkBlockSort(block[1].toLowerCase()) : /^Table:\s*\S/.test(line) ? 'tables' : /^!\[[^\]]*\]\(/.test(line) ? 'images' : '';
+    if (sort) count(sort);
+    if (!/^@[\w:.-]+\s*$/.test(line.trim())) {
+      for (const [, key] of line.matchAll(/(?<![\w.])@([\w:-]+(?:\.[\w:-]+)*)/g)) {
+        if (!refs[key]) continue;
+        cited.add(key);
+        open.forEach((part) => part.keys.add(key));
+      }
+    }
+    if (/^[a-z-]+:\s/i.test(line)) return;
+    body.push(line);
+    const plain = open.length && !line.startsWith(':::') ? thinkPlain(line) : '';
+    if (plain) open.forEach((part) => part.exact || (part.words += plain.split(' ').length));
+  });
+  const flat = thinkPlain(body.join(' '));
+  THINK.essayMemo = { source, exact, heads, parts, cited, flat, words: flat ? flat.split(' ').length : 0 };
+  return THINK.essayMemo;
+}
+
+function thinkPart(claim) {
+  return (claim.text && thinkEssayText().parts.get(thinkPlain(claim.text))) || null;
+}
+
+function thinkUsedIn(node) {
+  const { parts } = thinkEssayText();
+  const key = thinkCiteKey(node);
+  const spots = key ? thinkClaims().flatMap((claim, index) => ((parts.get(thinkPlain(claim.text)) || { keys: new Set() }).keys.has(key) ? [index + 1] : [])) : [];
+  if (spots.length > 2) return `${spots.length} claims`;
+  if (spots.length) return `${spots.length === 1 ? 'Claim' : 'Claims'} ${spots.join(', ')}`;
+  return thinkInEssay(node) ? 'In the text' : '';
+}
+
+function thinkInboxOrder() {
+  const used = new Map(THINK.board.inbox.map((id) => [id, thinkUsedIn(thinkNode(id))]));
+  THINK.used = used;
+  return [...THINK.board.inbox].sort((a, b) => Boolean(used.get(a)) - Boolean(used.get(b)));
+}
+
+function thinkCiteKey(node) {
+  const ref = String((node && node.ref) || '');
+  return ref.startsWith('@') ? ref.slice(1) : '';
+}
+
+function thinkInEssay(node) {
+  if (!node || !node.text) return false;
+  const essay = thinkEssayText();
+  if (!essay.source) return false;
+  if (node.kind === 'claim') return essay.heads.has(thinkPlain(node.text));
+  if (node.kind === 'source') {
+    return essay.cited.has(thinkCiteKey(node));
+  }
+  if (node.kind === 'quote') {
+    const words = thinkPlain(node.text).split(' ').slice(0, 8).join(' ');
+    return words.length > 14 && essay.flat.includes(words);
+  }
+  if (node.kind === 'image') return Boolean(node.ref) && !String(node.ref).startsWith('@') && essay.source.includes(node.ref);
+  return false;
+}
+
+function thinkHealth() {
+  const weak = thinkClaims().filter((claim) => !thinkCase(claim).any);
+  const essay = thinkEssayText();
+  const unused = essay.words >= 120 ? thinkPlacedNodes().filter((node) => (node.kind === 'source' || node.kind === 'quote') && node.text && !thinkInEssay(node)) : [];
+  return { weak, unused, all: [...weak, ...unused] };
+}
+
+function thinkPaintHealth() {
+  const chip = THINK.health;
+  if (!chip) return;
+  const { weak, unused, all } = thinkHealth();
+  const parts = [];
+  if (weak.length) parts.push(`${weak.length} claim${weak.length === 1 ? '' : 's'} need${weak.length === 1 ? 's' : ''} evidence`);
+  if (unused.length) parts.push(`${unused.length} not used yet`);
+  chip.hidden = !all.length;
+  chip.title = parts.join(', ');
+  chip.querySelector('span').textContent = weak.length ? parts[0] : parts.join(', ');
+  chip.classList.toggle('tk-health-quiet', !weak.length);
+  THINK.healthList = all.map((node) => node.id);
+}
+
+function thinkHealthStep() {
+  const ids = (THINK.healthList || []).filter((id) => thinkCardEl(id));
+  if (!ids.length) return;
+  const at = (ids.indexOf(THINK.healthAt) + 1) % ids.length;
+  const id = ids[at];
+  THINK.healthAt = id;
+  thinkPick([id], id);
+  thinkShow([id]);
+  thinkPulse(id);
+}
+
+async function thinkJump(id) {
+  const node = thinkNode(id);
+  if (!node || typeof FLOW === 'undefined') return;
+  thinkEndEdit();
+  thinkFlush();
+  if (typeof modeSet === 'function') await modeSet('write');
+  else thinkSetMode('write');
+  if (thinkOn() || !FLOW.editor) return;
+  const doc = FLOW.editor.state.doc;
+  const want = thinkPlain(node.text);
+  const key = thinkCiteKey(node);
+  const words = want.split(' ').slice(0, 6).join(' ');
+  let at = null;
+  doc.descendants((item, pos) => {
+    if (at !== null) return false;
+    if (node.kind === 'claim' && item.type.name === 'heading' && thinkPlain(item.textContent) === want) at = pos + 1;
+    else if (node.kind === 'source' && key && !item.isTextblock && item.attrs && JSON.stringify(item.attrs).includes(key)) at = pos;
+    else if (node.kind === 'source' && key && item.isText && item.text.includes(`@${key}`)) at = pos;
+    else if (node.kind === 'quote' && item.isTextblock && words && thinkPlain(item.textContent).includes(words)) at = pos + 1;
+    else if (node.kind === 'image' && item.attrs && item.attrs.src && node.ref && String(item.attrs.src).includes(node.ref)) at = pos;
+    return at === null;
+  });
+  if (at !== null) thinkScrollTo(Math.max(1, at));
+}
+
+function thinkQuickKind(node, sibling) {
+  if (!node || node.kind === 'thesis') return 'claim';
+  if (sibling) return node.kind;
+  if (node.kind === 'claim') {
+    const kids = thinkKids(node.id).filter((item) => !THINK.board.inbox.includes(item.id));
+    return kids.length ? kids[kids.length - 1].kind : 'note';
+  }
+  if (node.kind === 'source') return 'quote';
+  return node.kind;
+}
+
+function thinkQuick(kind, from, sibling = false) {
+  const thesis = thinkThesis();
+  if (!THINK.board || !thesis) return false;
+  const node = from && !THINK.board.inbox.includes(from) ? thinkNode(from) : null;
+  const make = kind && kind !== 'select' ? kind : thinkQuickKind(node, sibling);
+  const claims = thinkClaims();
+  if (make === 'claim' || !claims.length) {
+    const ref = node && node.kind === 'claim' ? node : claims[claims.length - 1];
+    const row = ref ? thinkRows().find((line) => line.includes(ref)) || [ref] : [];
+    const last = row[row.length - 1];
+    const box = last ? thinkBox(last.id) : thinkBox(thesis.id);
+    if (!box) return false;
+    const width = THINK_KINDS.claim.width;
+    const point = last ? { x: box.x + box.w + THINK_GRID.gap + width / 2, y: box.y + 20 } : { x: box.x + box.w / 2, y: box.y + box.h + THINK_GRID.rise + 20 };
+    thinkCreate('claim', point, null);
+    return true;
+  }
+  let onto = null;
+  if (!node) onto = (THINK.lastCard && thinkNode(THINK.lastCard) && thinkNode(THINK.lastCard).kind === 'claim' ? THINK.lastCard : claims[claims.length - 1].id);
+  else if (node.kind === 'claim') onto = node.id;
+  else if (node.kind === 'source' && make === 'quote' && !sibling) onto = node.id;
+  else {
+    const parent = thinkNode(node.parent);
+    onto = parent && parent.kind !== 'thesis' ? parent.id : node.id;
+  }
+  const box = thinkBox(onto);
+  if (!box) return false;
+  thinkCreate(make, { x: box.x + box.w / 2, y: box.y + box.h + 40 }, onto);
+  return true;
 }
 
 function thinkDataRows(node) {
@@ -716,6 +1081,7 @@ function thinkRender() {
   THINK.memo = null;
   THINK.cards.replaceChildren(...made);
   THINK.els = new Map(made.map((el) => [el.dataset.id, el]));
+  thinkPaintNext();
   thinkSpin();
   thinkPaintGo();
   if (editing) {
@@ -726,13 +1092,46 @@ function thinkRender() {
   thinkWires();
   thinkPaintInbox();
   thinkPaintRail();
+  thinkPaintHealth();
   thinkPaintView();
   if (!THINK.fitted && THINK.canvas.offsetWidth) {
     THINK.fitted = true;
     THINK.size = THINK.canvas.offsetWidth;
     thinkSettle();
     thinkFit();
+    thinkStart();
   }
+}
+
+function thinkStart() {
+  const thesis = thinkThesis();
+  if (!thesis || thesis.text || THINK.editing || !THINK.next || !window.matchMedia('(pointer: fine)').matches) return;
+  thinkPick([thesis.id], thesis.id);
+  thinkEdit(thesis.id);
+}
+
+function thinkPaintNext() {
+  const thesis = thinkThesis();
+  const el = thesis && thinkCardEl(thesis.id);
+  THINK.next = null;
+  if (!el || thinkClaims().length) return;
+  const next = thinkCardButton('tk-next pill', `${icon('tkPlus', 17)}<span>Add a claim</span>`, () => {
+    thinkEndEdit();
+    thinkQuick('claim', thesis.id);
+  });
+  next.style.width = `${THINK_KINDS.claim.width}px`;
+  THINK.next = next;
+  THINK.cards.append(next);
+  thinkPlaceNext();
+}
+
+function thinkPlaceNext() {
+  const box = THINK.next && thinkSeen(thinkThesis().id);
+  if (!box) return null;
+  const spot = { x: box.x + (box.w - THINK_KINDS.claim.width) / 2, y: box.y + box.h + THINK_GRID.rise };
+  THINK.next.style.left = `${spot.x}px`;
+  THINK.next.style.top = `${spot.y}px`;
+  return spot;
 }
 
 function thinkPaintGo() {
@@ -879,6 +1278,7 @@ function thinkTidy() {
     node.x = x;
     node.y = y;
     moved = true;
+    if (THINK.drawn) THINK.drawn.set(id, [x, y]);
     const el = thinkCardEl(id);
     if (el) {
       el.style.left = `${x}px`;
@@ -1137,52 +1537,54 @@ function thinkClearWires() {
 
 function thinkSpine(thesis, rows) {
   const from = thinkSeen(thesis.id);
-  const first = rows[0].map((node) => thinkSeen(node.id)).filter(Boolean);
-  if (!from || !first.length) return [];
-  const { bus, turn } = THINK_GRID;
+  const lines = rows.map((row) => row.map((node) => ({ ...thinkSeen(node.id), id: node.id })).filter((box) => Number.isFinite(box.x))).filter((boxes) => boxes.length);
+  if (!from || !lines.length) return [];
+  const [first, ...later] = lines;
   const tx = from.x + from.w / 2;
   const ty = from.y + from.h;
   const top = Math.min(...first.map((box) => box.y));
   const gutters = first.slice(1).map((box, index) => (first[index].x + first[index].w + box.x) / 2);
   if (!gutters.length) gutters.push(first[0].x + first[0].w + THINK_GRID.gap / 2);
   const gx = gutters.reduce((best, x) => (Math.abs(x - tx) < Math.abs(best - tx) ? x : best));
-  const later = rows
-    .slice(1)
-    .map((row) => row.map((node) => ({ ...thinkSeen(node.id), id: node.id })).filter((box) => Number.isFinite(box.x)))
-    .filter((boxes) => boxes.length);
   const paths = [];
   let end = top;
-  let jog = '';
   later.forEach((boxes, index) => {
-    const level = Math.round(Math.min(...boxes.map((box) => box.y)) - bus);
-    let jx = gx;
-    if (index === later.length - 1 && Math.abs(tx - gx) >= turn * 2) {
-      const jy = level - turn * 2;
-      const side = tx < gx ? -1 : 1;
-      jx = tx;
-      end = Math.max(end, jy - turn);
-      jog = ` Q${gx} ${jy} ${gx + side * turn} ${jy} H${tx - side * turn} Q${tx} ${jy} ${tx} ${jy + turn}`;
-    } else end = Math.max(end, level - turn);
-    boxes.forEach((box) => {
-      const cx = box.x + box.w / 2;
-      const side = cx < jx ? -1 : 1;
-      if (Math.abs(cx - jx) < turn * 2) paths.push(thinkWirePath(`M${jx} ${level - turn} C${jx} ${level}, ${cx} ${level}, ${cx} ${level + turn} V${box.y}`, 'main', thesis.id, box.id));
-      else paths.push(thinkWirePath(`M${jx} ${level - turn} Q${jx} ${level} ${jx + side * turn} ${level} H${cx - side * turn} Q${cx} ${level} ${cx} ${level + turn} V${box.y}`, 'main', thesis.id, box.id));
-    });
+    const high = Math.min(...boxes.map((box) => box.y));
+    const floor = Math.max(...lines[index].map((box) => box.y + box.h));
+    const start = Math.min(high - THINK_GRID.bus, Math.max(top, floor));
+    end = Math.max(end, start);
+    boxes.forEach((box) => paths.push(thinkWirePath(thinkCurve(gx, start, box.x + box.w / 2, box.y), 'main', thesis.id, box.id)));
   });
   const bend = Math.max(28, (top - ty) / 2);
-  paths.unshift(thinkWirePath(`M${tx} ${ty} C${tx} ${ty + bend}, ${gx} ${top - bend}, ${gx} ${top} V${end}${jog}`, 'main', thesis.id, 'spine'));
+  paths.unshift(thinkWirePath(`M${tx} ${ty} C${tx} ${ty + bend}, ${gx} ${top - bend}, ${gx} ${top} V${end}`, 'main', thesis.id, 'spine'));
   return paths;
 }
 
 function thinkWires() {
   if (!THINK.board || !THINK.wires) return;
   THINK.hot = new Set([...(THINK.picked || []), THINK.sel, THINK.hover].filter(Boolean));
+  const paths = thinkWireSpecs();
+  const drag = THINK.drag;
+  if (drag && drag.kind === 'link' && drag.to) {
+    const from = thinkSeen(drag.id);
+    const target = drag.target ? thinkSeen(drag.target) : null;
+    const start = target ? { x: target.x + target.w / 2, y: target.y + target.h } : drag.to;
+    if (from) paths.push({ key: 'live', kind: 'live', cls: `live${target ? ' snap' : ''}${drag.easing ? ' easing' : ''}`, d: thinkCurve(start.x, start.y, from.x + from.w / 2, from.y), a: '', b: '' });
+  }
+  thinkDrawWires(paths);
+}
+
+function thinkWireSpecs() {
   const paths = [];
   const thesis = thinkThesis();
   const rows = thinkRows();
   const later = new Set(rows.slice(1).flat().map((node) => node.id));
   if (thesis && later.size) paths.push(...thinkSpine(thesis, rows));
+  if (thesis && THINK.next && THINK.next.parentNode === THINK.cards) {
+    const from = thinkSeen(thesis.id);
+    const spot = thinkPlaceNext();
+    if (from && spot) paths.push(thinkWirePath(thinkCurve(from.x + from.w / 2, from.y + from.h, spot.x + THINK_KINDS.claim.width / 2, spot.y), 'ev', thesis.id, 'next'));
+  }
   thinkPlacedNodes().forEach((node) => {
     if (!node.parent || later.has(node.id)) return;
     const from = thinkSeen(node.parent);
@@ -1192,14 +1594,7 @@ function thinkWires() {
     const main = node.kind === 'claim' || parent.kind === 'thesis';
     paths.push(thinkWirePath(thinkCurve(from.x + from.w / 2, from.y + from.h, to.x + to.w / 2, to.y), main ? 'main' : 'ev', node.parent, node.id));
   });
-  const drag = THINK.drag;
-  if (drag && drag.kind === 'link' && drag.to) {
-    const from = thinkSeen(drag.id);
-    const target = drag.target ? thinkSeen(drag.target) : null;
-    const start = target ? { x: target.x + target.w / 2, y: target.y + target.h } : drag.to;
-    if (from) paths.push({ key: 'live', kind: 'live', cls: `live${target ? ' snap' : ''}${drag.easing ? ' easing' : ''}`, d: thinkCurve(start.x, start.y, from.x + from.w / 2, from.y), a: '', b: '' });
-  }
-  thinkDrawWires(paths);
+  return paths;
 }
 
 function thinkPaintView() {
@@ -1211,6 +1606,18 @@ function thinkPaintView() {
   THINK.canvas.style.backgroundSize = `${major}px ${major}px, ${major}px ${major}px, ${minor}px ${minor}px, ${minor}px ${minor}px`;
   THINK.canvas.style.setProperty('--tk-minor', String(Math.max(0, Math.min(1, (minor - 7) / 9))));
   THINK.label.textContent = `${Math.round(zoom * 100)}%`;
+  thinkSharpen();
+}
+
+function thinkSharpen() {
+  clearTimeout(THINK.sharpTimer);
+  if (THINK.sharpZoom === THINK.zoom) return;
+  THINK.sharpTimer = setTimeout(() => {
+    if (!THINK.world || THINK.camera || (THINK.drag && THINK.drag.kind === 'pan')) return thinkSharpen();
+    THINK.sharpZoom = THINK.zoom;
+    THINK.world.classList.add('tk-sharp');
+    requestAnimationFrame(() => requestAnimationFrame(() => THINK.world.classList.remove('tk-sharp')));
+  }, 220);
 }
 
 function thinkPaintRail() {
@@ -1242,14 +1649,17 @@ function thinkPaintInbox() {
     if (shown && was && was !== total) countText(THINK.count, was, total);
   } else conceal(THINK.count);
   const focused = document.activeElement && THINK.list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-  THINK.list.replaceChildren(
-    ...board.inbox.map((id) => {
+  if (!total && typeof blankArt === 'function') {
+    if (!THINK.list.querySelector(':scope > .tk-blank')) THINK.list.replaceChildren(h('div', { class: 'tk-blank' }, blankArt('inbox'), h('span', { class: 'bk-text', text: 'Your sources and quotes appear here' })));
+  } else THINK.list.replaceChildren(
+    ...thinkInboxOrder().map((id) => {
       const node = thinkNode(id);
+      const used = THINK.used.get(id);
       const kind = THINK_KINDS[node.kind];
       const item = h(
         'div',
         { class: `tk-item${THINK.sel === id ? ' tk-sel' : ''}${THINK.drag && THINK.drag.id === id ? ' tk-lift' : ''}`, 'data-id': id, tabindex: '0' },
-        h('div', { class: 'tk-item-text' }, h('b', { text: node.text || kind.label }), h('small', {}, h('span', { class: `tk-glyph tk-${kind.tone}`, html: icon(thinkRefIcon(node), 13) }), h('span', { class: 'tk-by', text: thinkRefLine(node, true) || kind.label }))),
+        h('div', { class: 'tk-item-text' }, mathFill(h('b'), node.text || kind.label), h('small', {}, h('span', { class: `tk-glyph tk-${kind.tone}`, html: icon(thinkRefIcon(node), 13) }), h('span', { class: 'tk-by', text: thinkRefLine(node, true) || kind.label }), used ? h('em', { class: 'tk-used', text: used }) : null)),
       );
       if (typeof evidenceItem === 'function') evidenceItem(node, item);
       requestAnimationFrame(() => item.querySelectorAll('b, .tk-by').forEach((line) => tipIfClipped(line)));
@@ -1269,7 +1679,7 @@ function thinkPaintInbox() {
     h('div', { class: 'tk-sub-head' }, h('span', { text: 'On the board' }), h('span', { text: String(evidence.length) })),
     ...evidence.map((node) => {
       const number = thinkClaimOf(node);
-      const row = h('button', { type: 'button', class: 'tk-row list-row', 'data-id': node.id, html: icon(thinkRefIcon(node), 15) }, h('span', { class: 'tk-row-text', text: (node.ref && node.ref.startsWith('@') && thinkRefLine(node)) || node.text || THINK_KINDS[node.kind].label }), h('em', { text: number ? `Claim ${number}` : '' }));
+      const row = h('button', { type: 'button', class: 'tk-row list-row', 'data-id': node.id, html: icon(thinkRefIcon(node), 15) }, mathFill(h('span', { class: 'tk-row-text' }), (node.ref && node.ref.startsWith('@') && thinkRefLine(node)) || node.text || THINK_KINDS[node.kind].label), h('em', { text: number ? `Claim ${number}` : '' }));
       row.addEventListener('click', () => thinkReveal(node.id));
       return row;
     }),
@@ -1349,7 +1759,7 @@ function thinkBounds() {
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
-function thinkFit(glide = false) {
+function thinkFit(glide = false, whole = false) {
   const bounds = thinkBounds();
   const room = thinkRoom();
   if (!bounds || room.width <= 0) return;
@@ -1357,10 +1767,13 @@ function thinkFit(glide = false) {
   const across = room.width / bounds.w;
   const down = room.height / bounds.h;
   let zoom = Math.min(1, across);
-  if (down < zoom && down >= THINK_READABLE) zoom = down;
-  zoom = Math.max(0.5, zoom);
+  if (whole) zoom = Math.max(0.25, Math.min(1, across, down));
+  else {
+    if (down < zoom) zoom = Math.max(down, Math.min(zoom, THINK_READABLE));
+    zoom = Math.max(0.5, zoom);
+  }
   const x = room.left + Math.max(0, (room.width - bounds.w * zoom) / 2) - bounds.x * zoom;
-  const y = room.top + Math.max(0, Math.min(THINK_GRID.rise, (room.height - bounds.h * zoom) / 2)) - bounds.y * zoom;
+  const y = room.top + Math.max(0, Math.min(whole ? room.height : THINK_GRID.rise, (room.height - bounds.h * zoom) / 2)) - bounds.y * zoom;
   if (glide) {
     thinkCameraTo(zoom, x, y);
     return;
@@ -1480,8 +1893,10 @@ function thinkFlush(leaving = null) {
   clearTimeout(THINK.timer);
   const pending = THINK.pending;
   THINK.pending = null;
-  if (!pending) return Promise.resolve();
-  const body = JSON.stringify(pending);
+  const settle = Boolean(leaving && leaving.type);
+  if (!pending && !(settle && THINK.unsettled)) return Promise.resolve();
+  const body = JSON.stringify(pending ? { ...pending, settle } : { path: THINK.unsettled, settle: true });
+  THINK.unsettled = settle ? null : pending.path;
   const closing = Boolean(leaving && (leaving.type === 'pagehide' || leaving.type === 'visibilitychange'));
   if (closing && navigator.sendBeacon && new TextEncoder().encode(body).length < 60000 && navigator.sendBeacon('/api/board_save', new Blob([body], { type: 'application/json' }))) return Promise.resolve(true);
   return fetch('/api/board_save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: closing && body.length < 60000 })
@@ -1533,7 +1948,8 @@ async function thinkLoad() {
 function thinkOpened(state) {
   const path = state && state.open ? S.path : null;
   if (path !== THINK.path) {
-    thinkFlush();
+    thinkFlush({ type: 'switch' });
+    thinkHistoryClose();
     THINK.board = null;
     THINK.path = null;
     THINK.sel = null;
@@ -1604,6 +2020,7 @@ function thinkCreate(kind, point, onto) {
   thinkLinkEvidence(node);
   THINK.board.nodes.push(node);
   THINK.sel = node.id;
+  THINK.picked = new Set();
   THINK.lastCard = node.id;
   THINK.tool = 'select';
   THINK.dropped = new Set([node.id]);
@@ -1630,7 +2047,8 @@ function thinkEdit(id, made = false, keep = null) {
   text.contentEditable = 'plaintext-only';
   el.classList.add('tk-editing');
   THINK.editing = keep ? { ...keep, el: text } : { id, text: node.text, made, el: text };
-  if (keep) text.textContent = keep.typed;
+  text.textContent = keep ? keep.typed : node.text;
+  text.classList.remove('has-math');
   text.focus({ preventScroll: true });
   thinkPlaceCaret(text, keep && keep.caret);
 }
@@ -2268,11 +2686,16 @@ function thinkWheel(event) {
 function thinkKeys(event) {
   if (!thinkOn()) return;
   if (typeof HIST !== 'undefined' && HIST.root) return;
+  if (openMenu && THINK.root.contains(openMenu.button)) return;
   if (document.querySelector('.cmd-back:not(.leaving), #helpSheet:not(.leaving), .keys-back:not(.leaving), #keysSheet:not(.leaving)')) return;
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (THINK.editing) {
     if (!THINK.editing.el.contains(event.target)) return;
+    if (mod && key.length === 1 && !THINK_TYPING.has(key)) {
+      thinkEndEdit();
+      return;
+    }
     if (THINK.editing.data) {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -2282,6 +2705,15 @@ function thinkKeys(event) {
         THINK.editing.enter(event.target, event.shiftKey || event.ctrlKey);
       }
       event.stopImmediatePropagation();
+      return;
+    }
+    if ((event.key === 'Tab' && !event.shiftKey) || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const from = THINK.editing.id;
+      const sibling = event.key === 'Enter';
+      thinkEndEdit();
+      if (thinkNode(from)) thinkQuick(null, from, sibling);
       return;
     }
     if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) {
@@ -2303,6 +2735,7 @@ function thinkKeys(event) {
     thinkCancelDrag(true);
     return;
   }
+  if ((event.key === 'Enter' || event.key === ' ') && !mod && target && target.closest && target.closest('#think button')) return;
   const item = target && target.closest && target.closest('#think .tk-item');
   if (item && (event.key === 'Enter' || event.key === ' ') && !mod) {
     stop();
@@ -2314,7 +2747,7 @@ function thinkKeys(event) {
     thinkHistory(key === 'y' || event.shiftKey ? 1 : -1);
   } else if (mod && !event.altKey && ['=', '+', '-', '0'].includes(event.key)) {
     stop();
-    if (event.key === '0') thinkFit(true);
+    if (event.key === '0') thinkFit(true, true);
     else thinkStep(event.key === '-' ? -1 : 1);
   } else if (mod && event.shiftKey && (key === 'p' || key === 'f')) {
     stop();
@@ -2349,6 +2782,15 @@ function thinkKeys(event) {
     } else return;
     stop();
     thinkRender();
+  } else if (event.key === 'Tab' && !event.shiftKey && !mod && THINK.sel && thinkCardEl(THINK.sel)) {
+    stop();
+    thinkQuick(null, THINK.sel);
+  } else if (event.key === 'Enter' && !mod && THINK.tool !== 'select') {
+    stop();
+    thinkQuick(THINK.tool, THINK.sel);
+  } else if (event.key === 'Enter' && mod && THINK.sel && thinkCardEl(THINK.sel)) {
+    stop();
+    thinkQuick(null, THINK.sel, true);
   } else if (event.key === 'Enter' && THINK.sel && thinkCardEl(THINK.sel)) {
     stop();
     thinkEdit(THINK.sel);
@@ -2604,7 +3046,7 @@ function thinkInit() {
   };
   const baseHome = goHome;
   goHome = async function () {
-    thinkFlush();
+    thinkFlush({ type: 'home' });
     return baseHome.apply(this, arguments);
   };
   if (S.path && !document.documentElement.classList.contains('home')) thinkOpened({ open: true });
@@ -2657,3 +3099,1011 @@ function thinkFitShown() {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', thinkInit);
 else thinkInit();
+
+const THINK_PAGES = { a4: [1123, 794], slide: [1280, 720] };
+const THINK_STRIP = 'button, input, textarea, form, .ev-tools, .tk-handle';
+const THINK_TILT = { note: -0.6 };
+const THINK_MARKS = [
+  ['added', 'Added'],
+  ['dropped', 'Dropped'],
+  ['moved', 'Moved'],
+  ['reworded', 'Reworded'],
+];
+const THINK_XP = { format: 'png', area: 'all', size: 'fit', bg: 'white' };
+const THINK_PAST = { root: null, versions: [], from: 0, to: 0, view: null, zoom: 1, x: 0, y: 0, w: 0, h: 0, seq: 0, scene: null };
+const THINK_DATA = new Map();
+
+function thinkEsc(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function thinkNum(value) {
+  return String(Math.round(value * 100) / 100);
+}
+
+function thinkRgb(value) {
+  const cache = thinkRgb.cache || (thinkRgb.cache = new Map());
+  if (cache.has(value)) return cache.get(value);
+  const pen = thinkRgb.pen || (thinkRgb.pen = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true }));
+  pen.clearRect(0, 0, 1, 1);
+  pen.fillStyle = '#000000';
+  pen.fillStyle = value;
+  pen.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+  const found = a ? { hex: `#${[r, g, b].map((part) => part.toString(16).padStart(2, '0')).join('')}`, a: Math.round((a / 255) * 1000) / 1000 } : { hex: '#000000', a: 0 };
+  if (!value || value === 'transparent' || /^rgba\(.*,\s*0\)$/.test(value)) found.a = 0;
+  cache.set(value, found);
+  return found;
+}
+
+function thinkPaint(attr, value) {
+  const color = thinkRgb(value);
+  if (!color.a) return '';
+  return ` ${attr}="${color.hex}"${color.a < 1 ? ` ${attr}-opacity="${color.a}"` : ''}`;
+}
+
+function thinkRound(x, y, w, h, r, squircle) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  if (!r) return `M${thinkNum(x)} ${thinkNum(y)}h${thinkNum(w)}v${thinkNum(h)}h${thinkNum(-w)}z`;
+  const s = squircle ? 0.16 : 0.4477;
+  const t = r * s;
+  const n = thinkNum;
+  return [
+    `M${n(x + r)} ${n(y)}`,
+    `H${n(x + w - r)}`,
+    `C${n(x + w - t)} ${n(y)} ${n(x + w)} ${n(y + t)} ${n(x + w)} ${n(y + r)}`,
+    `V${n(y + h - r)}`,
+    `C${n(x + w)} ${n(y + h - t)} ${n(x + w - t)} ${n(y + h)} ${n(x + w - r)} ${n(y + h)}`,
+    `H${n(x + r)}`,
+    `C${n(x + t)} ${n(y + h)} ${n(x)} ${n(y + h - t)} ${n(x)} ${n(y + h - r)}`,
+    `V${n(y + r)}`,
+    `C${n(x)} ${n(y + t)} ${n(x + t)} ${n(y)} ${n(x + r)} ${n(y)}Z`,
+  ].join('');
+}
+
+function thinkShadows(value) {
+  if (!value || value === 'none') return [];
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value[i] === '(') depth += 1;
+    else if (value[i] === ')') depth -= 1;
+    else if (value[i] === ',' && !depth) {
+      parts.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(value.slice(start));
+  return parts
+    .map((part) => {
+      const inset = /\binset\b/.test(part);
+      const color = (part.match(/(?:rgba?|color|oklab|oklch|lab|lch|hsla?)\([^)]*\)|#[0-9a-f]{3,8}\b/i) || ['transparent'])[0];
+      const sizes = part.replace(color, '').replace('inset', '').trim().split(/\s+/).map(parseFloat).filter(Number.isFinite);
+      const [x = 0, y = 0, blur = 0, spread = 0] = sizes;
+      return { inset, color, x, y, blur, spread };
+    })
+    .filter((shadow) => !shadow.inset && thinkRgb(shadow.color).a);
+}
+
+function thinkMetrics(cs) {
+  const cache = thinkMetrics.cache || (thinkMetrics.cache = new Map());
+  const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  if (cache.has(font)) return cache.get(font);
+  const pen = thinkMetrics.pen || (thinkMetrics.pen = document.createElement('canvas').getContext('2d'));
+  pen.font = font;
+  const probe = pen.measureText('Hg…');
+  const ascent = probe.fontBoundingBoxAscent || parseFloat(cs.fontSize) * 0.9;
+  const descent = probe.fontBoundingBoxDescent || parseFloat(cs.fontSize) * 0.25;
+  const found = { ascent, descent, ratio: ascent / (ascent + descent), dots: pen.measureText('…').width };
+  cache.set(font, found);
+  return found;
+}
+
+function thinkFontAttrs(cs, ctx) {
+  ctx.fonts.add(cs.fontFamily);
+  const parts = [` font-family="${thinkEsc(cs.fontFamily)}"`, ` font-size="${thinkNum(parseFloat(cs.fontSize))}"`];
+  if (cs.fontWeight !== '400') parts.push(` font-weight="${cs.fontWeight}"`);
+  if (cs.fontStyle !== 'normal') parts.push(` font-style="${cs.fontStyle}"`);
+  if (cs.letterSpacing && cs.letterSpacing !== 'normal' && parseFloat(cs.letterSpacing)) parts.push(` letter-spacing="${thinkNum(parseFloat(cs.letterSpacing))}"`);
+  if (cs.fontVariationSettings && cs.fontVariationSettings !== 'normal') parts.push(` style="font-variation-settings:${thinkEsc(cs.fontVariationSettings)}"`);
+  if (cs.fontVariantNumeric && cs.fontVariantNumeric !== 'normal') parts.push(` font-variant-numeric="${cs.fontVariantNumeric}"`);
+  return parts.join('');
+}
+
+function thinkBoxOf(rect, ctx) {
+  return { x: (rect.left - ctx.origin.left) / ctx.k, y: (rect.top - ctx.origin.top) / ctx.k, w: rect.width / ctx.k, h: rect.height / ctx.k };
+}
+
+function thinkTextLines(node, ctx, limit) {
+  const range = document.createRange();
+  const data = node.data;
+  const lines = [];
+  let line = null;
+  let index = 0;
+  for (const ch of data) {
+    const size = ch.length;
+    range.setStart(node, index);
+    range.setEnd(node, index + size);
+    index += size;
+    if (ch === '\n' || ch === '\r') continue;
+    const rect = range.getClientRects()[0];
+    if (!rect || (!rect.width && !rect.height)) continue;
+    const box = thinkBoxOf(rect, ctx);
+    if (!line || Math.abs(box.y - line.y) > line.h * 0.5) {
+      line = { x: box.x, y: box.y, h: box.h, right: box.x + box.w, chars: [] };
+      lines.push(line);
+    }
+    line.chars.push({ ch, x: box.x, right: box.x + box.w });
+    line.right = Math.max(line.right, box.x + box.w);
+  }
+  return lines
+    .map((item) => {
+      let chars = item.chars;
+      let cut = false;
+      if (limit != null && chars.some((one) => one.right > limit + 0.5)) {
+        chars = chars.filter((one) => one.right <= limit - ctx.dots);
+        cut = true;
+      }
+      while (chars.length && /\s/.test(chars[0].ch)) chars = chars.slice(1);
+      while (chars.length && /\s/.test(chars[chars.length - 1].ch)) chars = chars.slice(0, -1);
+      if (!chars.length) return null;
+      return { x: chars[0].x, y: item.y, h: item.h, right: chars[chars.length - 1].right, text: chars.map((one) => one.ch).join('') + (cut ? '…' : '') };
+    })
+    .filter(Boolean);
+}
+
+function thinkSvgText(node, cs, ctx, limit) {
+  const metrics = thinkMetrics(cs);
+  ctx.dots = metrics.dots;
+  const fill = thinkPaint('fill', cs.color);
+  if (!fill) return '';
+  const strike = /line-through/.test(cs.textDecorationLine || cs.textDecoration || '');
+  const size = parseFloat(cs.fontSize);
+  return thinkTextLines(node, ctx, limit)
+    .map((line) => {
+      const base = line.y + line.h * metrics.ratio;
+      const rtl = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/.test(line.text);
+      let out = `<text x="${thinkNum(rtl ? line.right : line.x)}" y="${thinkNum(base)}"${thinkFontAttrs(cs, ctx)}${fill}${rtl ? ' direction="rtl" unicode-bidi="embed"' : ''} xml:space="preserve">${thinkEsc(line.text)}</text>`;
+      if (strike) {
+        const mid = base - size * 0.3;
+        out += `<path d="M${thinkNum(line.x)} ${thinkNum(mid)}H${thinkNum(line.right)}" fill="none"${thinkPaint('stroke', cs.textDecorationColor || cs.color)} stroke-width="${thinkNum(Math.max(1, size / 12))}" stroke-linecap="round"/>`;
+      }
+      return out;
+    })
+    .join('');
+}
+
+function thinkSvgEl(el, ctx) {
+  const cs = getComputedStyle(el);
+  if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return '';
+  const tag = el.tagName.toLowerCase();
+  const box = thinkBoxOf(el.getBoundingClientRect(), ctx);
+  const squircle = /squircle|superellipse/.test(cs.cornerShape || '');
+  const radius = parseFloat(cs.borderTopLeftRadius) || 0;
+  const shape = thinkRound(box.x, box.y, box.w, box.h, radius, squircle);
+  const out = [];
+  const opacity = Number(cs.opacity);
+  if (opacity < 1) out.push(`<g opacity="${thinkNum(opacity)}">`);
+  const card = el.classList.contains('tk-card');
+  const tilt = card ? THINK_TILT[[...el.classList].map((name) => name.slice(3)).find((name) => name in THINK_TILT)] || 0 : 0;
+  if (tilt) out.push(`<g transform="rotate(${tilt} ${thinkNum(box.x + box.w / 2)} ${thinkNum(box.y + box.h / 2)})">`);
+  if (tag === 'svg') {
+    const clone = el.cloneNode(true);
+    clone.setAttribute('x', thinkNum(box.x));
+    clone.setAttribute('y', thinkNum(box.y));
+    clone.setAttribute('width', thinkNum(box.w));
+    clone.setAttribute('height', thinkNum(box.h));
+    clone.removeAttribute('class');
+    const color = thinkRgb(cs.color);
+    out.push(clone.outerHTML.replace(/currentColor/g, color.hex));
+  } else {
+    const shadows = thinkShadows(cs.boxShadow);
+    const fill = thinkPaint('fill', cs.backgroundColor);
+    const inline = cs.display === 'inline';
+    if (!inline) {
+      shadows
+        .filter((one) => one.blur || one.x || one.y)
+        .forEach((one) => {
+          const id = `s${ctx.ids++}`;
+          const color = thinkRgb(one.color);
+          const deviation = Math.max(0.1, one.blur / 2);
+          const lift = Math.max(0, one.blur + Math.abs(one.spread)) * 3 + Math.abs(one.y) + 4;
+          ctx.defs.push(`<filter id="${id}" x="${thinkNum(box.x - lift)}" y="${thinkNum(box.y - lift)}" width="${thinkNum(box.w + lift * 2)}" height="${thinkNum(box.h + lift * 2)}" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="${thinkNum(deviation)}"/></filter>`);
+          const grow = one.spread;
+          out.push(`<path d="${thinkRound(box.x - grow + one.x, box.y - grow + one.y, box.w + grow * 2, box.h + grow * 2, radius + grow, squircle)}" fill="${color.hex}" fill-opacity="${thinkNum(color.a * (one.spread < 0 ? 0.6 : 1))}" filter="url(#${id})"/>`);
+        });
+    }
+    if (fill) {
+      if (inline) [...el.getClientRects()].forEach((rect) => {
+        const part = thinkBoxOf(rect, ctx);
+        out.push(`<path d="${thinkRound(part.x, part.y, part.w, part.h, radius, squircle)}"${fill}/>`);
+      });
+      else out.push(`<path d="${shape}"${fill}/>`);
+    }
+    if (!inline) {
+      shadows
+        .filter((one) => !one.blur && !one.x && !one.y && one.spread > 0)
+        .forEach((one) => {
+          const half = one.spread / 2;
+          out.push(`<path d="${thinkRound(box.x - half, box.y - half, box.w + one.spread, box.h + one.spread, radius + half, squircle)}" fill="none"${thinkPaint('stroke', one.color)} stroke-width="${thinkNum(one.spread)}"/>`);
+        });
+      const sides = ['Top', 'Right', 'Bottom', 'Left'].map((side) => ({ side, width: parseFloat(cs[`border${side}Width`]) || 0, color: cs[`border${side}Color`], style: cs[`border${side}Style`] }));
+      const even = sides.every((one) => one.width === sides[0].width && one.color === sides[0].color && one.style === sides[0].style);
+      if (even && sides[0].width && sides[0].style !== 'none' && thinkRgb(sides[0].color).a) {
+        const half = sides[0].width / 2;
+        out.push(`<path d="${thinkRound(box.x + half, box.y + half, box.w - sides[0].width, box.h - sides[0].width, Math.max(0, radius - half), squircle)}" fill="none"${thinkPaint('stroke', sides[0].color)} stroke-width="${thinkNum(sides[0].width)}"${sides[0].style === 'dashed' ? ' stroke-dasharray="6 5"' : ''}/>`);
+      } else
+        sides.forEach((one) => {
+          if (!one.width || one.style === 'none' || !thinkRgb(one.color).a) return;
+          const rect = { Top: [box.x, box.y, box.w, one.width], Bottom: [box.x, box.y + box.h - one.width, box.w, one.width], Left: [box.x, box.y, one.width, box.h], Right: [box.x + box.w - one.width, box.y, one.width, box.h] }[one.side];
+          out.push(`<rect x="${thinkNum(rect[0])}" y="${thinkNum(rect[1])}" width="${thinkNum(rect[2])}" height="${thinkNum(rect[3])}"${thinkPaint('fill', one.color)}/>`);
+        });
+    }
+    if (tag === 'img') {
+      const data = THINK_DATA.get(el.currentSrc || el.src);
+      if (data) {
+        const fit = cs.objectFit === 'cover' ? 'xMidYMid slice' : cs.objectFit === 'fill' ? 'none' : 'xMidYMid meet';
+        out.push(`<image href="${data}" x="${thinkNum(box.x)}" y="${thinkNum(box.y)}" width="${thinkNum(box.w)}" height="${thinkNum(box.h)}" preserveAspectRatio="${fit}"/>`);
+      }
+    } else {
+      const clip = !inline && /hidden|clip/.test(`${cs.overflowX} ${cs.overflowY}`);
+      if (clip) {
+        const id = `c${ctx.ids++}`;
+        ctx.defs.push(`<clipPath id="${id}"><path d="${shape}"/></clipPath>`);
+        out.push(`<g clip-path="url(#${id})">`);
+      }
+      const limit = cs.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1 ? box.x + box.w - (parseFloat(cs.paddingRight) || 0) : null;
+      el.childNodes.forEach((child) => {
+        if (child.nodeType === Node.TEXT_NODE) {
+          if (child.data.trim()) out.push(thinkSvgText(child, cs, ctx, limit));
+        } else if (child.nodeType === Node.ELEMENT_NODE) out.push(thinkSvgEl(child, ctx));
+      });
+      if (clip) out.push('</g>');
+    }
+  }
+  if (tilt) out.push('</g>');
+  if (opacity < 1) out.push('</g>');
+  return out.join('');
+}
+
+function thinkStage(board, { decorate = null, print = false } = {}) {
+  const fields = ['plain', 'board', 'els', 'cards', 'springs', 'frozen', 'memo', 'hot', 'picked', 'sel', 'drag', 'dropped', 'hover', 'editing'];
+  const keep = Object.fromEntries(fields.map((key) => [key, THINK[key]]));
+  const cards = h('div', { class: 'tk-cards' });
+  const probe = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  probe.setAttribute('class', 'tk-wires');
+  probe.innerHTML = '<path class="main" d="M0 0"/><path class="ev" d="M0 0"/>';
+  const stage = h('div', { class: `tk-stage${print ? ' tk-print' : ''}`, 'aria-hidden': 'true' }, probe, cards);
+  if (print && ['dark', 'ink'].includes(document.documentElement.dataset.theme)) stage.dataset.theme = 'light';
+  document.body.append(stage);
+  try {
+    Object.assign(THINK, { plain: board !== keep.board, board, els: new Map(), cards, springs: null, frozen: null, memo: {}, hot: new Set(), picked: new Set(), sel: null, drag: null, dropped: null, hover: null, editing: null });
+    const made = thinkPlacedNodes().map((node) => {
+      const card = thinkCard(node);
+      card.querySelectorAll('.tk-cite').forEach((el) => el.replaceWith(h('span', { text: el.textContent })));
+      card.querySelectorAll(THINK_STRIP).forEach((el) => el.remove());
+      if (decorate) decorate(node, card);
+      return card;
+    });
+    cards.append(...made);
+    THINK.els = new Map(made.map((el) => [el.dataset.id, el]));
+    const wires = thinkWireSpecs();
+    const boxes = new Map();
+    made.forEach((el) => {
+      const box = thinkSeen(el.dataset.id);
+      if (box) boxes.set(el.dataset.id, box);
+    });
+    return { stage, cards, probe, wires, boxes };
+  } finally {
+    Object.assign(THINK, keep);
+  }
+}
+
+async function thinkDataUrl(url) {
+  if (THINK_DATA.has(url)) return THINK_DATA.get(url);
+  let data = '';
+  try {
+    const blob = await (await fetch(url)).blob();
+    data = await new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(String(reader.result || ''));
+      reader.onerror = () => done('');
+      reader.readAsDataURL(blob);
+    });
+  } catch (error) {
+    data = '';
+  }
+  THINK_DATA.set(url, data);
+  return data;
+}
+
+async function thinkFontCss(families) {
+  const wanted = new Set();
+  families.forEach((list) => list.split(',').forEach((name) => wanted.add(name.replace(/['"]/g, '').trim().toLowerCase())));
+  const rules = [];
+  for (const sheet of [...document.styleSheets]) {
+    let list = [];
+    try {
+      list = [...sheet.cssRules];
+    } catch (error) {
+      continue;
+    }
+    for (const rule of list) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const family = rule.style.getPropertyValue('font-family').replace(/['"]/g, '').trim();
+      if (!wanted.has(family.toLowerCase())) continue;
+      const found = rule.style.getPropertyValue('src').match(/url\(\s*["']?([^"')]+)["']?\s*\)/);
+      if (!found) continue;
+      const data = await thinkDataUrl(new URL(found[1], sheet.href || location.href).href);
+      if (!data) continue;
+      const weight = rule.style.getPropertyValue('font-weight') || 'normal';
+      const style = rule.style.getPropertyValue('font-style') || 'normal';
+      rules.push(`@font-face{font-family:'${family}';src:url(${data}) format('woff2');font-weight:${weight};font-style:${style}}`);
+    }
+  }
+  return rules.join('');
+}
+
+function thinkDiff(older, newer) {
+  const placed = (board) => {
+    const inbox = new Set((board && board.inbox) || []);
+    return new Map(((board && board.nodes) || []).filter((node) => !inbox.has(node.id)).map((node) => [node.id, node]));
+  };
+  const before = placed(older);
+  const after = placed(newer);
+  const out = { added: [], dropped: [], moved: [], reworded: [] };
+  after.forEach((node, id) => {
+    const was = before.get(id);
+    if (!was) return out.added.push(id);
+    if (Math.hypot((node.x || 0) - (was.x || 0), (node.y || 0) - (was.y || 0)) > 40 || (node.parent || null) !== (was.parent || null)) out.moved.push(id);
+    if (String(node.text || '').trim() !== String(was.text || '').trim()) out.reworded.push(id);
+  });
+  before.forEach((node, id) => after.has(id) || out.dropped.push(id));
+  return out;
+}
+
+function thinkMerge(older, newer) {
+  const diff = older ? thinkDiff(older, newer) : { added: [], dropped: [], moved: [], reworded: [] };
+  const inbox = new Set(newer.inbox || []);
+  const nodes = (newer.nodes || []).filter((node) => !inbox.has(node.id)).map((node) => ({ ...node }));
+  if (older) diff.dropped.forEach((id) => nodes.push({ ...older.nodes.find((node) => node.id === id) }));
+  const was = new Map(older ? older.nodes.map((node) => [node.id, node]) : []);
+  return { board: { version: 1, layout: newer.layout, nodes, inbox: [] }, diff, was };
+}
+
+function thinkMarker(diff, was) {
+  const marks = new Map();
+  Object.entries(diff).forEach(([kind, ids]) => ids.forEach((id) => marks.set(id, [...(marks.get(id) || []), kind])));
+  return (node, card) => {
+    const kinds = marks.get(node.id);
+    if (!kinds) return;
+    card.classList.add('tk-x', ...kinds.map((kind) => `tk-x-${kind}`));
+    const tag = card.querySelector('.tk-tag');
+    if (tag) tag.append(...kinds.map((kind) => h('span', { class: `tk-x-chip tk-x-${kind}`, text: THINK_MARKS.find(([key]) => key === kind)[1] })));
+    if (kinds.includes('reworded')) {
+      const text = card.querySelector('.tk-text');
+      const old = was.get(node.id);
+      if (text && old) text.before(mathFill(h('div', { class: 'tk-was' }), String(old.text || '').trim()));
+    }
+  };
+}
+
+function thinkExtent(boxes) {
+  const list = [...boxes];
+  if (!list.length) return { x: 0, y: 0, w: 400, h: 240 };
+  const left = Math.min(...list.map((box) => box.x));
+  const top = Math.min(...list.map((box) => box.y));
+  const right = Math.max(...list.map((box) => box.x + box.w));
+  const bottom = Math.max(...list.map((box) => box.y + box.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+function thinkEdgePoint(box, toward) {
+  const cx = box.x + box.w / 2;
+  const cy = box.y + box.h / 2;
+  const dx = toward.x - cx;
+  const dy = toward.y - cy;
+  if (!dx && !dy) return { x: cx, y: cy };
+  const scale = Math.min(Math.abs((box.w / 2 + 6) / (dx || 1e-9)), Math.abs((box.h / 2 + 6) / (dy || 1e-9)));
+  return { x: cx + dx * scale, y: cy + dy * scale };
+}
+
+async function thinkScene(board, { older = null, print = false, picked = null } = {}) {
+  let source = board;
+  if (picked && picked.size) {
+    const keepIds = new Set(picked);
+    source = { ...board, nodes: board.nodes.filter((node) => keepIds.has(node.id)), inbox: [] };
+  }
+  const merged = older !== undefined && older !== null ? thinkMerge(older, source) : null;
+  const staged = thinkStage(merged ? merged.board : source, { decorate: merged ? thinkMarker(merged.diff, merged.was) : null, print });
+  try {
+    await Promise.all([...staged.cards.querySelectorAll('img')].map((img) => thinkDataUrl(img.currentSrc || img.src)));
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const origin = staged.cards.getBoundingClientRect();
+    const ctx = { origin, k: origin.width / Math.max(1, staged.cards.offsetWidth) || 1, defs: [], ids: 0, fonts: new Set(), dots: 0 };
+    const parts = [];
+    const arrows = [];
+    const extents = [...staged.boxes.values()];
+    const stage = getComputedStyle(staged.stage);
+    const move = thinkRgb(stage.getPropertyValue('--tk-x-arrow').trim() || '#4f46e5');
+    if (merged) {
+      merged.diff.moved.forEach((id) => {
+        const old = merged.was.get(id);
+        const now = staged.boxes.get(id);
+        if (!old || !now) return;
+        const ghost = { x: old.x, y: old.y, w: now.w, h: now.h };
+        extents.push(ghost);
+        parts.push(`<path d="${thinkRound(ghost.x, ghost.y, ghost.w, ghost.h, 18, true)}" fill="${move.hex}" fill-opacity="0.06" stroke="${move.hex}" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="6 5"/>`);
+        const a = thinkEdgePoint(ghost, { x: now.x + now.w / 2, y: now.y + now.h / 2 });
+        const b = thinkEdgePoint(now, { x: ghost.x + ghost.w / 2, y: ghost.y + ghost.h / 2 });
+        const bend = Math.min(60, Math.hypot(b.x - a.x, b.y - a.y) / 4);
+        const mx = (a.x + b.x) / 2 - ((b.y - a.y) / Math.max(1, Math.hypot(b.x - a.x, b.y - a.y))) * bend;
+        const my = (a.y + b.y) / 2 + ((b.x - a.x) / Math.max(1, Math.hypot(b.x - a.x, b.y - a.y))) * bend;
+        ctx.arrow = true;
+        const overlap = ghost.x < now.x + now.w && now.x < ghost.x + ghost.w && ghost.y < now.y + now.h && now.y < ghost.y + ghost.h;
+        (overlap ? parts : arrows).push(`<path d="M${thinkNum(a.x)} ${thinkNum(a.y)}Q${thinkNum(mx)} ${thinkNum(my)} ${thinkNum(b.x)} ${thinkNum(b.y)}" fill="none" stroke="${move.hex}" stroke-width="2.2" stroke-linecap="round" marker-end="url(#tkArrow)"/>`);
+      });
+      if (ctx.arrow) ctx.defs.push(`<marker id="tkArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="${move.hex}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>`);
+    }
+    const [main, ev] = staged.probe.querySelectorAll('path');
+    const looks = { main: getComputedStyle(main), ev: getComputedStyle(ev) };
+    const wires = staged.wires
+      .map((spec) => {
+        const look = looks[spec.kind === 'ev' ? 'ev' : 'main'];
+        const dash = look.strokeDasharray && look.strokeDasharray !== 'none' ? ` stroke-dasharray="${look.strokeDasharray.replace(/px/g, '')}"` : '';
+        return `<path d="${spec.d}" fill="none"${thinkPaint('stroke', look.stroke)} stroke-width="${thinkNum(parseFloat(look.strokeWidth) || 2)}" stroke-linecap="round"${dash}/>`;
+      })
+      .join('');
+    parts.unshift(wires);
+    const cards = [...staged.cards.querySelectorAll(':scope > .tk-card')];
+    cards.sort((a, b) => Number(b.classList.contains('tk-x-dropped')) - Number(a.classList.contains('tk-x-dropped'))).forEach((card) => parts.push(thinkSvgEl(card, ctx)));
+    parts.push(...arrows);
+    const fonts = await thinkFontCss(ctx.fonts);
+    return { body: parts.join(''), defs: ctx.defs.join(''), fonts, bounds: thinkExtent(extents), diff: merged ? merged.diff : null };
+  } finally {
+    staged.stage.remove();
+  }
+}
+
+function thinkWhen(at, short = false, exact = false) {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return '';
+  const options = short ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' };
+  if (exact) options.second = '2-digit';
+  return date.toLocaleString([], options);
+}
+
+function thinkSpan(from, to) {
+  const exact = thinkWhen(from.at) === thinkWhen(to.at);
+  return `${thinkWhen(from.at, false, exact)}  →  ${thinkWhen(to.at, false, exact)}`;
+}
+
+function thinkHeader(head, width, ctx) {
+  if (!head) return { svg: '', height: 0 };
+  const face = "'Segoe UI', system-ui, sans-serif";
+  ctx.fonts.add(face);
+  const parts = [`<text x="0" y="22" font-family="${thinkEsc(face)}" font-size="20" font-weight="700" fill="#1f2328">${thinkEsc(head.title)}</text>`];
+  if (head.sub) parts.push(`<text x="0" y="44" font-family="${thinkEsc(face)}" font-size="13" fill="#5f6368">${thinkEsc(head.sub)}</text>`);
+  const tones = { added: '#1e8e3e', dropped: '#d93025', moved: thinkRgb(head.move || '#4f46e5').hex, reworded: '#c25e00' };
+  const pen = thinkMetrics.pen || (thinkMetrics.pen = document.createElement('canvas').getContext('2d'));
+  pen.font = `600 12px ${face}`;
+  let right = width;
+  [...THINK_MARKS].reverse().forEach(([kind, label]) => {
+    const count = head.diff ? head.diff[kind].length : 0;
+    if (!count) return;
+    const text = `${label} ${count}`;
+    const w = pen.measureText(text).width + 22;
+    right -= w;
+    parts.push(`<rect x="${thinkNum(right)}" y="12" width="${thinkNum(w)}" height="24" rx="12" fill="${tones[kind]}" fill-opacity="0.12"/>`);
+    parts.push(`<text x="${thinkNum(right + 11)}" y="28.5" font-family="${thinkEsc(face)}" font-size="12" font-weight="600" fill="${tones[kind]}">${thinkEsc(text)}</text>`);
+    right -= 8;
+  });
+  return { svg: parts.join(''), height: head.sub ? 72 : 48 };
+}
+
+function thinkPage(scene, { size = 'fit', bg = 'white', head = null, wide = null } = {}) {
+  const ctx = { fonts: new Set() };
+  const pad = 28;
+  const bounds = { x: scene.bounds.x - pad, y: scene.bounds.y - pad, w: scene.bounds.w + pad * 2, h: scene.bounds.h + pad * 2 };
+  let width;
+  let height;
+  let margin;
+  if (size === 'fit') {
+    margin = 24;
+    width = Math.max(bounds.w + margin * 2, head ? 560 : 0);
+    const top = thinkHeader(head, width - margin * 2, ctx).height;
+    height = bounds.h + margin * 2 + top;
+  } else {
+    const [long, short] = THINK_PAGES[size] || THINK_PAGES.a4;
+    const across = size === 'slide' || (wide === null ? bounds.w >= bounds.h : wide);
+    width = across ? long : short;
+    height = across ? short : long;
+    margin = size === 'slide' ? 40 : 48;
+  }
+  const header = thinkHeader(head, width - margin * 2, ctx);
+  const areaW = width - margin * 2;
+  const areaH = height - margin * 2 - header.height;
+  const scale = size === 'fit' ? 1 : Math.min(1.5, areaW / bounds.w, areaH / bounds.h);
+  const tx = margin + (areaW - bounds.w * scale) / 2 - bounds.x * scale;
+  const ty = margin + header.height + (areaH - bounds.h * scale) / 2 - bounds.y * scale;
+  const style = `${scene.fonts}text{text-rendering:geometricPrecision}`;
+  const svg = [
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${thinkNum(width)}" height="${thinkNum(height)}" viewBox="0 0 ${thinkNum(width)} ${thinkNum(height)}">`,
+    `<defs><style>${style}</style>${scene.defs}</defs>`,
+    bg === 'white' ? `<rect width="100%" height="100%" fill="#ffffff"/>` : '',
+    header.svg ? `<g transform="translate(${margin} ${margin})">${header.svg}</g>` : '',
+    `<g transform="translate(${thinkNum(tx)} ${thinkNum(ty)}) scale(${thinkNum(scale * 1000) / 1000})">${scene.body}</g>`,
+    '</svg>',
+  ].join('');
+  return { svg, w: width, h: height };
+}
+
+async function thinkPng(page, density) {
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(page.svg)}`;
+  await img.decode();
+  const most = 12000;
+  const scale = Math.min(density, most / Math.max(page.w, page.h));
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(page.w * scale), height: Math.round(page.h * scale) });
+  const pen = canvas.getContext('2d');
+  pen.imageSmoothingQuality = 'high';
+  pen.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png');
+}
+
+function thinkFileBase(suffix) {
+  return `${String(S.title || S.name || 'Document').replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Document'}${suffix}`;
+}
+
+async function thinkDeliver(format, base, make) {
+  if (S.busyExport) return;
+  const types = { png: ['PNG image', 'image/png'], svg: ['SVG image', 'image/svg+xml'], pdf: ['PDF', 'application/pdf'] };
+  let handle = null;
+  let target = null;
+  const native = typeof nativeApi === 'function' && nativeApi();
+  if (native && native.choose_save) {
+    const where = await api('/api/export_target', { kind: 'map' }).catch(() => ({}));
+    const last = String(where.path || '');
+    const parts = last.split(/[\\/]/);
+    const lastName = parts.pop();
+    const lastBase = lastName ? lastName.replace(/\.(png|svg|pdf)$/i, '') : '';
+    const name = `${lastBase && lastBase.startsWith(base.split(' - ')[0]) && lastBase.endsWith(base.split(' - ').pop()) ? lastBase : base}.${format}`;
+    const [chosen] = (await chooseFiles({ save: true, title: `Save ${types[format][0]}`, purpose: 'export', ext: format, name, start: last ? parts.join('\\') : where.folder || '' })) || [];
+    target = chosen && chosen.path;
+    if (!target) return;
+  } else if (window.showSaveFilePicker) {
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: `${base}.${format}`, types: [{ description: types[format][0], accept: { [types[format][1]]: [`.${format}`] } }] });
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+      handle = null;
+    }
+  }
+  S.busyExport = true;
+  if (typeof exportBusy === 'function') exportBusy(true);
+  toast('Making your map…');
+  try {
+    const payload = await make();
+    const answer = (await api('/api/map_export', { format, name: base, ...payload }).catch(() => null)) || { error: 'Could not export the map' };
+    if (answer.error) {
+      toast(String(answer.error), true);
+      return;
+    }
+    const url = `/Manicule/app/export/${encodeURIComponent(answer.name)}`;
+    if (target) {
+      const copied = await api('/api/copy_export', { name: answer.name, path: target, kind: 'map' }).catch(() => ({ error: 'Could not save the file there' }));
+      if (copied.error) toast(String(copied.error).replace(/^\w+: /, ''), true);
+      else
+        toast(`Saved ${String(target).split(/[\\/]/).pop()}`, 'ok', [
+          { label: 'Open', run: () => api('/api/open_path', { path: target }) },
+          { label: 'Show in folder', run: () => api('/api/reveal', { path: target }) },
+        ]);
+      return;
+    }
+    if (handle) {
+      try {
+        const blob = await (await fetch(url)).blob();
+        const writer = await handle.createWritable();
+        await writer.write(blob);
+        await writer.close();
+      } catch (error) {
+        toast(`Could not save ${handle.name}`, true);
+        return;
+      }
+      toast(`Saved ${handle.name}`, 'ok');
+      return;
+    }
+    const link = h('a', { href: url, download: answer.name });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    toast(`Saved ${answer.name}`, 'ok');
+  } catch (error) {
+    toast('Could not export the map', true);
+  } finally {
+    S.busyExport = false;
+    if (typeof exportBusy === 'function') exportBusy(false);
+  }
+}
+
+function thinkPayload(format, pages, density) {
+  if (format === 'pdf') return Promise.resolve({ pages: pages.map((page) => ({ svg: page.svg, w: page.w, h: page.h })) });
+  if (format === 'svg') return Promise.resolve({ svg: `<?xml version="1.0" encoding="UTF-8"?>\n${pages[0].svg}` });
+  return thinkPng(pages[0], density).then((png) => ({ png }));
+}
+
+function thinkXpPrefs() {
+  try {
+    return { ...THINK_XP, ...JSON.parse(localStorage.getItem('studio.map-export') || '{}') };
+  } catch (error) {
+    return { ...THINK_XP };
+  }
+}
+
+function thinkExportMap(options = {}) {
+  if (!THINK.board) return;
+  thinkEndEdit();
+  const prefs = { ...thinkXpPrefs(), ...options };
+  const picked = prefs.area === 'picked' ? new Set(thinkPickedIds()) : null;
+  const format = prefs.format;
+  const bg = format === 'pdf' ? 'white' : prefs.bg;
+  const density = prefs.size === 'fit' ? 2 : 3;
+  return thinkDeliver(format, thinkFileBase(' - Idea board'), async () => {
+    const scene = await thinkScene(THINK.board, { print: true, picked });
+    return thinkPayload(format, [thinkPage(scene, { size: prefs.size, bg })], density);
+  });
+}
+
+function thinkPastCounts(version, previous) {
+  if (!previous) return null;
+  return thinkDiff(previous.board, version.board);
+}
+
+function thinkPastRow(version, index) {
+  const versions = THINK_PAST.versions;
+  const previous = index ? versions[index - 1] : null;
+  const diff = thinkPastCounts(version, previous);
+  const count = version.board.nodes.filter((node) => !(version.board.inbox || []).includes(node.id)).length;
+  const meta = h('span', { class: 'hv-meta' }, h('span', { text: `${count} ${count === 1 ? 'card' : 'cards'}` }));
+  if (diff) {
+    const plus = diff.added.length;
+    const minus = diff.dropped.length;
+    const shifted = diff.moved.length + diff.reworded.length;
+    if (plus) meta.append(h('span', { class: 'hv-plus', text: `+${plus}` }));
+    if (minus) meta.append(h('span', { class: 'hv-minus', text: `−${minus}` }));
+    if (shifted) meta.append(h('span', { class: 'tk-past-shift', text: `~${shifted}` }));
+  }
+  const on = version.n === THINK_PAST.to;
+  const row = h('div', { class: `hv-row${on ? ' on' : ''}`, 'data-key': String(version.n) });
+  const main = h('button', { type: 'button', class: 'hv-main' });
+  main.addEventListener('click', () => thinkPastPick(version.n, previous ? previous.n : version.n));
+  const top = h('span', { class: 'hv-top' }, h('b', { class: 'hv-time', text: index === versions.length - 1 ? 'Latest' : new Date(version.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }));
+  if (index === versions.length - 1) top.append(h('span', { class: 'hv-time', text: new Date(version.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }));
+  main.append(top, meta);
+  if (!version.ok) main.append(h('span', { class: 'hv-tag tk-past-bad', text: 'Changed after saving' }));
+  else if (!index) main.append(h('span', { class: 'hv-tag', text: 'First version' }));
+  row.append(main);
+  return row;
+}
+
+function thinkPastDay(at) {
+  return typeof histDay === 'function' ? histDay(new Date(at).getTime() / 1000) : new Date(at).toLocaleDateString();
+}
+
+function thinkPastDraw() {
+  const root = THINK_PAST.root;
+  if (!root) return;
+  const list = root.querySelector('.hv-list');
+  const old = list.querySelector('.hv-mark');
+  const was = old && old.style.width ? { transform: old.style.transform, width: old.style.width, height: old.style.height } : null;
+  list.replaceChildren(h('span', { class: 'hv-mark', 'aria-hidden': 'true' }));
+  let day = null;
+  [...THINK_PAST.versions.entries()].reverse().forEach(([index, version]) => {
+    const label = thinkPastDay(version.at);
+    if (label !== day) {
+      day = label;
+      list.append(h('div', { class: 'hv-day', text: label }));
+    }
+    list.append(thinkPastRow(version, index));
+  });
+  if (!THINK_PAST.versions.length) list.append(h('div', { class: 'hv-empty', text: 'No versions yet' }));
+  const mark = list.querySelector('.hv-mark');
+  if (was) {
+    mark.classList.add('snap');
+    Object.assign(mark.style, was);
+    mark.getBoundingClientRect();
+    mark.classList.remove('snap');
+  }
+  thinkPastMark(Boolean(was));
+}
+
+function thinkPastMark(glide) {
+  const root = THINK_PAST.root;
+  if (!root) return;
+  const list = root.querySelector('.hv-list');
+  const mark = list.querySelector('.hv-mark');
+  const row = list.querySelector(`.hv-row[data-key="${THINK_PAST.to}"]`);
+  list.querySelectorAll('.hv-row').forEach((one) => one.classList.toggle('on', one === row));
+  if (!mark) return;
+  mark.hidden = !row;
+  if (!row) return;
+  const snap = !glide || motionCalm();
+  if (snap) mark.classList.add('snap');
+  mark.style.width = `${row.offsetWidth}px`;
+  mark.style.height = `${row.offsetHeight}px`;
+  mark.style.transform = `translate(${row.offsetLeft}px, ${row.offsetTop}px)`;
+  if (snap) {
+    mark.getBoundingClientRect();
+    mark.classList.remove('snap');
+  }
+}
+
+function thinkPastFind(n) {
+  return THINK_PAST.versions.find((version) => version.n === n) || null;
+}
+
+function thinkPastPick(to, from) {
+  THINK_PAST.to = to;
+  THINK_PAST.from = Math.min(from, to);
+  thinkPastMark(true);
+  const row = THINK_PAST.root && THINK_PAST.root.querySelector(`.hv-row[data-key="${to}"]`);
+  if (row) row.scrollIntoView({ block: 'nearest', behavior: motionCalm() ? 'instant' : 'smooth' });
+  thinkPastShow();
+}
+
+function thinkPastBar() {
+  const root = THINK_PAST.root;
+  const bar = root.querySelector('.hv-bar');
+  const to = thinkPastFind(THINK_PAST.to);
+  const from = thinkPastFind(THINK_PAST.from);
+  const same = !from || !to || from.n === to.n;
+  const pickFrom = h('button', { type: 'button', class: 'pill ghost small tk-past-from', html: `<span>${same ? 'Compare with' : `Since ${thinkWhen(from.at, true, thinkWhen(from.at) === thinkWhen(to.at))}`}</span>${icon('chevron', 14)}` });
+  pickFrom.addEventListener('click', () => {
+    const earlier = THINK_PAST.versions.filter((version) => version.n < THINK_PAST.to).reverse();
+    if (!earlier.length) return;
+    showMenu(pickFrom, [{ value: THINK_PAST.to, label: 'Nothing' }, ...earlier.map((version) => ({ value: version.n, label: thinkWhen(version.at) }))], THINK_PAST.from, (n) => {
+      THINK_PAST.from = n;
+      thinkPastShow();
+    });
+  });
+  pickFrom.disabled = !THINK_PAST.versions.some((version) => version.n < THINK_PAST.to);
+  const title = h('div', { class: 'hv-title' }, h('b', { text: same ? 'Idea board' : 'Changes' }), same && to ? h('span', { text: thinkWhen(to.at) }) : null);
+  const diff = THINK_PAST.scene && THINK_PAST.scene.diff;
+  const legend = h('div', { class: 'hv-legend tk-past-legend' });
+  if (diff && !same)
+    THINK_MARKS.forEach(([kind, label]) => {
+      if (diff[kind].length) legend.append(h('span', { class: `tk-x-chip tk-x-${kind}`, text: `${label} ${diff[kind].length}` }));
+    });
+  if (diff && !same && !legend.children.length) legend.append(h('span', { text: 'No changes' }));
+  const out = h('button', { type: 'button', class: 'pill ghost small tk-past-export', html: `${icon('export', 16)}<span>Export</span>` });
+  out.addEventListener('click', () =>
+    showMenu(
+      out,
+      [
+        { value: 'png', label: same ? 'Idea board (.png)' : 'Changes (.png)', icon: 'image' },
+        { value: 'svg', label: same ? 'Idea board (.svg)' : 'Changes (.svg)', icon: 'diagram' },
+        { value: 'pdf', label: same ? 'Idea board (.pdf)' : 'Changes (.pdf)', icon: 'page' },
+        { value: 'timeline', label: 'Timeline (.pdf)', icon: 'timeline', rule: true, disabled: THINK_PAST.versions.length < 2 },
+      ],
+      null,
+      (value) => (value === 'timeline' ? thinkPastTimeline() : thinkPastExport(value)),
+    ),
+  );
+  bar.replaceChildren(title, pickFrom, legend, h('span', { class: 'hv-grow' }), out);
+}
+
+function thinkPastHead(from, to, diff) {
+  const move = getComputedStyle(document.documentElement).getPropertyValue('--tk-accent').trim();
+  if (!from || from.n === to.n) return { title: `Idea board · ${thinkWhen(to.at)}`, sub: '', diff: null, move };
+  return { title: 'Changes', sub: thinkSpan(from, to), diff, move };
+}
+
+async function thinkPastShow() {
+  const root = THINK_PAST.root;
+  if (!root) return;
+  const seq = (THINK_PAST.seq += 1);
+  const to = thinkPastFind(THINK_PAST.to);
+  const from = thinkPastFind(THINK_PAST.from);
+  const view = root.querySelector('.tk-past-view');
+  if (!to) {
+    view.replaceChildren();
+    root.querySelector('.hv-bar').replaceChildren();
+    return;
+  }
+  const scene = await thinkScene(to.board, { older: from && from.n !== to.n ? from.board : null });
+  if (seq !== THINK_PAST.seq || THINK_PAST.root !== root) return;
+  THINK_PAST.scene = scene;
+  const page = thinkPage(scene, { size: 'fit', bg: 'none' });
+  const holder = h('div', { class: 'tk-past-art', html: page.svg });
+  const before = [...view.querySelectorAll('.tk-past-art')];
+  view.append(holder);
+  THINK_PAST.w = page.w;
+  THINK_PAST.h = page.h;
+  const keep = THINK_PAST.kept === `${to.n}`;
+  if (!keep) thinkPastFit(false);
+  else thinkPastPaint();
+  THINK_PAST.kept = `${to.n}`;
+  if (!motionCalm()) holder.animate([{ opacity: 0, transform: `${holder.style.transform} scale(0.985)` }, { opacity: 1, transform: holder.style.transform }], { duration: 300, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  before.forEach((old) => {
+    if (motionCalm()) return old.remove();
+    old.classList.add('leaving');
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' }).finished.then(() => old.remove(), () => old.remove());
+  });
+  thinkPastBar();
+}
+
+function thinkPastPaint() {
+  const view = THINK_PAST.root && THINK_PAST.root.querySelector('.tk-past-view');
+  if (!view) return;
+  view.querySelectorAll('.tk-past-art:not(.leaving)').forEach((art) => {
+    art.style.width = `${THINK_PAST.w}px`;
+    art.style.height = `${THINK_PAST.h}px`;
+    art.style.transform = `translate(${thinkNum(THINK_PAST.x)}px, ${thinkNum(THINK_PAST.y)}px) scale(${thinkNum(THINK_PAST.zoom * 1000) / 1000})`;
+  });
+}
+
+function thinkPastFit(glide = true) {
+  const view = THINK_PAST.root && THINK_PAST.root.querySelector('.tk-past-view');
+  if (!view || !THINK_PAST.w) return;
+  const k = typeof UI !== 'undefined' ? UI.size : 1;
+  const width = view.clientWidth || view.getBoundingClientRect().width / k;
+  const height = view.clientHeight || view.getBoundingClientRect().height / k;
+  const zoom = Math.min(1.25, (width - 64) / THINK_PAST.w, (height - 64) / THINK_PAST.h);
+  THINK_PAST.zoom = Math.max(0.1, zoom);
+  THINK_PAST.x = (width - THINK_PAST.w * THINK_PAST.zoom) / 2;
+  THINK_PAST.y = (height - THINK_PAST.h * THINK_PAST.zoom) / 2;
+  const art = view.querySelector('.tk-past-art:not(.leaving)');
+  if (art && glide && !motionCalm()) {
+    art.classList.add('glide');
+    setTimeout(() => art.classList.remove('glide'), 420);
+  }
+  thinkPastPaint();
+}
+
+function thinkPastZoom(factor, at) {
+  const zoom = Math.max(0.1, Math.min(4, THINK_PAST.zoom * factor));
+  THINK_PAST.x = at.x - ((at.x - THINK_PAST.x) / THINK_PAST.zoom) * zoom;
+  THINK_PAST.y = at.y - ((at.y - THINK_PAST.y) / THINK_PAST.zoom) * zoom;
+  THINK_PAST.zoom = zoom;
+  thinkPastPaint();
+}
+
+function thinkPastViewEvents(view) {
+  const local = (event) => {
+    const rect = view.getBoundingClientRect();
+    const k = rect.width / Math.max(1, view.offsetWidth);
+    return { x: (event.clientX - rect.left) / k, y: (event.clientY - rect.top) / k };
+  };
+  view.addEventListener(
+    'wheel',
+    (event) => {
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) thinkPastZoom(Math.exp(-event.deltaY * 0.0022), local(event));
+      else {
+        THINK_PAST.x -= event.deltaX;
+        THINK_PAST.y -= event.deltaY;
+        thinkPastPaint();
+      }
+    },
+    { passive: false },
+  );
+  let drag = null;
+  view.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    drag = { x: event.clientX, y: event.clientY, ox: THINK_PAST.x, oy: THINK_PAST.y };
+    view.setPointerCapture(event.pointerId);
+    view.classList.add('grabbing');
+  });
+  view.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const k = view.getBoundingClientRect().width / Math.max(1, view.offsetWidth);
+    THINK_PAST.x = drag.ox + (event.clientX - drag.x) / k;
+    THINK_PAST.y = drag.oy + (event.clientY - drag.y) / k;
+    thinkPastPaint();
+  });
+  const end = () => {
+    drag = null;
+    view.classList.remove('grabbing');
+  };
+  view.addEventListener('pointerup', end);
+  view.addEventListener('pointercancel', end);
+  view.addEventListener('dblclick', () => thinkPastFit(true));
+  new ResizeObserver(() => THINK_PAST.root && thinkPastFit(false)).observe(view);
+}
+
+function thinkPastKeys(event) {
+  if (!THINK_PAST.root || (event.target && event.target.matches && event.target.matches('input, textarea'))) return;
+  if (document.querySelector('.menu')) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    thinkHistoryClose();
+  } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    event.preventDefault();
+    const order = THINK_PAST.versions.map((version) => version.n);
+    const at = order.indexOf(THINK_PAST.to) + (event.key === 'ArrowUp' ? 1 : -1);
+    if (at < 0 || at >= order.length) return;
+    thinkPastPick(order[at], order[Math.max(0, at - 1)]);
+  }
+}
+
+async function thinkHistoryOpen() {
+  if (THINK_PAST.root) return thinkHistoryClose();
+  if (!THINK.path || !THINK.board) return;
+  thinkEndEdit();
+  await thinkFlush({ type: 'history' });
+  const reply = await api('/api/map_versions', { path: THINK.path }).catch(() => null);
+  if (!reply || !Array.isArray(reply.versions)) {
+    toast('Could not open version history', true);
+    return;
+  }
+  if (THINK_PAST.root || !thinkOn()) return;
+  THINK_PAST.versions = reply.versions.filter((version) => version && version.board);
+  const last = THINK_PAST.versions[THINK_PAST.versions.length - 1];
+  const before = THINK_PAST.versions[THINK_PAST.versions.length - 2];
+  THINK_PAST.to = last ? last.n : 0;
+  THINK_PAST.from = before ? before.n : THINK_PAST.to;
+  THINK_PAST.scene = null;
+  THINK_PAST.kept = null;
+  const view = h('div', { class: 'hv-view tk-past-view' });
+  const close = h('button', { type: 'button', class: 'round', title: 'Close', 'aria-label': 'Close', html: icon('close', 16) });
+  close.addEventListener('click', thinkHistoryClose);
+  const root = h(
+    'div',
+    { id: 'history', class: last ? 'tk-past' : 'tk-past bare', role: 'dialog', 'aria-label': 'Version history' },
+    h('section', { class: 'hv-stage' }, h('div', { class: 'hv-bar' }), view),
+    h('aside', { class: 'hv-sheet' }, h('div', { class: 'hv-head' }, h('span', { text: 'Version history' }), close), h('div', { class: 'hv-list' })),
+  );
+  THINK_PAST.root = root;
+  document.body.classList.toggle('tk-past-bare', !last);
+  document.body.append(root);
+  thinkPastViewEvents(view);
+  document.addEventListener('keydown', thinkPastKeys, true);
+  thinkPastDraw();
+  thinkPastShow();
+}
+
+function thinkHistoryClose() {
+  const root = THINK_PAST.root;
+  if (!root) return;
+  THINK_PAST.root = null;
+  document.body.classList.remove('tk-past-bare');
+  THINK_PAST.seq += 1;
+  document.removeEventListener('keydown', thinkPastKeys, true);
+  conceal(root, true);
+}
+
+function thinkPastExport(format) {
+  const to = thinkPastFind(THINK_PAST.to);
+  const from = thinkPastFind(THINK_PAST.from);
+  if (!to) return;
+  const same = !from || from.n === to.n;
+  const prefs = thinkXpPrefs();
+  return thinkDeliver(format, thinkFileBase(same ? ' - Idea board' : ' - Idea board changes'), async () => {
+    const scene = await thinkScene(to.board, { older: same ? null : from.board, print: true });
+    const page = thinkPage(scene, { size: format === 'pdf' && prefs.size === 'fit' ? 'a4' : prefs.size, bg: format === 'pdf' ? 'white' : prefs.bg, head: thinkPastHead(from, to, scene.diff) });
+    return thinkPayload(format, [page], prefs.size === 'fit' ? 2 : 3);
+  });
+}
+
+async function thinkTimelinePages(versions) {
+  const scenes = [];
+  for (const [index, version] of versions.entries()) {
+    const previous = index ? versions[index - 1] : null;
+    scenes.push({ version, previous, scene: await thinkScene(version.board, { older: previous ? previous.board : null, print: true }) });
+  }
+  const wide = scenes.filter(({ scene }) => scene.bounds.w >= scene.bounds.h).length * 2 >= scenes.length;
+  const move = getComputedStyle(document.documentElement).getPropertyValue('--tk-accent').trim();
+  const pages = scenes.map(({ version, previous, scene }, index) => {
+    const head = { title: `Version ${index + 1} of ${scenes.length}`, sub: previous ? thinkSpan(previous, version) : `${thinkWhen(version.at)}  ·  First version`, diff: scene.diff, move };
+    return thinkPage(scene, { size: 'a4', bg: 'white', head, wide });
+  });
+  return { pages: pages.map((page) => ({ svg: page.svg, w: pages[0].w, h: pages[0].h })) };
+}
+
+function thinkPastTimeline() {
+  const versions = THINK_PAST.versions.slice();
+  if (versions.length < 2) return;
+  return thinkDeliver('pdf', thinkFileBase(' - Idea board timeline'), () => thinkTimelinePages(versions));
+}

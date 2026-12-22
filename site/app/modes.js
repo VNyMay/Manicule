@@ -5,29 +5,16 @@ const MODE = {
   shown: 'write',
 };
 
-const MODE_ORDER = ['think', 'write', 'shape', 'proof'];
+const MODE_ORDER = ['think', 'write', 'proof'];
 
 Object.assign(ICON_SET, {
-  mdShape: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="4" rx="1.5"/><rect x="13" y="10" width="7" height="10" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/>',
   mdProof: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
 });
-
-function modeHasShape() {
-  return typeof window.openShape === 'function';
-}
-
-function modeShapeOpen() {
-  const root = document.documentElement;
-  if (root.classList.contains('shape-open') || root.classList.contains('shape-mode')) return true;
-  const view = document.querySelector('#shape:not(.mode-ghost)');
-  return Boolean(view && !view.hidden && view.getClientRects().length);
-}
 
 function modeNow() {
   const root = document.documentElement;
   if (root.classList.contains('home') || !S.name) return 'write';
   if (root.classList.contains('proof-open')) return 'proof';
-  if (modeShapeOpen()) return 'shape';
   if (root.classList.contains('think-mode')) return 'think';
   return 'write';
 }
@@ -44,7 +31,6 @@ function modeRemember(mode) {
 
 function modeCloseOthers(mode) {
   if (mode !== 'proof' && document.documentElement.classList.contains('proof-open') && typeof closeProof === 'function') closeProof();
-  if (mode !== 'shape' && modeShapeOpen() && typeof window.closeShape === 'function') window.closeShape();
   if (mode !== 'write') modeFold();
 }
 
@@ -103,7 +89,6 @@ function modeGhosts(from) {
   }
   if (from === 'think') return [ghost(THINK.root)].filter(Boolean);
   if (from === 'proof' && PROOF.root) return [{ copy: PROOF.root, keep: true }];
-  if (from === 'shape' && SHAPE.root) return [{ copy: SHAPE.root, keep: true }];
   return [];
 }
 
@@ -128,13 +113,11 @@ function modeSwap(mode) {
     thinkStagger();
   }
   if (mode === 'proof' && !document.documentElement.classList.contains('proof-open')) openProof(true);
-  if (mode === 'shape' && !modeShapeOpen()) window.openShape();
 }
 
 async function modeSet(mode, remember = true) {
   const root = document.documentElement;
   if (!MODE_ORDER.includes(mode) || !S.name || root.classList.contains('home')) return;
-  if (mode === 'shape' && !modeHasShape()) return;
   if (typeof HIST !== 'undefined' && HIST.root && typeof closeHistory === 'function') closeHistory();
   const token = (MODE.token = (MODE.token || 0) + 1);
   const from = modeNow();
@@ -165,7 +148,7 @@ async function modeSet(mode, remember = true) {
   void root.offsetWidth;
   root.classList.add('mode-in');
   modeLetGo(ghosts);
-  if (ghosts.length) motionAfter([...document.querySelectorAll('#scroll, #fbar, #think, #proof, #shape')].filter((el) => !el.classList.contains('mode-ghost')), 70);
+  if (ghosts.length) motionAfter([...document.querySelectorAll('#scroll, #fbar, #think, #proof')].filter((el) => !el.classList.contains('mode-ghost')), 70);
   MODE.timer = setTimeout(() => {
     root.classList.remove('mode-in');
     if (THINK.root) THINK.root.classList.remove('tk-enter');
@@ -175,21 +158,29 @@ async function modeSet(mode, remember = true) {
 function modePaint() {
   const now = MODE.pending || modeNow();
   document.querySelectorAll('#modeSwitch .tk-mode').forEach((button) => button.classList.toggle('on', button.dataset.mode === now));
-  const shape = document.querySelector('#modeSwitch [data-mode=shape]');
-  if (shape) shape.hidden = !modeHasShape();
   modeThumb();
   return now;
 }
 
 function modeThumb() {
+  if (MODE.thumbFrame) return;
+  MODE.thumbFrame = requestAnimationFrame(() => {
+    MODE.thumbFrame = 0;
+    modeThumbNow();
+  });
+}
+
+function modeThumbNow() {
   const box = document.getElementById('modeSwitch');
   const thumb = box && box.querySelector('.mode-thumb');
   const on = box && box.querySelector('.tk-mode.on');
   if (!thumb || !on || !box.offsetWidth) return;
-  const tight = document.getElementById('bar').classList.contains('tk-tight');
+  const bar = document.getElementById('bar');
+  const tight = bar.classList.contains('tk-tight');
+  const wide = !tight && bar.classList.contains('tk-wide');
   const shown = [...box.querySelectorAll('.tk-mode')].filter((button) => !button.hidden);
   const unit = Math.max(38, parseFloat(getComputedStyle(on).minWidth) || 0);
-  pillGlide(thumb, 3 + shown.indexOf(on) * unit, undefined, tight ? unit : 88);
+  pillGlide(thumb, 3 + shown.indexOf(on) * (wide ? 88 : unit), undefined, tight ? unit : 88);
 }
 
 function modeWatch() {
@@ -207,7 +198,7 @@ function modeOpened(state) {
   MODE.path = path;
   if (!path) return;
   const wanted = thinkModes()[path];
-  if (wanted !== 'shape' && wanted !== 'proof') {
+  if (wanted !== 'proof') {
     MODE.shown = modePaint();
     return;
   }
@@ -224,13 +215,12 @@ function modeOpened(state) {
 
 function modeKeys(event) {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-  const index = ['1', '2', '3', '4'].indexOf(event.key);
+  const index = ['1', '2', '3'].indexOf(event.key);
   if (index < 0 || !S.name || document.documentElement.classList.contains('home')) return;
   if (document.querySelector('.cmd-back:not(.leaving), #helpSheet:not(.leaving), .keys-back:not(.leaving)')) return;
   const mode = MODE_ORDER[index];
   event.preventDefault();
   event.stopPropagation();
-  if (mode === 'shape' && !modeHasShape()) return;
   modeSet(mode);
 }
 
@@ -238,7 +228,6 @@ function modeBuild() {
   const box = document.getElementById('modeSwitch');
   if (!box) return;
   const make = (mode, label, name) => h('button', { type: 'button', class: 'tk-mode', 'data-mode': mode, title: label, html: `${icon(name, 16)}<span>${label}</span>` });
-  if (!box.querySelector('[data-mode=shape]')) box.append(make('shape', 'Shape', 'mdShape'));
   if (!box.querySelector('[data-mode=proof]')) box.append(make('proof', 'Proof', 'mdProof'));
   if (!box.querySelector('.mode-thumb')) box.prepend(h('span', { class: 'mode-thumb', 'aria-hidden': 'true' }));
   new ResizeObserver(() => modeThumb()).observe(box);

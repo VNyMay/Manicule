@@ -1,0 +1,151 @@
+html:not(.home, .phone) body #bar #homeBtn {
+  position: relative;
+  gap: 0;
+  padding: 0 var(--home-pad, 6px);
+}
+
+html:not(.home, .phone) body #bar #homeBtn .home-arrow {
+  display: none;
+}
+
+html:not(.home, .phone) body #bar #homeBtn {
+  background: transparent;
+  box-shadow: none;
+}
+
+html body #bar #homeBtn.brand .logo {
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  background: transparent;
+  filter:
+    drop-shadow(0 1px 1px rgb(var(--shadow) / 0.35))
+    drop-shadow(0 3px 4px rgb(var(--shadow) / 0.28));
+}
+
+html:not(.home, .phone) body #bar #homeBtn .logo {
+  transition:
+    translate 220ms var(--ease-out),
+    filter 220ms var(--ease-out);
+}
+
+@media (hover: hover) {
+  html:not(.home, .phone, [data-hover-still]) body #bar #homeBtn:hover {
+    background: transparent;
+  }
+
+  html:not(.home, .phone, [data-hover-still]) body #bar #homeBtn:hover .logo,
+  html:not(.home, .phone) body #bar #homeBtn:focus-visible .logo {
+    translate: 0 -1.5px;
+    filter:
+      drop-shadow(0 0 3px color-mix(in srgb, var(--calm-accent, var(--accent)) 70%, transparent))
+      drop-shadow(0 5px 6px rgb(var(--shadow) / 0.4));
+  }
+}
+
+html:not(.home, .phone) body #bar #homeBtn:active .logo {
+  translate: 0 0;
+  transition-duration: 90ms;
+}
+
+html:not(.phone) body #bar #homeBtn + #filesBtn {
+  position: relative;
+  width: 18px;
+  min-width: 18px;
+  height: 28px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-2xs);
+  corner-shape: var(--corner-shape);
+  background: transparent;
+  box-shadow: none;
+  color: var(--rail-ink-2, var(--on-mat));
+  transition:
+    background-color 100ms ease,
+    color 100ms ease,
+    scale 120ms var(--ease-out);
+}
+
+html:not(.phone) body #bar #homeBtn + #filesBtn::before {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+
+html:not(.phone) body #bar #filesBtn svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.2;
+  transition:
+    translate 220ms var(--ease-out),
+    transform var(--mid) var(--ease);
+}
+
+@media (hover: hover) {
+  html:not(.phone, [data-hover-still]) body #bar #homeBtn + #filesBtn:hover {
+    background: color-mix(in srgb, var(--on-mat, #ffffff) 14%, transparent);
+    color: var(--rail-ink, var(--on-mat));
+  }
+
+  html:not(.phone, [data-hover-still]) body #bar #homeBtn + #filesBtn:hover svg {
+    translate: 0 1.5px;
+  }
+}
+
+html:not(.phone) body #bar #homeBtn + #filesBtn:active {
+  background: color-mix(in srgb, var(--on-mat, #ffffff) 22%, transparent);
+  scale: 0.92;
+}
+
+@media (pointer: coarse) {
+  html:not(.phone) body #bar #homeBtn + #filesBtn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    margin-left: 0;
+  }
+
+  html:not(.phone) body #bar #homeBtn + #filesBtn::before {
+    inset: 0;
+  }
+}
+
+html:not(.phone) body #bar.tk-wide #modeSwitch .tk-mode {
+  width: 88px;
+  gap: 6px;
+}
+
+html:not(.phone) body #bar.tk-wide #modeSwitch .tk-mode span {
+  max-width: var(--label-w, 48px);
+  opacity: 1;
+  transition:
+    max-width 320ms var(--ease-out),
+    opacity 240ms var(--ease) 80ms;
+}
+
+html.native[data-win='maximized'] body #bar #winctl,
+html.native[data-win='fullscreen'] body #bar #winctl {
+  position: relative;
+}
+
+html.native[data-win='maximized'] body #bar .wbtn,
+html.native[data-win='fullscreen'] body #bar .wbtn {
+  position: relative;
+  overflow: visible;
+}
+
+html.native[data-win='maximized'] body #bar .wbtn::after,
+html.native[data-win='fullscreen'] body #bar .wbtn::after {
+  content: '';
+  position: absolute;
+  top: -100px;
+  bottom: 0;
+  left: -1px;
+  right: -1px;
+}
+
+html.native[data-win='maximized'] body #bar .wbtn.close::after,
+html.native[data-win='fullscreen'] body #bar .wbtn.close::after {
+  right: -100px;
+}

@@ -148,7 +148,7 @@
   pointer-events: auto;
 }
 
-html:is(.flow-mode, .home, .shape-open, .proof-open, .think-mode) .page-nav {
+html:is(.flow-mode, .home, .proof-open, .think-mode) .page-nav {
   display: none;
 }
 

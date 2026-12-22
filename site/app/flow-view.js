@@ -63,13 +63,15 @@ function flowViewHold(scroll, spot, on) {
     touched = true;
   };
   kinds.forEach((kind) => window.addEventListener(kind, stop, { capture: true, passive: true }));
+  let mine = scroll.scrollTop;
   const tick = () => {
-    if (touched || FLOW.on !== on || performance.now() > end) {
+    if (touched || FLOW.on !== on || performance.now() > end || Math.abs(scroll.scrollTop - mine) > 1) {
       kinds.forEach((kind) => window.removeEventListener(kind, stop, { capture: true }));
       return;
     }
     const now = flowViewSpot(scroll);
     if (!now || now.page !== spot.page || Math.abs(now.frac - spot.frac) > 0.004) flowViewGo(scroll, spot);
+    mine = scroll.scrollTop;
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -116,7 +118,7 @@ function flowPaintToggle() {
   const toggle = $('#viewBtn');
   if (!toggle) return;
   toggle.innerHTML = FLOW.on ? `${icon('page', 16)}<span>Pages</span>` : `${icon('paragraph', 16)}<span>Write</span>`;
-  toggle.title = FLOW.on ? 'See the exact pages (Ctrl+Shift+P)' : 'Back to writing (Ctrl+Shift+P)';
+  toggle.title = FLOW.on ? 'See the exact pages (Ctrl+Shift+P)' : 'Back to editing (Ctrl+Shift+P)';
 }
 
 function flowWhereAll() {
@@ -186,6 +188,7 @@ function flowRemember() {
   FLOW.rememberTimer = setTimeout(() => {
     if (!FLOW.on || !FLOW.editor || !S.path || !S.name || FLOW.resuming || FLOW.placing || document.documentElement.classList.contains('home')) return;
     const scroll = $('#scroll');
+    if (!scroll.getClientRects().length || !FLOW.editor.view.dom.getClientRects().length) return;
     const pos = FLOW.editor.state.selection.from;
     let y = null;
     try {
@@ -321,18 +324,96 @@ function flowSideRoom() {
   }
 }
 
-function flowSideWidth(notes = true) {
-  const shown = (node) => Boolean(node && !node.hidden && !node.classList.contains('leaving'));
-  const check = shown(document.getElementById('checkSheet'));
-  const panel = shown($('#panel')) || check;
+const ROOM = { gap: 24, edge: 45, bar: 16, rail: 266, least: 436, left: 0, right: 0, wide: 0, timer: 0, growing: 0, tucked: false, was: { left: 0, right: 0 } };
+
+function flowSideEdge(node, side) {
+  if (!node || node.hidden || node.classList.contains('leaving')) return 0;
+  const ui = (typeof UI !== 'undefined' && UI.size) || 1;
+  const scroll = $('#scroll');
+  const track = side === 'right' && scroll ? scroll.offsetWidth - scroll.clientWidth : 0;
+  return ((parseFloat(getComputedStyle(node)[side]) || 0) + node.offsetWidth) * ui + ROOM.gap - track;
+}
+
+function flowSides() {
   flowSideRoom();
   const root = document.documentElement.classList;
-  let side = 0;
-  const ui = (typeof UI !== 'undefined' && UI.size) || 1;
-  if (shown($('#outline'))) side += 276 * ui;
-  if (panel) side += root.contains('side-sheet') && !check ? 0 : (!check && typeof settingsSide === 'function' ? settingsSide() : 350) * ui;
-  else if (notes && FLOW.notes && FLOW.notes.length && !root.contains('notes-float')) side += 260;
-  return side;
+  if (root.contains('phone')) return { left: 0, right: 0, rail: false };
+  const check = flowSideEdge(document.getElementById('checkSheet'), 'right');
+  const right = check || (root.contains('side-sheet') ? 0 : flowSideEdge($('#panel'), 'right'));
+  const notes = Boolean(FLOW.notes && FLOW.notes.length) && !root.contains('notes-float') && !root.contains('focus-mode');
+  return { left: flowSideEdge($('#outline'), 'left'), right, rail: notes && !right };
+}
+
+function flowSideWidth(notes = true) {
+  const sides = flowSides();
+  return sides.left + sides.right + (notes && sides.rail ? ROOM.rail : 0);
+}
+
+function outlineWanted() {
+  return localStorage.getItem('studio.outline') === '1' && !ROOM.tucked;
+}
+
+function sidePanelsClose() {
+  if (typeof CHECK !== 'undefined' && CHECK.open && typeof checkClose === 'function') checkClose();
+  if (S.settingsOpen && typeof closeSettings === 'function') closeSettings();
+  if (!shut($('#panel'))) closePanel();
+}
+
+function flowMakeRoom(sides, width) {
+  const was = ROOM.was;
+  ROOM.was = { left: sides.left, right: sides.right };
+  if (sides.left && sides.right && width - sides.left - sides.right < ROOM.least) {
+    if (was.right) {
+      if (!was.left) setTimeout(sidePanelsClose, 0);
+      return sides;
+    }
+    ROOM.tucked = true;
+    renderOutline();
+    return { ...sides, left: 0 };
+  }
+  if (ROOM.tucked && was.right && !sides.right) {
+    ROOM.tucked = false;
+    renderOutline();
+    return flowSides();
+  }
+  return sides;
+}
+
+function flowRoom(glide = false) {
+  const scroll = $('#scroll');
+  if (!FLOW.on || !FLOW.zoomer || !scroll || !scroll.clientWidth) return;
+  const width = scroll.clientWidth;
+  const sides = glide ? flowMakeRoom(flowSides(), width) : flowSides();
+  const scale = S.zoom === 'fit' ? flowFitScale() : typeof S.zoom === 'number' ? S.zoom : S.scale;
+  const page = (FLOW.zoomer.offsetWidth * scale) / FLOW_L;
+  const right = sides.right || (sides.rail ? (ROOM.rail * scale) / FLOW_L : 0);
+  const free = width - page;
+  let padLeft = sides.left;
+  let padRight = right;
+  const fits = sides.left + right <= free;
+  if (fits) {
+    const shift = 2 * Math.max(sides.left, Math.min(free / 2, free - right)) - free;
+    padLeft = Math.max(0, shift);
+    padRight = Math.max(0, -shift);
+  }
+  const middle = (padLeft + width - padRight) / 2;
+  const reach = (edge) => (edge ? edge - ROOM.gap + ROOM.bar : 20);
+  const wide = 2 * Math.min(middle - reach(sides.left), width - reach(sides.right) - middle);
+  const next = { left: Math.round(padLeft * 2) / 2, right: Math.round(padRight * 2) / 2, wide: Math.floor(wide) };
+  if (FLOW.bar) FLOW.bar.classList.toggle('fits', fits && page <= width - 40);
+  if (next.left === ROOM.left && next.right === ROOM.right && next.wide === ROOM.wide) return;
+  const root = document.documentElement;
+  if (glide && !(typeof motionCalm === 'function' && motionCalm())) {
+    root.classList.add('room-glide');
+    clearTimeout(ROOM.timer);
+    ROOM.timer = setTimeout(() => root.classList.remove('room-glide'), 380);
+    if (next.wide > ROOM.wide) ROOM.growing = performance.now() + 300;
+  }
+  root.style.setProperty('--pad-l', `${next.left}px`);
+  root.style.setProperty('--pad-r', `${next.right}px`);
+  root.style.setProperty('--bar-room', `${next.wide}px`);
+  Object.assign(ROOM, next);
+  if (FLOW.bar) flowFitBar(FLOW.bar);
 }
 
 function flowOpenFit() {
@@ -352,7 +433,9 @@ function zoomRound(scale) {
 function flowFitScale() {
   const page = S.pages.length ? S.pages[0] : { w: /letter/i.test(String((S.settings || {}).paper || '')) ? 612 : 595 };
   const scroll = $('#scroll');
-  return Math.max(0.45, Math.min(1.6, zoomRound((scroll.clientWidth - 90 - flowSideWidth()) / page.w)));
+  const sides = flowSides();
+  const room = scroll.clientWidth - Math.max(ROOM.edge, sides.left) - (sides.rail ? 0 : Math.max(ROOM.edge, sides.right));
+  return Math.max(0.45, Math.min(1.6, zoomRound(room / (page.w + (sides.rail ? ROOM.rail / FLOW_L : 0)))));
 }
 
 function flowWanted() {
@@ -365,7 +448,12 @@ function flowHook() {
   $('#scroll').addEventListener('scroll', () => FLOW.on && flowRemember(), { passive: true });
   const baseLoad = load;
   load = function (state) {
-    baseLoad(state);
+    FLOW.loading = true;
+    try {
+      baseLoad(state);
+    } finally {
+      FLOW.loading = false;
+    }
     if (!state.open) {
       flowQuiet(true);
       if (FLOW.root) {
@@ -411,6 +499,7 @@ function flowHook() {
       requestAnimationFrame(() => requestAnimationFrame(() => {
         if (FLOW.editor && FLOW.editor.view.hasFocus()) FLOW.editor.view.dispatch(FLOW.editor.state.tr.setSelection(FLOW.editor.state.selection).setMeta('addToHistory', false));
         FLOW.settlingInput = false;
+        flowTypeHeld();
       }));
     }, 60);
   };
@@ -438,7 +527,7 @@ function flowHook() {
   const baseSchedule = schedule;
   schedule = function (delay) {
     baseSchedule(delay);
-    if (FLOW.on && S.source !== FLOW.lastSource) flowPull();
+    if (FLOW.on && !FLOW.loading && S.source !== FLOW.lastSource) flowPull();
   };
   const baseScroll = scrollToRange;
   scrollToRange = function (range) {
@@ -631,6 +720,7 @@ function flowHook() {
   pinchWheel = function (event) {
     if (!FLOW.on || !FLOW.zoomer) return basePinch(event);
     FLOW.sideMemo = null;
+    FLOW.fitRun = null;
     if (!FLOW.pinch && wheelNotch(event)) {
       const base = FLOW.glide ? FLOW.glide.target : S.scale || PX;
       glideTo(Math.max(0.25 * PX, Math.min(4 * PX, base * Math.exp(wheelZoomStep(event)))), holdAt(event.clientX, event.clientY), 240);
@@ -664,6 +754,7 @@ function flowHook() {
   setZoom = function (value) {
     if (!FLOW.on || !FLOW.zoomer) return baseSetZoom(value);
     FLOW.sideMemo = null;
+    FLOW.fitRun = null;
     const scroll = $('#scroll');
     const box = scroll.getBoundingClientRect();
     const to = value === 'fit' ? flowFitScale() : value === 'page' ? pageScale() : value;
@@ -715,7 +806,7 @@ function flowHook() {
       event.preventDefault();
       event.stopPropagation();
       flowShow(!FLOW.on);
-    } else if (mod && !event.shiftKey && !event.altKey && ['s', 'p'].includes(event.key.toLowerCase())) {
+    } else if (mod && !event.shiftKey && !event.altKey && ['s', 'p', 'e'].includes(event.key.toLowerCase())) {
       event.preventDefault();
       if (!open || event.repeat) return;
       event.stopPropagation();
@@ -750,6 +841,8 @@ function flowHook() {
     const items = baseItems();
     const open = Boolean(S.name) && !document.documentElement.classList.contains('home');
     const add = (label, group, run, words, iconName) => items.unshift({ label, group, run, words: `${label} ${group} ${words}`.toLowerCase(), icon: iconName });
+    const fold = (...args) => items.push(cmdFamily(...args));
+    fold('Motion', 'Look', 'effects animation performance speed slow fast device laptop blur lag smooth battery', 'gauge', () => (motionLevels().auto ? 'auto' : motionLevels().level), [['Auto', 'auto'], ['Heavy', 'heavy', 'full'], ['Medium', 'medium'], ['Light', 'light', 'lite']].map(([name, value, more]) => [name, value, () => motionLevelSet(value), more]));
     add('Keyboard shortcuts', 'Help', flowShortcuts, 'keys hotkeys help', 'keyboard');
     if (typeof whatsNew === 'function') add("What's new", 'Help', () => whatsNew(true), 'update version release changes', 'news');
     if (typeof helpOpen === 'function') add('Help', 'Help', helpOpen, 'questions faq how support guide f1', 'info');
@@ -757,11 +850,10 @@ function flowHook() {
     if (open) {
       add('Find and replace', 'Edit', () => flowFindOpen(true), 'search replace swap ctrl h', 'search');
       add('Focus mode', 'View', () => flowFocusMode(), 'zen distraction free typewriter', 'eye');
-      add(`Motion: ${motionLevels().auto ? 'Auto' : { heavy: 'Heavy', medium: 'Medium', light: 'Light' }[motionLevels().level]}`, 'View', () => tierCycle(), 'effects animation performance speed slow fast device laptop heavy medium light lite full blur lag smooth battery', 'gauge');
       if (typeof quizCanConvert === 'function' && quizCanConvert()) add('Turn selection into questions', 'Edit', () => quizFromSelection(), 'quiz worksheet convert mcq multiple choice exam answers', 'quiz');
-      if (typeof spellOn === 'function' && spellOn()) add(`Spelling: ${{ auto: 'Automatic', 'en-GB': 'British', 'en-US': 'American' }[spellMode()]}`, 'Edit', () => spellPick({ auto: 'en-GB', 'en-GB': 'en-US', 'en-US': 'auto' }[spellMode()]), 'spell check british american english uk us dictionary language', 'check');
-      add(flowSmartOn() ? 'Turn off smart symbols' : 'Turn on smart symbols', 'Edit', () => flowSmartToggle(), 'auto correct substitution arrows dashes quotes fractions typography typing', 'textIcon');
-      add(FLOW.on ? 'Print preview' : 'Back to writing', 'View', () => flowShow(!FLOW.on), 'pages view layout exact pdf image', 'page');
+      if (typeof spellOn === 'function' && spellOn() && spellLang() === 'en') fold('Spelling', 'Edit', 'spell check english dictionary language', 'check', spellMode, [['Automatic', 'auto'], ['British', 'en-GB', 'uk'], ['American', 'en-US', 'us']].map(([name, value, more]) => [name, value, () => spellPick(value), more]));
+      add(`Turn -> into arrows: ${flowSmartOn() ? 'On' : 'Off'}`, 'Edit', () => flowSmartToggle(), 'smart symbols auto correct substitution arrows dashes quotes fractions typography typing', 'textIcon');
+      add(FLOW.on ? 'Print view' : 'Back to editing', 'View', () => flowShow(!FLOW.on), 'print preview pages view layout exact pdf image', 'page');
     }
     return items;
   };
@@ -825,8 +917,60 @@ function flowSheetBarSide() {
   if (!bar || !top) return;
   const limit = top.getBoundingClientRect().bottom + 8;
   const above = (parseFloat(SHEET.root.style.getPropertyValue('--sheet-above')) || 0) * flowZoom();
-  const room = SHEET.root.getBoundingClientRect().top - above - bar.getBoundingClientRect().height - 12;
-  SHEET.root.classList.toggle('bar-below', room < limit);
+  const tall = bar.getBoundingClientRect().height;
+  const box = SHEET.root.getBoundingClientRect();
+  const room = box.top - above - tall - 12;
+  const host = SHEET.root.parentNode;
+  const lines = (node, last) => {
+    if (!node || !node.getBoundingClientRect || !node.textContent.trim()) return null;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+    if (!rects.length) return null;
+    return last ? Math.max(...rects.map((rect) => rect.bottom)) : Math.min(...rects.map((rect) => rect.top));
+  };
+  const zoom = flowZoom() || 1;
+  const held = (parseFloat(host && host.dataset.sheetRoom) || 0) * zoom;
+  const walk = (node, step, last) => {
+    for (let i = 0; node && i < 6; i += 1, node = node[step]) {
+      const found = lines(node, last);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  const prev = walk(host && host.previousElementSibling, 'previousElementSibling', true);
+  const next = walk(host && host.nextElementSibling, 'nextElementSibling', false);
+  const natural = prev === null ? 10 : box.top - held - above - tall - prev - 3;
+  const fitsBelow = next === null || box.bottom + 10 + tall + 3 <= next;
+  let below = room < limit;
+  let spare = 0;
+  if (!below && natural < 2) {
+    if (fitsBelow) below = true;
+    else spare = 6 - natural;
+  }
+  const offset = below ? 10 : spare ? 6 : Math.min(10, natural);
+  bar.style.bottom = !below && offset < 10 ? `calc(100% + ${offset.toFixed(1)}px + var(--sheet-above, 0px))` : '';
+  flowSheetRoom(host, spare / zoom);
+  SHEET.root.classList.toggle('bar-below', below);
+}
+
+function flowSheetRoom(host, room) {
+  if (!host || !host.style) return;
+  const now = parseFloat(host.dataset.sheetRoom) || 0;
+  if (Math.abs(now - room) < 0.5) return;
+  const scroll = $('#scroll');
+  const before = host.getBoundingClientRect().top;
+  if (!room) {
+    host.style.removeProperty('margin-top');
+    delete host.dataset.sheetRoom;
+  } else {
+    if (!now) host.dataset.sheetBase = getComputedStyle(host).marginTop;
+    host.dataset.sheetRoom = room.toFixed(1);
+    host.style.transition = 'none';
+    host.style.marginTop = `calc(${host.dataset.sheetBase || '0px'} + ${room.toFixed(1)}px)`;
+  }
+  const moved = host.getBoundingClientRect().top - before;
+  if (scroll && Math.abs(moved) > 0.1) scroll.scrollTop += moved;
 }
 
 function flowLeaveBlock(uid, dir) {
@@ -874,14 +1018,53 @@ function flowCaretStays(tries = 4) {
 }
 
 document.addEventListener('beforeinput', (event) => {
-  if (FLOW.settlingInput && FLOW.root && FLOW.root.contains(event.target)) event.preventDefault();
+  if (!FLOW.settlingInput || !FLOW.root || !FLOW.root.contains(event.target)) return;
+  if (event.inputType === 'insertText' && event.data) FLOW.heldInput = (FLOW.heldInput || '') + event.data;
+  event.preventDefault();
 }, true);
+
+function flowTypeHeld() {
+  const text = FLOW.heldInput || '';
+  FLOW.heldInput = '';
+  if (!text || !FLOW.editor || !FLOW.editor.view.hasFocus()) return;
+  const { view } = FLOW.editor;
+  const { from, to } = view.state.selection;
+  const plain = () => view.state.tr.insertText(text, from, to).scrollIntoView();
+  if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, text, plain))) view.dispatch(plain());
+}
 
 function flowHoldStart() {
   clearTimeout(FLOW.holdTimer);
+  clearTimeout(FLOW.holdEarly);
   FLOW.holding = true;
   document.documentElement.classList.add('flow-holding');
   FLOW.holdTimer = setTimeout(flowHoldEnd, 15000);
+  FLOW.holdEarly = setTimeout(flowHoldEarly, 250);
+}
+
+async function flowHoldEarly() {
+  const path = S.path;
+  if (!FLOW.holding || !FLOW.on || !FLOW.editor || S.pages.length) return;
+  await Promise.race([document.fonts.ready, sleep(450)]);
+  if (!FLOW.holding || !FLOW.on || S.path !== path || S.pages.length) return;
+  flowFrontWait();
+  if (!flowEarlyFits()) return;
+  flowHoldEnd();
+}
+
+function flowEarlyFits() {
+  const scroll = document.getElementById('scroll');
+  const doc = FLOW.root && FLOW.root.querySelector('.flow-doc');
+  if (!scroll || !doc || !FLOW.sheet) return false;
+  const rect = FLOW.sheet.getBoundingClientRect();
+  const kept = typeof flowLastPage === 'function' ? flowLastPage() : null;
+  const page = kept || { w: 595.28, h: 841.89 };
+  const k = rect.width / page.w;
+  const limit = rect.top + (page.h - marginPt()) * k;
+  const view = scroll.getBoundingClientRect();
+  const saved = S.path && flowWhereAll()[S.path];
+  const shift = saved && saved.pos > 1 ? Math.max(0, (saved.top || 0) - scroll.scrollTop) : 0;
+  return Math.min(view.bottom + shift, doc.getBoundingClientRect().bottom) <= limit;
 }
 
 async function flowHoldSettle(result) {
@@ -903,6 +1086,7 @@ async function flowHoldSettle(result) {
 
 function flowHoldEnd() {
   clearTimeout(FLOW.holdTimer);
+  clearTimeout(FLOW.holdEarly);
   FLOW.holding = false;
   document.documentElement.classList.remove('flow-holding');
 }

@@ -1,29 +1,27 @@
-const COVER_LABELS = [
+const COVER_NONE = 'none';
+
+const COVER_NAMES = { formal: 'Formal', modern: 'Modern', minimal: 'Minimal', banner: 'Banner', split: 'Split', image: 'Image', free: 'Your own' };
+
+function coverName(style) {
+  if (style === 'classic') return typeof whoIB === 'function' && whoIB() ? 'IB standard' : 'Standard';
+  return COVER_NAMES[style] || style;
+}
+
+const coverPics = () => [
+  { value: COVER_NONE, label: 'None', art: setSheet(`<text class="sp-serif" x="8" y="15">Title</text>${setLines(8, 22, 44, 9, 5, [1, 0.94, 1, 0.7])}`) },
   {
     value: 'classic',
-    get label() {
-      return typeof whoIB === 'function' && whoIB() ? 'IB standard' : 'Classic';
-    },
+    label: coverName('classic'),
+    art: setSheet(`<rect class="sp-text" x="14" y="26" width="32" height="2.6" rx="1.3"/><rect class="sp-accent" x="18" y="34" width="24" height="1.8" rx="0.9"/>${setLines(21, 60, 18, 2, 5)}`),
   },
-  { value: 'formal', label: 'Formal' },
-  { value: 'modern', label: 'Modern' },
-  { value: 'minimal', label: 'Minimal' },
-  { value: 'banner', label: 'Banner' },
-  { value: 'split', label: 'Split' },
-  { value: 'image', label: 'Photo' },
-  { value: 'free', label: 'Custom' },
+  { value: 'formal', label: coverName('formal'), art: setSheet(`<path class="sp-rule" d="M7 7h46v62H7z"/><path class="sp-rule" d="M10 10h40v56H10z"/><rect class="sp-text" x="16" y="28" width="28" height="2.6" rx="1.3"/>${setLines(21, 37, 18, 1, 5)}${setLines(22, 56, 16, 1, 5)}`) },
+  { value: 'modern', label: coverName('modern'), art: setSheet(`<rect class="sp-accent" x="8" y="12" width="3" height="52" rx="1.5"/><rect class="sp-text" x="16" y="24" width="32" height="3" rx="1.5"/><rect class="sp-text" x="16" y="30" width="22" height="3" rx="1.5"/>${setLines(16, 56, 18, 2, 5)}`) },
+  { value: 'minimal', label: coverName('minimal'), art: setSheet(`<rect class="sp-text" x="9" y="12" width="26" height="2.6" rx="1.3"/>${setLines(9, 62, 16, 1, 5)}`) },
+  { value: 'banner', label: coverName('banner'), art: setSheet(`<rect class="sp-accent" width="60" height="29"/><rect class="sp-paper" x="10" y="13" width="32" height="3" rx="1.5"/>${setLines(10, 40, 26, 1, 5)}${setLines(10, 58, 18, 2, 5)}`) },
+  { value: 'split', label: coverName('split'), art: setSheet(`<rect class="sp-accent" width="22" height="76"/><rect class="sp-text" x="28" y="26" width="25" height="2.8" rx="1.4"/><rect class="sp-text" x="28" y="32" width="17" height="2.8" rx="1.4"/>${setLines(28, 58, 16, 2, 5)}`) },
+  { value: 'image', label: coverName('image'), art: setSheet(`<rect class="sp-soft" width="60" height="42"/><circle class="sp-sun" cx="44" cy="13" r="4.5"/><path class="sp-hill" d="M0 42V34l15-14 12 11 9-8 24 19z"/><rect class="sp-text" x="9" y="50" width="32" height="2.8" rx="1.4"/>${setLines(9, 58, 20, 1, 5)}`) },
+  { value: 'free', label: coverName('free'), art: setSheet(`<rect class="sp-soft" x="9" y="10" width="24" height="18" rx="2"/><circle class="sp-accent" cx="44" cy="40" r="7"/><rect class="sp-text" x="9" y="38" width="22" height="2.8" rx="1.4"/><path class="sp-pen" d="M9 58h30"/>${setLines(9, 64, 16, 1, 5)}`) },
 ];
-
-const COVER_ART = {
-  classic: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><path d="M20 12h14M22 17h10M20 28h14" /><path d="M20 21h14" style="stroke:var(--green)"/>', 54, 36),
-  formal: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><rect x="17" y="6" width="20" height="24" rx="1" style="stroke:var(--line-strong)"/><path d="M21 15h12M23 20h8M22 26h10"/>', 54, 36),
-  modern: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><path d="M18 6v24" style="stroke:var(--green);stroke-width:2.5"/><path d="M22 13h13M22 18h9M22 27h12"/>', 54, 36),
-  minimal: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><path d="M18 8h9M18 28h7"/>', 54, 36),
-  banner: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><rect x="14" y="3" width="26" height="11" rx="2" style="fill:var(--green);stroke:none"/><path d="M19 22h16M21 27h12"/>', 54, 36),
-  split: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><rect x="14" y="3" width="11" height="30" rx="2" style="fill:var(--green);stroke:none"/><path d="M29 14h8M29 19h6M29 27h7"/>', 54, 36),
-  free: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><rect x="18" y="8" width="10" height="7" rx="1" style="stroke:var(--green)"/><path d="M20 21h14M25 26h9"/><circle cx="33" cy="11" r="2.5" style="stroke:var(--green)"/>', 54, 36),
-  image: art('<rect x="14" y="3" width="26" height="30" rx="2" style="stroke:var(--line-strong)"/><rect x="14" y="3" width="26" height="15" rx="2" style="fill:var(--line);stroke:none"/><path d="M17 15l5-5 4 4 3-3 7 7" style="stroke:var(--green)"/><path d="M19 24h16M21 29h12"/>', 54, 36),
-};
 
 function coverText(label, key, placeholder = '') {
   let value = headerValue(key);
@@ -31,18 +29,28 @@ function coverText(label, key, placeholder = '') {
     const found = String(S.source || '').split(/\n---/)[0].match(/^cover-line\s*:\s*session\s*:\s*(.+)$/im);
     if (found) value = found[1].trim();
   }
-  return line(label, h('div', { class: 'field' }, wrapText(value, (text) => setHeader(key, text), placeholder)));
+  return settingRow(label, h('div', { class: 'field' }, wrapText(value, (text) => setHeader(key, text), placeholder)));
+}
+
+function coverCredit() {
+  const row = coverText('Credit', 'cover-credit');
+  row.classList.add('line');
+  return row;
 }
 
 function coverPicture(label, key) {
   const value = headerValue(key);
+  const again = () => {
+    const page = document.querySelector('#panel .set-page[data-section="cover"]');
+    if (page) page.redraw();
+  };
   const box = h('div', { class: 'cover-picture' }, fileChooser({
     value,
     accept: 'image/*',
-    label: 'Choose picture',
+    label: 'Choose',
     onPick: (path) => {
       setHeader(key, path);
-      openCover();
+      again();
     },
   }));
   if (value) {
@@ -54,133 +62,75 @@ function coverPicture(label, key) {
       'aria-label': 'Remove',
       onclick: () => {
         setHeader(key, '');
-        openCover();
+        again();
       },
     }));
   }
-  return stackLine(label, box);
+  return settingRow(label, h('div', { class: 'field' }, box));
 }
 
-function openCover() {
-  closeEditor(true);
-  S.panel = null;
-  S.sel = null;
-  S.settingsOpen = true;
-  S.coverOpen = true;
-  const root = $('#panel');
-  root.replaceChildren();
-  root.classList.add('wide');
-  root.hidden = false;
-  const on = !/^(no|off|false)$/i.test(headerValue('cover') || S.settings.cover || 'yes');
-  const style = headerValue('cover-style') || 'classic';
-  const align = headerValue('cover-align') || 'center';
-  const colour = headerValue('cover-color');
-  const textColour = headerValue('cover-text');
-  const wordCount = /^(no|off|false|none)$/i.test(headerValue('word-count')) ? 'off' : 'auto';
-  const ib = typeof whoIB === 'function' && whoIB();
-  const only = (yes, ...items) => (yes ? items : []);
-  const dateInput = h('input', { type: 'text', spellcheck: 'false', placeholder: 'Date' });
-  dateInput.value = headerValue('date');
-  dateInput.addEventListener('input', () => setHeader('date', dateInput.value));
+function coverDate() {
+  const input = h('input', { type: 'text', spellcheck: 'false', 'aria-label': 'Date' });
+  input.value = headerValue('date');
+  input.addEventListener('input', () => setHeader('date', input.value));
   const today = h('button', {
     type: 'button',
-    class: 'pill ghost small',
+    class: 'set-today',
     text: 'Today',
     onclick: () => {
-      dateInput.value = 'today';
+      input.value = 'today';
       setHeader('date', 'today');
     },
   });
-  const body = h(
-    'div',
-    { class: 'panel-body' },
-    section(null, line('Cover', switchField(on, (checked) => {
-      setHeader('cover', checked ? 'yes' : 'no');
-    }))),
-    section('Style', cards(COVER_LABELS.map((item) => ({ ...item, art: COVER_ART[item.value] })), style, (value) => {
-      if (value === 'free') {
-        openCoverFree();
-        return;
-      }
-      setHeader('cover-style', value === 'classic' ? '' : value);
-      openCover();
-    }, 4), style === 'free'
-      ? h('button', { type: 'button', class: 'pill cover-make', html: `${icon('shapes', 16)}<span>Edit on the page</span>`, onclick: () => openCoverFree() })
-      : h('button', { type: 'button', class: 'pill cover-make', html: `${icon('shapes', 16)}<span>Customise</span>`, onclick: () => openCoverFree(style) })),
-    section(
-      'Details',
-      coverText('Title', 'title'),
-      coverText(ib ? 'Research question' : 'Question', 'question'),
-      ...only(style !== 'classic', coverText('Subtitle', 'subtitle')),
-      coverText('Subject', 'subject'),
-      ...only(ib, coverText('Category', 'category', 'Category 1'), coverText('Session', 'session', 'May 2027')),
-      ...only(
-        style !== 'classic',
-        coverText('Author', 'author'),
-        ...only(ib, coverText('Candidate', 'candidate', 'Candidate number')),
-        coverText('School', 'school'),
-        ...only(ib, coverText('Supervisor', 'supervisor')),
-        coverText('Course', 'course'),
-        line('Date', h('div', { class: 'inline-row' }, h('div', { class: 'field' }, dateInput), today)),
-      ),
-    ),
-    section(
-      'Colours',
-      line('Colour', colourPicker(colour, (value) => setHeader('cover-color', value))),
-      line('Text', colourPicker(textColour, (value) => setHeader('cover-text', value))),
-      stackLine(null, h('button', {
-        type: 'button',
-        class: 'pill ghost small reset',
-        text: 'Reset colours',
-        onclick: () => {
-          setHeader('cover-color', '');
-          setHeader('cover-text', '');
-          openCover();
-        },
-      })),
-    ),
-    section('Align', segmented([
-      { value: 'left', icon: 'alignLeft', label: 'Left', title: 'Align left' },
-      { value: 'center', icon: 'alignCenter', label: 'Centre', title: 'Centre' },
-      { value: 'right', icon: 'alignRight', label: 'Right', title: 'Align right' },
-    ], align, (value) => setHeader('cover-align', value === 'center' ? '' : value))),
-    section(
-      'Pictures',
-      coverPicture(style === 'image' ? 'Photo' : 'Picture strip', 'cover-image'),
-      ...only(!!headerValue('cover-image') && !['classic', 'banner', 'split'].includes(style), coverText('Credit', 'cover-credit')),
-      coverPicture('Logo', 'cover-logo'),
-    ),
-    section('Word count', segmented([
-      { value: 'auto', label: 'Auto' },
-      { value: 'off', label: 'Off' },
-    ], wordCount, (value) => setHeader('word-count', value === 'off' ? 'off' : ''))),
-  );
-  coverRows(body, style);
-  root.append(
-    h(
-      'div',
-      { class: 'panel-head' },
-      h('span', { text: 'Cover' }),
-      h('button', { class: 'round', html: icon('close', 16), title: 'Close', onclick: closeSettings }),
-    ),
-    body,
-  );
-  placeOverlays();
+  return settingRow('Date', h('div', { class: 'field cover-date' }, input, today));
 }
 
-function coverRows(body, style) {
-  const rare = ['Colours', 'Align', 'Word count', ...(style === 'image' || headerValue('cover-image') || headerValue('cover-logo') ? [] : ['Pictures'])];
-  [...body.children].forEach((node) => {
-    const title = node.querySelector(':scope > .group-title');
-    if (title && rare.includes(title.textContent.trim())) node.dataset.tab = 'more';
-  });
-  const { main, rare: more } = blockSplit([...body.children]);
-  body.querySelectorAll('.chooser .pill').forEach((button) => {
-    const text = button.textContent.trim();
-    button.title = button.title || text;
-    button.setAttribute('aria-label', text);
-    button.classList.add('only-icon');
-  });
-  body.classList.add('rowsview', 'cover-view');
-  body.replaceChildren(h('div', { class: 'rows-face rows-main' }, ...main, ...(more.length ? [blockMore('cover', more)] : [])));
+function coverWanted() {
+  return !/^(no|off|false)$/i.test(headerValue('cover') || S.settings.cover || 'yes');
+}
+
+function coverPick(value) {
+  if (value === COVER_NONE) return setHeader('cover', 'no');
+  if (!coverWanted()) setHeader('cover', 'yes');
+  if (value === 'free') return openCoverFree();
+  return setHeader('cover-style', value === 'classic' ? '' : value);
+}
+
+function settingsCover() {
+  const on = coverWanted();
+  const style = headerValue('cover-style') || 'classic';
+  const ib = typeof whoIB === 'function' && whoIB();
+  const plain = style === 'classic';
+  const pics = setPics('Cover', coverPics(), on ? style : COVER_NONE, (value) => {
+    coverPick(value);
+    if (value !== 'free') pics.closest('.set-page').redraw();
+  }, 3);
+  const wordCount = /^(no|off|false|none)$/i.test(headerValue('word-count'));
+  if (!on) return { label: 'Cover', icon: 'cover', kids: [pics, coverText('Title', 'title'), coverText('Subject', 'subject')] };
+  const edit = h('button', { type: 'button', class: 'pill ghost set-wide', html: `${icon('shapes', 16)}<span>Edit on the page</span>`, onclick: () => openCoverFree(style === 'free' ? null : style) });
+  const colours = [
+    settingRow('Colour', h('div', { class: 'field' }, colourButton(headerValue('cover-color'), (value) => setHeader('cover-color', value)))),
+    settingRow('Text colour', h('div', { class: 'field' }, colourButton(headerValue('cover-text'), (value) => setHeader('cover-text', value)))),
+  ];
+  const align = settingRow('Align', h('div', { class: 'field' }, segmented([
+    { value: 'left', icon: 'alignLeft', title: 'Left' },
+    { value: 'center', icon: 'alignCenter', title: 'Centre' },
+    { value: 'right', icon: 'alignRight', title: 'Right' },
+  ], headerValue('cover-align') || 'center', (value) => setHeader('cover-align', value === 'center' ? '' : value))));
+  const picture = coverPicture('Image', 'cover-image');
+  const front = plain
+    ? [coverText('Title', 'title'), coverText('Question', 'question'), coverText('Subject', 'subject')]
+    : [style === 'image' ? picture : null, coverText('Title', 'title'), coverText('Subtitle', 'subtitle'), coverText('Author', 'author'), coverDate()];
+  const more = [
+    ...(plain ? [] : [coverText('Question', 'question'), coverText('Subject', 'subject')]),
+    ...(ib ? [coverText('Category', 'category', 'Category 1'), coverText('Session', 'session', 'May 2027')] : []),
+    ...(plain ? [] : [...(ib ? [coverText('Candidate', 'candidate', 'Candidate number'), coverText('Supervisor', 'supervisor')] : []), coverText('School', 'school'), coverText('Course', 'course')]),
+    ...colours,
+    align,
+    style === 'image' ? null : picture,
+    headerValue('cover-image') && !['classic', 'banner', 'split'].includes(style) ? coverCredit() : null,
+    coverPicture('Logo', 'cover-logo'),
+    settingRow('Word count', setSwitch(!wordCount, (yes) => setHeader('word-count', yes ? '' : 'off'), 'Word count')),
+  ];
+  return { label: 'Cover', icon: 'cover', kids: [pics, edit, ...front, setMore('cover', more)] };
 }

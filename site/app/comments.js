@@ -1,6 +1,6 @@
 const FLOW_NOTES_KEY = new TT.PluginKey('flowNotes');
 const NOTE_PALETTE = [
-  ['#eab308', 'Note'],
+  ['#eab308', 'Comment'],
   ['#22a06b', 'Good'],
   ['#3b82f6', 'Evidence'],
   ['#e8457c', 'Grammar'],
@@ -266,8 +266,11 @@ function flowTextIndex(doc) {
   const at = [];
   doc.descendants((node, pos) => {
     if (node.isText) {
-      for (let i = 0; i < node.text.length; i += 1) at.push(pos + i);
-      text += node.text;
+      const mark = typeof flowPrintBack === 'function' && node.marks.find((item) => item.type.name === 'printed');
+      for (let i = 0; i < node.text.length; i += 1) {
+        at.push(pos + i);
+        text += (mark && flowPrintBack(mark.attrs.src, node.text[i])) || node.text[i];
+      }
     } else if (node.isBlock && text && !text.endsWith('\n')) {
       at.push(pos);
       text += '\n';
@@ -288,12 +291,23 @@ function notesIndexOf(at, pos) {
   return low;
 }
 
+function notesFold(text) {
+  return String(text).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\u2013/g, '-');
+}
+
 function notesFind(doc, list, strict, index = null) {
   const out = new Map();
   if (!list.length) return out;
-  const { text, at } = index || flowTextIndex(doc);
+  const { text: raw, at } = index || flowTextIndex(doc);
+  let folded = null;
   list.forEach((note) => {
     if (!note.quote) return;
+    let text = raw;
+    if (!raw.includes(note.quote) && /[\u2018\u2019\u201c\u201d\u2013]/.test(note.quote)) {
+      folded = folded || notesFold(raw);
+      text = folded;
+      note = { ...note, quote: notesFold(note.quote), prefix: note.prefix && notesFold(note.prefix), suffix: note.suffix && notesFold(note.suffix) };
+    }
     let best = -1;
     let bestScore = -1;
     let count = 0;
@@ -651,8 +665,22 @@ function flowNoteAdd() {
   notesWriteSoon();
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const card = NOTES.cards.get(note.id);
-    if (card) notesCaret(card.body);
+    if (!card) return;
+    notesCaret(card.body);
+    notesLift(card);
   }));
+}
+
+function notesLift(card) {
+  const scroll = document.getElementById('scroll');
+  const dock = document.getElementById('dock');
+  if (!scroll || !dock || !dock.getClientRects().length || card.ty === undefined) return;
+  const box = card.el.getBoundingClientRect();
+  const under = dock.getBoundingClientRect();
+  if (box.right < under.left || box.left > under.right) return;
+  const bottom = FLOW.sheet.getBoundingClientRect().top + (card.ty + card.inner.offsetHeight) * (flowSeenZoom() || 1);
+  const over = bottom + 14 - under.top;
+  if (over > 0) glideScroll(scroll, scroll.scrollTop + scrollUnits(scroll, over));
 }
 
 function flowNoteFocus(id, edit = false) {
@@ -660,7 +688,9 @@ function flowNoteFocus(id, edit = false) {
   if (!edit) return;
   requestAnimationFrame(() => {
     const card = NOTES.cards.get(id);
-    if (card) notesCaret(card.body);
+    if (!card) return;
+    notesCaret(card.body);
+    notesLift(card);
   });
 }
 

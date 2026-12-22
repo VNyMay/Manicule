@@ -15,9 +15,10 @@ const EV = {
   timer: 0,
   frame: 0,
   down: null,
+  shooting: null,
 };
 
-const EV_WORDS = { exact: 'Matches the source', changed: 'Changed from the source', none: 'No evidence', wait: 'Checking' };
+const EV_WORDS = { exact: 'Matches the source', changed: 'Changed from the source', none: 'Not checked with a source', wait: 'Checking' };
 const EV_RESULT = { exact: 'Matches the source word for word', changed: 'Changed from the source', none: 'Not found in the source' };
 const EV_QUOTE = /[“"«]([^“”"«»]{2,})[”"»]\s*[,.;:]?\s*$/;
 
@@ -152,11 +153,140 @@ function evMarked(context, passage, reach = 0) {
   return out;
 }
 
+function evPicture(record) {
+  return `${evFileUrl(record.png)}?v=${encodeURIComponent(record.shot || record.captured || '')}`;
+}
+
 function evSnap(record, small) {
   const box = h('div', { class: small ? 'ev-snap' : 'ev-shot' });
-  if (record.png) box.append(h('img', { src: evFileUrl(record.png), alt: '', draggable: 'false' }));
+  if (record.png) box.append(annotatePicture(evPicture(record), record.marks, ...(record.size || [])));
   else box.append(evMarked(record.context || record.text, record.text, small ? 90 : 0));
   return box;
+}
+
+function evWeb(record) {
+  return [record.url, record.origin].some((value) => /^https?:\/\//i.test(value || ''));
+}
+
+function evShotTools(node, record) {
+  const row = h('div', { class: 'ev-shot-tools' });
+  if (!record.png && evWeb(record) && node.kind === 'quote') {
+    const shoot = evButton('Snapshot', () => evShoot(record.id), 'soft');
+    if (EV.shooting === record.id) shoot.classList.add('busy');
+    row.append(shoot);
+  }
+  if (record.png) row.append(evButton('Mark up', () => evMarkUp(record.id)), evButton('Add to document', () => evToEssay(node.id, record.id)));
+  return row.children.length ? row : null;
+}
+
+async function evShoot(capture) {
+  if (EV.shooting) return;
+  const essay = S.path;
+  EV.shooting = capture;
+  evPanel();
+  let reply = null;
+  try {
+    reply = await api('/api/capture_web_snapshot', { path: essay, id: capture });
+  } catch (error) {
+    reply = null;
+  }
+  EV.shooting = null;
+  if (S.path !== essay) return;
+  if (!reply || reply.error || !reply.evidence) {
+    toast((reply && reply.error) || 'Could not take the snapshot', true);
+    evPanel();
+    return;
+  }
+  EV.items[capture] = reply.evidence;
+  thinkRender();
+}
+
+function evMarkUp(capture) {
+  const record = evRecord(capture);
+  if (!record || !record.png) return;
+  const essay = S.path;
+  const url = evPicture(record);
+  const open = (width, height) =>
+    annotateOpen({
+      image: url,
+      width,
+      height,
+      marks: record.marks || [],
+      title: 'Mark up',
+      onSave: async (marks) => {
+        const reply = await api('/api/evidence_marks', { path: essay, id: capture, marks });
+        if (!reply || reply.error || !reply.evidence) {
+          toast((reply && reply.error) || 'Could not save the marks', true);
+          return false;
+        }
+        if (S.path === essay) {
+          EV.items[capture] = reply.evidence;
+          thinkRender();
+        }
+        return true;
+      },
+    });
+  const [width, height] = record.size || [];
+  if (width && height) return open(width, height);
+  const probe = new Image();
+  probe.onload = () => open(probe.naturalWidth, probe.naturalHeight);
+  probe.src = url;
+}
+
+function evWords(text) {
+  return (inlinePlain(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' ');
+}
+
+function evSpotFor(doc, quote) {
+  const words = evWords(quote).split(' ').filter(Boolean);
+  const key = words.slice(0, Math.min(words.length, 6)).join(' ');
+  let at = null;
+  let end = null;
+  doc.forEach((node, offset) => {
+    if (at === null && key && node.textContent && ` ${evWords(node.textContent)} `.includes(` ${key} `)) at = offset + node.nodeSize;
+    const title = node.type.name === 'heading' ? node.textContent.trim().toLowerCase() : '';
+    if (end === null && ((node.attrs && ['sources', 'bibliography', 'references'].includes(node.attrs.kind)) || (title && FLOW_END.some((word) => title.startsWith(word))))) end = offset;
+  });
+  return { at: at === null ? (end === null ? doc.content.size : end) : at, found: at !== null };
+}
+
+async function evToEssay(id, capture) {
+  const record = evRecord(capture);
+  const node = thinkNode(id);
+  if (!record || !record.png || !node || typeof FLOW === 'undefined' || !FLOW.editor) return;
+  const essay = S.path;
+  const source = node.kind === 'source' ? node : evSourceOf(node);
+  const title = inlinePlain((source && source.fields && source.fields.title) || record.title || (source && source.text) || record.site || '').trim();
+  let reply = null;
+  try {
+    reply = await api('/api/annotate_save', { path: essay, src: record.png, marks: record.marks || [], name: `${title || record.site || 'source'} passage` });
+  } catch (error) {
+    reply = null;
+  }
+  if (S.path !== essay || !FLOW.editor) return;
+  if (!reply || reply.error || !reply.src) {
+    toast((reply && reply.error) || 'Could not add the snapshot', true);
+    return;
+  }
+  const key = source && String(source.ref || '').startsWith('@') ? source.ref.slice(1) : '';
+  const lines = [':::figure', `src: ${reply.src}`, title ? `caption: ${title.replace(/\s+/g, ' ')}` : null, key ? `source: [@${key}]` : null, ':::'].filter(Boolean);
+  let made = [];
+  try {
+    flowDocFrom(flowBlocks(flowWithId(lines), 0)).content.forEach((item) => made.push(item.type.name === 'figureBlock' ? item.type.create({ ...item.attrs, uid: flowNextUid() }) : item));
+  } catch (error) {
+    made = [];
+  }
+  if (!made.length) return;
+  const { state } = FLOW.editor;
+  const spot = evSpotFor(state.doc, node.kind === 'quote' ? node.text : record.text);
+  FLOW.editor.view.dispatch(state.tr.insert(spot.at, made));
+  if (typeof thinkMarkNew === 'function') thinkMarkNew([spot.at]);
+  toast(spot.found ? 'Added under its sentence' : 'Added to the document', 'ok', [{ label: 'Show', run: () => evShowIn(spot.at) }]);
+}
+
+function evShowIn(pos) {
+  if (typeof thinkSetMode === 'function') thinkSetMode('write');
+  if (typeof thinkScrollTo === 'function') setTimeout(() => thinkScrollTo(Math.max(1, pos)), 120);
 }
 
 function evHold(el) {
@@ -176,7 +306,7 @@ function evButton(text, run, look = 'soft') {
 function evForm(node) {
   const form = evHold(h('form', { class: 'ev-form' }));
   const page = h('input', { type: 'text', class: 'ev-page-no', placeholder: 'Page', inputmode: 'numeric', spellcheck: 'false', 'data-f': 'page' });
-  const quote = h('textarea', { class: 'ev-quote', rows: '3', placeholder: 'Passage', spellcheck: 'false', 'data-f': 'quote' });
+  const quote = h('textarea', { class: 'ev-quote', rows: '3', placeholder: 'The exact words', spellcheck: 'false', 'data-f': 'quote' });
   page.value = EV.form.page;
   quote.value = EV.form.quote;
   page.addEventListener('input', () => (EV.form.page = page.value));
@@ -207,7 +337,7 @@ function evForm(node) {
       if (form.isConnected && !form.contains(document.activeElement)) EV.form.focus = null;
     }, 0),
   );
-  const go = h('button', { type: 'submit', class: `ev-btn pill small solid${EV.form.busy ? ' busy' : ''}` }, h('span', { text: 'Capture' }));
+  const go = h('button', { type: 'submit', class: `ev-btn pill small solid${EV.form.busy ? ' busy' : ''}` }, h('span', { text: 'Save quote' }));
   go.disabled = EV.form.busy;
   form.append(h('div', { class: 'ev-form-row' }, page, quote), h('div', { class: 'ev-form-foot' }, h('span', { class: 'ev-error', role: 'alert', text: EV.form.error || '' }), evButton('Cancel', cancel, 'quiet'), go));
   if (EV.form.focus) {
@@ -450,7 +580,9 @@ function evPanel() {
   panel.append(h('div', { class: 'ev-head' }, h('div', { class: 'ev-head-text' }, h('b', { text: title }), h('small', { text: sub })), close));
   const body = h('div', { class: 'ev-body' });
   if (record) body.append(evSnap(record, false));
-  const label = record ? (node.kind === 'quote' ? EV_RESULT[status] || EV_WORDS.wait : 'Captured') : EV_WORDS.none;
+  const shots = record ? evShotTools(node, record) : null;
+  if (shots) body.append(shots);
+  const label = record ? (node.kind === 'quote' ? EV_RESULT[status] || EV_WORDS.wait : 'Saved') : EV_WORDS.none;
   const where = record ? [record.page ? `Page ${record.page}` : '', record.kind === 'pdf' ? record.origin : ''].filter(Boolean).join(' · ') : '';
   body.append(h('div', { class: `ev-result ev-${record ? status : 'none'}` }, evDot(record ? status : 'none'), h('div', {}, h('b', { text: label }), where ? h('small', { text: where }) : null)));
   if (result && (result.missing.length || result.extra.length)) {
@@ -460,7 +592,7 @@ function evPanel() {
   if (record) {
     const origin = /^https?:\/\//i.test(record.origin || '') ? h('button', { type: 'button', class: 'ev-link', text: record.origin.replace(/^https?:\/\/(www\.)?/i, '') }) : h('span', { text: record.origin || '' });
     if (origin.tagName === 'BUTTON') origin.addEventListener('click', () => api('/api/link', { url: record.origin }));
-    body.append(h('dl', { class: 'ev-meta' }, h('dt', { text: 'Origin' }), h('dd', {}, origin), h('dt', { text: 'Captured' }), h('dd', { text: evWhen(record.captured) })));
+    body.append(h('dl', { class: 'ev-meta' }, h('dt', { text: 'From' }), h('dd', {}, origin), h('dt', { text: 'Saved' }), h('dd', { text: evWhen(record.captured) })));
   }
   panel.append(body);
   panel.dataset.id = String(node.id);

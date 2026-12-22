@@ -1,9 +1,45 @@
+const CITE_STYLES = [
+  { value: 'apa', label: 'APA 7' },
+  { value: 'mla', label: 'MLA 9' },
+  { value: 'harvard', label: 'Harvard' },
+  { value: 'chicago-notes', label: 'Chicago notes' },
+  { value: 'chicago', label: 'Chicago author-date' },
+  { value: 'ieee', label: 'IEEE' },
+];
+
 function kitChoiceValue(choices, current) {
   const text = String(current ?? '').trim().toLowerCase();
   const same = choices.find((choice) => String(choice[0]).toLowerCase() === text);
   if (same) return same[0];
   const named = choices.find((choice) => choice[0] === '' && String(choice[1]).toLowerCase() === text);
   return named ? named[0] : current;
+}
+
+const KIT_RARE = new Set(['Decimal places', 'Before numbers', 'After numbers', 'Legend', 'Seed', 'Number style', 'Fields on top', 'Row height', 'Spacing', 'Thin frame', 'Grid', 'Number every', 'Print', 'Show', 'Square size (mm)', 'Compare with normal', 'Citation style', 'Shade', 'Mark']);
+
+const KIT_FRONT = {
+  memo: ['To', 'From', 'Date', 'Subject'],
+  minutes: ['Meeting', 'Date', 'Present', 'Next meeting'],
+  invoice: ['Invoice no.', 'Date', 'From', 'To', 'Tax rate', 'Currency'],
+  quotation: ['Quote no.', 'Date', 'From', 'To', 'Tax rate', 'Currency'],
+  receipt: ['Receipt no.', 'Date', 'From', 'Received from', 'Tax rate', 'Currency'],
+  jobdesc: ['Job title', 'Reports to', 'Location', 'Hours', 'Salary'],
+  persona: ['Name', 'Role', 'Age', 'Lives in', 'Image'],
+  interview: ['Candidate', 'Role', 'Interviewer', 'Date'],
+  bookcard: ['ISBN', 'Title', 'Author'],
+  results: ['Measured', 'Mean'],
+};
+
+function kitFront(kit, options) {
+  const named = KIT_FRONT[kit.kind];
+  if (named) return new Set(options.filter((option) => named.includes(option.label)).map((option) => option.key));
+  if (kit.hasBody === false && options.length <= 5) return new Set(options.map((option) => option.key));
+  const most = Math.max(1, (kit.hasBody === false ? 7 : 4) - (kit.argTitle ? 1 : 0) - (kit.argWords ? kit.argWords.length : 0) - (kit.argNumber ? 1 : 0));
+  return new Set(options.filter((option) => !KIT_RARE.has(option.label)).slice(0, most).map((option) => option.key));
+}
+
+function kitRoomy(choices) {
+  return choices.length > 3 || choices.some((choice) => choice.label.length > 12) || choices.reduce((total, choice) => total + choice.label.length, 0) > 20;
 }
 
 function registerKit(spec) {
@@ -22,11 +58,16 @@ function registerKit(spec) {
       if (CALLOUT_TONES.some((item) => item.kind === kit.kind)) body.append(calloutKindSection(model, range), section(null, calloutTitleLine(model)));
       if (kit.hasBody !== false) {
         if (isProse(range) && !range.uid) body.append(section(null, proseHint()));
-        else if (typeof rowSpec === 'function' && rowSpec(kit.kind)) body.append(rowsSection(model, kit.kind, kit.bodyTitle || 'Content', { placeholder: kit.hint || '', mono: kit.mono !== false, rows: kit.rows || 9 }));
-        else body.append(section(kit.bodyTitle || 'Content', bodyArea(model, { label: '', placeholder: kit.hint || '', mono: kit.mono !== false && !(typeof PROSE_KINDS !== 'undefined' && PROSE_KINDS.has(kit.kind)) && kit.kind !== 'landscape', rows: kit.rows || 9 })));
+        else body.append(blockData(model, kit.kind, kit.bodyTitle || 'Content'));
       }
       const caption = kit.caption !== false ? captionSection(model) : null;
-      const rows = options.map((option) => {
+      const held = new Set(kit.hasBody === false ? [] : dataHeld(kit.kind));
+      const open = options.filter((option) => !held.has(option.key) && !optionOff(kit.kind, option, model));
+      const front = kitFront(kit, open);
+      const rare = [];
+      const rows = [];
+      const place = (option, node) => (front.has(option.key) ? rows : rare).push(node);
+      open.forEach((option) => place(option, (() => {
         const current = rowGet(model, option.key, option.value ?? '');
         if (option.type === 'header') {
           const choices = option.choices.map((choice) => ({ value: choice[0], label: choice[1] }));
@@ -42,12 +83,13 @@ function registerKit(spec) {
         }
         if (option.type === 'choice') {
           const choices = option.choices.map((choice) => ({ value: choice[0], label: choice[1] }));
-          const picked = kitChoiceValue(option.choices, current);
+          const picked = String(current ?? '').trim() ? kitChoiceValue(option.choices, current) : (choices.find((choice) => choice.value === '') || choices[0]).value;
           const pick = (value) => {
             rowSet(model, option.key, value);
+            optionPicked(kit.kind, option, model);
             commitPanel(150);
           };
-          if (choices.length > 3 || choices.some((choice) => choice.label.length > 12)) {
+          if (kitRoomy(choices)) {
             if (!choices.some((choice) => choice.value === picked)) choices.push({ value: picked, label: picked });
             return line(option.label, h('div', { class: 'field' }, dropdown({ choices, value: picked, onPick: pick })));
           }
@@ -66,11 +108,11 @@ function registerKit(spec) {
             commitPanel(250);
           } }));
         }
-        return line(option.label, plainInput(current, (value) => {
+        return optionField(kit.kind, option, model) || line(option.label, plainInput(current, (value) => {
           rowSet(model, option.key, value);
           commitPanel(500);
         }, option.placeholder || ''));
-      });
+      })()));
       if (kit.argTitle) {
         rows.unshift(line('Title', plainInput(model.args || '', (value) => {
           model.args = value.trim();
@@ -105,7 +147,7 @@ function registerKit(spec) {
       }
       const settings = rows.length ? section('Options', ...rows) : null;
       if (settings && kit.hasBody === false) settings.dataset.tab = 'content';
-      body.append(...[settings, caption].filter(Boolean));
+      body.append(...[settings, rare.length ? onTab(section('Options', ...rare), 'more') : null, caption].filter(Boolean));
       if (kit.layout !== false) body.append(layoutSection(model, 'diagram', range));
       moreSection(body, model, kit.kind, ['caption', 'source', 'width', 'align', 'wrap', ...options.map((option) => option.key)]);
     };

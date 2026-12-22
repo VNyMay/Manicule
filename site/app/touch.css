@@ -173,9 +173,7 @@ html {
   .page.touched .cover-toggle,
   .qz-card.touched .qz-tools,
   .qz-pick-row.touched .qz-x,
-  .rw-row.touched :is(.rw-grip, .rw-tools),
-  .srcf-person.touched .srcf-cut,
-  .srcs-card.touched:not(.editing, .leaving) .srcs-cut,
+  .rw-row.touched :is(.rw-grip, .rw-cut),
   .check-own-row.touched .check-own-drop,
   .hv-row.touched .hv-more,
   .fc-v.has-caret > .fcall-head.kick.empty:not(.stock) > .fcall-title,
@@ -192,10 +190,6 @@ html {
   #gallery .g-slot.touched .g-drop {
     opacity: 1;
     translate: 0 -6px;
-  }
-
-  .srcs-card.touched:not(.editing, .leaving) .srcs-year {
-    opacity: 0;
   }
 
   .fc-v.has-caret > .fcall-foot.empty {
@@ -233,10 +227,6 @@ html {
   background-color: var(--b-bg-press);
 }
 
-:where(html.tapping) :is(.stat-tile, .stat-chip):hover {
-  box-shadow: none;
-}
-
 :where(html.tapping) .pill:is(.solid, .cta, .danger):not(:disabled, .busy, .soft, .ghost):hover:not(:active),
 :where(html.tapping) .split:hover > .pill:is(.solid, .cta):not(:disabled, .busy, :active) {
   --b-lip: 2px;
@@ -248,7 +238,7 @@ html {
 }
 
 @media (pointer: coarse) {
-  html:not(.home, .phone) body #bar:is(.fit-help, .fit-search, .fit-outline) #barMore {
+  html:not(.home, .phone) body #bar:is(.fit-search, .fit-outline) #barMore {
     display: inline-flex;
   }
 
@@ -274,5 +264,14 @@ html {
 
   .home-go kbd {
     display: none;
+  }
+
+  html:not(.phone) body #bar .split > .pill {
+    min-width: var(--hit);
+    justify-content: center;
+  }
+
+  html:not(.phone) body #bar .split > .pill::after {
+    inset-inline: 0;
   }
 }

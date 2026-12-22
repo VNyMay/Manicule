@@ -134,7 +134,10 @@ def ai_check(text, essays):
     import sys
     import types
 
-    sys.modules.setdefault("record", types.ModuleType("record"))
+    try:
+        import record
+    except Exception:
+        sys.modules.setdefault("record", types.ModuleType("record"))
     import aihub
 
     app = types.SimpleNamespace(ESSAYS=essays)
@@ -210,6 +213,47 @@ def import_file(kind, source, work, taken):
         return json.dumps({"error": "Choose a .txt, .manicule, .docx or Manicule PDF"})
     files = sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())
     return json.dumps({"folder": name, "text": target.relative_to(folder).as_posix(), "files": files, "notice": notice})
+
+
+def process_source(essay, old, parts, reflect=False):
+    import process
+
+    essay = Path(essay)
+    try:
+        if reflect and process.is_process(essay):
+            raise ValueError("This is already a process document")
+        source = process.build(essay, old, parts={**(parts or {}), "reflect": True} if reflect else parts)
+    except ValueError as error:
+        return json.dumps({"error": str(error)})
+    target = process.target_for(essay)
+    return json.dumps({"source": source, "path": target.as_posix(), "name": target.name})
+
+
+def annotate_call(run):
+    import bridge
+
+    try:
+        return json.dumps(run())
+    except bridge.NeedPackages as need:
+        return json.dumps({"packages": list(need.args[0])})
+    except ImportError as error:
+        if getattr(error, "name", "") == "PIL" or "PIL" in str(error):
+            return json.dumps({"packages": ["pillow"]})
+        return json.dumps({"error": "That picture can't be marked up"})
+    except (OSError, ValueError) as error:
+        return json.dumps({"error": str(error) or "That picture can't be marked up"})
+
+
+def annotate_load(essay, src):
+    import annotate
+
+    return annotate_call(lambda: annotate.load(essay, src))
+
+
+def annotate_save(essay, src, marks, name):
+    import annotate
+
+    return annotate_call(lambda: annotate.save(essay, src, marks, name))
 
 
 def font_lists():

@@ -343,7 +343,7 @@ export function installExports(engine) {
     try {
       const result = { errors: [], warnings: made.warnings || [], title: made.title, words: made.words, pages: laid.pages.length, regions: laid.regions, sizes: laid.sizes };
       await engine.client.files([{ path: `${BRIDGE}/result.json`, data: JSON.stringify(result) }]);
-      const code = `import ipad_export\nipad_export.docx(${py(essay)}, ${py(out)}, ${py(`${BRIDGE}/result.json`)})`;
+      const code = `import ipad_export\nipad_export.docx(${py(essay)}, ${py(out)}, ${py(`${BRIDGE}/result.json`)}, ${body.comments === false ? 'False' : 'True'})`;
       for (let pass = 0; pass < PASSES; pass += 1) {
         const reply = JSON.parse(await engine.client.python(code));
         if (reply.packages) {
