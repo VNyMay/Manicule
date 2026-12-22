@@ -633,6 +633,9 @@ function flowHook() {
     clearTimeout(outlineTimer);
     outlineTimer = setTimeout(() => FLOW.on && flowOutline(), 400);
   };
+  ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach((name) => document.addEventListener(name, () => {
+    FLOW.outlineGoal = null;
+  }, { capture: true, passive: true }));
   $('#scroll').addEventListener('scroll', () => {
     FLOW.scrolledAt = Date.now();
     if (typeof SHEET !== 'undefined' && SHEET.root) requestAnimationFrame(flowSheetBarSide);

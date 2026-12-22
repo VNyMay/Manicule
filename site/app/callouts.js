@@ -380,6 +380,7 @@ function captionEdit(pos, anchor) {
   flowInputPop(anchor, {
     value: rowGet(model, 'caption'),
     placeholder: 'Caption',
+    away: () => true,
     onDone: (typed) => {
       anchor.classList.remove('editing');
       const now = FLOW.editor.state.doc.nodeAt(pos);
@@ -399,6 +400,10 @@ function captionEdit(pos, anchor) {
       }
     },
   });
+  if (FLOW.popAnchor !== anchor) {
+    anchor.classList.remove('editing');
+    return;
+  }
   const save = FLOW.popSave;
   FLOW.popSave = () => {
     anchor.classList.remove('editing');

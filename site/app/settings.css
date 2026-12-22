@@ -552,7 +552,9 @@ html.kbd .set-pic:focus-visible .set-pic-art {
 }
 
 body .set-pair .numbox-arrow {
+  justify-content: flex-end;
   width: 26px;
+  padding-right: 10px;
 }
 
 .set-link {

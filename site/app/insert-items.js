@@ -870,8 +870,12 @@ function insertQuick(items) {
   return row;
 }
 
+function insertLeads() {
+  return typeof learnLeads === 'function' ? learnLeads() : [];
+}
+
 function insertPaletteSign(items) {
-  return `${items.map(insertKey).join('|')}#${insertRead(INSERT_RECENT).slice(0, 5).join('|')}#${insertRead(INSERT_STARS).join('|')}#${insertUsed().slice(0, 6).join('|')}`;
+  return `${items.map(insertKey).join('|')}#${insertRead(INSERT_RECENT).slice(0, 5).join('|')}#${insertRead(INSERT_STARS).join('|')}#${insertUsed().slice(0, 6).join('|')}#${insertLeads().join('|')}`;
 }
 
 function insertFirst(items) {
@@ -881,13 +885,14 @@ function insertFirst(items) {
 
 function insertSections(items) {
   const blocks = items.filter((item) => !item.action);
-  const shown = new Set();
-  const starred = insertStarred(blocks);
+  const leads = insertLeads().map((key) => blocks.find((item) => insertKey(item) === key)).filter(Boolean);
+  const shown = new Set(leads.map(insertKey));
+  const starred = insertStarred(blocks).filter((item) => !shown.has(insertKey(item)));
   starred.forEach((item) => shown.add(insertKey(item)));
   const recent = insertRecent(blocks, 5).filter((item) => !shown.has(insertKey(item)));
   recent.forEach((item) => shown.add(insertKey(item)));
   const suggest = insertSuggest(items, shown, Math.max(0, INSERT_LEAD - shown.size));
-  const families = [['For you', [['For you', [...starred, ...recent, ...suggest]]], []]];
+  const families = [['For you', [['For you', [...leads, ...starred, ...recent, ...suggest].slice(0, Math.max(INSERT_LEAD, leads.length + starred.length))]], []]];
   const plain = items.filter(insertPlain);
   INSERT_FAMILIES.forEach(([family]) => {
     const inFamily = plain.filter((item) => insertFamily(insertGroup(item)) === family);

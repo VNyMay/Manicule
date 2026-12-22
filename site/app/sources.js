@@ -1086,6 +1086,10 @@ function srcHomeShow(level, given = {}) {
   const root = $('#panel');
   const open = srcHome() && !root.hidden && !root.classList.contains('leaving');
   srcFlush();
+  if (open && level === 'source' && SRC.level === level && SRC.key === given.key && SRC.form) {
+    srcAgain();
+    return;
+  }
   SRC.keep = open;
   if (!open) {
     const busy = !root.hidden && !root.classList.contains('leaving') && root.childElementCount;
@@ -1103,6 +1107,15 @@ function srcHomeShow(level, given = {}) {
   Object.assign(SRC, { level, key: given.key || '', draft: given.draft || null, pending: given.pending || null, paste: Boolean(given.paste), entered: null });
   srcSpotWatch();
   srcDraw(open ? 1 : 0);
+}
+
+function srcAgain() {
+  const body = $('#panel .srcs-view');
+  const print = body && body.querySelector('.srcs-page:not(.leaving) .srcs-print');
+  if (!print) return;
+  body.scrollTo({ top: 0, behavior: typeof motionCalm === 'function' && motionCalm() ? 'auto' : 'smooth' });
+  if (SRC.nod) SRC.nod.cancel();
+  SRC.nod = srcAnimate(print, [{ transform: 'none' }, { transform: 'scale(1.014)' }, { transform: 'none' }], { duration: 260 });
 }
 
 function srcGo(level, { key = '', draft = null, way = 1, fresh = '' } = {}) {
@@ -1739,12 +1752,28 @@ function srcSpot() {
   return SRC.spot;
 }
 
+function srcBeside(key) {
+  const picked = window.getSelection();
+  if (!picked.rangeCount) return null;
+  const { startContainer: node, startOffset: at } = picked.getRangeAt(0);
+  const text = node.nodeType === 3;
+  const before = text ? (node.data.slice(0, at).trim() ? null : node.previousSibling) : node.childNodes[at - 1];
+  const after = text ? (node.data.slice(at).trim() ? null : node.nextSibling) : node.childNodes[at];
+  return [before, after].find((el) => el && el.matches && el.matches('.chip.cite') && (flowCiteParse(el.dataset.src) || { items: [] }).items.some((item) => item.key === key)) || null;
+}
+
 function srcCite(key) {
   srcFlush();
   if (srcEditing() && S.edit) {
     const parts = citeStart('body', key);
     const src = flowCiteSource(parts);
     if (typeof restoreSelection === 'function') restoreSelection();
+    const twin = srcBeside(key);
+    if (twin) {
+      twin.classList.add('speek-flash');
+      setTimeout(() => twin.classList.remove('speek-flash'), 1600);
+      return;
+    }
     insertInlineChip('cite', src, flowCiteLabel(src, parts));
     return;
   }

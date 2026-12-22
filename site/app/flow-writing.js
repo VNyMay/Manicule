@@ -85,7 +85,8 @@ function flowOutline() {
     row.addEventListener('click', () => {
       const dom = FLOW.editor.view.nodeDOM(item.offset);
       const scroll = $('#scroll');
-      if (dom) glideScroll(scroll, scroll.scrollTop + scrollUnits(scroll, dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 40), dom);
+      FLOW.outlineGoal = item.offset;
+      if (dom) glideScroll(scroll, scroll.scrollTop + scrollUnits(scroll, dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 84), dom);
       FLOW.editor.chain().setTextSelection(item.offset + item.size - 1).focus(null, { scrollIntoView: false }).run();
     });
     row.addEventListener('keydown', (event) => {
@@ -248,10 +249,11 @@ function flowOutlineActive() {
     doc.forEach((node, offset) => node.type.name === 'heading' && FLOW.activeOffsets.push(offset));
   }
   const top = $('#scroll').getBoundingClientRect().top + 120;
-  let active = 0;
+  const goal = FLOW.outlineGoal == null ? -1 : FLOW.activeOffsets.indexOf(FLOW.outlineGoal);
+  let active = Math.max(0, goal);
   const caret = FLOW.editor.state.selection.from;
   const typing = FLOW.editor.view.hasFocus() && Date.now() - (FLOW.scrolledAt || 0) > 400;
-  FLOW.activeOffsets.forEach((offset, index) => {
+  if (goal < 0) FLOW.activeOffsets.forEach((offset, index) => {
     if (typing) {
       if (offset < caret) active = index;
       return;

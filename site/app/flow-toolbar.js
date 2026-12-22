@@ -413,7 +413,18 @@ function flowPopRise(node, anchor) {
 function flowPopOutside(event) {
   if (!FLOW.pop || FLOW.pop.contains(event.target)) return;
   if (openMenu && FLOW.pop.contains(openMenu.button) && openMenu.node.contains(event.target)) return;
+  if (flowPopStays(event.target)) {
+    event.preventDefault();
+    event.stopPropagation();
+    FLOW.closedFrom = null;
+    return;
+  }
   flowPopClose();
+}
+
+function flowPopStays(target) {
+  const { pop, popAnchor } = FLOW;
+  return pop.classList.contains('finput') && popAnchor instanceof Element && Boolean(FLOW.root) && FLOW.root.contains(popAnchor) && popAnchor.contains(target);
 }
 
 function flowPopClose() {
@@ -461,9 +472,18 @@ function flowColorMenu(anchor, key) {
   flowPlacePop(box, anchor);
 }
 
-function flowInputPop(anchor, { value = '', placeholder = '', preview = null, onDone, onRemove = null, multiline = false, keep = false, math = false, cite = null, citeEdit = null, caret = null, marks = false }) {
+function flowInputPop(anchor, { value = '', placeholder = '', preview = null, onDone, onRemove = null, multiline = false, keep = false, away = (text) => Boolean(text.trim()), math = false, cite = null, citeEdit = null, caret = null, marks = false }) {
   flowPopClose();
+  const home = { path: S.path, editor: FLOW.editor };
+  let start = value;
+  let touched = false;
+  let dropped = false;
+  const changed = () => touched || input.value !== start;
   const box = h('div', { class: 'fmenu finput' });
+  box.popEscape = () => {
+    dropped = !keep;
+    flowPopClose();
+  };
   let input = h(multiline ? 'textarea' : 'input', { type: 'text', class: 'fpop-input', spellcheck: multiline ? 'true' : 'false', placeholder });
   input.value = value;
   const show = h('div', { class: 'fpop-preview' });
@@ -479,7 +499,10 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     flowPopClose();
     onDone(text);
   };
-  input.addEventListener('input', paint);
+  input.addEventListener('input', () => {
+    touched = true;
+    paint();
+  });
   if (cite) {
     if (citeEdit) {
       input.citeEdit = citeEdit;
@@ -509,12 +532,7 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
       done();
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      if (keep && input.value.trim() && input.value !== value) {
-        done();
-        return;
-      }
-      FLOW.popSave = null;
-      flowPopClose();
+      box.popEscape();
       FLOW.editor.commands.focus();
     }
   };
@@ -526,6 +544,7 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
   if (onRemove) {
     const drop = h('button', { type: 'button', class: 'fpop-ok drop round danger', html: icon('trash', 15), title: 'Remove' });
     flowPress(drop, () => {
+      FLOW.popSave = null;
       flowPopClose();
       onRemove();
     });
@@ -536,8 +555,9 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
   const shapes = math ? mathShapes() : null;
   if (shapes) box.prepend(shapes);
   flowPlacePop(box, anchor);
-  if (keep) FLOW.popSave = () => {
-    if (input.value.trim() && input.value !== value) onDone(input.value);
+  if (FLOW.pop !== box) return;
+  FLOW.popSave = () => {
+    if (!dropped && FLOW.editor === home.editor && S.path === home.path && changed() && away(input.value)) onDone(input.value);
   };
   paint();
   if (caret !== null) {
@@ -563,9 +583,11 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     plain.replaceWith(field);
     input = { get value() { return field.text; }, focus: () => field.focus(), select: () => field.executeCommand('selectAll') };
     show.hidden = true;
+    if (!touched) start = field.text;
     shapes.attach(field);
     field.addEventListener('keydown', keys);
     field.addEventListener('input', () => {
+      touched = true;
       plain.value = field.text;
     });
     field.focus();
@@ -877,6 +899,7 @@ function flowLinkPop(anchor) {
   flowInputPop(anchor, {
     value: now,
     placeholder: 'Paste or type a link',
+    away: (url) => /[^\s.]\.[^\s.]{2}|^(mailto|tel|https?):\S/i.test(url.trim()),
     onRemove: now ? () => editor.chain().focus().extendMarkRange('rlink').unsetMark('rlink').run() : null,
     onDone: (url) => {
       const clean = flowCleanUrl(url);

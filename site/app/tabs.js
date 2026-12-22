@@ -20,6 +20,7 @@ function tabOptions(text) {
     level: Math.max(1, Math.min(3, parseInt(found.level, 10) || 1)),
     print: !/^(no|off|false|0)$/i.test(found.print || ''),
     icon: found.icon || '',
+    fresh: /^new$/i.test(found.page || ''),
   };
 }
 
@@ -28,6 +29,7 @@ function tabLine(tab) {
   if (tab.level > 1) opts.push(`level=${tab.level}`);
   if (!tab.print) opts.push('print=no');
   if (tab.icon) opts.push(`icon=${tab.icon}`);
+  if (tab.fresh) opts.push('page=new');
   return `%% tab: ${tab.name}${opts.length ? ` {${opts.join(' ')}}` : ''}`;
 }
 
@@ -291,7 +293,7 @@ function tabsModel() {
   }
   const pre = all.slice(0, tabs[0].line);
   while (pre.length && !pre[pre.length - 1].trim()) pre.pop();
-  const chunks = tabs.map((tab) => ({ name: tab.name, level: tab.level, print: tab.print, icon: tab.icon, body: tabsTrim(all.slice(tab.from, tab.to)) }));
+  const chunks = tabs.map((tab) => ({ name: tab.name, level: tab.level, print: tab.print, icon: tab.icon, fresh: tab.fresh, body: tabsTrim(all.slice(tab.from, tab.to)) }));
   return { pre, chunks, open: chunks[tabsClamp(chunks.length)] };
 }
 
@@ -355,7 +357,7 @@ function tabsAdd(parent = null) {
   const names = new Set(model.chunks.map((chunk) => chunk.name.toLowerCase()));
   let number = model.chunks.length + 1;
   while (names.has(`tab ${number}`)) number += 1;
-  const chunk = { name: `Tab ${number}`, level: 1, print: false, icon: '', body: [] };
+  const chunk = { name: `Tab ${number}`, level: 1, print: true, icon: '', fresh: true, body: [] };
   chunk.name = tabsUnique(chunk.name, model.chunks, chunk);
   let at = model.chunks.length;
   if (parent !== null && model.chunks[parent]) {
@@ -375,7 +377,7 @@ function tabsDuplicate(index) {
   const model = tabsModel();
   const from = model.chunks[index];
   if (!from) return;
-  const copy = { ...from, print: false, body: [...from.body] };
+  const copy = { ...from, body: [...from.body] };
   copy.name = tabsUnique(`Copy of ${from.name}`, model.chunks, copy);
   model.chunks.splice(tabsSubtreeEnd(model.chunks, index), 0, copy);
   tabsWrite(model, copy);
@@ -413,10 +415,19 @@ function tabsChange(index, change) {
 
 function tabsSetPrint(index, on) {
   tabsChange(index, (chunk) => {
+    if (chunk.print !== on) chunk.fresh = on && index > 0;
     chunk.print = on;
   });
   toast(on ? 'Tab is printed' : 'Tab is not printed');
   if (on && index === TABS.index) tabsRevealCaret();
+}
+
+function tabsSetFresh(index, on) {
+  tabsChange(index, (chunk) => {
+    chunk.fresh = on;
+  });
+  FLOW.lastRects = null;
+  FLOW.pageSign = null;
 }
 
 function tabsSetIcon(index, value) {
@@ -538,6 +549,7 @@ function tabsMenu(index, anchor) {
     ...(tab.level < 3 ? [{ label: 'Add subtab', icon: 'subtab', run: () => tabsAdd(index) }] : []),
     { label: 'Make a copy', icon: 'copy', run: () => tabsDuplicate(index) },
     { label: 'Print this tab', icon: 'printer', cls: 'sep-top', check: tab.print, run: () => tabsSetPrint(index, !tab.print) },
+    ...(tab.print && index > 0 ? [{ label: 'Start on a new page', icon: 'pagebreak', check: Boolean(tab.fresh), run: () => tabsSetFresh(index, !tab.fresh) }] : []),
     { label: 'Delete', icon: 'trash', danger: true, run: () => tabsDelete(index) },
   ]);
 }
@@ -563,7 +575,14 @@ function tabsRow(tab, index, active, kids, closed, box) {
   else mark.innerHTML = icon('file', 16);
   const name = h('span', { class: 'tab-name', text: tab.name });
   row.append(twist, mark, name);
-  if (!tab.print) row.append(h('span', { class: 'tab-off', html: icon('eyeOff', 13), title: 'Not printed' }));
+  if (!tab.print) {
+    const off = h('button', { type: 'button', class: 'tab-off round', html: icon('eyeOff', 13), title: 'Not printed. Click to print it', tabindex: '-1' });
+    off.addEventListener('click', (event) => {
+      event.stopPropagation();
+      tabsSetPrint(index, true);
+    });
+    row.append(off);
+  }
   const more = h('button', { type: 'button', class: 'tab-more round', html: icon('more', 16), 'aria-label': 'Tab options', tabindex: '-1' });
   more.addEventListener('mousedown', (event) => {
     event.preventDefault();

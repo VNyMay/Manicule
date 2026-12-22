@@ -32,7 +32,7 @@ const FlowLink = () => TT.Mark.create({
     return [{ tag: 'span.rlink', getAttrs: (el) => ({ url: el.dataset.url || '' }) }, { tag: 'a[href]', getAttrs: (el) => ({ url: el.getAttribute('href') || '' }) }];
   },
   renderHTML({ mark }) {
-    return ['span', { class: 'rlink', 'data-url': mark.attrs.url, title: mark.attrs.url }, 0];
+    return ['span', { class: 'rlink', 'data-url': mark.attrs.url, 'data-tip': mark.attrs.url }, 0];
   },
 });
 

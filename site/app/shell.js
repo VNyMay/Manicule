@@ -166,7 +166,8 @@ function menuKeys(event) {
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopImmediatePropagation();
-    flowPopClose();
+    if (pop.popEscape) pop.popEscape();
+    else flowPopClose();
     if (pop.popBack) pop.popBack();
     else if (FLOW.on && FLOW.editor) FLOW.editor.view.dom.focus({ preventScroll: true });
     return;
