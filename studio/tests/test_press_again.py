@@ -154,6 +154,44 @@ def test_the_outline_goes_straight_to_the_heading_that_was_pressed(app):
         check(went[-1] == index and len(went) <= 2, f"the highlight should go straight to row {index}: {went}")
 
 
+OPEN_OVER_THE_PAGE = {
+    "the colour picker": ("openColourPop(document.querySelector('#fbar .fbtn'), '#335577', () => 0)", "!!document.querySelector('.cpop:not(.leaving)')"),
+    "the font list": ("openFontPop(document.querySelector('#fbar .fpick.font'), '', () => 0)", "!!fontPop"),
+    "the source preview": ("openSourcePeek('frisch1967')", "!!PEEK.root"),
+    "the Check panel": ("checkOpen()", "CHECK.open"),
+    "the toolbar menu": ("press:document.querySelector('#fbar .fbtn.more')", "!!document.querySelector('.fmenu:not(.leaving)')"),
+    "the statistics": ("flowStats()", "!!document.querySelector('#statsSheet:not(.leaving)')"),
+    "the equation field": (f"press:{chip('math')}", "!!document.querySelector('.finput:not(.leaving)')"),
+}
+
+
+def test_escape_closes_what_is_open_before_the_outline(app):
+    open_page(app)
+    outline = "(() => { const node = document.getElementById('outline'); return !shut(node) && node.getBoundingClientRect().width > 0; })()"
+    wrong = []
+    for name, (start, shown) in OPEN_OVER_THE_PAGE.items():
+        if not app.js(outline):
+            app.js("toggleOutline(); 0")
+            app.wait(outline, 5, "the outline")
+        press(app, LAST, 0.3)
+        if start.startswith("press:"):
+            press(app, start.removeprefix("press:"), 0)
+        else:
+            app.js(f"{start}; 0")
+        app.wait(shown, 8, name)
+        time.sleep(0.5)
+        app.browser.key("Escape")
+        time.sleep(0.5)
+        if app.js(shown) or not app.js(outline):
+            wrong.append(f"{name}: {'still open' if app.js(shown) else 'closed'}, outline {'open' if app.js(outline) else 'closed'}")
+            app.js("closeColourPop(); closeFontPop(); closeSourcePeek(true); checkClose(); 0")
+            time.sleep(0.4)
+    check(not wrong, f"Escape should close what is open and leave the outline: {wrong}")
+    press(app, LAST, 0.3)
+    app.browser.key("Escape")
+    app.wait(f"!{outline}", 5, "the next Escape to close the outline")
+
+
 TESTS = [
     test_pressing_the_same_source_again_leaves_its_panel_still,
     test_a_small_field_stays_open_on_its_own_words,
@@ -161,6 +199,7 @@ TESTS = [
     test_a_link_opens_its_menu_on_every_press,
     test_a_source_is_never_cited_twice_side_by_side,
     test_the_outline_goes_straight_to_the_heading_that_was_pressed,
+    test_escape_closes_what_is_open_before_the_outline,
 ]
 
 

@@ -1,6 +1,7 @@
 import difflib
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -142,6 +143,17 @@ class Browser(Session):
             self.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
 
 
+def free_port():
+    for port in random.SystemRandom().sample(range(20000, 45000), 200):
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise RuntimeError("no free port for the test server")
+
+
 class App:
     def __init__(self):
         self.temp = Path(tempfile.mkdtemp(prefix="manicule-tests-")).resolve()
@@ -151,9 +163,7 @@ class App:
         self.folder = self.essays / FIXTURE.name
         self.essay = self.folder / ESSAY_NAME
         self.reset_essay()
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            self.port = probe.getsockname()[1]
+        self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}/"
         env = dict(os.environ, ESSAY_BUILDER_DATA=str(self.data), ESSAY_BUILDER_ESSAYS=str(self.essays), MANICULE_STAMPS="off")
         self.server = subprocess.Popen(
@@ -168,6 +178,8 @@ class App:
                 break
             except OSError:
                 time.sleep(0.25)
+        if self.server.poll() is not None:
+            raise RuntimeError(f"the test server stopped with code {self.server.returncode}")
         self.browser = Browser()
         try:
             self.launch()
@@ -241,8 +253,8 @@ class App:
         time.sleep(0.5)
         self.reset_essay()
         self.browser.go(self.url)
-        where = "" if keep_where else "localStorage.removeItem('studio.where'); localStorage.removeItem('studio.mode');"
-        self.js(f"localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.tier', '{TIER}'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size'); {where}")
+        clean = "" if keep_where else "localStorage.clear(); sessionStorage.clear();"
+        self.js(f"{clean} localStorage.setItem('studio.seen-version', '{VERSION}'); localStorage.setItem('studio.toured', '1'); localStorage.setItem('studio.themed', '1'); localStorage.setItem('studio.who', 'ib'); localStorage.setItem('studio.tier', '{TIER}'); localStorage.setItem('studio.view', '{view}'); localStorage.removeItem('studio.sections'); localStorage.removeItem('studio.size');")
         self.browser.go(self.url)
         mine = f"(S.name === {json.dumps(ESSAY_NAME)} || (S.path || '').endsWith({json.dumps(ESSAY_NAME)})) && typeof FLOW !== 'undefined' && !!FLOW.editor && (FLOW.editor.state.doc.textContent.includes('Newcomen') || flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size).includes('Newcomen'))"
         self.wait("document.readyState === 'complete' && typeof flowLoad === 'function' && typeof flowResume === 'function'", 20, "the app scripts to load")
@@ -7822,6 +7834,7 @@ def test_fields_set_the_same_values_and_events(app):
 
     app.js("setHeader('word-limit', '1500'); setHeader('deadline', ''); flowStats(); 0")
     app.wait("!!document.querySelector('#statsSheet .nf-num .nf-step.nf-more')", 5, "the statistics dialog")
+    time.sleep(0.6)
     before = app.js("Number(document.querySelector('#statsSheet input[type=number]').value)")
     app.browser.click(*centre_of(app, "#statsSheet .nf-num .nf-step.nf-more"))
     app.wait(f"headerValue('word-limit') === '{before + 50}'", 5, "+ in statistics to raise the word limit by 50 and save it in the document")
