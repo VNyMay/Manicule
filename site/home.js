@@ -951,6 +951,42 @@ function filmBox() {
   v.addEventListener("playing", () => d.open || v.pause());
 }
 
+function fresh() {
+  const build = document.documentElement.dataset.build;
+  if (!build) return;
+  let checked = 0;
+  let next = "";
+  const tried = () => {
+    try {
+      const [name, at] = (sessionStorage.getItem("fresh") || "").split(":");
+      return name === next && Date.now() - Number(at) < 120000;
+    } catch {
+      return true;
+    }
+  };
+  const turn = async () => {
+    if (!next || $("film").open || tried()) return;
+    sessionStorage.setItem("fresh", `${next}:${Date.now()}`);
+    await fetch(location.pathname, { cache: "reload" }).catch(() => {});
+    location.reload();
+  };
+  const look = async () => {
+    if (Date.now() - checked < 30000) return;
+    checked = Date.now();
+    try {
+      const reply = await fetch(`build.json?${checked}`, { cache: "no-store" });
+      const now = reply.ok ? (await reply.json()).build : "";
+      if (!now || now === build) return;
+      next = now;
+      turn();
+    } catch {}
+  };
+  look();
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && look());
+  addEventListener("pageshow", (e) => e.persisted && look());
+  $("film").addEventListener("close", turn);
+}
+
 function questions() {
   const list = all(".q");
   const runs = new Map();
@@ -1105,6 +1141,7 @@ proofSection();
 installSection();
 filmBox();
 questions();
+fresh();
 entrances();
 endSection();
 document.fonts.ready.then(layout);
