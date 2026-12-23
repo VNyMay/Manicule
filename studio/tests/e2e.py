@@ -6041,7 +6041,7 @@ def test_selection_highlight_spans_pages_figures_and_arabic(app):
         const el = ed.view.nodeDOM(p); const wide = () => window.getSelection().getRangeAt(0).getBoundingClientRect().width; const before = wide();
         const face = new FontFace('Swipe Probe', `url(typefaces/caveat-latin-600-normal.woff2?${Date.now()})`); document.fonts.add(face);
         const style = document.createElement('style'); style.id = 'swipe-probe';
-        style.textContent = `.flow-doc > :nth-child(${[...el.parentElement.children].indexOf(el) + 1}) { font-family: 'Swipe Probe', ${getComputedStyle(el).fontFamily}; }`;
+        style.textContent = `.flow-doc > ${el.localName}:nth-of-type(${[...el.parentElement.children].filter((one) => one.localName === el.localName).indexOf(el) + 1}) { font-family: 'Swipe Probe', ${getComputedStyle(el).fontFamily}; }`;
         document.head.append(style); await face.load(); await document.fonts.ready;
         return [before, wide()]; })()"""
     )

@@ -948,7 +948,7 @@ function flowSheetBarSide() {
   let below = room < limit;
   let spare = 0;
   if (!below && natural < 2) {
-    if (fitsBelow) below = true;
+    if (fitsBelow && !held) below = true;
     else spare = 6 - natural;
   }
   const offset = below ? 10 : spare ? 6 : Math.min(10, natural);
