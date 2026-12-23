@@ -846,7 +846,7 @@ function headingTools(tool) {
 }
 
 function richMathPalette(anchor) {
-  closeMenu();
+  if (menuAgain(anchor)) return;
   const node = h('div', { class: 'menu mathpal' });
   MATH_ITEMS.forEach(([label, snippet]) => {
     node.append(

@@ -676,12 +676,23 @@ function popState(anchor, on) {
 
 function closeMenu() {
   if (!openMenu) return;
-  const { node, button, move } = openMenu;
+  const { node, button, move, from } = openMenu;
   openMenu = null;
   if (move) button.removeEventListener('keydown', move);
   conceal(node, true);
   button.classList.remove('open');
   popState(button, false);
+  if (from) popState(from, false);
+}
+
+function menuAgain(button) {
+  const menu = Boolean(openMenu) && (openMenu.button === button || openMenu.from === button);
+  const colour = typeof colourPop !== 'undefined' && Boolean(colourPop) && colourPop.anchor === button;
+  const font = typeof fontPop !== 'undefined' && Boolean(fontPop) && fontPop.anchor === button;
+  closeMenu();
+  if (colour) closeColourPop();
+  if (font) closeFontPop();
+  return menu || colour || font;
 }
 
 window.addEventListener('keydown', (event) => {
@@ -705,7 +716,7 @@ function popLayer(trigger, base = 90) {
 }
 
 function showMenu(button, choices, current, onPick, up) {
-  closeMenu();
+  if (menuAgain(button)) return;
   const items = menuItems(choices);
   const node = h('div', { class: 'menu', role: 'menu' });
   const list = h('div', { class: 'menu-list', role: 'none' });
@@ -1018,7 +1029,7 @@ function sizePicker() {
 }
 
 document.addEventListener('mousedown', (event) => {
-  if (openMenu && !event.target.closest('.menu') && !openMenu.button.contains(event.target)) closeMenu();
+  if (openMenu && !event.target.closest('.menu') && ![openMenu.button, openMenu.from].some((owner) => owner && owner.contains(event.target))) closeMenu();
 });
 
 applyAppearance();

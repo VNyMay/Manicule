@@ -132,6 +132,11 @@ function stillWake(event) {
   }
 }
 
+function stillFollow(under, x, y) {
+  STILL.item = under.closest(STILL_ITEMS);
+  if (STILL.on && STILL.item) stillWake({ target: under, clientX: x, clientY: y, screenX: 0, screenY: 0 });
+}
+
 function stillRules(rules) {
   [...rules].forEach((rule) => {
     const text = rule.selectorText;
@@ -564,6 +569,7 @@ function feelEdgeTick(now) {
     const row = over && list.contains(over) ? [...list.children].find((child) => child.contains(over)) : null;
     if (row && row !== edge.dwellRow) {
       edge.dwellRow = row;
+      stillFollow(over, FEEL.x, FEEL.y);
       feelReveal(row, 2);
     }
   } else if (now - edge.movedAt < 60) edge.dwellRow = null;

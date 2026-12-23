@@ -352,7 +352,6 @@ function lineMenu(axis, index, anchor) {
   if (!handle) return;
   const spot = handle.querySelector('.sheet-grip') || handle;
   SHEET.menuAt = Date.now();
-  SHEET.root.classList.add('menued');
   const from = (lineSpan(axis) || { from: index }).from;
   showMenu(spot, lineItems(axis), '', (value) => {
     if (value === 'paint') paintLine(axis, spot);
@@ -362,6 +361,7 @@ function lineMenu(axis, index, anchor) {
     else if (value === 'clear') sheetClear();
     else changeShape(value);
   });
+  SHEET.root.classList.toggle('menued', Boolean(openMenu && openMenu.button === spot));
 }
 
 function sheetCellMenu(td, anchor) {
@@ -2986,6 +2986,10 @@ function closeSheet() {
   if (SHEET.drag && SHEET.drag.ghost) SHEET.drag.ghost.node.remove();
   if (SHEET.root) {
     if (typeof flowSheetRoom === 'function') flowSheetRoom(SHEET.root.parentNode, 0);
+    if (SHEET.mode !== 'below' && SHEET.root.offsetParent && SHEET.root.offsetParent === SHEET.root.parentNode) {
+      const { offsetTop, offsetLeft, offsetWidth } = SHEET.root;
+      [['position', 'absolute'], ['top', `${offsetTop}px`], ['left', `${offsetLeft}px`], ['width', `${offsetWidth}px`], ['margin', '0']].forEach(([name, value]) => SHEET.root.style.setProperty(name, value, 'important'));
+    }
     conceal(SHEET.root, true);
     markEditing(null);
     document.querySelectorAll('#pages > .page.sheeting').forEach((page) => page.classList.remove('sheeting'));

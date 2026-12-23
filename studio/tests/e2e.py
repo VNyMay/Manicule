@@ -19,7 +19,7 @@ FIXTURE = Path(__file__).resolve().parent / "demo" / "Demo Essay"
 ESSAY_NAME = "Industrial Revolution Essay.txt"
 VERSION = (ROOT / "studio" / "version.txt").read_text(encoding="utf-8").strip()
 TIER = os.environ.get("E2E_TIER", "full")
-APP_WINDOW_FLAGS = ["--enable-smooth-scrolling"]
+APP_WINDOW_FLAGS = ["--enable-smooth-scrolling", *os.environ.get("E2E_FLAGS", "").split()]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lib.cdp import Session
@@ -3873,6 +3873,7 @@ def test_insert_opens_with_one_grow(app):
       requestAnimationFrame(tick);
       return 0;
     })()""")
+    count = app.js("[...FLOW.editor.view.dom.children].filter((el) => !el.classList.contains('pg-gap')).length")
     box = app.js("(() => { const r = document.querySelector('.flow-between.on .flow-between-dot').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
     app.browser.click(box[0], box[1])
     app.wait("!document.querySelector('#palette').hidden", 5, "Insert to open from the +")
@@ -3886,7 +3887,7 @@ def test_insert_opens_with_one_grow(app):
     check(rival == "none", f"a placed Insert panel must have no second opening animation to clash with the grow: {rival}")
     app.browser.key("Escape")
     app.wait("document.querySelector('#palette').hidden", 5, "Insert to close")
-    count = app.js("[...FLOW.editor.view.dom.children].filter((el) => !el.classList.contains('pg-gap')).length")
+    app.wait(f"[...FLOW.editor.view.dom.children].filter((el) => !el.classList.contains('pg-gap')).length === {count}", 5, "closing Insert to leave no stray empty line behind")
     time.sleep(0.8)
     check(app.js("[...FLOW.editor.view.dom.children].filter((el) => !el.classList.contains('pg-gap')).length") == count, "closing Insert must leave no stray empty line behind")
     check(app.errors() == "[]", app.errors())

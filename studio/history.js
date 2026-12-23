@@ -383,7 +383,9 @@ function histRow(item, group, child) {
 }
 
 function histMenu(item, anchor) {
+  const again = HIST.menu && HIST.menu.parentNode === anchor.closest('.hv-row');
   histCloseMenu();
+  if (again) return;
   const key = item.name || 'current';
   const menu = h('div', { class: 'hv-menu' });
   const add = (label, run) => menu.append(h('button', { type: 'button', class: 'list-row', text: label, onclick: () => {

@@ -12,7 +12,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -57,9 +57,24 @@ jobs:
         env:
           E2E_PART: ${{ matrix.part }}/3
         run: python studio/tests/e2e.py
-      - name: Pressing things twice
-        if: matrix.part == 2
+      - name: Pressing things again
+        if: matrix.part == 3
         run: python studio/tests/test_press_again.py
+      - name: Every menu closes on a second press
+        if: matrix.part == 1
+        run: python studio/tests/test_press_twice.py
+      - name: Pages stay still
+        if: matrix.part == 1
+        run: python studio/tests/test_steady_pages.py
+      - name: The highlight follows the mouse
+        if: matrix.part == 1
+        run: python studio/tests/test_highlight_follows.py
+      - name: Lifted pages
+        if: matrix.part == 3
+        run: python studio/tests/test_home_lift.py
+      - name: The website renews itself
+        if: matrix.part == 1
+        run: python studio/tests/test_site_fresh.py
       - name: Page tests with reduced motion
         if: matrix.part == 3
         env:

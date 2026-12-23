@@ -694,11 +694,32 @@ function flowPull() {
       FLOW.editor.view.dispatch(tr);
     }
   } else {
-    const keep = FLOW.editor.state.selection.from;
-    FLOW.editor.commands.setContent(fresh.toJSON(), { emitUpdate: false });
-    const size = FLOW.editor.state.doc.content.size;
-    FLOW.editor.commands.setTextSelection(Math.min(keep, Math.max(1, size - 1)));
-    if (FLOW.keep) FLOW.keep = { from: FLOW.editor.state.selection.from, to: FLOW.editor.state.selection.to };
+    const same = (node, next) => {
+      if (node.type !== next.type) return false;
+      if (node.type.name === 'figureBlock') return node.attrs.src === next.attrs.src && node.attrs.kind === next.attrs.kind;
+      return node.eq(next) || flowNodeLines(node).join('\n') === flowNodeLines(next).join('\n');
+    };
+    const most = Math.min(nodes.length, freshNodes.length);
+    let head = 0;
+    while (head < most && same(nodes[head].node, freshNodes[head])) head += 1;
+    let tail = 0;
+    while (tail < most - head && same(nodes[nodes.length - 1 - tail].node, freshNodes[freshNodes.length - 1 - tail])) tail += 1;
+    const ends = (item) => (item ? item.offset + item.node.nodeSize : 0);
+    const cut = nodes.slice(head, nodes.length - tail);
+    const from = cut.length ? cut[0].offset : ends(nodes[head - 1]);
+    const to = cut.length ? ends(cut[cut.length - 1]) : from;
+    const put = freshNodes.slice(head, freshNodes.length - tail);
+    if (nodes.length && (head || tail) && (put.length || doc.childCount > cut.length)) {
+      const tr = FLOW.editor.state.tr.replaceWith(from, to, put);
+      if (FLOW.keep) FLOW.keep = { from: tr.mapping.map(FLOW.keep.from, -1), to: tr.mapping.map(FLOW.keep.to, -1) };
+      FLOW.editor.view.dispatch(tr);
+    } else {
+      const keep = FLOW.editor.state.selection.from;
+      FLOW.editor.commands.setContent(fresh.toJSON(), { emitUpdate: false });
+      const size = FLOW.editor.state.doc.content.size;
+      FLOW.editor.commands.setTextSelection(Math.min(keep, Math.max(1, size - 1)));
+      if (FLOW.keep) FLOW.keep = { from: FLOW.editor.state.selection.from, to: FLOW.editor.state.selection.to };
+    }
   }
   FLOW.pulling = false;
   if (typeof flowPrintAll === 'function') flowPrintAll();

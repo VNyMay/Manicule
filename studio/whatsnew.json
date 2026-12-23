@@ -1,14 +1,15 @@
 {
-  "version": "5.1.1",
+  "version": "5.1.2",
   "name": "Caret",
   "items": [
     ["Meet Mani", "Points at numbers and quotes with no source.", { "go": "mani", "pose": "wave" }],
     ["Learn Manicule", "Hands-on lessons, on a real page.", { "go": "learn", "pose": "up" }],
     ["One Export sheet", "PDF, Word or your idea board, previewed live.", { "go": "export", "pose": "thumbs" }],
     ["Think, sharper", "See which claims still need evidence.", { "go": "think", "pose": "think" }],
+    ["Steady pages", "Text below a table stays put while you edit it."],
+    ["Menus close again", "Press a button a second time and its menu goes away."],
     ["New tabs print", "Each one starts on its own page. Change that in the tab's menu."],
     ["Typed words stay", "Captions, footnotes and equations are kept when you click away."],
-    ["No double citations", "Cite checks both sides of the caret first."],
     ["Less on screen", "Each feature lives in one place, and the rest sits behind More."],
     ["Click the page edges", "Edit a header, footer, page number or footnote right on the page."],
     ["How I wrote this", "Turn your writing record into a short document about how your work grew."],

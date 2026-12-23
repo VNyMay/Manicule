@@ -167,7 +167,16 @@ html.gallery-open #start .hero {
 }
 
 .home-stack[data-edges='0']::before {
+  content: none;
+}
+
+.home-stack[data-edges='0'] > .home-sheet {
   box-shadow: var(--page-shadow);
+}
+
+.home-stack[data-edges='0'] > .home-ribbon {
+  top: calc(100% - 40px);
+  height: calc(40px + var(--tail));
 }
 
 :is([data-theme='light'], [data-theme='docs'], [data-theme='aqua'], [data-theme='notebook'], [data-theme='paper']) .home-stack {
