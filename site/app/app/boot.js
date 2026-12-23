@@ -252,6 +252,38 @@ async function deliver(api) {
   } catch (error) {}
 }
 
+const IN_USE = '.learn-offer, .learn-card.on, .fp-back, .fv-back, .keys-back, .src-back, .sview-back, .cmd-back, .an-back, .menu, .fmenu, .fpop, #welcomeSheet, :is(.xp-sheet, #helpSheet, #gallery, #palette, #appearance, #updatingSheet):not([hidden], .leaving)';
+
+function renew(registration) {
+  const worker = navigator.serviceWorker;
+  let had = Boolean(worker.controller);
+  let asked = performance.now();
+  let touched = asked;
+  let waiting = 0;
+  const touch = () => {
+    touched = performance.now();
+  };
+  const free = () => typeof S !== 'undefined' && !S.name && ROOT.classList.contains('home') && !busy() && ![...document.querySelectorAll(IN_USE)].some((node) => node.getClientRects().length);
+  const turn = () => {
+    if (!free() || (!document.hidden && performance.now() - touched < 2500)) return;
+    clearInterval(waiting);
+    location.reload();
+  };
+  worker.addEventListener('controllerchange', () => {
+    if (had && !waiting) {
+      ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchmove'].forEach((name) => addEventListener(name, touch, { capture: true, passive: true }));
+      touch();
+      waiting = setInterval(turn, 500);
+    }
+    had = true;
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || performance.now() - asked < 60000) return;
+    asked = performance.now();
+    registration.update().catch(() => null);
+  });
+}
+
 async function main() {
   installWatch();
   progress(0.06);
@@ -291,6 +323,7 @@ async function main() {
   ready.then((registration) => {
     const warm = () => navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ type: 'warm' });
     if (!registration) return;
+    renew(registration);
     if (navigator.serviceWorker.controller) setTimeout(warm, 4000);
     navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(warm, 4000));
   });

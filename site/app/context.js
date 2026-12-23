@@ -4,6 +4,8 @@ function ctxOpen(event, items) {
   if (!shown.length) return;
   event.preventDefault();
   event.stopPropagation();
+  const from = event.type !== 'contextmenu' && event.target && event.target.closest ? event.target.closest('button') : null;
+  if (from && menuAgain(from)) return;
   closeMenu();
   if (typeof flowPopClose === 'function' && typeof FLOW !== 'undefined' && FLOW.pop) flowPopClose();
   const anchor = h('span', { class: 'ctx-anchor', style: `left:${event.clientX}px;top:${event.clientY}px` });
@@ -12,6 +14,10 @@ function ctxOpen(event, items) {
   anchor.remove();
   const node = openMenu && openMenu.node;
   if (!node) return;
+  if (from) {
+    openMenu.from = from;
+    popState(from, true);
+  }
   node.style.animationName = 'none';
   node.style.maxHeight = '';
   node.classList.add('ctx-menu');

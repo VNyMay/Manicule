@@ -382,6 +382,7 @@ function flowPlacePop(node, anchor) {
   node.classList.toggle('up', up);
   FLOW.pop = node;
   FLOW.popAnchor = anchor;
+  FLOW.popFrom = typeof shellPressed === 'function' ? shellPressed() : null;
   FLOW.popFollow = inDoc ? { node, anchor, up, height, zoom } : null;
   anchor.classList && anchor.classList.add('popped');
   popState(anchor, true);

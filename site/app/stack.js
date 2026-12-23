@@ -69,9 +69,10 @@ function stackWatch() {
 function stackBusy() {
   if (typeof FLOW !== 'undefined' && (FLOW.slash || FLOW.pop)) return true;
   if (typeof openMenu !== 'undefined' && openMenu) return true;
+  if ((typeof CHECK !== 'undefined' && CHECK.open) || (typeof PEEK !== 'undefined' && PEEK.root)) return true;
   const root = document.documentElement.classList;
   if (root.contains('focus-mode') || root.contains('home')) return true;
-  return Boolean(document.querySelector('.menu:not([hidden]):not(.leaving), .fmenu:not([hidden]):not(.leaving), .cmd-back:not(.leaving), .keys-back:not(.leaving), #keysSheet:not(.leaving), #statsSheet:not(.leaving), .welcome:not(.leaving)'));
+  return Boolean(document.querySelector('.menu:not([hidden]):not(.leaving), .cpop:not(.leaving), .fmenu:not([hidden]):not(.leaving), .cmd-back:not(.leaving), .keys-back:not(.leaving), #keysSheet:not(.leaving), #statsSheet:not(.leaving), .welcome:not(.leaving)'));
 }
 
 function stackEscape(event) {

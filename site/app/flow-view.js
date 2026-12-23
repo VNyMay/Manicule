@@ -948,7 +948,7 @@ function flowSheetBarSide() {
   let below = room < limit;
   let spare = 0;
   if (!below && natural < 2) {
-    if (fitsBelow) below = true;
+    if (fitsBelow && !held) below = true;
     else spare = 6 - natural;
   }
   const offset = below ? 10 : spare ? 6 : Math.min(10, natural);
@@ -967,13 +967,22 @@ function flowSheetRoom(host, room) {
     host.style.removeProperty('margin-top');
     delete host.dataset.sheetRoom;
   } else {
-    if (!now) host.dataset.sheetBase = getComputedStyle(host).marginTop;
-    host.dataset.sheetRoom = room.toFixed(1);
     host.style.transition = 'none';
+    if (!now) {
+      host.style.removeProperty('margin-top');
+      host.dataset.sheetBase = getComputedStyle(host).marginTop;
+    }
+    host.dataset.sheetRoom = room.toFixed(1);
     host.style.marginTop = `calc(${host.dataset.sheetBase || '0px'} + ${room.toFixed(1)}px)`;
   }
   const moved = host.getBoundingClientRect().top - before;
   if (scroll && Math.abs(moved) > 0.1) scroll.scrollTop += moved;
+  if (FLOW.roomFit) return;
+  FLOW.roomFit = true;
+  queueMicrotask(() => {
+    FLOW.roomFit = false;
+    if (FLOW.on && FLOW.pageInfo) flowFitPages();
+  });
 }
 
 function flowLeaveBlock(uid, dir) {

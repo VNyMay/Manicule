@@ -40,14 +40,8 @@ function menuMotion(node, pick = '.frow', list = false) {
       return;
     }
     hold(row);
-    let x = 0;
-    let y = 0;
+    let [x, y] = glideSpot(row, node);
     let out = false;
-    for (let el = row; el && el !== node; el = el.offsetParent) {
-      x += el.offsetLeft + (el === row ? 0 : el.clientLeft);
-      y += el.offsetTop + (el === row ? 0 : el.clientTop);
-      if (!node.contains(el.offsetParent)) break;
-    }
     for (let el = row.parentElement; el && el !== node; el = el.parentElement) {
       if (!el.scrollTop && !el.scrollLeft) continue;
       x -= el.scrollLeft;
@@ -92,6 +86,17 @@ function menuMotion(node, pick = '.frow', list = false) {
     node.hlSnap = setTimeout(() => hl.classList.remove('snap'), 90);
   }, { passive: true, capture: true });
   node.kbIndex = -1;
+}
+
+function glideSpot(row, node) {
+  let x = 0;
+  let y = 0;
+  for (let el = row; el && el !== node; el = el.offsetParent) {
+    x += el.offsetLeft + (el === row ? 0 : el.clientLeft);
+    y += el.offsetTop + (el === row ? 0 : el.clientTop);
+    if (!node.contains(el.offsetParent)) break;
+  }
+  return [x, y];
 }
 
 function menuPicked(row) {
@@ -200,8 +205,13 @@ function menuKeys(event) {
 
 document.addEventListener('keydown', menuKeys, true);
 
+function shellPressed() {
+  return FLOW.pressed && performance.now() - FLOW.pressedAt < 700 ? FLOW.pressed : null;
+}
+
 function shellToggled(anchor) {
-  return FLOW.closedFrom === anchor && performance.now() - (FLOW.closedAt || 0) < 400;
+  const own = FLOW.closedFrom === anchor || Boolean(FLOW.closedBy && FLOW.closedBy === shellPressed());
+  return Boolean(FLOW.closedFrom) && own && performance.now() - (FLOW.closedAt || 0) < 400;
 }
 
 function shellSources() {
@@ -359,13 +369,23 @@ function shellPopToggle() {
   document.addEventListener(
     'mousedown',
     (event) => {
-      if (FLOW.pop && FLOW.popAnchor && FLOW.popAnchor.contains && FLOW.popAnchor.contains(event.target)) {
+      const inside = (owner) => Boolean(owner && owner.contains && owner.contains(event.target));
+      FLOW.closedFrom = null;
+      FLOW.closedBy = null;
+      FLOW.pressed = event.target.closest ? event.target.closest('button') : null;
+      FLOW.pressedAt = Infinity;
+      if (FLOW.pop && (inside(FLOW.popAnchor) || inside(FLOW.popFrom))) {
         FLOW.closedFrom = FLOW.popAnchor;
-        FLOW.closedAt = performance.now();
+        FLOW.closedBy = FLOW.popFrom;
+        FLOW.closedAt = Infinity;
       }
     },
     true,
   );
+  document.addEventListener('mouseup', () => {
+    if (FLOW.closedAt === Infinity) FLOW.closedAt = performance.now();
+    if (FLOW.pressedAt === Infinity) FLOW.pressedAt = performance.now();
+  }, true);
 }
 
 function shellMenuRoles(node) {
@@ -466,8 +486,19 @@ function shellRefit() {
     true,
   );
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => again(true));
-  const watch = new ResizeObserver(() => again(false));
   let watched = null;
+  const watch = new ResizeObserver(() => {
+    const dom = watched;
+    if (!dom || !FLOW.fitSize || !FLOW.on || !FLOW.pageInfo || FLOW.fitSize === `${dom.offsetWidth}x${dom.offsetHeight}`) {
+      again(false);
+      return;
+    }
+    watch.unobserve(dom);
+    flowFitPages();
+    requestAnimationFrame(() => {
+      if (dom === watched) watch.observe(dom);
+    });
+  });
   setInterval(() => {
     const dom = FLOW.editor && FLOW.editor.view && FLOW.editor.view.dom;
     if (dom && dom !== watched) {
@@ -607,18 +638,25 @@ function glide(list, itemSelector, activeClass) {
   const hl = h('div', { class: 'glide-hl snap' });
   list.prepend(hl);
   list.classList.add('has-glide');
+  let group = null;
   const move = (item) => {
     if (!item || item.hidden || !item.offsetParent) {
       if (hl.classList.contains('on')) hl.classList.remove('on');
       return;
     }
+    const [x, y] = glideSpot(item, list);
+    const look = getComputedStyle(item);
+    const shown = hl.classList.contains('on');
+    const jump = shown && group !== item.parentElement;
+    group = item.parentElement;
+    if (jump || !shown) hl.classList.add('snap', 'on');
     hl.style.width = `${item.offsetWidth}px`;
     hl.style.height = `${item.offsetHeight}px`;
-    hl.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
-    if (!hl.classList.contains('on')) {
-      hl.classList.add('snap', 'on');
-      requestAnimationFrame(() => requestAnimationFrame(() => hl.classList.remove('snap')));
-    }
+    hl.style.borderRadius = look.borderRadius;
+    hl.style.cornerShape = look.cornerShape || '';
+    hl.style.transform = `translate(${x}px, ${y}px)`;
+    if (jump && !motionCalm()) hl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+    if (jump || !shown) requestAnimationFrame(() => requestAnimationFrame(() => hl.classList.remove('snap')));
   };
   list.addEventListener('mouseover', (event) => {
     const item = event.target.closest(itemSelector);

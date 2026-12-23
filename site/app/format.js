@@ -116,7 +116,7 @@ function insertMath(ta, snippet) {
 }
 
 function swatchMenu(anchor, colors, onPick, reset) {
-  closeMenu();
+  if (menuAgain(anchor)) return;
   const node = h('div', { class: 'menu swatches' });
   const dot = (color) => h('button', { type: 'button', class: 'swatch-dot', style: `background:${color}`, title: color, onclick: () => { closeMenu(); onPick(color); } });
   colors.forEach((color) => node.append(dot(color)));
@@ -143,7 +143,7 @@ function swatchMenu(anchor, colors, onPick, reset) {
 }
 
 function mathPalette(anchor, ta) {
-  closeMenu();
+  if (menuAgain(anchor)) return;
   const node = h('div', { class: 'menu mathpal' });
   MATH_ITEMS.forEach(([label, snippet]) => {
     node.append(h('button', { type: 'button', text: label, title: snippet, onclick: () => { closeMenu(); insertMath(ta, snippet); } }));

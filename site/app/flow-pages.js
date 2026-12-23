@@ -640,6 +640,21 @@ function flowPagesRebuild(layout) {
   view.dispatch(view.state.tr.setMeta(FLOW_PAGES_KEY, set.remove(drop).add(doc, [...add, ...lifts])).setMeta('addToHistory', false));
 }
 
+function flowFitEdges() {
+  const { view, state } = FLOW.editor;
+  const caret = state.selection.from;
+  const span = FLOW.spillRange || { from: caret, to: caret };
+  const size = state.doc.content.size;
+  const top = (pos) => {
+    try {
+      return view.coordsAtPos(Math.max(0, Math.min(pos, size))).top;
+    } catch (error) {
+      return null;
+    }
+  };
+  return { start: top(span.from), end: top(span.to) };
+}
+
 function flowFitPages(typing = false) {
   const info = FLOW.pageInfo;
   if (!info || !FLOW.gaps || !FLOW.sheet || !FLOW.on || !S.pages.length || !S.pages[info.last] || !flowSeen()) return;
@@ -649,15 +664,13 @@ function flowFitPages(typing = false) {
   const sheetTop = () => FLOW.sheet.getBoundingClientRect().top;
   const at = (value) => value / zoom;
   let above = new Set();
+  let last = null;
   if (typing && FLOW.editor) {
-    let caret = null;
-    try {
-      caret = FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from).top;
-    } catch (error) {
-      caret = null;
-    }
-    if (caret !== null) above = new Set(FLOW.gaps.filter((gap) => gap.kind !== 'end' && gap.el.isConnected && gap.el.getBoundingClientRect().bottom < caret - 4));
+    const { start, end } = flowFitEdges();
+    if (start !== null) above = new Set(FLOW.gaps.filter((gap) => gap.kind !== 'end' && gap.el.isConnected && gap.el.getBoundingClientRect().bottom < start - 4));
+    last = end === null ? null : FLOW.gaps.find((gap) => gap.kind !== 'end' && gap.kind !== 'nudge' && gap.el.isConnected && gap.el.getBoundingClientRect().bottom >= end - 4);
   }
+  let reached = !last;
   let settled = false;
   let shifted = false;
   let ending = null;
@@ -694,7 +707,8 @@ function flowFitPages(typing = false) {
         el.style.height = `${next}px`;
         shifted = true;
       }
-      if (next > 0.5) settled = true;
+      if (gap === last) reached = true;
+      if (reached && next > 0.5) settled = true;
       return;
     }
     batch.push(gap);
@@ -804,7 +818,8 @@ function flowGapFollower(gap) {
   if (gap.kind === 'inline') return (el.getBoundingClientRect().bottom - top) / zoom;
   let next = flowNear(el, 'nextElementSibling');
   for (let left = gap.skip || 0; next && left > 0; next = flowNear(next, 'nextElementSibling')) if (next.classList.contains('fb')) left -= 1;
-  return ((next ? next.getBoundingClientRect().top : el.getBoundingClientRect().bottom) - top) / zoom;
+  const held = next ? parseFloat(next.dataset.sheetRoom) || 0 : 0;
+  return ((next ? next.getBoundingClientRect().top : el.getBoundingClientRect().bottom) - top) / zoom - held;
 }
 
 function flowFloorOf(gap, prev) {

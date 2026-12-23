@@ -177,21 +177,37 @@ const FlowUnits = () => TT.Extension.create({
 
 const FLOW_PAGES_KEY = new TT.PluginKey('flowPages');
 
+function flowPagesSpot(tr, deco) {
+  const stay = tr.mapping.mapResult(deco.from, -1);
+  const next = tr.mapping.mapResult(deco.from, 1);
+  if (!stay.deleted && (!deco.spec.holds || next.pos === stay.pos)) return null;
+  if (!next.deleted) {
+    const at = tr.doc.resolve(next.pos);
+    return (deco.spec.holds ? !at.depth : at.parent.inlineContent) ? next.pos : null;
+  }
+  const was = tr.before.resolve(deco.from);
+  if (deco.spec.holds || !was.depth) return null;
+  const start = tr.mapping.map(was.before(1), -1);
+  const node = tr.doc.nodeAt(start);
+  const at = start + deco.from - was.before(1);
+  if (!node || node.type !== was.node(1).type || at >= start + node.nodeSize - 1 || tr.mapping.map(was.after(1), 1) <= start) return null;
+  return tr.doc.resolve(at).parent.inlineContent ? at : null;
+}
+
 function flowPagesFollow(tr, old) {
   const set = old.map(tr.mapping, tr.doc);
-  let inserted = false;
-  tr.mapping.maps.forEach((map, index) => map.forEach((start, end, from, to) => {
-    if (start === end && to > from && !tr.docs[index].resolve(start).depth) inserted = true;
+  let whole = false;
+  tr.mapping.maps.forEach((map, index) => map.forEach((start) => {
+    if (!tr.docs[index].resolve(start).depth) whole = true;
   }));
-  if (!inserted) return set;
+  if (!whole) return set;
   const left = [];
   const moved = [];
-  old.find(undefined, undefined, (spec) => spec.holds).forEach((deco) => {
-    const stay = tr.mapping.map(deco.from, -1);
-    const next = tr.mapping.mapResult(deco.from, 1);
-    if (next.deleted || next.pos === stay || tr.doc.resolve(next.pos).depth) return;
-    left.push(...set.find(stay, stay, (spec) => spec.gapId === deco.spec.gapId));
-    moved.push(TT.Decoration.widget(next.pos, deco.type.toDOM, deco.spec));
+  old.find(undefined, undefined, (spec) => spec.gapId && spec.side < 0).forEach((deco) => {
+    const spot = flowPagesSpot(tr, deco);
+    if (spot === null) return;
+    left.push(...set.find(undefined, undefined, (spec) => spec.gapId === deco.spec.gapId));
+    moved.push(TT.Decoration.widget(spot, deco.type.toDOM, deco.spec));
   });
   return moved.length ? set.remove(left).add(tr.doc, moved) : set;
 }
