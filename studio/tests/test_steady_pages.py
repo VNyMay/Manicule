@@ -13,7 +13,7 @@ PAGE = (
     "title: Rivers\ncontents: no\ncover: no\n---\n# Opening\n\nThe first line of the page.\n\n"
     "::: table\ncaption: River lengths\n| River | Length |\n|---|---|\n| Nile | 6650 |\n| Amazon | 6400 |\n:::\n\n::: pagebreak\n:::\n\n"
     f"# Second\n\n{LONG}\n\n::: note\nWater finds the easiest way down.\n:::\n\n::: pagebreak\n:::\n\n"
-    "# Third\n\nA short line sits here.\n\n::: chart\ntype: bar\ncaption: Flow\nx: A, B, C\nFlow: 3, 5, 4\n:::\n\n::: pagebreak\n:::\n\n"
+    "# Third\n\nA short line sits here.\n\n::: chart\ntype: bar\ncaption: Flow\n---\n| Year | Flow |\n|---|---|\n| 1 | 3 |\n| 2 | 5 |\n| 3 | 4 |\n:::\n\n::: pagebreak\n:::\n\n"
     f"# Fourth\n\n{LONG}\n\n{LONG}\n\n{LONG}\n\n{LONG}\n\n# Fifth\n\nThe last line of the page.\n"
 )
 REFS = (
@@ -47,8 +47,10 @@ WATCH = """(() => {
 CELL = "[...document.querySelectorAll('.fb .sheet td[data-r]')].find((td) => td.textContent.trim() === %s)"
 
 
-def open_page(app, page=PAGE, pages=4):
+def open_page(app, page=PAGE, pages=4, beside=()):
     app.fresh()
+    for name, text in beside:
+        app.essay.parent.joinpath(name).write_text(text, encoding="utf-8")
     app.essay.write_text(page, encoding="utf-8")
     app.js("openPath(" + json.dumps(str(app.essay)) + "); 0")
     app.wait("typeof FLOW !== 'undefined' && FLOW.editor && S.source.includes('The last line of the page')", 30, "the river page")
@@ -197,11 +199,145 @@ def test_changes_from_a_panel_or_undo_never_move_the_pages_below(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+FAULTS = """(() => {
+  const zoom = flowSeenZoom();
+  const top = FLOW.sheet.getBoundingClientRect().top;
+  const y = (value) => (value - top) / zoom;
+  const pager = flowSpillPager();
+  const twice = [];
+  const over = [];
+  document.querySelectorAll('.pg-sheet').forEach((sheet) => {
+    const page = Number(sheet.dataset.page);
+    sheet.querySelectorAll('.pg-band').forEach((band) => {
+      const from = parseFloat(band.style.top);
+      const to = from + parseFloat(band.style.height);
+      Object.values(S.regions).flat().forEach((r) => {
+        if (r.page === page && r.y1 - r.y0 >= 9 && Math.min(to, r.y1 * FLOW_L) - Math.max(from, r.y0 * FLOW_L) > 7) twice.push([page, Math.round(r.y0)]);
+      });
+    });
+  });
+  [...FLOW.editor.view.dom.children].filter((el) => el.matches('p, .fb')).forEach((el) => {
+    const range = document.createRange();
+    const boxes = [];
+    if (el.matches('.fb')) el.querySelectorAll('.fb-view > .fb-crop').forEach((part) => boxes.push(part.getBoundingClientRect()));
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (!el.matches('.fb') && walk.nextNode()) {
+      range.selectNodeContents(walk.currentNode);
+      if (!walk.currentNode.parentElement.closest('.pg-gap')) boxes.push(...[...range.getClientRects()].filter((r) => r.width > 3 && r.height > 6));
+    }
+    boxes.forEach((r) => {
+      const box = pager.box(pager.at(y(r.top)));
+      if (y(r.bottom) > box.bottom + 8 || y(r.top) < box.top - 8) over.push([pager.at(y(r.top)), Math.round(y(r.bottom) - box.bottom), el.textContent.trim().slice(0, 24)]);
+    });
+  });
+  return { twice, over };
+})()"""
+LINE = "The valley keeps its shape for many years while the water runs down to the sea without a stop. "
+HILL = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="330"><rect width="600" height="330" fill="#dfe6ff"/><path d="M0 330L300 40 600 330z" fill="#3f51b5"/></svg>'
+PICTURE = ":::figure\nsrc: hill.svg\nid: hill\nwidth: 80%\ncaption: The hill.\n:::"
+
+
+def open_valley(app, lines, order, one=3, two=6):
+    full, rest = divmod(lines, 4)
+    fill = "\n\n".join([LINE * 4] * full + ([LINE * rest] if rest else []))
+    parts = {"fill": "# Opening\n\n" + fill, "picture": PICTURE, "one": "First of two shows @fig:hill. " + LINE * one, "two": "Second of two. " + LINE * two}
+    body = "\n\n".join(parts[part] for part in order)
+    open_page(app, f"title: Rivers\ncontents: no\ncover: no\nline-spacing: 1.3\n---\n{body}\n\n## Ending\n\nThe last line of the page.\n", 2, [("hill.svg", HILL)])
+
+
+def test_text_above_a_picture_is_never_drawn_twice(app):
+    crossed = 0
+    for lines in (28, 30, 32):
+        open_valley(app, lines, ("fill", "picture", "one", "two"))
+        app.wait("FLOW.pageInfo && FLOW.pageInfo.lifts.length", 20, "text printed above the picture")
+        time.sleep(0.4)
+        crossed += app.js("FLOW.lastRects.some((rects) => rects.length === 2 && rects[1].page === 1 && rects[1].y0 < 90)")
+        found = app.js(FAULTS)
+        check(not found["twice"], f"with {lines} lines before the picture the print shows through behind the text: {found['twice']}")
+        check(not found["over"], f"with {lines} lines before the picture text leaves its page: {found['over']}")
+    check(crossed, "no text above the picture crossed the page end, so this page proves nothing")
+
+
+def mouse(app, kind, x, y, held):
+    app.browser.send("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "buttons": 1 if held else 0, "clickCount": 1})
+
+
+def block(app, words):
+    return app.js("(() => { const v = FLOW.editor.view; let at = null; v.state.doc.forEach((node, offset) => { if (at === null && (node.textContent || node.attrs.src || '').includes(%s)) at = offset; }); const r = v.nodeDOM(at).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()" % json.dumps(words))
+
+
+def test_a_block_dropped_at_a_page_end_goes_to_the_next_page(app):
+    for lines in (34, 36):
+        open_valley(app, lines, ("fill", "one", "picture", "two"), 2, 3)
+        app.js("(() => { const base = window.fetch; window.fetch = async (...args) => { if (String(args[0]).includes('/api/render')) await new Promise((done) => setTimeout(done, 3000)); return base(...args); }; window.FETCHED = base; return 1; })()")
+        app.js("(() => { const v = FLOW.editor.view; let at = null; v.state.doc.forEach((node, offset) => { if ((node.attrs.src || '').includes('hill.svg')) at = offset; }); const scroll = document.querySelector('#scroll'); scroll.scrollTop += v.nodeDOM(at).getBoundingClientRect().top - scroll.getBoundingClientRect().top - 90; return 1; })()")
+        time.sleep(0.4)
+        x, y, _, _ = block(app, "Second of two")
+        mouse(app, "mouseMoved", x + 60, y + 14, False)
+        beside = f"(() => {{ const r = document.querySelector('.flow-handle').getBoundingClientRect(); return Boolean(r.height && Math.abs(r.top - {y}) < 40); }})()"
+        until = time.time() + 10
+        while not app.js(beside) and time.time() < until:
+            mouse(app, "mouseMoved", x + 60 + int(time.time() * 10) % 2, y + 14, False)
+            time.sleep(0.2)
+        check(app.js(beside), "the handle should come beside the paragraph under a moving pointer")
+        time.sleep(0.2)
+        grip = app.js("(() => { const r = document.querySelector('.flow-handle .fh-grip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        goal = block(app, "hill.svg")[1] + 4
+        mouse(app, "mousePressed", *grip, True)
+        for step in range(1, 13):
+            mouse(app, "mouseMoved", grip[0] + step, grip[1] + (goal - grip[1]) * step / 12, True)
+            time.sleep(0.02)
+        app.wait("FLOW.blockDrag && FLOW.blockDrag.live && FLOW.blockDrag.blocks[FLOW.blockDrag.slot].node.type.name === 'figureBlock'", 10, "the picture to make room")
+        mouse(app, "mouseReleased", grip[0] + 12, goal, False)
+        time.sleep(0.2)
+        glides = app.js("FLOW.editor.view.dom.getAnimations({ subtree: true }).filter((move) => move.playState === 'running' && move.effect.getKeyframes().some((frame) => 'transform' in frame)).length")
+        time.sleep(0.7)
+        order = app.js("(() => { const out = []; FLOW.editor.state.doc.forEach((node) => out.push(node.textContent.slice(0, 6) || node.type.name)); return out; })()")
+        check(order.index("Second") < order.index("figureBlock"), f"the paragraph did not move above the picture: {order}")
+        check(app.js("S.source !== FLOW.rectsSource"), "the new pages came too early to test the time before them")
+        found = app.js(FAULTS)
+        app.js("window.fetch = window.FETCHED; 0")
+        check(glides, "the dropped paragraph should glide to its place")
+        check(not found["over"], f"after a drop with {lines} lines before, text leaves its page: {found['over']}")
+        app.settled(60)
+
+
+def test_a_late_result_never_repaints_the_page(app):
+    open_page(app)
+    late = app.js("""(async () => {
+      const load = loadImage;
+      const after = flowAfterRender;
+      const wrong = [];
+      let typed = 0;
+      flowAfterRender = (sent) => {
+        if (sent !== S.wordsOf) wrong.push(sent.length);
+        return after(sent);
+      };
+      loadImage = (url) => {
+        if (!typed) {
+          typed = 1;
+          FLOW.editor.commands.insertContentAt(4, 'new words ');
+        }
+        return load(url);
+      };
+      FLOW.editor.commands.insertContentAt(4, 'some words ');
+      for (let i = 0; i < 150 && !(typed && S.wordsOf === S.source && FLOW.rectsSource === S.source); i += 1) await new Promise((done) => setTimeout(done, 100));
+      loadImage = load;
+      flowAfterRender = after;
+      return { typed, wrong, same: FLOW.rectsSource === S.source };
+    })()""")
+    check(late["typed"] and late["same"], f"the page never caught up: {late}")
+    check(not late["wrong"], f"a result for older words was painted: {late}")
+
+
 TESTS = [
     test_table_tools_never_move_the_pages_below,
     test_table_tools_right_above_the_references,
     test_writing_tools_never_move_the_pages_below,
     test_changes_from_a_panel_or_undo_never_move_the_pages_below,
+    test_text_above_a_picture_is_never_drawn_twice,
+    test_a_block_dropped_at_a_page_end_goes_to_the_next_page,
+    test_a_late_result_never_repaints_the_page,
 ]
 
 

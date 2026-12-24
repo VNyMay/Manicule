@@ -1,6 +1,6 @@
 #aiHub .ai-kinds,
 #welcomeSheet .welcome-choices,
-#storageSheet .storage-list,
+:is(#storageSheet, #copiesSheet) .storage-list,
 .fpop .fpop-chips,
 .rowsview .chips {
   gap: 4px;
@@ -12,11 +12,11 @@
 }
 
 #welcomeSheet .welcome-choices,
-#storageSheet .storage-list {
+:is(#storageSheet, #copiesSheet) .storage-list {
   grid-template-columns: minmax(0, 1fr);
 }
 
-#storageSheet .storage-list {
+:is(#storageSheet, #copiesSheet) .storage-list {
   margin: 0;
 }
 
@@ -38,21 +38,21 @@
 
 #aiHub .ai-kinds > .list-row,
 #welcomeSheet .welcome-choices > .welcome-choice.list-row,
-#storageSheet .storage-list > .storage-option.list-row {
+:is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row {
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
 }
 
 #aiHub .ai-kinds > .list-row:not(.on),
 #welcomeSheet .welcome-choices > .welcome-choice.list-row:not(.on),
-#storageSheet .storage-list > .storage-option.list-row:not(.on) {
+:is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row:not(.on) {
   background-color: var(--calm-cell);
   box-shadow: inset 0 0 0 1px var(--calm-line, var(--line));
 }
 
 #aiHub .ai-kinds > .list-row:not(:disabled, .on):hover,
 #welcomeSheet .welcome-choices > .welcome-choice.list-row:not(:disabled, .on):hover,
-#storageSheet .storage-list > .storage-option.list-row:not(:disabled, .on):hover {
+:is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row:not(:disabled, .on):hover {
   background-color: var(--calm-cell-hover);
   color: var(--calm-ink, var(--text));
 }
@@ -95,7 +95,7 @@
 
 :root:not([data-theme='contrast']) #aiHub .ai-kinds > .list-row.on,
 :root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on,
-:root:not([data-theme='contrast']) #storageSheet .storage-list > .storage-option.list-row.on,
+:root:not([data-theme='contrast']) :is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row.on,
 :root:not([data-theme='contrast']) .fpop .fpop-chips > .fpop-chip.pill.on,
 :root:not([data-theme='contrast']) .rowsview .chips > .chip.pill.on {
   --b-bg: var(--calm-field-focus, var(--surface));
@@ -109,14 +109,14 @@
 
 :root:not([data-theme='contrast']) #aiHub .ai-kinds > .list-row.on svg,
 :root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on svg,
-:root:not([data-theme='contrast']) #storageSheet .storage-list > .storage-option.list-row.on svg,
+:root:not([data-theme='contrast']) :is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row.on svg,
 :root:not([data-theme='contrast']) .fpop .fpop-chips > .fpop-chip.pill.on svg,
 :root:not([data-theme='contrast']) .rowsview .chips > .chip.pill.on svg {
   color: var(--calm-accent, var(--accent));
 }
 
 :root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on .welcome-choice-main > b,
-:root:not([data-theme='contrast']) #storageSheet .storage-list > .storage-option.list-row.on .storage-option-main > b {
+:root:not([data-theme='contrast']) :is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row.on .storage-option-main > b {
   color: var(--calm-accent, var(--accent));
 }
 

@@ -236,9 +236,11 @@ const FLOW_STRONG = /[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]|[֐-ࣿיִ-﷿ﹰ-﻿]/;
 function flowDirDeco(doc) {
   if (!FLOW_RTL.test(doc.textContent)) return TT.DecorationSet.empty;
   const deco = [];
+  let last = '';
   doc.forEach((node, offset) => {
     if (!node.isBlock || node.type.name === 'figureBlock') return;
-    const first = (node.textContent.match(FLOW_STRONG) || [''])[0];
+    const first = node.textContent ? (node.textContent.match(FLOW_STRONG) || [''])[0] : last;
+    last = first;
     if (first && FLOW_RTL.test(first)) deco.push(TT.Decoration.node(offset, offset + node.nodeSize, { dir: 'rtl' }));
   });
   return TT.DecorationSet.create(doc, deco);
@@ -425,12 +427,11 @@ const FlowUndoSteps = () => TT.Extension.create({
         handleKeyDown(view, event) {
           const name = String(event.key || '').toLowerCase();
           if ((event.ctrlKey || event.metaKey) && !event.altKey && (name === 'z' || name === 'y')) {
-            if (name === 'y' || event.shiftKey) FLOW.editor.commands.redo();
-            else FLOW.editor.commands.undo();
+            flowUndo(name === 'y' || event.shiftKey ? 'redo' : 'undo');
             return true;
           }
           if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
-          if (event.key === 'Enter') close(view);
+          if (event.key === 'Enter' || event.key === '/') close(view);
           else if (event.key === ' ') {
             words += 1;
             if (ended || words >= 5) close(view);
@@ -456,6 +457,7 @@ function flowExtensions() {
       dropcursor: { color: 'var(--flow-accent, #1f7a3d)', width: 3 },
     }),
     FlowUndoSteps(),
+    FlowCaret(),
     FlowListItem(),
     FlowParagraph(),
     FlowHeading(),
@@ -480,6 +482,7 @@ function flowExtensions() {
     FlowPages(),
     FlowSwipe(),
     FlowSmart(),
+    FlowMarkRules(),
     FlowPrinted(),
     FlowPrint(),
     FlowSpell(),
@@ -513,6 +516,8 @@ function flowMount() {
     element: host,
     extensions: flowExtensions(),
     content: '<p></p>',
+    enableInputRules: FLOW_RULES_ON,
+    enablePasteRules: false,
     editorProps: {
       attributes: { spellcheck: 'true', lang: 'en', class: 'flow-doc' },
       scrollThreshold: { top: 72, bottom: 96, left: 0, right: 0 },
@@ -534,13 +539,13 @@ function flowMount() {
         if (!link || event.shiftKey) return false;
         if (event.ctrlKey || event.metaKey) {
           const url = link.dataset.url || '';
-          api('/api/link', { url }).catch(() => window.open(url, '_blank', 'noopener'));
+          flowLinkOpen(url);
           return true;
         }
         setTimeout(() => flowLinkMenu(link), 0);
         return false;
       },
-      handlePaste: (view, event, slice) => flowPasteFiles(event) || flowPasteRich(view, event) || flowPastePlain(view, event) || flowPasteIntoList(view, slice),
+      handlePaste: (view, event, slice) => flowStepAside(view) || flowPasteLink(view, event) || flowPasteFiles(event) || flowPasteRich(view, event) || flowPastePlain(view, event) || flowPasteIntoList(view, slice),
       transformPastedText: (text, plain, view) => (view && view.state.selection.$from.parent.type.spec.code ? text : flowSmartText(text)),
       transformPasted: (slice, view) => (view && view.dragging ? slice : flowPastedIds(slice)),
       transformPastedHTML: (html) => flowPasteCode(flowPasteTables(flowWordLists(flowPasteClean(html))))
@@ -554,11 +559,11 @@ function flowMount() {
       flowSpillMark(transaction);
       flowCommit();
       swipeFlowSoon(true);
-      flowSlashCheck();
+      flowSlashCheck(transaction);
       flowFindCount();
       if (typeof flowCiteDots === 'function') flowCiteDots();
       if (FLOW.outlineSoon) FLOW.outlineSoon();
-      if (FLOW.notes && FLOW.notes.length) requestAnimationFrame(flowNotesPlace);
+      if (FLOW.notes && FLOW.notes.length) requestAnimationFrame(() => flowStill(flowNotesPlace));
       if (!FLOW.fitQueued) {
         FLOW.fitQueued = true;
         requestAnimationFrame(() => {
@@ -567,20 +572,16 @@ function flowMount() {
         });
       }
     },
-    onTransaction: () => {
+    onTransaction: ({ transaction }) => {
+      flowMoveFollow(transaction);
       if (typeof caretSoon === 'function') caretSoon();
-      if (FLOW.barQueued) return;
-      FLOW.barQueued = true;
-      requestAnimationFrame(() => {
-        FLOW.barQueued = false;
-        if (FLOW.editor && FLOW.bar) flowPaintBar();
-      });
+      flowPaintSoon();
     },
-    onSelectionUpdate: () => {
+    onSelectionUpdate: ({ transaction }) => {
       if (FLOW.on) requestAnimationFrame(flowOutlineActive);
       if (FLOW.on) flowDuckSoon();
       flowSelectionChanged();
-      flowSlashCheck();
+      flowSlashCheck(transaction);
       flowFocusPaint();
       swipeFlowSoon(true);
     },
@@ -608,7 +609,7 @@ function flowMount() {
   FLOW.root.addEventListener('mousedown', (event) => {
     if (event.button !== 0 || ![FLOW.root, FLOW.zoomBox, FLOW.zoomer, FLOW.sheet].includes(event.target)) return;
     event.preventDefault();
-    flowCaretNear(event.clientX, event.clientY);
+    flowMarginDown(event);
   });
 }
 

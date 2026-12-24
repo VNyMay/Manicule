@@ -50,6 +50,16 @@ def test_help_starts_with_search_then_questions(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+def test_searching_for_a_backup_finds_it_first(app):
+    app.fresh()
+    app.js("helpOpen(); 0")
+    app.wait("!!document.querySelector('#helpSheet .help-q')", 5, "Help")
+    for words in ("backup", "back up", "restore", "onedrive", "sync"):
+        first = app.js(f"(() => {{ const box = document.querySelector('#helpSheet .help-search'); box.value = {words!r}; box.dispatchEvent(new Event('input')); return document.querySelector('#helpSheet .help-q summary').textContent; }})()")
+        check("backup" in first, f"searching {words} should answer about backups first: {first}")
+    shut(app)
+
+
 def test_help_answers_use_the_names_on_screen(app):
     app.fresh()
     words = app.js("HELP_QUESTIONS.flat().join(' ')")

@@ -133,7 +133,7 @@ class Kit:
 
     def dir_landscape(self, args, body, line):
         self.ensure_section(line)
-        inner = self.sub_html(body, line)
+        inner = self.sub_room(body, line, self.sideways_share())
         if self.note_pending:
             pending, self.note_pending = self.note_pending, []
             inner = self.note_band(pending) + inner
@@ -156,7 +156,7 @@ class Kit:
         elif rule.lower() not in {"no", "false", "off", "none"}:
             style += f";column-rule:0.6pt solid {rule}"
         opts.finish({"count", "gap", "rule"})
-        inner = self.sub_html(rest, line)
+        inner = self.sub_room(rest, line, 0.95 / count)
         self.emit(f'<div class="cols" style="{style}">{inner}</div>')
 
     def admonition(self, name, args, body, line):

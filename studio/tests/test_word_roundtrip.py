@@ -13,6 +13,7 @@ sys.path.insert(0, str(ENGINE))
 
 from lib import docx_export  # noqa: E402
 from lib.docx_import import import_docx  # noqa: E402
+from lib.parse import compile_text  # noqa: E402
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
@@ -76,7 +77,9 @@ def word_file(folder, body, parts=None):
     )
     styles = (
         f'<w:styles {SPACES}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
-        '<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/></w:style></w:styles>'
+        '<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/></w:style>'
+        '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>'
+        '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>'
     )
     with zipfile.ZipFile(source, "w") as bundle:
         bundle.writestr("[Content_Types].xml", types)
@@ -283,7 +286,47 @@ def test_comments_survive_the_round_trip_and_follow_word_edits(folder):
     check(notes["n1"]["c"] == "#3b82f6" and notes["n2"]["r"] == COMMENTED[1]["r"], "comments should keep their colour and replies")
 
 
+def noted(props, words, number):
+    return f'<w:p>{props}<w:r><w:t>{words}</w:t></w:r><w:r><w:footnoteReference w:id="{number}"/></w:r></w:p>'
+
+
+def test_notes_in_headings_captions_and_titles_come_in(folder):
+    body = "".join(noted(f'<w:pPr><w:pStyle w:val="{style}"/></w:pPr>', words, number) for number, (style, words) in enumerate((("Title", "My title"), ("Heading1", "First part"), ("Caption", "Figure 1: A thing")), 1))
+    notes = "".join(f'<w:footnote w:id="{number}"><w:p><w:r><w:t>Note {number}.</w:t></w:r></w:p></w:footnote>' for number in (1, 2, 3))
+    text, _ = brought_in(word_file(folder, body + "<w:p><w:r><w:t>Words.</w:t></w:r></w:p>", {"word/footnotes.xml": f"<w:footnotes {SPACES}>{notes}</w:footnotes>"}), folder)
+    check("title: My title\n" in text, f"the title setting should stay plain: {text}")
+    for words in ("My title", "First part", "A thing"):
+        mark = re.search(rf"{words}(\[\^\d+\])", text)
+        check(mark and f"{mark.group(1)}: Note " in text, f"the note on {words!r} should come in: {text}")
+
+
+def test_web_addresses_come_in_whole(folder):
+    link = "https://example.com/my_long_page"
+    rels = f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{link}" TargetMode="External"/></Relationships>'
+    body = f'<w:p><w:hyperlink r:id="rId5"><w:r><w:t>{link}</w:t></w:r></w:hyperlink></w:p><w:p><w:r><w:t>See https://doi.org/10.1000/a_b_c and my_file_name.</w:t></w:r></w:p>'
+    target, _ = import_docx(word_file(folder, body, {"word/_rels/document.xml.rels": rels}), folder / "back")
+    made = compile_text(target)[2]
+    check(re.findall(r'href="([^"]+)"', made) == [link, "https://doi.org/10.1000/a_b_c"], f"each address should be one whole link: {made}")
+    check("my_file_name" in re.sub(r"<[^>]+>", "", made), f"other words keep their marks: {made}")
+
+
+def test_running_heads_and_ruby_words_come_in(folder):
+    ruby = "<w:r><w:ruby><w:rt><w:r><w:t>kan</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>漢字</w:t></w:r></w:rubyBase></w:ruby></w:r>"
+    text, _ = brought_in(word_file(folder, f"<w:p><w:r><w:t>Before </w:t></w:r>{ruby}<w:r><w:t> after.</w:t></w:r></w:p>"), folder)
+    check("Before 漢字 after." in text, f"words under ruby should come in: {text}")
+    essay = folder / "heads.txt"
+    essay.write_text("title: Heads\ncover: no\ncontents: no\nheader: Ann Lee | | {page}\n---\n\n# One\n\nWords.\n", encoding="utf-8")
+    docx_export.export(essay, folder / "heads.docx")
+    check("doNotExpandShiftReturn" in part(folder / "heads.docx", "word/settings.xml"), "a line break in justified words should not stretch the line")
+    rewrite(folder / "heads.docx", next(name for name in zipfile.ZipFile(folder / "heads.docx").namelist() if name.startswith("customXml/item") and "manicule" in part(folder / "heads.docx", name)), lambda xml: "<none/>")
+    text = import_docx(folder / "heads.docx", folder / "again")[0].read_text(encoding="utf-8")
+    check(re.search(r"header: Ann Lee \|\s*\| \{page\}", text), f"the parts of the header should stay apart: {text}")
+
+
 TESTS = [
+    test_notes_in_headings_captions_and_titles_come_in,
+    test_web_addresses_come_in_whole,
+    test_running_heads_and_ruby_words_come_in,
     test_every_formula_becomes_word_maths,
     test_page_total_counts_the_body_pages,
     test_watermark_reaches_word,

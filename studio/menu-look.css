@@ -6,6 +6,10 @@
   gap: 0;
 }
 
+html:not(.phone) .menu.whole > .menu-list {
+  overflow: clip;
+}
+
 .menu-strip {
   display: flex;
   justify-content: space-between;

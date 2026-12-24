@@ -102,6 +102,10 @@ def test_ctrl_n_starts_a_document_from_anywhere(app):
             time.sleep(1.2)
         before = app.js("S.name || ''")
         key(app, "n", CTRL)
+        if where != "home":
+            time.sleep(0.5)
+            check(app.js("S.name") == before, f"one Ctrl+N from {where} should not leave the open document")
+            key(app, "n", CTRL)
         app.wait(f"(S.name || '') !== {json.dumps(before)} && /Untitled/.test(S.name) && !document.documentElement.classList.contains('home')", 15, f"Ctrl+N from {where}")
         made.append(app.js("S.name"))
         time.sleep(1.2)
@@ -111,6 +115,31 @@ def test_ctrl_n_starts_a_document_from_anywhere(app):
     before = app.js("S.startState.recent.length")
     click(app, "document.getElementById('newDocBtn')")
     app.wait("/Untitled/.test(S.name) && !document.documentElement.classList.contains('home')", 15, "the Home New button")
+
+
+def test_ctrl_n_by_accident_keeps_you_in_your_document(app):
+    app.fresh()
+    big(app)
+    files = lambda: sorted(item.name for item in app.essays.glob("*.txt"))
+    before, name = files(), app.js("S.name")
+    app.js("FLOW.editor.commands.focus('end'); 0")
+    key(app, "n", CTRL)
+    time.sleep(0.4)
+    said = app.js("(() => { const n = document.getElementById('toast'); return n.hidden ? '' : n.textContent; })()")
+    check(said == "Press Ctrl+N again for a new document", f"the first Ctrl+N should say how to go on: {said!r}")
+    check(app.js("Boolean(document.activeElement.closest('.ProseMirror'))"), "the caret should stay in the page")
+    app.browser.type("still here")
+    time.sleep(0.6)
+    check(app.js("FLOW.editor.getText().includes('still here')"), "typing should go on after the message")
+    app.wait("document.getElementById('toast').hidden", 8, "the message to leave by itself")
+    key(app, "n", CTRL)
+    time.sleep(1.2)
+    check(app.js("S.name") == name and files() == before, f"presses far apart should make nothing: {files()}")
+    key(app, "n", CTRL)
+    app.wait("/Untitled/.test(S.name)", 15, "the second press in a row to make the document")
+    time.sleep(0.8)
+    check(len(files()) == len(before) + 1, f"two presses should make one document: {files()}")
+    check(app.js("document.getElementById('toast').hidden || document.getElementById('toast').classList.contains('leaving')"), "the message should go once the document is there")
 
 
 def test_dates_say_what_they_mean_in_one_style(app):
@@ -199,6 +228,7 @@ TESTS = [
     test_escape_closes_the_top_side_panel_from_the_editor,
     test_side_panels_never_stack_on_one_side,
     test_ctrl_n_starts_a_document_from_anywhere,
+    test_ctrl_n_by_accident_keeps_you_in_your_document,
     test_dates_say_what_they_mean_in_one_style,
     test_settings_show_everyday_editing_options,
     test_panel_labels_fit_on_one_line,

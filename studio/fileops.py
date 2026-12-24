@@ -1,8 +1,10 @@
 import base64
 import binascii
+import errno
 import hashlib
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -15,7 +17,11 @@ from datetime import date
 from pathlib import Path
 
 import browse
+import cloudsync
+import conflicts
 import ebfile
+import history
+import record
 import storage
 
 BAD_NAME = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
@@ -34,6 +40,9 @@ OPENED = set()
 SYSTEM = ("SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "LOCALAPPDATA", "APPDATA")
 SYSTEM_POSIX = ("/System", "/usr", "/bin", "/sbin", "/etc", "/Library", "/private", "/proc", "/dev", "/var")
 ANCHORS = []
+MOVING = "storage.moving"
+LITTER = {"desktop.ini", "thumbs.db", ".ds_store"}
+CLOUD_ERRORS = {*range(358, 399), 404, 405, 426, 434, 475}
 
 
 class Refused(ValueError):
@@ -178,7 +187,7 @@ def sidecar(path, names):
     for ending in SIDECARS:
         if lower.endswith(ending) and f"{lower[: -len(ending)]}.txt" in names:
             return True
-    return False
+    return f"{conflicts.owner(path.name).lower()}.txt" in names
 
 
 def free(folder, stem, suffix=""):
@@ -219,23 +228,26 @@ def changeable(app, path, target):
     return True
 
 
-def listing(app, raw, peek=False):
-    answer = browse.listing(raw)
+def listing(app, raw, peek=False, **asked):
+    answer = browse.listing(raw, **asked)
     base = root(app)
     here = Path(answer["path"])
     if not peek:
         remember_opened(app, here)
     own = here == base or base in here.parents
     mine = changeable(app, here, True)
-    names = {item["name"].lower() for item in answer["items"]}
+    names = {name.lower() for name in os.listdir(here)}
     blocked = kept_out(app)
     fixed = set() if own else anchors(app)
+    late = cloudsync.waiting(here)
     items = []
     for item in answer["items"]:
         path = Path(item["path"])
         if path in blocked or sidecar(path, names):
             continue
         items.append(describe(app, item, mine and path not in fixed))
+        if item["name"] in late or essay(path) and any(f"{path.stem}{end}" in late for end in SIDECARS):
+            item["waiting"] = True
     answer["items"] = items
     answer["mine"] = mine
     answer["root"] = str(base)
@@ -278,7 +290,10 @@ def places(app):
     wanted = {"desktop": 2, "documents": 3, "downloads": 4}
     out = [{"id": "essays", "name": "Manicule", "path": str(base), "icon": "essays"}, {"id": "recent", "name": "Recent", "path": "", "icon": "clock"}]
     out += sorted((item for item in found["places"] if item["id"] in wanted), key=lambda item: wanted[item["id"]])
-    return {"places": out, "root": str(base), "open": str(app.STATE.path or ""), "home": str(Path.home())}
+    around = storage.clouds()
+    ready = [item["name"] for item in around if item.get("signed") is not False and not item.get("shared")]
+    connect = {} if storage.cloud_of(base, around) else {"connect": ready[0] if len(ready) == 1 else "Cloud drive"}
+    return {"places": out, "root": str(base), "open": str(app.STATE.path or ""), "home": str(Path.home()), **connect}
 
 
 def move_thumb(app, old, new):
@@ -291,13 +306,18 @@ def move_thumb(app, old, new):
 
 
 def move_versions(app, old, new):
+    app.anchor.move(old, new)
     source = app.versions_folder(old)
     target = app.versions_folder(new)
-    if source.is_dir() and not target.exists():
-        try:
-            shutil.move(str(source), str(target))
-        except OSError:
-            pass
+    if not source.is_dir() or source == target:
+        return
+    try:
+        if target.exists():
+            history.merge(source, target)
+        else:
+            brought(source, target)
+    except OSError:
+        pass
 
 
 def walked(folder):
@@ -333,13 +353,53 @@ def carry_assets(source, target):
         shutil.copy2(file, dest)
 
 
-def rename_path(source, target):
+def carried(source, target):
+    source, target = Path(source), Path(target)
     try:
         os.rename(source, target)
-    except OSError:
-        if target.exists():
+        return
+    except OSError as error:
+        if error.errno != errno.EXDEV and getattr(error, "winerror", None) not in CLOUD_ERRORS:
+            if os.name == "nt" and error.winerror == 5 and source.is_dir():
+                raise PermissionError(errno.EACCES, "In use", str(source), 32) from error
             raise
-        shutil.move(str(source), str(target))
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(target))
+    try:
+        copied(source, target)
+        if not matches(source, target):
+            raise OSError(errno.EIO, os.strerror(errno.EIO), str(target))
+    except OSError:
+        wipe_quietly(target)
+        raise
+    try:
+        wipe(source)
+    except OSError:
+        for file in files_of(target):
+            twin = source / file.relative_to(target) if target.is_dir() else source
+            if not twin.exists():
+                copied(file, twin)
+        wipe_quietly(target)
+        raise
+
+
+def brought(source, target):
+    try:
+        carried(source, target)
+    except OSError:
+        try:
+            if not target.exists():
+                copied(source, target)
+        except OSError:
+            wipe_quietly(target)
+
+
+def wipe_quietly(path):
+    try:
+        if path.exists() or path.is_symlink():
+            wipe(path)
+    except OSError:
+        pass
 
 
 def relocate(app, source, target):
@@ -347,7 +407,7 @@ def relocate(app, source, target):
     lone = source.is_file()
     found = [(old, target / old.relative_to(source)) for old in essays_in(source)] if not lone else ([(source, target)] if essay(source) else [])
     with state.lock, state.save_lock:
-        rename_path(source, target)
+        carried(source, target)
         for old, new in found:
             move_versions(app, old, new)
             move_thumb(app, old, new)
@@ -358,13 +418,13 @@ def relocate(app, source, target):
             current = Path(state.path)
             if current == source or source in current.parents:
                 state.path = target / current.relative_to(source) if current != source else target
-    moved = {str(source): str(target)}
-    base = root(app)
-    if base in source.parents and base in target.parents:
-        alias = Path(app.ESSAYS) / source.relative_to(base)
-        if str(alias) != str(source):
-            moved[str(alias)] = str(Path(app.ESSAYS) / target.relative_to(base))
-    app.shift_paths(moved)
+        moved = {str(source): str(target)}
+        base = root(app)
+        if base in source.parents and base in target.parents:
+            alias = Path(app.ESSAYS) / source.relative_to(base)
+            if str(alias) != str(source):
+                moved[str(alias)] = str(Path(app.ESSAYS) / target.relative_to(base))
+        app.shift_paths(moved)
     return moved
 
 
@@ -535,14 +595,16 @@ def hold(app, path):
     thumbs = [(file, f"thumb{at}{file.suffix}") for at, file in app.thumb_files(path)] if lone and essay(path) else []
     with state.lock, state.save_lock:
         try:
-            shutil.move(str(path), str(place / path.name))
+            carried(path, place / path.name)
         except OSError:
-            shutil.rmtree(place, ignore_errors=True)
+            if not (place / path.name).exists():
+                shutil.rmtree(place, ignore_errors=True)
             raise
+        state.unbook(path)
         if lone and essay(path):
             versions = app.versions_folder(path)
             if versions.is_dir():
-                shutil.move(str(versions), str(place / "versions"))
+                brought(versions, place / "versions")
             app.carry(path, place / "sidecars" / path.name, move=True)
             for file, label in thumbs:
                 try:
@@ -553,7 +615,7 @@ def hold(app, path):
     if lone and essay(path):
         state.forget(path)
     elif gone:
-        app.RECENT.write_text(json.dumps([item for item in state.stored() if item not in gone]), encoding="utf-8")
+        app.write_json(app.RECENT, [item for item in state.stored() if item not in gone])
     return token
 
 
@@ -906,69 +968,185 @@ def matches(item, copy):
     return True
 
 
-def move_root(app, dest, merge=False):
+def family(item):
+    late = conflicts.owner(item.name)
+    if late:
+        return late, item.name[len(late) :]
+    ending = next((end for end in (*SIDECARS, ".txt") if item.name.lower().endswith(end)), "")
+    return item.name[: len(item.name) - len(ending)], ending
+
+
+def taken(folder, stem):
+    return any((folder / f"{stem}{end}").exists() for end in (".txt", *SIDECARS))
+
+
+def joined(app, items, dest, root):
+    sets, busy, pairs, same, clash = {}, {item.name.lower() for item in items}, [], [], False
+    for item in items:
+        stem, ending = family(item)
+        sets.setdefault((stem.lower(), bool(ending)), []).append((item, stem, ending))
+    for (_, document), found in sets.items():
+        plain_targets = [(item, dest / item.name) for item, _, _ in found]
+        if not (taken(dest, found[0][1]) if document else plain_targets[0][1].exists()):
+            pairs += plain_targets
+        elif all(matches(item, target) for item, target in plain_targets):
+            same += plain_targets
+        elif document:
+            number = 2
+            while taken(dest, f"{found[0][1]} {number}") or any(f"{found[0][1]} {number}{end}".lower() in busy for end in (".txt", *SIDECARS)):
+                number += 1
+            pairs += [(item, dest / f"{stem} {number}{ending}") for item, stem, ending in found]
+            busy |= {f"{stem} {number}{ending}".lower() for _, stem, ending in found}
+        elif all(item.is_dir() and target.is_dir() for item, target in plain_targets):
+            more, again, stuck = joined(app, contents(plain_targets[0][0], root, app), plain_targets[0][1], root)
+            pairs, same, clash = pairs + more, same + again, clash or stuck
+        else:
+            clash = clash or plain_targets[0][0].name.lower() not in LITTER
+    return pairs, same, clash
+
+
+def copied(item, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if item.is_dir():
+        shutil.copytree(item, target, ignore=links_out)
+    else:
+        shutil.copy2(item, target)
+
+
+def attached(app, docs):
+    for old, new in docs:
+        move_versions(app, old, new)
+        move_thumb(app, old, new)
+
+
+def replaced(alias, source, pairs, dest):
+    moved = {}
+    for item, target in [*pairs, (source, dest)]:
+        moved[str(item)] = str(target)
+        if alias != source and (item == source or source in item.parents):
+            moved[str(alias / item.relative_to(source))] = str(target)
+    return moved
+
+
+def shifted(app, dest, pairs, same, olds, made):
     state = app.STATE
     alias = Path(app.ESSAYS)
     source = alias.resolve()
+    journal = Path(app.DATA) / MOVING
+    docs = [(old, target / old.relative_to(item) if old != item else target) for item, target in pairs + same for old in essays_in(item)]
+    lists = {"pairs": pairs, "same": same, "docs": docs}
+    job = {"from": str(source), "to": str(dest), "made": made, "olds": [str(item) for item in olds]}
+    journal.write_text(json.dumps({**job, **{key: [[str(item), str(target)] for item, target in found] for key, found in lists.items()}}), encoding="utf-8")
+    begun = []
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        for item, target in pairs:
+            if target.exists():
+                raise FileExistsError(errno.EEXIST, "Something arrived there during the move", str(target))
+            begun.append(target)
+            copied(item, target)
+        if not all(matches(item, target) for item, target in pairs):
+            raise OSError("The copy did not match")
+        app.STORAGE.choose(dest)
+    except OSError:
+        for target in begun:
+            if target.is_dir():
+                shutil.rmtree(target, ignore_errors=True)
+            else:
+                target.unlink(missing_ok=True)
+        if made and dest.is_dir() and not any(dest.iterdir()):
+            dest.rmdir()
+        journal.unlink(missing_ok=True)
+        raise
+    attached(app, docs)
+    moved = replaced(alias, source, pairs + same, dest)
+    if state.path is not None:
+        current = Path(state.path)
+        for item, target in pairs + same:
+            if current == item or item in current.parents:
+                state.path = target / current.relative_to(item) if current != item else target
+                break
+    app.ESSAYS = dest
+    app.shift_paths(moved)
+    left = retire(olds)
+    journal.unlink(missing_ok=True)
+    return {"from": str(source), "to": str(dest), "documents": len(docs), "left": left, "map": moved}
+
+
+def move_root(app, dest):
+    state = app.STATE
+    source = Path(app.ESSAYS).resolve()
     dest = Path(dest).resolve()
     if source == dest or storage.same(source, dest):
         raise Refused("Your documents are already there")
-    with state.lock, state.save_lock:
+    with state.lock, state.save_lock, record.LOCK:
         items = contents(source, dest, app) if source.is_dir() else []
         if sum(len(files_of(item)) for item in items) > MOVE_CAP:
             raise Refused("That folder is too big to move here")
         made = not dest.exists()
-        pairs = []
-        try:
-            dest.mkdir(parents=True, exist_ok=True)
-            for item in items:
-                stem, suffix = split(item)
-                target = free(dest, stem, suffix) if merge else dest / item.name
-                if item.is_dir():
-                    shutil.copytree(item, target, ignore=links_out)
-                else:
-                    shutil.copy2(item, target)
-                pairs.append((item, target))
-            if not all(matches(item, target) for item, target in pairs):
-                raise OSError("The copy did not match")
-            app.STORAGE.choose(dest)
-        except OSError:
-            for _, target in pairs:
-                if target.is_dir():
-                    shutil.rmtree(target, ignore_errors=True)
-                else:
-                    target.unlink(missing_ok=True)
-            if made:
-                shutil.rmtree(dest, ignore_errors=True)
-            raise
-        moved = {}
-        count = 0
-        for item, target in pairs:
-            moved[str(item)] = str(target)
-            if alias != source:
-                moved[str(alias / item.name)] = str(target)
-            for old in essays_in(item):
-                new = target / old.relative_to(item) if item.is_dir() else target
-                move_versions(app, old, new)
-                move_thumb(app, old, new)
-                count += 1
-        if state.path is not None:
-            current = Path(state.path)
-            for item, target in pairs:
-                if current == item or item in current.parents:
-                    state.path = target / current.relative_to(item) if current != item else target
-                    break
-        app.ESSAYS = dest
-        olds = [item for item, _ in pairs]
+        joining = not made and any(dest.iterdir())
+        pairs, same, clash = joined(app, items, dest, dest)
+        nest = free(dest, f"From {platform.node() or 'this computer'}") if clash else None
+        if nest:
+            pairs, same = [(item, nest / item.name) for item in items], []
         whole = source.is_dir() and source.name.lower().startswith(OWN) and source not in dest.parents
         try:
-            whole = whole and {entry.resolve() for entry in source.iterdir()} == {item.resolve() for item in olds}
+            whole = whole and {entry.resolve() for entry in source.iterdir()} == {item.resolve() for item in items}
         except OSError:
             whole = False
-        left = retire([source] if whole and olds else olds)
-    if moved:
-        app.shift_paths(moved)
-    return {"from": str(source), "to": str(dest), "documents": count, "left": left, "map": moved}
+        done = shifted(app, dest, pairs, same, [source] if whole and items else items, made)
+    return {**done, "back": {"from": str(source), "pairs": pairs, "same": same, "nest": nest} if joining else {"from": str(source)}}
+
+
+def move_back(app, back):
+    if "pairs" not in back:
+        return move_root(app, Path(back["from"]))
+    state = app.STATE
+    with state.lock, state.save_lock, record.LOCK:
+        own, twins = ([(target, item) for item, target in back[key] if target.exists() and not item.exists()] for key in ("pairs", "same"))
+        done = shifted(app, Path(back["from"]), own + twins, [], [target for target, _ in own], not Path(back["from"]).exists())
+    if back["nest"]:
+        try:
+            back["nest"].rmdir()
+        except OSError:
+            pass
+    return done
+
+
+def recover(app):
+    journal = Path(app.DATA) / MOVING
+    try:
+        job = json.loads(journal.read_text(encoding="utf-8"))
+        pairs, same, docs = ([(Path(item), Path(target)) for item, target in job[key]] for key in ("pairs", "same", "docs"))
+        source, dest, olds = Path(job["from"]), Path(job["to"]), [Path(item) for item in job["olds"]]
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, KeyError, TypeError):
+        journal.unlink(missing_ok=True)
+        return
+    chosen = app.STORAGE.chosen()
+    if chosen and storage.same(chosen, dest):
+        attached(app, docs)
+        app.shift_paths(replaced(source, source, pairs + same, dest))
+        if all(matches(item, target) for item, target in pairs + same if item.exists()):
+            retire(olds)
+    else:
+        half = [target for item, target in pairs if item.exists() and target.exists()]
+        if job.get("made") and dest.is_dir() and {str(entry) for entry in dest.iterdir()} <= {str(target) for target in half}:
+            half = [dest]
+        retire(half)
+    journal.unlink(missing_ok=True)
+
+
+def settled(app, done, **more):
+    return dict(app.STORAGE.describe(app.ESSAYS, app.STATE.path), moved=done["documents"], left=done["left"], paths=done["map"], **more)
+
+
+def moved_to(app, dest, name=None):
+    done = move_root(app, dest)
+    token = secrets.token_hex(6)
+    UNDO[token] = done["back"]
+    return settled(app, done, undo=token, **({"name": name} if name else {}))
 
 
 def cloud(app, raw):
@@ -979,10 +1157,7 @@ def cloud(app, raw):
     here = storage.cloud_of(app.ESSAYS)
     if here and storage.same(here["root"], found["root"]):
         raise Refused(f"Your documents are already in {found['name']}")
-    done = move_root(app, storage.landing(found["root"]))
-    token = secrets.token_hex(6)
-    UNDO[token] = done["from"]
-    return dict(app.STORAGE.describe(app.ESSAYS), moved=done["documents"], left=done["left"], paths=done["map"], undo=token, name=found["name"])
+    return moved_to(app, storage.landing(found["root"]), found["name"])
 
 
 def cloud_undo(app, token):
@@ -990,11 +1165,20 @@ def cloud_undo(app, token):
     if not back:
         raise Refused("That can't be undone now")
     try:
-        done = move_root(app, Path(back), merge=Path(back).exists())
+        return settled(app, move_back(app, back))
     except (OSError, Refused):
         UNDO[str(token)] = back
         raise
-    return dict(app.STORAGE.describe(app.ESSAYS), moved=done["documents"], left=done["left"], paths=done["map"])
+
+
+def choose_copy(app, path, copy, mode):
+    base, other = guarded(app, path, "file"), guarded(app, copy, "file")
+    done = conflicts.choose(app, base, other, mode)
+    if mode == "both":
+        relocate(app, other, Path(done["copy"]))
+    else:
+        hold(app, other)
+    return done
 
 
 def answer(app, handler, route, body):
@@ -1008,7 +1192,7 @@ def answer(app, handler, route, body):
                 return recent(app), 200
             if body.get("virtual") == "deleted":
                 return deleted(app), 200
-            return listing(app, body.get("path") or str(root(app)), bool(body.get("peek"))), 200
+            return listing(app, body.get("path") or str(root(app)), bool(body.get("peek")), **browse.wanted(body)), 200
         if route == "/api/files_folder":
             return new_folder(app, body.get("parent"), body.get("name")), 200
         if route == "/api/files_take":
@@ -1019,6 +1203,10 @@ def answer(app, handler, route, body):
             return move(app, body.get("paths"), body.get("to")), 200
         if route == "/api/files_copy":
             return copy(app, body.get("paths"), body.get("to")), 200
+        if route == "/api/files_copies":
+            return conflicts.look(guarded(app, body.get("path"), "file")) or {}, 200
+        if route == "/api/files_choose":
+            return choose_copy(app, body.get("path"), body.get("copy"), body.get("mode")), 200
         if route == "/api/files_trash":
             return trash(app, body.get("paths")), 200
         if route == "/api/files_restore":
@@ -1045,4 +1233,8 @@ def plain(error):
         return "That is open in another program"
     if isinstance(error, PermissionError):
         return "No access to that"
+    if getattr(error, "winerror", None) in (39, 112) or error.errno in (errno.ENOSPC, errno.EDQUOT):
+        return "There is not enough space there"
+    if getattr(error, "winerror", None) in CLOUD_ERRORS:
+        return "Some of it is still only in the cloud, and the cloud program is not answering"
     return "Could not do that"

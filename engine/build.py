@@ -1,5 +1,6 @@
 import argparse
 import base64
+import hashlib
 import html
 import json
 import re
@@ -301,17 +302,33 @@ RTL_TAGS = re.compile(r"<(p|ul|ol|h[1-4]|td|th|blockquote|figcaption|dt|dd)(?=[\
 ASSET_URL = re.compile(r"file:///[^\"'\s)<>&?#]+?\.(?:png|jpe?g|webp|gif|bmp|svg|tiff?|avif)(?=[\"'\s)<>&])", re.I)
 
 
+SCANS = {}
+
+
+def scan_url(path, version):
+    from lib import util
+
+    key = (str(path), version)
+    if key not in SCANS:
+        if len(SCANS) > 12:
+            SCANS.clear()
+        SCANS[key] = f"data:image/png;base64,{base64.b64encode(util.as_png(path.read_bytes())).decode()}"
+    return SCANS[key]
+
+
 def fresh_assets(src):
     from urllib.parse import unquote
     from urllib.request import url2pathname
 
     def stamp(match):
         url = match.group(0)
+        path = Path(url2pathname(unquote(url[len("file:"):])))
         try:
-            found = Path(url2pathname(unquote(url[len("file:"):]))).stat()
-        except (OSError, ValueError):
+            found = path.stat()
+            version = f"{found.st_mtime_ns:x}{found.st_size:x}"
+            return scan_url(path, version) if path.suffix.lower() in {".tif", ".tiff"} else f"{url}?v={version}"
+        except (OSError, ValueError, SyntaxError):
             return url
-        return f"{url}?v={found.st_mtime_ns:x}{found.st_size:x}"
 
     return ASSET_URL.sub(stamp, src)
 
@@ -396,26 +413,47 @@ def prepare(src, cfg, folder, font_css=""):
     return src, words, latex, fonts.parse_family(font)[0]
 
 
+PATIENCE = 120
+
+
 class Worker:
     def __init__(self):
         self.process = None
         self.lock = threading.Lock()
 
+    def ready(self):
+        if self.process is None or self.process.poll() is not None:
+            self.process = subprocess.Popen(
+                ["node", str(HERE / "renderd.js")],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                cwd=str(HERE),
+            )
+
+    def warm(self):
+        if self.lock.acquire(blocking=False):
+            try:
+                self.ready()
+            except OSError:
+                self.process = None
+            finally:
+                self.lock.release()
+
     def ask(self, args):
         with self.lock:
-            if self.process is None or self.process.poll() is not None:
-                self.process = subprocess.Popen(
-                    ["node", str(HERE / "renderd.js")],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                    encoding="utf-8",
-                    cwd=str(HERE),
-                )
-            self.process.stdin.write(json.dumps([str(a) for a in args]) + "\n")
-            self.process.stdin.flush()
-            line = self.process.stdout.readline()
+            self.ready()
+            stuck = threading.Timer(PATIENCE, self.process.kill)
+            stuck.daemon = True
+            stuck.start()
+            try:
+                self.process.stdin.write(json.dumps([str(a) for a in args]) + "\n")
+                self.process.stdin.flush()
+                line = self.process.stdout.readline()
+            finally:
+                stuck.cancel()
             if not line:
                 self.process = None
                 raise RuntimeError("render worker stopped")
@@ -435,6 +473,7 @@ def render(source, target, mode, pages):
         subprocess.run(
             ["node", HERE / "render.js", source, target, mode, pages],
             check=True,
+            timeout=PATIENCE,
         )
 
 
@@ -446,7 +485,7 @@ def maths_problems(page):
         try:
             text = WORKER.ask((source, work / "unused.html", "check", work / "pages.json"))
         except Exception:
-            done = subprocess.run(["node", HERE / "render.js", source, work / "unused.html", "check", work / "pages.json"], capture_output=True, text=True, encoding="utf-8")
+            done = subprocess.run(["node", HERE / "render.js", source, work / "unused.html", "check", work / "pages.json"], capture_output=True, text=True, encoding="utf-8", timeout=PATIENCE)
             text = done.stdout.strip().splitlines()[-1] if done.returncode == 0 and done.stdout.strip() else "[]"
         return json.loads(text)
     except Exception:
@@ -522,6 +561,7 @@ def print_pdf_cli(page, pdf):
         ],
         check=True,
         capture_output=True,
+        timeout=PATIENCE,
     )
     shutil.rmtree(profile, ignore_errors=True)
 
@@ -653,124 +693,24 @@ def tail_bands(src, raw, bands, late):
     return src, moved
 
 
-def band_shift(moves, y):
-    for top, bottom, up in moves:
-        if top <= y <= bottom:
-            return up
-    return 0
-
-
-def only_inside(src, number, clip, held):
-    import pymupdf
-
-    holder = pymupdf.open()
-    holder.insert_pdf(src, from_page=number, to_page=number)
-    page = holder[0]
-    box = page.rect
-    edge = 1.0
-    for cut in (
-        pymupdf.Rect(box.x0, box.y0, box.x1, clip.y0 - edge),
-        pymupdf.Rect(box.x0, clip.y1 + edge, box.x1, box.y1),
-        pymupdf.Rect(box.x0, clip.y0, clip.x0 - edge, clip.y1),
-        pymupdf.Rect(clip.x1 + edge, clip.y0, box.x1, clip.y1),
-    ):
-        if cut.width > 0.5 and cut.height > 0.5:
-            page.add_redact_annot(cut)
-    page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
-    held.append(holder)
-    return holder
-
-
 NOTE_SPOTS = []
-
-
-def rebuild_page(doc, src, number, cuts, notes, margin):
-    import pymupdf
-
-    held = []
-
-    page = src[number]
-    width, height = page.rect.width, page.rect.height
-    fresh = doc.new_page(width=width, height=height)
-    moves, position, up = [], 0.0, 0.0
-    for rect, _ in cuts:
-        moves.append((position, rect.y0, up))
-        up += rect.height
-        position = rect.y1
-    moves.append((position, height, up))
-    for top, bottom, lift in moves:
-        if bottom - top > 0.5:
-            target = pymupdf.Rect(0, top - lift, width, bottom - lift)
-            clip = pymupdf.Rect(0, top, width, bottom)
-            fresh.show_pdf_page(target, only_inside(src, number, clip, held), 0, clip=clip)
-    cursor = height - margin - up + BAND_GAP
-    left = notes[0][1].x0
-    rule = cursor - BAND_GAP / 2
-    fresh.draw_line((left, rule), (left + 0.28 * (width - 2 * left), rule), color=(0.35, 0.35, 0.35), width=0.5)
-    for _, serials in cuts:
-        for serial in serials:
-            spot, rect = notes[serial - 1]
-            target = pymupdf.Rect(rect.x0, cursor, rect.x1, cursor + rect.height)
-            fresh.show_pdf_page(target, only_inside(src, spot, rect, held), 0, clip=rect)
-            NOTE_SPOTS.append([number, serial, round(cursor, 2), round(cursor + rect.height, 2)])
-            cursor += rect.height
-    return moves
-
-
-def carry_links(doc, src, count, moved):
-    import pymupdf
-
-    for number in range(count):
-        page = doc[number]
-        for old in page.get_links():
-            page.delete_link(old)
-        for link in src[number].get_links():
-            box = link["from"]
-            lift = band_shift(moved[number], (box.y0 + box.y1) / 2) if number in moved else 0
-            spot = pymupdf.Rect(box.x0, box.y0 - lift, box.x1, box.y1 - lift)
-            if link.get("kind") == pymupdf.LINK_URI and link.get("uri"):
-                fresh = {"kind": pymupdf.LINK_URI, "from": spot, "uri": link["uri"]}
-            elif link.get("kind") in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED) and isinstance(link.get("page"), int) and 0 <= link["page"] < count:
-                goal = link["page"]
-                tall = src[goal].rect.height
-                to = link.get("to") or pymupdf.Point(0, tall)
-                down = tall - to.y
-                drop = band_shift(moved[goal], down) if goal in moved else 0
-                fresh = {"kind": pymupdf.LINK_GOTO, "from": spot, "page": goal, "to": pymupdf.Point(to.x, max(0, down - drop))}
-            else:
-                continue
-            try:
-                page.insert_link(fresh)
-            except Exception:
-                continue
 
 
 def place_footnotes(raw, output, cfg, bands):
     import pymupdf
 
+    from lib import pdfpages
+
     with pymupdf.open(raw) as src:
         notes = marked_rects(src, NOTE_BLUE)
         spots = marked_rects(src, BAND_BLUE)
-        if not notes or len(spots) != len(bands):
-            print("warning: footnotes could not be placed at the page bottoms")
-            return raw
-        start = notes[0][0]
-        grouped = {}
-        for (page, rect), (_, serials) in zip(spots, bands):
-            grouped.setdefault(page, []).append((rect, serials))
-        with pymupdf.open() as doc:
-            moved = {}
-            for number in range(start):
-                if number in grouped:
-                    moved[number] = rebuild_page(doc, src, number, grouped[number], notes, margin_of(cfg))
-                else:
-                    doc.insert_pdf(src, from_page=number, to_page=number, links=False)
-            carry_links(doc, src, start, moved)
-            try:
-                doc.set_toc(src.get_toc(simple=False))
-            except Exception:
-                pass
-            doc.save(output)
+    if not notes or len(spots) != len(bands):
+        print("warning: footnotes could not be placed at the page bottoms")
+        return raw
+    grouped = {}
+    for (page, rect), (_, serials) in zip(spots, bands):
+        grouped.setdefault(page, []).append((rect, serials))
+    NOTE_SPOTS.extend(pdfpages.place_notes(raw, output, grouped, notes, margin_of(cfg), BAND_GAP))
     return output
 
 
@@ -995,6 +935,45 @@ def group_wraps(src):
     return "".join(out) + src[at:] if out else src
 
 
+def pages_file_of(memo):
+    from lib import diagrams
+
+    folder = diagrams.SHELF["folder"]
+    return folder and folder / f"pages-{hashlib.sha1(memo.lower().encode('utf-8')).hexdigest()[:20]}.json"
+
+
+def pages_key(source):
+    from lib import diagrams
+
+    return hashlib.sha1(f"{diagrams.shelf_code()}{Path(__file__).stat().st_mtime_ns}{source}".encode("utf-8")).hexdigest()
+
+
+def pages_recall(memo, source):
+    file = pages_file_of(memo)
+    if file is None or memo in PAGE_MEMO:
+        return
+    try:
+        kept = json.loads(file.read_text(encoding="utf-8"))
+        if kept["key"] == pages_key(source):
+            PAGE_MEMO[memo] = {str(key): int(number) for key, number in kept["pages"].items()}
+            LIFTS[memo] = {str(key): int(count) for key, count in kept["lifts"].items()}
+            if kept["stuck"]:
+                STUCK[memo] = tuple(tuple(item) for item in kept["stuck"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+
+
+def pages_keep(memo, source):
+    file = pages_file_of(memo)
+    if file is None or memo not in PAGE_MEMO:
+        return
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"key": pages_key(source), "pages": PAGE_MEMO[memo], "lifts": LIFTS.get(memo, {}), "stuck": STUCK.get(memo)}), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def paginate(src, work, page, raw, cfg, probe=True, memo=None):
     from lib.halos import settle
 
@@ -1088,7 +1067,7 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
 
 def section_list(src, pages):
     found = []
-    for match in re.finditer(r'<h1 id="([^"]+)"[^>]*>([\s\S]*?)</h1>', src):
+    for match in re.finditer(r'<h1\b[^>]*?\bid="([^"]+)"[^>]*>([\s\S]*?)</h1>', src):
         if match.group(1) in pages and match.group(1) not in FRONT_KEYS:
             text = re.sub(r'<span class="num"[^>]*>[^<]*</span>|<[^>]+>', "", match.group(2))
             found.append((pages[match.group(1)] - 1, html.unescape(text).strip()))
@@ -1096,13 +1075,23 @@ def section_list(src, pages):
 
 
 def outline_names(src):
-    names = {}
-    for match in re.finditer(r'<h([1-6])\b[^>]*><span class="num"[^>]*>([^<]*)</span>([\s\S]*?)</h\1>', src):
-        number = html.unescape(match.group(2)).strip()
-        text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", match.group(3))).split())
-        if number and text:
-            names[" ".join(f"{number}{text}".split())] = f"{number} {text}"
-    return names
+    from lib.inline import PLAIN
+    from lib.mathtext import tex_text
+
+    names = []
+    for match in re.finditer(r"<h([1-6])\b[^>]*>([\s\S]*?)</h\1>", re.sub(r"<template\b[\s\S]*?</template>", "", src)):
+        text = re.sub(r'<sup class="fnr"[\s\S]*?</sup>|<span class="(?:mk|pn|probe)\b[^>]*>[^<]*</span>', "", match.group(2))
+        text = re.sub(r'(<span class="num"[^>]*>[^<]*)</span>', r"\1 ", text)
+        text = re.sub(r"\$\$?([^$]+)\$\$?", lambda found: tex_text(html.unescape(found.group(1)).strip(PLAIN)), text)
+        names.append(" ".join(html.unescape(re.sub(r"<[^>]+>", "", text)).split()))
+    return [name for name in names if name]
+
+
+def named_outline(outline, names):
+    known = {"".join(name.split()): name for name in names}
+    if len(outline) != len(names):
+        names = [known.get("".join(name.split()), name) for _, name, *_ in outline]
+    return [[level, name, *rest] for (level, _, *rest), name in zip(outline, names)]
 
 
 def to_roman(n):
@@ -1314,11 +1303,11 @@ def date_text(cfg):
 
 def number_pages(
     pdf, output, first, font_file, title, numbered=True, continuous=False, cover=True,
-    cfg=None, sections=(), fast=False, rules=None, marks=None, names=None,
+    cfg=None, sections=(), fast=False, rules=None, marks=None, names=None, src="",
 ):
     import pymupdf
 
-    from lib import pdffix, rtltext
+    from lib import pdffix, rtltext, running
     from lib.inline import plain
 
     cfg = cfg or {}
@@ -1339,6 +1328,7 @@ def number_pages(
             "date": date_text(cfg),
             "pages": convert(max(last, 1)),
         }
+        rows, washes = [], []
         for i in shown_pages:
             page = doc[i]
             values["page"] = plan[i]["text"]
@@ -1348,23 +1338,35 @@ def number_pages(
             for text, kind, y in ((header, "header", top), (footer, "footer", bottom)):
                 skip = i == shown_pages[0] and first_off(cfg, kind)
                 if text and not skip:
-                    parts = fit_parts([fill_tokens(part, values) for part in parts_of(text)], font, 9.5, room)
+                    parts = [fill_tokens(part, values) for part in parts_of(text)]
+                    if not running.simple("".join(parts), font):
+                        rows.append((i, y, parts, 9.5, grey))
+                        continue
+                    parts = fit_parts(parts, font, 9.5, room)
                     for side, shown in zip(("left", "centre", "right"), parts):
                         stamp(page, shown, side, y, margin, font, font_file, 9.5, grey)
             if numbered and plain_number and not (i == shown_pages[0] and first_off(cfg, "footer")):
                 shown = fill_tokens(pattern, {"n": plan[i]["text"], "pages": values["pages"]})
-                stamp(page, shown, "centre", bottom, margin, font, font_file, 10.5, (0.27, 0.27, 0.27))
+                if running.simple(shown, font):
+                    stamp(page, shown, "centre", bottom, margin, font, font_file, 10.5, (0.27, 0.27, 0.27))
+                else:
+                    rows.append((i, bottom, ["", shown, ""], 10.5, (0.27, 0.27, 0.27)))
         stamps = sorted((marks[key] - 1, text) for key, text in json.loads(cfg.get("@watermarks") or "{}").items() if marks and key in marks)
         for index, page in enumerate(doc):
             text = cfg.get("watermark", "").strip()
             for start, own in stamps:
                 if start <= index:
                     text = own
-            if text:
+            if text and running.simple(text, font):
                 watermark(page, text, font, font_file)
+            elif text:
+                washes.append((index, text))
+        if rows or washes:
+            faces = rtl_faces() if RTL_TEXT.search("".join([*("".join(row[2]) for row in rows), *(text for _, text in washes)])) else ""
+            running.draw(doc, rows, washes, margin, src, faces, print_pdf)
         doc.set_page_labels(plan_labels(plan))
         if names:
-            doc.set_toc([[level, names.get(" ".join(name.split()), name), *rest] for level, name, *rest in doc.get_toc(simple=False)])
+            doc.set_toc(named_outline(doc.get_toc(simple=False), names))
         if fast:
             pdffix.finish(doc, title, values["author"])
             doc.save(output)
@@ -1439,7 +1441,7 @@ def embed_project(output, essay):
 
     import pymupdf
 
-    from lib import util
+    from lib import pdfpages, util
 
     with pymupdf.open(output) as doc:
         pictures = pdf_pictures(doc)
@@ -1465,6 +1467,7 @@ def embed_project(output, essay):
     with pymupdf.open(output) as doc:
         doc.embfile_add("essay-project.zip", buffer.getvalue(), filename="essay-project.zip", desc="Manicule project")
         doc.save(joined, garbage=3, deflate=True)
+    pdfpages.calm(joined)
     shutil.move(joined, output)
 
 
@@ -1500,7 +1503,7 @@ def build(essay, output=None, check=False, keep=False):
     output = Path(output).resolve()
 
     work = Path(tempfile.mkdtemp())
-    page = essay.with_name(f".{essay.stem}.print.html")
+    page = essay.with_name(f".{essay.stem}.print.html") if essay.suffix.lower() in {".html", ".htm"} else work / "print.html"
     raw = work / "raw.pdf"
 
     try:
@@ -1515,7 +1518,7 @@ def build(essay, output=None, check=False, keep=False):
         has_cover = cfg.get("cover", "yes").lower() not in OFF
         count = number_pages(
             raw, output, first, font_file, title, numbered, continuous, has_cover,
-            cfg, section_list(src, pages), rules=numbering_rules(pages), marks=pages, names=outline_names(src),
+            cfg, section_list(src, pages), rules=numbering_rules(pages), marks=pages, names=outline_names(src), src=src,
         )
         stamp_overlays(src, pages, output, work)
         if essay.suffix.lower() not in {".html", ".htm"} and cfg.get("embed-project", "yes").lower() not in OFF:
@@ -1748,7 +1751,7 @@ def studio_regions(pdf, margin=0):
 def source_labels(compiler):
     labels = {}
     for key, entry in getattr(compiler, "bib_entries", {}).items():
-        who = entry.authors[0] if entry.authors else None
+        who = entry.leads[0] if entry.leads else None
         name = (who.org or who.family) if who else entry.get("title")[:30]
         labels[key] = f"{name} {entry.year}".strip()
     return labels
@@ -1771,8 +1774,11 @@ def source_gaps(compiler):
 
 
 def studio_build(essay, source, output):
+    from lib import cdp
     from lib.parse import compile_text, page_lang
 
+    WORKER.warm()
+    cdp.warm()
     essay = Path(essay).resolve()
     compiler, head, body, title, report = compile_text(essay, source, True)
     wanted = [compiler.cfg.get("font", ""), compiler.cfg.get("heading-font", ""), compiler.cfg.get("code-font", "")]
@@ -1819,7 +1825,9 @@ def studio_build(essay, source, output):
             needs_pages = "<!--TOC-->" in src or "@PG:" in src or 'class="pn"' in src
             cfg = compiler.cfg
             NOTE_SPOTS.clear()
+            pages_recall(str(essay), source)
             pages, raw = paginate(src, work, printable, raw, cfg, needs_pages, str(essay))
+            pages_keep(str(essay), source)
             pages = {k: v for k, v in pages.items() if not re.fullmatch(r"B\d+", k)}
             body_pages = [n for key, n in pages.items() if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-"))]
             has_cover = cfg.get("cover", "yes").lower() not in OFF
@@ -1829,7 +1837,7 @@ def studio_build(essay, source, output):
             continuous = cfg.get("page-numbering", "body").lower() == "continuous"
             count = number_pages(
                 raw, output, first, font_file, title, numbered, continuous, has_cover,
-                cfg, section_list(src, pages), True, rules=numbering_rules(pages), marks=pages,
+                cfg, section_list(src, pages), True, rules=numbering_rules(pages), marks=pages, src=src,
             )
             sizes, regions, notes = studio_regions(output, margin_of(cfg))
             bare = getattr(compiler, "bare_lines", set())

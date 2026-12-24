@@ -6,6 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from e2e import App, check  # noqa: E402
+from test_table_editor import cell, click, dot, move, open_table  # noqa: E402
+from test_table_menu import item  # noqa: E402
 
 TEXT = """title: Tea, Coffee and Sleep
 font: Cambria
@@ -116,7 +118,88 @@ def test_a_new_chart_type_never_doubles_or_moves_the_table(app):
     check(errors == "[]", f"errors on the page: {errors}")
 
 
-TESTS = [test_text_stays_below_the_open_table, test_pushed_text_keeps_its_spacing, test_a_new_chart_type_never_doubles_or_moves_the_table]
+LISTS = """(() => ({
+  x: [...document.querySelectorAll('#panel .line, #panel .setting')].filter((e) => e.textContent.startsWith('X axis')).map((e) => e.querySelector('.drop-text').textContent)[0],
+  values: [...document.querySelectorAll('#panel .chips.wide .chip')].map((b) => [b.textContent, b.classList.contains('on')]),
+  y: rowGet(S.panel.model, 'y'), ref: rowGet(S.panel.model, 'x'),
+}))()"""
+AXIS = "[...document.querySelectorAll('#panel .drop')].find((b) => b.closest('.field') && b.closest('.field').parentNode.textContent.startsWith('X axis'))"
+MASSES = [["Mass", "", "Time"], ["1", "5", "2"], ["2", "7", "4"], ["3", "9", "6"]]
+
+
+def press(app, find):
+    spot = app.js(f"(() => {{ const e = {find}; if (!e) return null; e.scrollIntoView({{ block: 'center' }}); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()")
+    check(spot, f"nothing to press: {find}")
+    app.browser.click(*spot)
+    time.sleep(1)
+
+
+def value(app, name):
+    press(app, f"[...document.querySelectorAll('#panel .chips.wide .chip')].find((b) => b.textContent === {json.dumps(name)})")
+
+
+def column_menu(app, at, words):
+    head = cell(app, 0, at)
+    move(app, head["x"], head["top"] - 8)
+    time.sleep(0.5)
+    grip = dot(app, "col", at)
+    click(app, grip["x"], grip["y"])
+    time.sleep(0.7)
+    item(app, words)
+    app.browser.key("Escape")
+    time.sleep(1)
+
+
+def test_a_column_with_no_name_is_listed_by_its_letter(app):
+    open_table(app, data=MASSES, kind="chart", width=1707, height=1000)
+    app.wait(f"{LISTS}.values.length > 1", 10, "the values list")
+    check(app.js(LISTS)["values"] == [["Column B", True], ["Time", True]], f"the values list should name the empty column: {app.js(LISTS)}")
+    value(app, "Time")
+    seen = app.js(LISTS)
+    check(seen["values"] == [["Column B", True], ["Time", False]] and seen["y"] == "2", f"only column B should be drawn: {seen}")
+    app.wait("S.lastSent === S.source && !S.dirty && document.querySelectorAll('#flow .fb svg').length", 20, "the new chart")
+    column_menu(app, 1, "Insert column left")
+    seen = app.js(LISTS)
+    check(seen["values"] == [["Column B", False], ["Column C", True], ["Time", False]] and seen["y"] == "3", f"the choice should follow its column: {seen}")
+    app.js("SHEET.grid.rows[0][2] = 'Speed'; drawSheet(); sheetCommit(100); 0")
+    time.sleep(1)
+    seen = app.js(LISTS)
+    check(["Speed", True] in seen["values"] and ["Time", False] in seen["values"], f"a name given later should keep the choice: {seen}")
+    column_menu(app, 2, "Delete column")
+    seen = app.js(LISTS)
+    check(seen["y"] == "" and seen["values"] == [["Column B", True], ["Time", True]], f"a deleted column should leave the list: {seen}")
+    errors = app.errors()
+    check(errors == "[]", f"errors on the page: {errors}")
+
+
+def test_the_x_axis_can_be_a_column_with_no_name(app):
+    open_table(app, data=MASSES, kind="chart", width=1707, height=1000)
+    app.wait(f"!!{AXIS}", 10, "the X axis list")
+    press(app, "document.querySelector('#panel .rows-more .more-head:not(.open)')")
+    press(app, AXIS)
+    names = app.js("[...document.querySelectorAll('.menu:not(.leaving) .menu-label')].map((e) => e.textContent)")
+    check(names == ["First column", "Mass", "Column B", "Time"], f"the X axis list should hold every column: {names}")
+    item(app, "Column B")
+    seen = app.js(LISTS)
+    check(seen["ref"] == "2" and [name for name, on in seen["values"]] == ["Mass", "Time"], f"column B should be the axis: {seen}")
+    check(app.js(f"{AXIS}.textContent") == "Column B", "the X axis line should say Column B")
+
+
+def test_a_linked_file_lists_a_column_with_no_name(app):
+    app.fresh()
+    assets = app.folder / "assets"
+    assets.mkdir(exist_ok=True)
+    (assets / "masses.csv").write_text(",Mass,Time\n1,5,2\n2,7,4\n3,9,6\n", encoding="utf-8")
+    app.caret_to_paragraph("Newcomen")
+    app.js("flowInsertBlocks([':::chart', 'type: line', 'src: assets/masses.csv', ':::'], 'chart'); 0")
+    app.wait(f"{LISTS}.values.length", 15, "the values list")
+    check([name for name, on in app.js(LISTS)["values"]] == ["Mass", "Time"], f"the first column is the axis, so two values are left: {app.js(LISTS)}")
+    app.js("rowSet(S.panel.model, 'x', 'Mass'); renderPanel(); 0")
+    app.wait(f"{LISTS}.values.length && {LISTS}.values[0][0] !== 'Mass'", 10, "the new values list")
+    check([name for name, on in app.js(LISTS)["values"]] == ["Column A", "Time"], f"the empty name should be listed by its letter: {app.js(LISTS)}")
+
+
+TESTS = [test_text_stays_below_the_open_table, test_pushed_text_keeps_its_spacing, test_a_new_chart_type_never_doubles_or_moves_the_table, test_a_column_with_no_name_is_listed_by_its_letter, test_the_x_axis_can_be_a_column_with_no_name, test_a_linked_file_lists_a_column_with_no_name]
 
 
 def main():

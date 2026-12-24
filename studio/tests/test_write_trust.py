@@ -466,7 +466,43 @@ def test_opening_shows_the_text_before_pages_arrive(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
+PASTE = """(async (text) => {
+  const data = new DataTransfer();
+  data.setData('text/plain', text);
+  document.activeElement.blur();
+  const lost = !FLOW.editor.view.hasFocus();
+  document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  await new Promise((done) => setTimeout(done, 300));
+  return { lost, source: S.source.split('---').pop().trim(), focus: FLOW.editor.view.hasFocus(), found: FLOW.find ? FLOW.find.input.value : null };
+})(%s)"""
+
+
+def test_a_paste_with_the_cursor_lost_lands_at_the_last_place(app):
+    app.fresh()
+    app.essay.write_text("title: Rivers\ncover: no\ncontents: no\n---\n\nFirst words here.\n\nLast words here.\n", encoding="utf-8")
+    app.js(f"openPath({json.dumps(str(app.essay))}); 0")
+    app.wait("FLOW.on && FLOW.editor && S.source.includes('Last words here')", 30, "the short page")
+    app.settled(60)
+    app.js("(() => { FLOW.editor.commands.setTextSelection(FLOW.editor.state.doc.content.size - 1); FLOW.editor.view.focus(); return 1; })()")
+    app.js("flowFindOpen(false); 0")
+    time.sleep(0.4)
+    before = app.js("S.source.split('---').pop().trim()")
+    found = app.js(PASTE % json.dumps("words here"))
+    check(found["lost"] and found["found"] == "words here", f"with Find open the words belong in its box: {found}")
+    check(found["source"] == before, f"with Find open a paste must not change the document: {found}")
+    app.js("flowFindClose(); 0")
+    time.sleep(0.4)
+    app.js("(() => { FLOW.editor.commands.setTextSelection(FLOW.editor.state.doc.content.size - 1); return 1; })()")
+    pasted = app.js(PASTE % json.dumps(" and more"))
+    check(pasted["lost"] and pasted["source"] == before + " and more", f"a paste with the cursor lost should land at the last place: {pasted}")
+    check(pasted["focus"], "the cursor should be back in the text after the paste")
+    kept = pasted["source"]
+    cut = app.js("(() => { S.sel = S.ranges[0] || null; document.activeElement.blur(); document.body.dispatchEvent(new ClipboardEvent('cut', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true })); S.sel = null; return S.source.split('---').pop().trim(); })()")
+    check(cut == kept, f"Ctrl+X with the cursor lost must not remove a paragraph: {cut!r}")
+
+
 TESTS = [
+    test_a_paste_with_the_cursor_lost_lands_at_the_last_place,
     test_typing_work_stays_near_the_edit,
     test_typing_main_thread_fits_a_frame,
     test_typing_runs_no_think_or_home_work,

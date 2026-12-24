@@ -457,7 +457,7 @@ def test_sidebar_pins_folders_and_lists_drives(app):
         files_go(app, app.essays)
         drives = app.js("fetch('/api/browse_places', { method: 'POST' }).then((r) => r.json()).then((info) => info.drives.map((item) => item.path))")
         shown = app.js("[...document.querySelectorAll('.fv-back .fv-drive')].map((el) => el.dataset.loc)")
-        assert shown == drives and app.js("[...document.querySelectorAll('.fv-back .fv-side-head')].map((el) => el.textContent)") == ["This PC"], f"every drive should be listed under This PC: {shown} {drives}"
+        assert shown == drives and app.js("[...document.querySelectorAll('.fv-back .fv-side-head')].map((el) => el.textContent)") == ["This PC", "Cloud"], f"every drive should be listed under This PC, then the way to connect a cloud: {shown} {drives}"
         right_click(app, *files_point(app, "Pin me"))
         menu_pick(app, "Pin to sidebar")
         pins = app.js("[...document.querySelectorAll('.fv-back .fv-pin')].map((el) => [el.textContent.trim(), el.dataset.loc])")

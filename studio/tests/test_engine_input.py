@@ -1,3 +1,5 @@
+import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -40,6 +42,49 @@ def test_data_and_music_files_in_any_encoding_open():
     assert done.returncode == 0, done.stdout[-300:]
     body = compile_text(folder / "doc.txt")[2]
     assert body.count("Cr\u00e8me") == 2 and body.count("Pi\u00f1a") == 2, "table data not decoded"
+
+
+def test_arabic_data_files_from_windows_open():
+    folder = Path(tempfile.mkdtemp())
+    (folder / "names.csv").write_bytes("\u0627\u0644\u0627\u0633\u0645,\u0627\u0644\u0639\u0645\u0631\n\u0623\u062d\u0645\u062f,17\n".encode("cp1256"))
+    (folder / "prices.csv").write_bytes(TABLE.encode("cp1252"))
+    (folder / "doc.txt").write_text("# Data\n:::table\nsrc: names.csv\n:::\n\n:::table\nsrc: prices.csv\n:::\n", encoding="utf-8")
+    body = compile_text(folder / "doc.txt")[2]
+    assert "\u0623\u062d\u0645\u062f" in body and "\u0627\u0644\u0639\u0645\u0631" in body, "Arabic data not decoded"
+    assert "Cr\u00e8me" in body and "Pi\u00f1a" in body, "French and Spanish data should stay as they are"
+
+
+def test_a_wide_table_never_shrinks_the_essay():
+    import pymupdf
+
+    folder = Path(tempfile.mkdtemp())
+    names = "Country Region Population Growth Age Urban Expectancy Income Literacy Internet Unemployment Emissions Forest Exports Imports Currency Capital Language Independence Government".split()
+    row = "Egypt Africa 114535772 1.57% 24.5 43.1% 70.2 Lower 74.5% 81.9% 7.0% 2.33 0.05% 53278000000 88210000000 Pound Cairo Arabic 1922 Republic".split()
+    table = "\n".join(f"| {' | '.join(cells)} |" for cells in (names, ["---"] * 20, row, row))
+    (folder / "doc.txt").write_text(f"cover: no\ncontents: no\nfont-size: 11\n---\n# Data\nPlain words.\n\n:::table\n{table}\n:::\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, str(ENGINE / "build.py"), str(folder / "doc.txt"), str(folder / "doc.pdf")], capture_output=True, text=True, encoding="utf-8")
+    assert (folder / "doc.pdf").is_file(), done.stdout[-300:] + done.stderr[-300:]
+    pages = list(pymupdf.open(folder / "doc.pdf"))
+    spans = [span for page in pages for block in page.get_text("dict")["blocks"] for row in block.get("lines", []) for span in row["spans"]]
+    size = [span["size"] for span in spans if "Plain words" in span["text"]]
+    assert size and abs(size[0] - 11) < 0.2, f"a wide table should not shrink the words around it: {size}"
+    assert max(span["bbox"][2] for span in spans) <= pages[0].rect.width - 60, "the table should stay inside the margins"
+    text = "".join("".join(page.get_text().split()) for page in pages)
+    assert "Republic" in text and "Government" in text, "the last column should print"
+    assert "too wide for the page" in done.stdout + done.stderr, "Check should say the words print small"
+
+
+def test_a_wide_table_fits_its_letters_to_the_page():
+    folder = Path(tempfile.mkdtemp())
+    table = "\n".join(["| " + " | ".join(f"Heading {number} longer" for number in range(9)) + " |", "|" + " --- |" * 9, "| " + " | ".join(f"Cell {number} longwords" for number in range(9)) + " |"])
+    sizes = {}
+    for size, chosen in ((9, ""), (12, ""), (14, ""), (12, "table-size: 7\n")):
+        (folder / "doc.txt").write_text(f"font-size: {size}\n{chosen}---\n# Data\n\n{table}\n", encoding="utf-8")
+        found = re.search(r"--tbl:([\d.]+)pt", compile_text(folder / "doc.txt")[2])
+        sizes[size, chosen] = float(found.group(1)) * size / 12 if found else None
+    assert sizes[9, ""] is None or sizes[9, ""] > 7, f"a table that fits at 9 pt should not shrink: {sizes}"
+    assert sizes[12, ""] and sizes[14, ""] and abs(sizes[14, ""] - sizes[12, ""]) < 0.3, f"the room on the page is the same at every text size: {sizes}"
+    assert sizes[12, "table-size: 7\n"] is None or sizes[12, "table-size: 7\n"] <= 7, f"a wide table should never print larger than a small one: {sizes}"
 
 
 def test_exports_name_the_author_and_space_bookmarks():
@@ -239,6 +284,34 @@ busy.unlink()
 """
 
 
+PLAIN = {
+    "g = 9.81": "g = 9.81",
+    "f = 1/T": "f = \\frac{1}{T}",
+    "1/f = T": "\\frac{1}{f} = T",
+    "f + g": "f + g",
+    "(f - g)(x)": "\\left ( f - g \\right ) \\left ( x \\right )",
+    "f(x) = 3": "f{\\left ( x \\right )} = 3",
+    "f^2 = 4": "f^{2} = 4",
+    "sin = 3/5": "\\sin = \\frac{3}{5}",
+    "sin x = 1": "\\sin{x} = 1",
+    "v = u + gt": "v = u + g t",
+    "I = neAv": "I = n e A v",
+    "x ne 3": "x \\ne 3",
+    "x in RR": "x \\in \\mathbb{R}",
+    "2xx3": "2 \\times 3",
+}
+
+
+def test_plain_equations_read_as_written():
+    script = "const A = require('./ascii.js'); const a = new A(); process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map((text) => a.parse(text))))"
+    done = subprocess.run(["node", "-e", script, json.dumps(list(PLAIN))], cwd=ENGINE, capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0, done.stderr[-300:]
+    wrong = {text: got for (text, want), got in zip(PLAIN.items(), json.loads(done.stdout)) if got != want}
+    assert not wrong, f"plain equations read wrongly: {wrong}"
+    for name in ("render.js", "lib/docx_export.py"):
+        assert "require('asciimath2tex')" not in (ENGINE / name).read_text(encoding="utf-8"), f"{name} should read plain equations like the page does"
+
+
 def test_fonts_download_one_at_a_time():
     folder = Path(tempfile.mkdtemp())
     (folder / "npm.py").write_text(FAKE_NPM, encoding="utf-8")
@@ -262,9 +335,13 @@ def test_fonts_download_one_at_a_time():
 
 
 TESTS = [
+    test_plain_equations_read_as_written,
     test_fonts_download_one_at_a_time,
     test_documents_in_any_windows_encoding_open,
     test_data_and_music_files_in_any_encoding_open,
+    test_arabic_data_files_from_windows_open,
+    test_a_wide_table_never_shrinks_the_essay,
+    test_a_wide_table_fits_its_letters_to_the_page,
     test_exports_name_the_author_and_space_bookmarks,
     test_options_on_the_block_line_are_read,
     test_titles_on_the_block_line_stay_titles,

@@ -357,7 +357,8 @@ function glidePulse(target) {
 }
 
 function scrollZoom(scroller) {
-  return scroller.getBoundingClientRect().height / Math.max(1, scroller.offsetHeight) || 1;
+  const seen = scroller.getBoundingClientRect().height / Math.max(1, scroller.offsetHeight) || 1;
+  return [scroller.currentCSSZoom, 1].find((exact) => exact && Math.abs(seen - exact) * scroller.offsetHeight < 1) || seen;
 }
 
 function scrollAt(scroller, y) {
@@ -514,6 +515,74 @@ function edgeScroll(scroller, read, onStep = null) {
     },
   };
 }
+
+const KEY_SIGNS = { Slash: '/', Period: '.', Comma: ',', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Minus: '-', Equal: '=' };
+
+function keyLatin(event) {
+  if (!/[^\u0000-\u024f]/.test(event.key || '')) return event.key || '';
+  const known = event.keyCode >= 48 && event.keyCode <= 90 ? String.fromCharCode(event.keyCode) : KEY_SIGNS[event.code] || event.key;
+  return event.shiftKey ? known : known.toLowerCase();
+}
+
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.getModifierState('AltGraph')) return;
+    const key = keyLatin(event);
+    if (key !== event.key) Object.defineProperty(event, 'key', { value: key });
+  },
+  true,
+);
+
+const COVERS = '[aria-modal="true"], .cmd-back, .keys-back, #helpSheet, #gallery';
+
+function coverTop() {
+  return [...document.querySelectorAll(COVERS)].filter((el) => !el.closest('[hidden], .leaving') && el.getClientRects().length).pop() || null;
+}
+
+const OWN_UNDO = '.data-dialog, .an-sheet, .fv-back';
+const TYPED = { el: null, was: '', past: [], next: [], at: 0, longer: false, own: false };
+
+function typedField(el) {
+  return Boolean(el && el.matches && el.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color])') && el.closest(`#title, #palette, #ffind, #recentSearch, .fpop, .cpop, .menu, .fmenu, ${COVERS}`) && !el.closest('.data-dialog, .an-sheet'));
+}
+
+function typedInput(event) {
+  const el = event.target;
+  if (TYPED.own || !typedField(el)) return;
+  if (event.type === 'beforeinput') {
+    if (TYPED.el !== el) Object.assign(TYPED, { el, past: [], next: [], at: 0 });
+    TYPED.was = el.value;
+    return;
+  }
+  if (TYPED.el !== el || el.value === TYPED.was) return;
+  const longer = el.value.length > TYPED.was.length;
+  if (!TYPED.past.length || longer !== TYPED.longer || event.timeStamp - TYPED.at > 700) TYPED.past.push(TYPED.was);
+  Object.assign(TYPED, { next: [], at: event.timeStamp, longer });
+}
+
+function typedUndo(event) {
+  const key = String(event.key).toLowerCase();
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || !['z', 'y'].includes(key)) return;
+  const el = event.target;
+  const field = typedField(el);
+  const top = coverTop();
+  if (!field && (!top || top.matches(OWN_UNDO))) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const back = key === 'z' && !event.shiftKey;
+  const from = back ? TYPED.past : TYPED.next;
+  if (!field || TYPED.el !== el || !from.length) return;
+  (back ? TYPED.next : TYPED.past).push(el.value);
+  el.value = from.pop();
+  Object.assign(TYPED, { at: 0, own: true });
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  TYPED.own = false;
+}
+
+['beforeinput', 'input'].forEach((name) => window.addEventListener(name, typedInput, true));
+document.addEventListener('focusin', () => (TYPED.el = null));
+window.addEventListener('keydown', typedUndo, true);
 
 const LAYERS = [];
 
@@ -676,13 +745,14 @@ function popState(anchor, on) {
 
 function closeMenu() {
   if (!openMenu) return;
-  const { node, button, move, from } = openMenu;
+  const { node, button, move, from, gone } = openMenu;
   openMenu = null;
   if (move) button.removeEventListener('keydown', move);
   conceal(node, true);
   button.classList.remove('open');
   popState(button, false);
   if (from) popState(from, false);
+  if (gone) gone();
 }
 
 function menuAgain(button) {
@@ -706,6 +776,41 @@ function menuItems(choices) {
   return choices.map((choice) => (typeof choice === 'object' ? choice : { value: choice, label: choice === '' ? 'auto' : choice }));
 }
 
+function menuFace(item) {
+  return `${item.icon ? `<span class="menu-icon">${icon(item.icon, 16)}</span>` : ''}<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${keyLabel(item.hint)}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`;
+}
+
+function menuPlace(node, button, up, long) {
+  const k = UI.size;
+  const gap = 8;
+  const rect = button.getBoundingClientRect();
+  if (!long) node.style.maxHeight = 'none';
+  const box = node.getBoundingClientRect();
+  const over = rect.top - 16;
+  const under = window.innerHeight - rect.bottom - 16;
+  const above = (up && over >= box.height) || (under < box.height && over > under);
+  const space = above ? over : under;
+  const tall = !long && box.height > space && box.height <= window.innerHeight - 2 * gap;
+  if (box.height > space && !tall) node.style.maxHeight = `${Math.max(96, space) / k}px`;
+  const { width, height } = node.getBoundingClientRect();
+  let left = rect.left + width > window.innerWidth - 16 ? rect.right - width : rect.left;
+  let top = above ? Math.max(gap, rect.top - height - gap) : rect.bottom + gap;
+  if (tall) {
+    top = Math.max(gap, Math.min(above ? rect.bottom - height : rect.top, window.innerHeight - height - gap));
+    if (rect.right + gap + width <= window.innerWidth - 16) left = rect.right + gap;
+    else if (rect.left - gap - width >= 12) left = rect.left - gap - width;
+  }
+  node.style.left = `${Math.max(12, Math.min(left, window.innerWidth - width - 16)) / k}px`;
+  node.style.top = `${top / k}px`;
+  menuWhole(node);
+}
+
+function menuWhole(node) {
+  const list = node.querySelector(':scope > .menu-list');
+  node.querySelectorAll('.mrow').forEach((row) => row.classList.remove('mrow'));
+  node.classList.toggle('whole', Boolean(list) && list.scrollHeight <= list.clientHeight + 1);
+}
+
 function popLayer(trigger, base = 90) {
   let top = base;
   for (let el = trigger; el && el !== document.body; el = el.parentElement) {
@@ -717,7 +822,7 @@ function popLayer(trigger, base = 90) {
 
 function showMenu(button, choices, current, onPick, up) {
   if (menuAgain(button)) return;
-  const items = menuItems(choices);
+  let items = menuItems(typeof choices === 'function' ? choices() : choices);
   const node = h('div', { class: 'menu', role: 'menu' });
   const list = h('div', { class: 'menu-list', role: 'none' });
   const radio = items.some((item) => item.value === current);
@@ -752,17 +857,38 @@ function showMenu(button, choices, current, onPick, up) {
         role: radio ? 'menuitemradio' : 'menuitem',
         'aria-checked': radio ? String(item.value === current) : null,
         disabled: item.disabled ? 'disabled' : null,
-        html: `${item.icon ? `<span class="menu-icon">${icon(item.icon, 16)}</span>` : ''}<span class="menu-label" style="${item.style || ''}">${item.label}</span>${item.hint ? `<kbd class="menu-hint">${keyLabel(item.hint)}</kbd>` : ''}<span class="tick">${icon('check', 15)}</span>`,
+        'data-value': String(item.value),
+        html: menuFace(item),
         onclick: () => {
-          if (item.disabled) return;
+          if (items[index].disabled) return;
+          if (items[index].stay) {
+            stay(item.value);
+            return;
+          }
           closeMenu();
           onPick(item.value);
         },
-        onmouseenter: () => !item.disabled && highlight(index, false),
+        onmouseenter: () => !items[index].disabled && highlight(index, false),
       },
     );
     return entry;
   });
+  const renew = () => {
+    const next = new Map(menuItems(choices()).map((item) => [item.value, item]));
+    items = items.map((item, index) => {
+      const fresh = next.get(item.value) || { ...item, disabled: true };
+      if (menuFace(fresh) !== menuFace(item)) buttons[index].innerHTML = menuFace(fresh);
+      buttons[index].disabled = Boolean(fresh.disabled);
+      return fresh;
+    });
+  };
+  const stay = (value) => {
+    const held = document.activeElement;
+    onPick(value);
+    if (!openMenu || openMenu.node !== node) return;
+    renew();
+    if (held && held !== document.activeElement && (node.contains(held) || button.contains(held))) held.focus({ preventScroll: true });
+  };
   const highlight = (index, reveal = true) => {
     if (!buttons[index]) return;
     active = index;
@@ -795,18 +921,9 @@ function showMenu(button, choices, current, onPick, up) {
   node.style.zIndex = String(popLayer(button));
   node.style.animationName = 'none';
   document.body.append(node);
-  const k = UI.size;
-  const rect = button.getBoundingClientRect();
-  node.style.minWidth = `${Math.max(rect.width / k, 150)}px`;
-  const height = node.getBoundingClientRect().height;
-  const room = window.innerHeight - rect.bottom;
-  const above = up || (room < height + 16 && rect.top > room);
-  const space = (above ? rect.top : room) - 16;
-  if (height > space) node.style.maxHeight = `${Math.max(96, space) / k}px`;
-  const menuWidth = node.getBoundingClientRect().width;
-  const leftEdge = rect.left + menuWidth > window.innerWidth - 16 ? rect.right - menuWidth : rect.left;
-  node.style.left = `${Math.max(12, Math.min(leftEdge, window.innerWidth - menuWidth - 16)) / k}px`;
-  node.style.top = `${(above ? Math.max(8, rect.top - node.getBoundingClientRect().height - 8) : rect.bottom + 8) / k}px`;
+  node.style.minWidth = `${Math.max(button.getBoundingClientRect().width / UI.size, 150)}px`;
+  menuPlace(node, button, up, radio && list.scrollHeight > 480);
+  if (typeof choices === 'function') node.style.minWidth = `${node.offsetWidth}px`;
   button.classList.add('open');
   popState(button, true);
   if (buttons[active] && (radio || search || document.documentElement.classList.contains('kbd'))) buttons[active].classList.add('active');
@@ -835,7 +952,10 @@ function showMenu(button, choices, current, onPick, up) {
     else if (event.key === 'ArrowUp') highlight(at < 0 ? visible[last] : step(-1));
     else if (event.key === 'Home') highlight(visible[0]);
     else if (event.key === 'End') highlight(visible[last]);
-    else if (event.key === 'Enter' || (event.key === ' ' && event.target !== search)) buttons[at < 0 ? visible[0] : active].click();
+    else if (event.key === 'Enter' || (event.key === ' ' && event.target !== search)) {
+      const pick = at < 0 ? visible[0] : active;
+      if (items[pick] && !items[pick].disabled) buttons[pick].click();
+    }
     else if (event.key.length === 1 && event.target !== search && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const starts = visible.filter((i) => String(items[i].label || '').toLowerCase().startsWith(event.key.toLowerCase()));
       if (starts.length) highlight(starts[(starts.indexOf(active) + (lit ? 1 : 0)) % starts.length] ?? starts[0]);
@@ -843,7 +963,7 @@ function showMenu(button, choices, current, onPick, up) {
     event.preventDefault();
     event.stopPropagation();
   };
-  openMenu = { node, button, move };
+  openMenu = { node, button, move, renew: typeof choices === 'function' ? renew : null };
   node.addEventListener('keydown', move);
   button.addEventListener('keydown', move);
   if (search) search.focus();

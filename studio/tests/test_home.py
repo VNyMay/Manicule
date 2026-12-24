@@ -1063,7 +1063,7 @@ def test_toasts_keep_names_and_server_sentences(app):
     try:
         draft.write_text("# Draft\n\nA line.\n", encoding="utf-8")
         notes.write_text("# Notes\n\nA line.\n", encoding="utf-8")
-        app.js("window.__home = false; fetch('/api/state').then((reply) => reply.json()).then((state) => { showStart(state); window.__home = true; }); 0")
+        app.js(f"window.__home = false; fetch('/api/state').then((reply) => reply.json()).then((state) => {{ const first = [{json.dumps(str(draft))}, {json.dumps(str(notes))}].map(homePathKey); const of = (item) => homePathKey(item.path || item); showStart({{ ...state, recent: [...state.recent].sort((a, b) => first.includes(of(b)) - first.includes(of(a))) }}); window.__home = true; }}); 0")
         app.wait("window.__home === true && !!document.querySelector('#recent [data-path]')", 5, "Home with the new documents")
         time.sleep(0.6)
         found = app.js(f"(() => {{ const want = homePathKey({json.dumps(str(draft))}); const card = [...document.querySelectorAll('#recent [data-path]')].find((el) => homePathKey(el.dataset.path) === want); if (!card) return false; document.getElementById('toast').textContent = ''; renameEssayCard(card, card.dataset.path, 'Null draft', S.startState); const input = card.parentElement.querySelector('.sheet-rename'); input.value = 'Testing of null hypothesis'; input.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true }})); return true; }})()")

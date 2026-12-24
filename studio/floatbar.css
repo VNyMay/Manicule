@@ -285,3 +285,8 @@ html.flow-mode #ffind {
     animation: none;
   }
 }
+
+#fbar.in-cell :is(.fpick.style, .fseg, .fbtn[data-cmd='note']) {
+  opacity: 0.35;
+  pointer-events: none;
+}

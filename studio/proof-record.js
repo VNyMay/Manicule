@@ -1,5 +1,5 @@
 const PR = { path: null, open: false, started: false, run: 0, counted: null, queue: [], delta: 0, dirty: false, first: 0, idle: null, typedAt: 0, touchedAt: 0, pasteAt: 0, editor: null, chain: Promise.resolve(), text: null, ops: [] };
-const PR_SWITCH = new Set(['/api/open', '/api/close', '/api/new', '/api/copy', '/api/version_copy', '/api/restore_copy', '/api/sample', '/api/pick', '/api/import', '/api/eb_open', '/api/ai_open', '/api/process_doc']);
+const PR_SWITCH = new Set(['/api/open', '/api/close', '/api/new', '/api/copy', '/api/version_copy', '/api/restore_copy', '/api/save_copy', '/api/sample', '/api/pick', '/api/import', '/api/eb_open', '/api/ai_open', '/api/process_doc', '/api/files_choose']);
 const PR_IDLE = 5000;
 const PR_BATCH = 30000;
 const PR_RUN = 1000;

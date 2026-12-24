@@ -95,12 +95,12 @@ def test_failed_saves_name_the_cause_and_retry(app):
         app.js("savedSource = null; S.saveFailed = false; saveNow()")
         said = app.js("document.getElementById('toast').textContent")
         check("Connection lost" in said, f"a lost connection should say so: {said!r}")
-        check(app.js("Boolean(S.saveRetry) && S.saveFailed === true"), "a failed save should try again on its own")
+        check(app.js("Boolean(S.saveRetry && S.saveFailed)"), "a failed save should try again on its own")
         app.js("S.stalls = 2; redrawSoon(); clearTimeout(S.stallTimer); S.stalls = 0; 0")
         said = app.js("document.getElementById('toast').textContent")
         check("Your writing is saved" not in said, f"a stalled redraw must not promise a save that failed: {said!r}")
         app.js(FIND)
-        app.wait("S.saveFailed === false && savedSource === S.source", 8, "the automatic retry to save")
+        app.wait("!S.saveFailed && savedSource === S.source", 8, "the automatic retry to save")
     finally:
         app.js(FIND)
 

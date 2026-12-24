@@ -175,7 +175,7 @@ function inlinePlain(source, { cites = false, trim = true } = {}) {
     return `\u0000${held.length - 1}\u0000`;
   };
   let text = inlineNoNotes(String(source ?? ''));
-  text = text.replace(/\\([\\`*_$#[\]{}()|~@<>!+.-])/g, (all, char) => hold(char));
+  text = text.replace(/\\([\\`*_$#[\]{}()|~@<>!+.\d-])/g, (all, char) => hold(char));
   text = text.replace(/(`+)([\s\S]+?)(?<!`)\1(?!`)/g, (all, tick, body) => hold(body.trim()));
   const tex = (body) => (typeof mathTex === 'function' ? mathTex(body) : body);
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (all, body) => hold(tex(body.trim())));

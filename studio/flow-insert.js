@@ -13,7 +13,8 @@ const FLOW_ACTIONS = [
 
 function flowRunAction(item) {
   const go = () => {
-    FLOW.editor.commands.focus();
+    if (!sheetHere()) FLOW.editor.commands.focus();
+    else if (['bullets', 'numbers', 'comment'].includes(item.id)) return toast('Not in a table cell');
     item.action();
   };
   if (FLOW.on && FLOW.editor) return go();
@@ -25,8 +26,9 @@ function flowPaletteActions() {
   if (typeof insertPaletteFill === 'function') insertPaletteFill();
 }
 
-function flowSlashCheck() {
-  if (!FLOW.editor) return;
+function flowSlashCheck(transaction) {
+  if (!FLOW.editor) return undefined;
+  if (transaction && transaction.getMeta('history$')) return flowSlashClose();
   const { state } = FLOW.editor;
   const sel = state.selection;
   if (!sel.empty || !sel.$from.parent.isTextblock || sel.$from.parent.type.name === 'heading') return flowSlashClose();
@@ -56,7 +58,7 @@ function flowSlashCheck() {
   const found = look ? insertFind([...turns, ...items], look) : [];
   const list = look ? [...found.filter(basic), ...found.filter((item) => !basic(item)), ...insertSymbolHits(look)] : [...lead('Starred', insertStarred(items)), ...lead('Recent', insertRecent(items)), ...turns, ...lead('For you', insertFirst(items)), ...items.filter(insertTyped)];
   if (!list.length && /\s/.test(term)) return flowSlashClose();
-  if (!FLOW.slash) FLOW.slash = flowSlashOpen('');
+  if (!FLOW.slash) FLOW.slash = Object.assign(flowSlashOpen(''), { step: transaction && transaction.docChanged && transaction });
   Object.assign(FLOW.slash, { from, to: sel.from, list, term });
   FLOW.slash.index = Math.min(FLOW.slash.index, Math.max(0, list.length - 1));
   flowSlashDraw();
@@ -279,8 +281,12 @@ function flowSlashFill(slash, upto) {
 }
 
 function flowSlashRun(i) {
+  if (FLOW.slash) flowOneStep(() => flowSlashPick(i), FLOW.slash.step);
+}
+
+function flowSlashPick(i) {
   const slash = FLOW.slash;
-  const template = slash && slash.list[i];
+  const template = slash.list[i];
   if (!template) return;
   if (slash.mode !== 'at') insertRemember(template.from || template);
   if (slash.mode === 'at' && template.insert) {
@@ -353,7 +359,7 @@ function flowSlashTidy(slash) {
   if (slash.from < 1 || slash.from + 1 > doc.content.size) return;
   const $at = doc.resolve(slash.from);
   if (!$at.parent.isTextblock || $at.parent.textContent !== '/' || doc.textBetween(slash.from, slash.from + 1) !== '/') return;
-  editor.view.dispatch(editor.state.tr.delete(slash.from, slash.from + 1));
+  flowOneStep(() => editor.view.dispatch(editor.state.tr.delete(slash.from, slash.from + 1)), slash.step);
 }
 
 function flowSlashKey(event) {
@@ -384,6 +390,11 @@ function flowSlashKey(event) {
     return true;
   }
   return false;
+}
+
+function flowFindHere(replace) {
+  if (FLOW.on && modeNow() === 'write') flowFindOpen(replace);
+  else cmdJump(() => requestAnimationFrame(() => flowFindOpen(replace)));
 }
 
 function flowFindOpen(replace) {

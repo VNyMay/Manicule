@@ -39,12 +39,14 @@ AUDIT = r"""
   const passive = '#tip, .tip, .toast, #toast, .menu-hl, .glide-hl, .ol-mark, .hv-mark, .seg-thumb, .mani, .mani-stage, .learn-ring, .learn-card, .tour-dim, .fp-place-glow';
   const layers = '#proof, .pf-sheet, #think, .fp-back, .fv-back, .keys-back, .src-back, .sview-back, .cmd-back, .an-back, .xp-sheet, #helpSheet, .help-sheet, #checkSheet, .set-wrap, #appearance, .menu, .fmenu, .fpop, .cpop, .chip-pop, #panel, #outline, #palette';
   const layerOf = (node) => node && node.closest(layers);
+  const onBoard = (node) => Boolean(node && node.closest('#think .tk-world'));
+  const overBoard = (node) => Boolean(node && node.closest('#think :is(.tk-rail, .tk-dock)'));
   for (const el of controls) {
     const r = el.getBoundingClientRect();
     const cx = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
     const cy = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2));
     const top = document.elementFromPoint(cx, cy);
-    if (top && !el.contains(top) && !top.contains(el) && !top.closest(passive) && !(layerOf(top) && layerOf(top) !== layerOf(el))) {
+    if (top && !el.contains(top) && !top.contains(el) && !top.closest(passive) && !(onBoard(el) && overBoard(top)) && !(layerOf(top) && layerOf(top) !== layerOf(el))) {
       const tr = top.getBoundingClientRect();
       if (!(tr.width >= innerWidth - 2 && tr.height >= innerHeight - 2)) issues.push('covered: ' + name(el) + ' by ' + name(top));
     }
@@ -110,7 +112,7 @@ AUDIT = r"""
     for (let j = i + 1; j < controls.length; j++) {
       const p = controls[i];
       const q = controls[j];
-      if (p.contains(q) || q.contains(p) || layerOf(p) !== layerOf(q)) continue;
+      if (p.contains(q) || q.contains(p) || layerOf(p) !== layerOf(q) || (onBoard(p) && overBoard(q)) || (onBoard(q) && overBoard(p))) continue;
       const b = q.getBoundingClientRect();
       const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
       const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);

@@ -76,7 +76,7 @@ const FlowChip = () => TT.Node.create({
   },
   addInputRules() {
     return [new TT.InputRule({
-      find: /(?:^|[^\\$\w])\$([^$\s](?:[^$]*[^$\s])?)\$$/,
+      find: MATH_TYPED,
       handler: ({ state, range, match }) => {
         const body = match[1];
         const end = range.to;
@@ -84,8 +84,7 @@ const FlowChip = () => TT.Node.create({
         const typed = full >= 0 && state.doc.textBetween(full, end, '￼') === `$${body}$`;
         const start = typed ? full : end - body.length - 1;
         const $start = state.doc.resolve(start);
-        const before = `${$start.parent.textBetween(0, $start.parentOffset, undefined, '￼')}$${body}`;
-        if (/[-\u2013\u2014/]$/.test(body) && !mathOpenAt(before, before.length)) return null;
+        if (!mathTyped(`${$start.parent.textBetween(0, $start.parentOffset, undefined, '￼')}$${body}$`)) return null;
         state.tr.replaceWith(start, end, this.type.create({ kind: 'math', src: `$${body}$`, label: body }));
       },
     })];
@@ -97,7 +96,7 @@ const FlowChip = () => TT.Node.create({
       if (node.attrs.kind === 'cite') flowCitePaint(dom, flowChipLabel(node.attrs.kind, node.attrs.src, node.attrs.label));
       if (node.attrs.kind === 'note') {
         dom.title = node.attrs.src.startsWith('[^') ? 'Footnote' : node.attrs.src.slice(2, -1);
-        dom.textContent = '';
+        dom.textContent = '\u2060';
         dom.classList.add('fnum');
       }
       dom.addEventListener('mousedown', (event) => {
@@ -128,6 +127,13 @@ function flowCropFor(src) {
   return FLOW.crops.get(src) || null;
 }
 
+function flowMathMark(src) {
+  const tail = (String(src || '').match(/\$\$\s*\{([^{}]*)\}\s*$/) || [])[1] || '';
+  const id = (tail.match(/(?:^|\s)#([\w:.-]+)/) || [])[1];
+  const known = id && S.labels && S.labels[`eq:${id}`];
+  return known ? known.replace(/^\S+\s+/, '') : '';
+}
+
 function flowDrawView(view, node) {
   const kind = node.attrs.kind;
   const src = node.attrs.src;
@@ -135,7 +141,7 @@ function flowDrawView(view, node) {
   view.className = 'fb-view';
   if (kind === 'math') {
     const body = src.replace(/^\s*\$\$/, '').replace(/\$\$\s*(\{[^{}]*\})?\s*$/, '').trim();
-    const html = mathHtml(body);
+    const html = mathHtml(body, true);
     if (!body) {
       view.classList.add('fb-info', 'fb-starter');
       view.append(h('span', { class: 'fb-info-icon', html: icon(flowKindIcon(kind), 20) }), h('span', { class: 'fb-info-text' }, h('b', { text: flowKindLabel(kind) })));
@@ -147,6 +153,8 @@ function flowDrawView(view, node) {
       view.classList.add('fb-math-miss');
       view.append(h('span', { class: 'fb-math-icon', html: icon('equation', 18) }), h('span', { text: body ? 'This equation needs a fix' : 'Empty equation' }));
     }
+    const mark = html && flowMathMark(src);
+    if (mark) view.append(h('span', { class: 'fb-math-mark', text: mark }));
     return;
   }
   if (kind === 'pagebreak' || kind === 'blank') {
@@ -235,7 +243,7 @@ function flowFigureKey(node, view) {
     return page ? [page.url, page.w, page.h, page.notes || 0, typeof flowPageK === 'function' ? flowPageK(rect.page) : 1] : 0;
   });
   const phone = document.documentElement.classList.contains('phone');
-  const mark = typeof annotateCan === 'function' && annotateCan(node);
+  const mark = node.attrs.kind === 'math' ? flowMathMark(node.attrs.src) : typeof annotateCan === 'function' && annotateCan(node);
   return JSON.stringify([node.attrs.kind, node.attrs.src, rects, pages, view.lastCrop && !(rects && rects.length) ? 1 : 0, marginPt(), FLOW_L, tabsPageless(), phone, mark]);
 }
 
@@ -554,6 +562,7 @@ const FlowKeys = () => TT.Extension.create({
         return true;
       },
       'Mod-k': () => false,
+      'Shift-Enter': () => flowNoBreakHere() && this.editor.commands.first(({ commands }) => [() => commands.splitListItem('listItem'), () => commands.splitBlock()]),
       'Mod-Enter': () => flowPageBreak(),
       'Mod-Shift-Enter': () => flowPageBreak(),
       'Mod-Alt-m': () => {
@@ -578,10 +587,13 @@ const FlowKeys = () => TT.Extension.create({
           flowSelectionChanged(true);
           return true;
         }
-        return flowCalloutExit();
+        return flowChipOpen() || flowCalloutExit();
       },
-      Backspace: () => flowCalloutUnwrap() || flowFigureEdge(-1),
-      Delete: () => flowFigureEdge(1),
+      Backspace: flowBackKey,
+      'Mod-Backspace': flowBackKey,
+      'Shift-Backspace': flowBackKey,
+      Delete: flowDeleteKey,
+      'Mod-Delete': flowDeleteKey,
       Tab: () => {
         const { $from } = this.editor.state.selection;
         for (let d = $from.depth; d > 0; d -= 1) if ($from.node(d).type.name === 'listItem') return false;
@@ -596,14 +608,6 @@ const FlowKeys = () => TT.Extension.create({
       'Alt-ArrowDown': () => flowMoveCurrent(1),
       'Alt-Shift-ArrowUp': () => flowMoveSectionAtCaret(-1),
       'Alt-Shift-ArrowDown': () => flowMoveSectionAtCaret(1),
-      'Mod-f': () => {
-        flowFindOpen(false);
-        return true;
-      },
-      'Mod-h': () => {
-        flowFindOpen(true);
-        return true;
-      },
     };
   },
 });

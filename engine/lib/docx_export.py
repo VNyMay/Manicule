@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import zlib
 from contextlib import contextmanager
 from html import escape as html_escape
@@ -26,17 +27,16 @@ from docx.shared import Emu, Pt
 from lxml import etree
 from lxml import html as lhtml
 
-from . import fonts
+from . import fonts, looks, omml
 from .inline import plain
 from .docx_import import MAP_NS, word_text
 from .labels import latex_to_text
+from .mathtext import tex_text
 from .util import read_text
 from .util import paper_size
 
 ENGINE = Path(__file__).resolve().parent.parent
 DECLS = nsdecls("w", "r", "m")
-MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
-MATHML_NS = "http://www.w3.org/1998/Math/MathML"
 WPS_NS = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
 DPI = 220
 DOLLAR = "\ue001"
@@ -72,6 +72,7 @@ TEXT_TAGS = {
 DRAWN = {"fm-st", "fm-sb", "fm-cb", "fm-ar", "fm-cg", "fm-cn", "fm-cards", "fm-fc", "hm-scansion", "hm-chordsheet", "pub-ig", "pl-tt", "pl-cal", "km-post", "km-portrait"}
 INK, MUTE, RULE, HAIR, SOFT = "141414", "5D5D58", "141414", "CFCFC8", "F4F4F0"
 TOC_PAGE, TOC_ROOM, TOC_LABEL = 26, 2, 5.2
+JFIF = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x48\x00\x48\x00\x00"
 SKIP_MATH = {"pre", "code", "svg", "style", "script", "template"}
 CODE_COLORS = {
     **dict.fromkeys(("k", "kn", "kd", "kr", "ow", "sa"), ("8839EF", False)),
@@ -90,6 +91,8 @@ CODE_COLORS = {
     "nd": ("DF8E1D", False),
     "pc": ("6B7A72", False),
 }
+CODE_FILLS = {"hl": "FFF6D5", "d-hunk": "EFEFE9", "c-none": "EFEFE9", "d-add": "E7F3E9", "c-add": "E7F3E9", "d-del": "F8E8E7", "c-del": "F8E8E7"}
+CODE_TINTS = {"d-add": "1F6F32", "c-add": "1F6F32", "d-del": "A3261C", "c-del": "A3261C"}
 TONES = {
     "adm-tip": ("2E7D32", "F0F7F1"),
     "adm-warning": ("B26A00", "FDF5E6"),
@@ -97,7 +100,9 @@ TONES = {
     "adm-important": ("B00020", "FBEFF1"),
 }
 BULLETS = ("\u2022", "\u25e6", "\u25aa")
+NUMBER_STYLES = {"numbers": "D", "roman": "r", "Roman": "R", "letters": "a", "Letters": "A"}
 FORMATS = {"D": "decimal", "r": "lowerRoman", "R": "upperRoman", "a": "lowerLetter", "A": "upperLetter"}
+TABLE_ORDER = "tblStyle tblpPr tblOverlap bidiVisual tblStyleRowBandSize tblStyleColBandSize tblW jc tblCellSpacing tblInd tblBorders shd tblLayout tblCellMar tblLook".split()
 ORDERS = {
     "pPr": (
         "pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers pBdr shd tabs "
@@ -115,12 +120,17 @@ ORDERS = {
         "readModeInkLockDown smartTagType schemaLibrary shapeDefaults doNotEmbedSmartTags decimalSymbol listSeparator"
     ).split(),
 }
+RTL = "\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff"
+RTL_LETTER = re.compile(rf"[{RTL}]")
+RTL_PART = re.compile(rf"([{RTL}](?:(?:(?![^\W\d_{RTL}])[\s\S])*[{RTL}\d])?)")
+LTR_PART = re.compile(rf"([^\W\d_{RTL}](?:[^{RTL}]*[^\W_{RTL}])?)")
+CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 MATH_JS = r"""
 const fs = require('fs');
 const katex = require('katex');
 require('katex/dist/contrib/mhchem.js');
-const AsciiMath = require('asciimath2tex');
-const ascii = new (AsciiMath.default || AsciiMath)();
+const AsciiMath = require('./ascii.js');
+const ascii = new AsciiMath();
 const UNICODE = {
   '²': '^2', '³': '^3', '¹': '^1', '⁰': '^0', '⁴': '^4', '⁵': '^5', '⁶': '^6', '⁷': '^7', '⁸': '^8', '⁹': '^9',
   '√': ' sqrt ', '×': ' xx ', '÷': ' -: ', '≤': ' <= ', '≥': ' >= ', '≠': ' != ', '∞': ' oo ', '±': ' +- ',
@@ -151,12 +161,30 @@ function fromPlain(source) {
   });
   return `\\begin{aligned}${rows.join(' \\\\[3pt] ')}\\end{aligned}`;
 }
+let counted = 0;
+function wordsOf(node) {
+  if (Array.isArray(node)) return node.map(wordsOf).join('');
+  if (!node || typeof node !== 'object') return '';
+  return typeof node.text === 'string' ? node.text : wordsOf(node.body);
+}
+function numbered(tex, markup) {
+  if (!markup.includes('mml-eqn-num')) return markup;
+  const tags = [];
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'array' && node.tags) node.tags.forEach((tag) => tag && tags.push(tag === true ? `(${(counted += 1)})` : wordsOf(tag)));
+    Object.values(node).forEach(walk);
+  };
+  walk(katex.__parse(tex, { displayMode: true, strict: 'ignore' }));
+  const shown = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return markup.replace(/<mtd class ?="mml-eqn-num"><\/mtd>/g, () => `<mtd class="mml-eqn-num"><mtext>${shown(tags.shift() || '')}</mtext></mtd>`);
+}
 const items = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
 const out = items.map(([source, display]) => {
   try {
     let tex = source.trim();
     if (tex.startsWith('\uE000')) tex = fromPlain(tex.slice(1));
-    return katex.renderToString(tex, { displayMode: display, output: 'mathml', throwOnError: true, strict: 'ignore' });
+    return numbered(tex, katex.renderToString(tex, { displayMode: display, output: 'mathml', throwOnError: true, strict: 'ignore' }));
   } catch (error) {
     return null;
   }
@@ -393,28 +421,10 @@ def field_runs(instruction, result, fmt):
     return runs
 
 
-def mathml_to_omml():
-    places = []
-    for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramW6432")):
-        if root:
-            for version in ("16", "15", "14"):
-                places.append(Path(root) / "Microsoft Office" / "root" / f"Office{version}" / "MML2OMML.XSL")
-                places.append(Path(root) / "Microsoft Office" / f"Office{version}" / "MML2OMML.XSL")
-    places.append(Path("/Applications/Microsoft Word.app/Contents/Resources/mathml2omml.xsl"))
-    for place in places:
-        if place.is_file():
-            try:
-                return etree.XSLT(etree.parse(str(place)))
-            except (etree.XSLTParseError, OSError):
-                continue
-    return None
-
-
 def convert_math(items, work):
     if not items:
         return {}
-    transform = mathml_to_omml()
-    if transform is None or not shutil.which("node"):
+    if not shutil.which("node"):
         return {}
     source, target = work / "math-in.json", work / "math-out.json"
     source.write_text(json.dumps(items), encoding="utf-8")
@@ -437,86 +447,16 @@ def convert_math(items, work):
         if not match:
             continue
         try:
-            tree = etree.fromstring(match.group(0))
-            for note in list(tree.iter(f"{{{MATHML_NS}}}annotation")):
-                note.getparent().remove(note)
-            spaces_as_text(tree)
-            fences_whole(tree)
-            tables = [table_kind(table) for table in tree.iter(f"{{{MATHML_NS}}}mtable")]
-            result = transform(tree).getroot()
-        except (etree.XMLSyntaxError, etree.XSLTApplyError, AttributeError):
+            made = omml.convert(etree.fromstring(match.group(0)))
+        except (etree.XMLSyntaxError, ValueError, AttributeError, IndexError, TypeError):
             continue
-        if result is None:
-            continue
-        omath = result if result.tag == f"{{{MATH_NS}}}oMath" else result.find(f".//{{{MATH_NS}}}oMath")
-        if omath is not None:
-            arrays_aligned(omath, tables)
-            found[(math_key(tex), display)] = parse_xml(etree.tostring(omath))
+        if len(made):
+            found[(math_key(tex), display)] = parse_xml(etree.tostring(made))
     return found
 
 
 def math_key(tex):
     return re.sub(r"\s+", " ", (tex or "").replace(DOLLAR, "$")).strip()
-
-
-def fences_whole(tree):
-    for row in list(tree.iter(f"{{{MATHML_NS}}}mrow")):
-        kids = list(row)
-        if len(kids) < 4 or any(kid.tag != f"{{{MATHML_NS}}}mo" or kid.get("fence") != "true" for kid in (kids[0], kids[-1])):
-            continue
-        inner = etree.Element(f"{{{MATHML_NS}}}mrow")
-        kids[0].addnext(inner)
-        for kid in kids[1:-1]:
-            inner.append(kid)
-
-
-def spaces_as_text(tree):
-    for space in list(tree.iter(f"{{{MATHML_NS}}}mspace")):
-        found = re.match(r"\s*([\d.]+)\s*(em|ex|mu|pt)?", space.get("width") or "")
-        size = float(found.group(1)) if found else 0
-        unit = (found.group(2) if found else "") or "em"
-        em = size / 18 if unit == "mu" else size / 2 if unit == "ex" else size / 10 if unit == "pt" else size
-        if em <= 0:
-            continue
-        text = "\u2003" * int(em) + ("\u2002" if em - int(em) >= 0.4 else "\u2009" if em - int(em) >= 0.15 else "")
-        if not text:
-            continue
-        stand = etree.Element(f"{{{MATHML_NS}}}mtext")
-        stand.text = text
-        stand.tail = space.tail
-        space.getparent().replace(space, stand)
-
-
-def table_kind(table):
-    cells = table.findall(f"{{{MATHML_NS}}}mtr/{{{MATHML_NS}}}mtd")
-    shown = [cell.find(f"{{{MATHML_NS}}}mstyle") for cell in cells]
-    if not cells or any(style is None or style.get("displaystyle") != "true" for style in shown):
-        return None
-    sides = (table.get("columnalign") or "").split()
-    return "aligned" if sides[:2] == ["right", "left"] else "gathered"
-
-
-def arrays_aligned(omath, tables):
-    grids = list(omath.iter(f"{{{MATH_NS}}}m"))
-    if len(grids) != len(tables):
-        return
-    for grid, kind in zip(grids, tables):
-        if kind is None:
-            continue
-        array = etree.Element(f"{{{MATH_NS}}}eqArr")
-        props = etree.SubElement(array, f"{{{MATH_NS}}}eqArrPr")
-        etree.SubElement(props, f"{{{MATH_NS}}}baseJc").set(f"{{{MATH_NS}}}val", "center")
-        etree.SubElement(props, f"{{{MATH_NS}}}rSpRule").set(f"{{{MATH_NS}}}val", "3")
-        etree.SubElement(props, f"{{{MATH_NS}}}rSp").set(f"{{{MATH_NS}}}val", "4")
-        for row in grid.findall(f"{{{MATH_NS}}}mr"):
-            line = etree.SubElement(array, f"{{{MATH_NS}}}e")
-            for index, cell in enumerate(row.findall(f"{{{MATH_NS}}}e")):
-                parts = [part for part in cell if part.tag != f"{{{MATH_NS}}}argPr"]
-                if kind == "aligned" and index % 2 == 1:
-                    point = etree.SubElement(line, f"{{{MATH_NS}}}r")
-                    etree.SubElement(point, f"{{{MATH_NS}}}t").text = "&"
-                line.extend(parts)
-        grid.getparent().replace(grid, array)
 
 
 MATH_WORDS = {
@@ -594,6 +534,7 @@ class Writer:
         self.decor = [{}]
         self.base = [{}]
         self.para_extra = [{}]
+        self.styled = False
         self.pending_mark = None
         self.pending_break = False
         self.pending_space = None
@@ -601,9 +542,13 @@ class Writer:
         self.emitted = False
         self.body_started = False
         self.body_index = 0
+        self.number_style = self.page_style()[1]
+        self.unnumbered = set()
+        self.counted_from = False
         self.front_pages = 0
         self.ended = False
         self.watermark = ""
+        self.skip_comments = False
         self.source_text = ""
         self.essay = None
         self.map_blocks = []
@@ -612,6 +557,8 @@ class Writer:
         self.floating = False
         self.pending_float = None
         self.drawing_id = 0
+        self.placed = set()
+        self.ruler = None
         self.last_kind = ""
         self.last_space = True
         self.bookmarks = {}
@@ -665,13 +612,59 @@ class Writer:
         self.setup_footnotes()
         for child in root:
             self.top(child)
+        self.made_up(lambda _: self.land(), None)
         self.trim_end()
         self.page_furniture()
         self.setup_settings()
         self.clean_package()
         self.check_refs()
         self.add_comments()
+        self.set_directions()
+        for number, props in enumerate(self.body_el.iter(qn("wp:docPr")), 1):
+            props.set("id", str(number))
         self.store_map()
+
+    def land(self):
+        if self.pending_float is not None and self.target is None:
+            self.para(after=0, line=1, rule="exact")
+
+    def set_directions(self):
+        stories = [rel.target_part.element for rel in self.doc.part.rels.values() if rel.reltype in {RT.HEADER, RT.FOOTER, RT.FOOTNOTES}]
+        for paragraph in [paragraph for story in [self.body_el, *stories] for paragraph in story.iter(qn("w:p"))]:
+            runs = [run for run in paragraph.iter(qn("w:r")) if next(run.iterancestors(qn("w:p"))) is paragraph]
+            words = "".join(text.text or "" for run in runs for text in run.findall(qn("w:t")))
+            if not RTL_LETTER.search(words):
+                continue
+            first = next((side for side in map(unicodedata.bidirectional, words) if side in {"L", "R", "AL"}), "L")
+            turned = first != "L" and paragraph.find(f".//{qn('w:ptab')}") is None
+            if turned:
+                props = paragraph.get_or_add_pPr()
+                put(props, node("<w:bidi/>"), ORDERS["pPr"])
+                side = props.find(qn("w:jc"))
+                if side is not None and side.get(qn("w:val")) == "right":
+                    side.set(qn("w:val"), "left")
+            for run in runs:
+                self.turn_run(run, turned)
+
+    def turn_run(self, run, turned):
+        texts = [part for part in run if part.tag != qn("w:rPr")]
+        words = "".join(part.text or "" for part in texts if part.tag == qn("w:t"))
+        if len(texts) > 1 or not words:
+            pieces = [(words, bool(RTL_LETTER.search(words)))]
+        else:
+            parts = (LTR_PART if turned else RTL_PART).split(words)
+            for index in range(1, len(parts), 2):
+                if parts[index].count("(") > parts[index].count(")") and parts[index + 1][:1] == ")":
+                    parts[index : index + 2] = parts[index] + ")", parts[index + 1][1:]
+            pieces = [(part, bool(index % 2) != turned) for index, part in enumerate(parts) if part]
+        for number, (part, right) in enumerate(pieces):
+            made = run if number == len(pieces) - 1 else copy.deepcopy(run)
+            if made is not run:
+                run.addprevious(made)
+            if len(pieces) > 1:
+                made.find(qn("w:t")).text = part
+            if right:
+                made.get_or_add_rPr().append(node("<w:rtl/>"))
 
     def check_refs(self):
         names = {mark.get(qn("w:name")) for mark in self.body_el.iter(qn("w:bookmarkStart"))}
@@ -776,7 +769,7 @@ class Writer:
             num = el.find("span[@class='num']")
             level = 1 if el.tag == "h1" else 2
             text = (num.text or "").strip() if num is not None else ""
-            if text:
+            if text and not self.chapter(el):
                 if level == 1:
                     first, second = first + 1, 0
                     ok = ok and text == str(first)
@@ -1265,6 +1258,7 @@ class Writer:
         for setting in settings.iter(qn("w:compatSetting")):
             if setting.get(qn("w:name")) == "compatibilityMode":
                 setting.set(qn("w:val"), "15")
+                setting.getparent().insert(0, node("<w:doNotExpandShiftReturn/>"))
         core = self.doc.core_properties
         core.title = re.sub(r"\s+", " ", self.result.get("title") or "")
         core.author = self.author_text()
@@ -1413,6 +1407,8 @@ class Writer:
         if self.target is not None or not is_tag(el) or (local(el) == "span" and "mk" in classes(el)):
             self.block(el, depth=depth)
             return
+        for rule in [span for span in el.iter("span") if "pn" in classes(span)]:
+            self.number_rule((rule.get("id") or "").split("-")[2:])
         mark = self.pending_mark
         if mark is None:
             found = next((MARK.search(span.text or "") for span in el.iter("span") if "mk" in classes(span)), None)
@@ -1513,7 +1509,7 @@ class Writer:
                 return
 
     def add_comments(self):
-        if getattr(self, "skip_comments", False):
+        if self.skip_comments:
             return
         notes, names = self.source_comments()
         notes = [note for note in notes if not (note.get("d") and note.get("g"))]
@@ -1553,7 +1549,7 @@ class Writer:
                     etree.SubElement(etree.SubElement(paragraph, qn("w:r")), qn("w:annotationRef"))
                 run = etree.SubElement(paragraph, qn("w:r"))
                 words = etree.SubElement(run, qn("w:t"))
-                words.text = line
+                words.text = CONTROLS.sub("", line)
                 words.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
             extra = etree.SubElement(extended, f"{{{w15}}}commentEx")
             extra.set(f"{{{w15}}}paraId", para)
@@ -1606,24 +1602,36 @@ class Writer:
         self.doc.part.relate_to(more, "http://schemas.microsoft.com/office/2011/relationships/commentsExtended")
 
     def store_map(self):
-        if not self.source_text:
+        if not self.source_text or self.cfg.get("embed-project", "yes").strip().lower() in OFF:
             return
         from . import util
 
-        folder = Path(self.essay).parent if self.essay else None
-        assets = []
+        assets, files = [], {}
         for used in sorted(util.USED):
-            try:
-                assets.append(used.relative_to(folder).as_posix())
-            except (ValueError, TypeError):
+            named = self.beside(used)
+            if named is None or not used.is_file() or used == self.essay:
                 continue
+            assets.append(named)
+            if named not in self.placed and used.stat().st_size < 20_000_000:
+                files[named] = base64.b64encode(zlib.compress(used.read_bytes(), 9)).decode()
+        source, blocks = self.source_text, self.map_blocks
+        if self.skip_comments:
+            lines = source.split("\n")
+            gone = [index for index, line in enumerate(lines, 1) if re.match(r"^%%\s*comment(-colours)?\s*:\s*\{", line, re.I)]
+            source = "\n".join(line for index, line in enumerate(lines, 1) if index not in gone)
+            moved = {block["line"]: block["line"] - sum(1 for index in gone if index < block["line"]) for block in blocks}
+            blocks = [{**block, "line": moved[block["line"]]} for block in blocks]
+            for mark in self.doc.element.body.iter(qn("w:bookmarkStart")):
+                found = re.fullmatch(r"_mb(\d+)", mark.get(qn("w:name")) or "")
+                if found:
+                    mark.set(qn("w:name"), f"_mb{moved[int(found.group(1))]}")
         data = {
-            "version": 1,
-            "source": self.source_text,
-            "blocks": self.map_blocks,
+            "version": 2,
+            "source": source,
+            "blocks": blocks,
             "refs": self.ref_targets,
-            "folder": str(folder) if folder else "",
             "assets": assets,
+            "files": files,
             "comments": self.comment_ids,
         }
         packed = base64.b64encode(zlib.compress(json.dumps(data, ensure_ascii=False).encode("utf-8"), 9)).decode()
@@ -1671,6 +1679,8 @@ class Writer:
         elif self.emitted and not self.at_top and self.last_kind != "header":
             self.pending_space = {"accent": 20, "bold": 18}.get(self.cfg.get("heading-style", "").strip().lower(), 24) * self.z
         self.land_switch("land" in classes(el))
+        if "pub-chap" in classes(el):
+            self.para(line=max(1, self.measure(looks.look(el, self.look_values()).get("padding-top"))), rule="exact", after=0)
         for child in el:
             self.mapped(child, 0)
 
@@ -1705,12 +1715,10 @@ class Writer:
             self.sect.remove(stale)
         put(self.sect, node(f'<w:type w:val="{"continuous" if continuous else "nextPage"}"/>'), order)
         if restart:
-            self.body_index = len(self.body_el.findall(f".//{qn('w:sectPr')}")) - 1
-            style = self.page_style()[1]
-            put(self.sect, node(f'<w:pgNumType w:fmt="{FORMATS.get(style, "decimal")}" w:start="1"/>'), order)
+            self.body_index = self.section_index()
+            self.number_pages(1)
         else:
-            for stale in self.sect.findall(qn("w:pgNumType")):
-                self.sect.remove(stale)
+            self.number_pages()
         if landscape is not None:
             wide, tall = (self.page_h, self.page_w) if landscape else (self.page_w, self.page_h)
             orient = ' w:orient="landscape"' if landscape else ""
@@ -1724,6 +1732,32 @@ class Writer:
         self.pending_break = False
         if not continuous:
             self.pending_space = None
+
+    def section_index(self):
+        return len(self.body_el.findall(f".//{qn('w:sectPr')}")) - 1
+
+    def number_pages(self, start=None):
+        for stale in self.sect.findall(qn("w:pgNumType")):
+            self.sect.remove(stale)
+        if start is not None or self.number_style != "D":
+            begin = "" if start is None else f' w:start="{start}"'
+            put(self.sect, node(f'<w:pgNumType w:fmt="{FORMATS.get(self.number_style, "decimal")}"{begin}/>'), ORDERS["sectPr"])
+
+    def number_rule(self, words):
+        style = next((NUMBER_STYLES[word] for word in words if word in NUMBER_STYLES), None)
+        fresh = {"start", "restart"} & set(words)
+        if self.target is not None or not (fresh or style or "hide" in words) or not (self.at_top or self.pending_break or not self.emitted):
+            return
+        if self.pending_break:
+            self.section_break()
+        held = self.sect.find(qn("w:pgNumType"))
+        start = next((int(word) for word in words if word.isdigit()), 1) if fresh else held.get(qn("w:start")) if held is not None else None
+        self.number_style = style or self.number_style
+        self.number_pages(start)
+        if "start" in words:
+            self.body_index, self.counted_from = self.section_index(), True
+        if "hide" in words:
+            self.unnumbered.add(self.section_index())
 
     def page_style(self):
         value = (self.cfg.get("page-number-format") or "").strip() or "arabic"
@@ -1748,6 +1782,9 @@ class Writer:
             return
         if mark is None:
             mark = self.take_mark(el)
+        if self.styled and (name in {"div", "p", "ul", "ol", "li", "section", "header", "span"} or name == "dl" and css(el).get("display") == "grid"):
+            self.dress(el)
+            return
         if name in ("h1", "h2", "h3"):
             self.heading(el, int(name[1]))
         elif name == "header" and "doc-title" in cls:
@@ -1801,11 +1838,24 @@ class Writer:
 
     def finish(self, paragraph):
         texts = [t for t in paragraph.iter(qn("w:t"))]
-        if texts:
+        maths = paragraph.findall(qn("m:oMath"))
+        if len(maths) == 1 and not "".join(t.text for t in texts).strip():
+            if maths[0].get("shown"):
+                held = paragraph.find(f"{qn('w:pPr')}/{qn('w:jc')}")
+                side = {"center": "center", "right": "right"}.get(held.get(qn("w:val")) if held is not None else "", "left")
+                alone = node(f'<m:oMathPara><m:oMathParaPr><m:jc m:val="{side}"/></m:oMathParaPr></m:oMathPara>')
+                maths[0].addprevious(alone)
+                alone.append(maths[0])
+            else:
+                paragraph.append(make_run(" ", {}))
+                texts = []
+        for formula in maths:
+            formula.attrib.pop("shown", None)
+        shown = list(paragraph.iter(qn("w:t"), qn("m:oMath"), qn("w:footnoteReference"), qn("w:drawing")))
+        if texts and shown[-1] is texts[-1]:
             texts[-1].text = texts[-1].text.rstrip(" ")
-            texts[0].text = (
-                texts[0].text.lstrip(" ") if texts[0].getparent().getparent() is paragraph else texts[0].text
-            )
+        if texts and shown[0] is texts[0] and texts[0].getparent().getparent() is paragraph:
+            texts[0].text = texts[0].text.lstrip(" ")
 
     def bookmark(self, paragraph, ident):
         name = self.bookmarks.get(ident or "")
@@ -1820,16 +1870,23 @@ class Writer:
             paragraph.insert(0, start)
         paragraph.append(node(f'<w:bookmarkEnd w:id="{self.bookmark_id}"/>'))
 
+    def chapter(self, el):
+        return any("pub-chap" in classes(section) for section in el.iterancestors("section")) and local(el) == "h1"
+
     def heading(self, el, level):
         cls = classes(el)
-        look = css(el)
+        chapter = self.chapter(el)
+        look = looks.look(el, self.look_values()) if chapter else css(el)
         style = f"Heading{level}"
         if "notoc" in cls and level == 1:
             style = "UnlistedHeading"
         num = el.find("span[@class='num']")
         options = {"style": style}
-        if self.use_numbering and level < 3 and (num is None or not (num.text or "").strip()):
+        if self.use_numbering and level < 3 and (chapter or num is None or not (num.text or "").strip()):
             options["num"] = (0, 0)
+        if chapter:
+            options["after"] = self.measure(look.get("margin-bottom"))
+            options["borders"] = {"bottom": (0.6, INK, 12)} if self.stroke(look, "bottom") else {"bottom": (0, "auto", 0, "nil")}
         if level == 2 and self.last_kind == "h1":
             options["before"] = 0
         if look.get("text-align") in ("center", "right", "left"):
@@ -1838,7 +1895,7 @@ class Writer:
             options["before"] = 0
         paragraph = self.para(**options)
         fmt = self.fmt(**self.span_fmt(look, self.heading_look()[level]["size"]))
-        self.inline(el, paragraph, fmt, numbers=not self.use_numbering)
+        self.inline(el, paragraph, fmt, numbers=not self.use_numbering and not chapter)
         count = getattr(self, "after_words", {}).get(el.get("id"))
         if count is not None:
             paragraph.append(make_run(f" - {count:,} {'word' if count == 1 else 'words'}", fmt))
@@ -1887,7 +1944,7 @@ class Writer:
             fmt["underline"] = True
         if "line-through" in decoration:
             fmt["strike"] = True
-        if "small-caps" in look.get("font-variant", ""):
+        if "small-caps" in look.get("font-variant", "") + look.get("font-variant-caps", ""):
             fmt["smallcaps"] = True
         if look.get("text-transform") == "uppercase":
             fmt["caps"] = True
@@ -1925,6 +1982,24 @@ class Writer:
         name, cls = local(child), classes(child)
         if {"mk", "ph", "pn", "fnb", "probe"} & cls or name in ("img", "svg", "template", "script", "style", "nav"):
             return
+        if self.styled:
+            look = css(child)
+            if name in ("sup", "sub"):
+                look.pop("font-size", None)
+            fmt = {**fmt, **({"bold": True} if name in ("strong", "b") else {}), **({"italic": True} if name in ("em", "i") else {}), **self.span_fmt(look, fmt.get("size") or self.fs)}
+            if look.get("display") == "none":
+                return
+            blank = self.measure(look.get("width") or look.get("min-width")) if not "".join(child.itertext()).strip() and self.stroke(look, "bottom") else 0
+            if blank:
+                box.append(make_run("\u00a0" * max(1, round(blank / (fmt.get("size") or self.fs) / 0.25)), {**fmt, "underline": True}))
+                self.last_space = False
+                return
+            if look.get("display") in {"block", "flex", "grid"} and next(box.iter(qn("w:t"), qn("m:t")), None) is not None:
+                box.append(make_run("\n", fmt))
+                self.last_space = True
+            if name in ("strong", "b", "em", "i", "span"):
+                self.inline(child, box, fmt)
+                return
         if name == "br":
             box.append(make_run("\n", fmt))
         elif name in ("strong", "b"):
@@ -1949,6 +2024,11 @@ class Writer:
         elif name == "span" and "num" in cls:
             if numbers and (child.text or "").strip():
                 self.text((child.text or "").strip() + "\u2002", box, fmt)
+        elif name in ("div", "p"):
+            if next(box.iter(qn("w:t"), qn("m:t")), None) is not None:
+                box.append(make_run("\n", fmt))
+                self.last_space = True
+            self.inline(child, box, fmt)
         elif name == "span" and "bad" in cls:
             self.inline(child, box, {**fmt, "color": "B00020", "bold": True})
         else:
@@ -1975,7 +2055,10 @@ class Writer:
             tex = (match.group(1) if display else match.group(2)).replace(DOLLAR, "$")
             omml = self.formula(tex, display)
             if omml is not None:
-                box.append(copy.deepcopy(omml))
+                omml = copy.deepcopy(omml)
+                if display:
+                    omml.set("shown", "1")
+                box.append(omml)
             else:
                 box.append(make_run(self.missed(tex), {**fmt, "italic": True}))
             at = match.end()
@@ -2139,11 +2222,7 @@ class Writer:
         elif "land" in cls:
             self.landscape(el)
         elif "listing" in cls:
-            for child in el:
-                if is_tag(child) and "cap" in classes(child):
-                    self.caption(child, keep_next=True, before=6 * z, after=6 * z)
-                elif is_tag(child) and local(child) == "figure":
-                    self.code_card(child)
+            self.listing(el, el.get("id"))
         elif "eq" in cls:
             self.equation(el, mark)
         elif "eq-pair" in cls:
@@ -2193,21 +2272,264 @@ class Writer:
                 value = getattr(node_el, part)
                 if value and "@PG:" in value:
                     setattr(node_el, part, re.sub(r"(,?\s*)@PG:([\w-]+)@", page, value))
-        for span in list(el.iter("span")):
-            parent = span.getparent()
-            if parent is None or not (classes(span) or local(parent) == "div"):
+        self.spread(el)
+        with self.dressing(el):
+            self.dress(el)
+
+    @contextmanager
+    def dressing(self, el):
+        held, self.styled = self.styled, True
+        looks.bake(el, self.look_values())
+        try:
+            yield
+        finally:
+            self.styled = held
+
+    def look_values(self):
+        z = self.z
+        head = colour(self.cfg.get("heading-color", ""), self.accent)
+        sizes = {"--fs": self.fs, "--cap": self.cap, "--tbl": self.tbl, "--code": self.code, "--body-h": self.body_h}
+        tints = {"--ink": INK, "--mute": MUTE, "--rule": RULE, "--hair": HAIR, "--soft": SOFT, "--accent": self.accent, "--code-line": "D9D9D3"}
+        return {
+            **{name: f"{size / z:g}pt" for name, size in sizes.items()},
+            **{name: f"#{tint}" for name, tint in tints.items()},
+            **({"--head": f"#{head}"} if head else {}),
+            "--font": self.font,
+            "--hfont": self.hfont,
+            "--cfont": self.cfont,
+        }
+
+    def measure(self, value, full=None):
+        found = points(value, self.base[-1].get("size") or self.fs, full)
+        return 0 if found is None else found if re.search(r"(em|%)\s*$", value) else found * self.z
+
+    def stroke(self, look, side):
+        found = re.match(r"([\d.]+(?:pt|px|mm))\s+(solid|dashed|dotted|double)\s+(.+)", look.get(f"border-{side}", ""))
+        width = self.measure(found.group(1)) if found else 0
+        return (max(0.25, width), colour(found.group(3), self.accent) or INK, {"solid": "single"}.get(found.group(2), found.group(2))) if width else None
+
+    def edge(self, item, side, stroke, space):
+        size, tint, kind = stroke
+        table = item.tag == qn("w:tbl")
+        line = node(f'<w:{side} w:val="{kind}" w:sz="{eighths(size)}" w:space="{0 if table else min(31, round(space))}" w:color="{tint}"/>')
+        props = item.find(qn("w:tblPr" if table else "w:pPr"))
+        if props is None:
+            props = OxmlElement("w:pPr")
+            item.insert(0, props)
+        holder = props.find(qn("w:tblBorders" if table else "w:pBdr"))
+        if holder is None:
+            holder = OxmlElement("w:tblBorders" if table else "w:pBdr")
+            put(props, holder, TABLE_ORDER if table else ORDERS["pPr"])
+        put(holder, line, ["top", "left", "bottom", "right", "between", "insideH", "insideV"])
+
+    def leading(self, look, size):
+        value = look.get("line-height", "")
+        factor = float(value) if re.fullmatch(r"[\d.]+", value) else self.measure(value) / size if value else 0
+        return factor or self.para_extra[-1].get("leading") or min(self.lh, 1.5)
+
+    def room(self):
+        held = self.para_extra[-1]
+        return held.get("room", self.text_w) - (held.get("left") or 0) - (held.get("right") or 0)
+
+    def dress(self, el, bare=False):
+        look = css(el)
+        if look.get("display") == "none":
+            return
+        if "page" in look.get("break-before", ""):
+            self.page_break()
+        fmt = {**self.base[-1], **self.span_fmt(look, self.base[-1].get("size") or self.fs)}
+        size = fmt.get("size") or self.fs
+        with self.panel(None, fmt):
+            held, room = self.para_extra[-1], self.room()
+            space = {f"{kind}-{side}": self.measure(look.get(f"{kind}-{side}"), room) for kind in ("margin", "padding") for side in looks.SIDES}
+            lines = {side: None if bare else self.stroke(look, side) for side in looks.SIDES}
+            extra = {"after": 0, "leading": self.leading(look, size), "left": (held.get("left") or 0) + (0 if bare else space["margin-left"]) + space["padding-left"], "right": (held.get("right") or 0) + (0 if bare else space["margin-right"]) + space["padding-right"]}
+            extra["line"] = extra["leading"] * size
+            aligned = {"center": "center", "right": "right", "end": "right", "left": "left", "start": "left", "justify": "both"}.get(look.get("text-align"))
+            if aligned:
+                extra["jc"] = aligned
+            elif not held.get("jc"):
+                extra["jc"] = "left"
+            turn = self.measure(look.get("text-indent"), room)
+            if turn < 0:
+                extra["hanging"] = min(-turn, extra["left"])
+            elif turn:
+                extra["first"] = turn
+            wide = self.measure(look.get("width"), room) if look.get("width", "").endswith("%") else 0
+            spare = room - wide - space["margin-left"] - space["margin-right"]
+            if wide and spare > 0 and not bare:
+                before = spare if look.get("margin-left") == "auto" and look.get("margin-right") != "auto" else spare / 2 if look.get("margin-left") == "auto" else 0
+                extra["left"], extra["right"] = extra["left"] + before, extra["right"] + spare - before
+            fill = colour(look.get("background") or look.get("background-color"), self.accent)
+            if fill and not bare:
+                extra["fill"] = fill
+            top = (0 if bare else space["margin-top"]) + (0 if lines["top"] else space["padding-top"])
+            self.pending_space = max(self.pending_space or 0, top) or None
+            made = self.gathered(lambda: self.dressed(el, look, fmt, extra))
+            items = [item for item in made if item.tag in (qn("w:p"), qn("w:tbl"))]
+            if items and lines["top"]:
+                self.edge(items[0], "top", lines["top"], space["padding-top"])
+            if items and lines["bottom"]:
+                self.edge(items[-1], "bottom", lines["bottom"], space["padding-bottom"])
+            for item in items if lines["left"] else []:
+                self.edge(item, "left", lines["left"], space["padding-left"])
+            under = (0 if bare else space["margin-bottom"]) + (0 if lines["bottom"] else space["padding-bottom"])
+            self.pending_space = max(self.pending_space or 0, under) or None
+        if "page" in look.get("break-after", ""):
+            self.page_break()
+
+    def gathered(self, build):
+        holder = self.body_el if self.target is None else self.target
+        before = set(holder)
+        build()
+        return [item for item in holder if item not in before and item is not self.sect]
+
+    def dressed(self, el, look, fmt, extra):
+        flow = look.get("display", "")
+        if flow in {"flex", "inline-flex"} and (el.text or "").strip():
+            loose = lhtml.Element("span")
+            loose.text, el.text = el.text, None
+            el.insert(0, loose)
+        kids = [child for child in el if is_tag(child) and css(child).get("display") != "none" and "mk" not in classes(child)]
+        with self.panel(None, fmt, extra):
+            if "src" in classes(el):
+                self.inline_para(el, style="FigureSource")
+            elif flow in {"flex", "inline-flex"} and not look.get("flex-direction", "").startswith("column") and len(kids) > 1:
+                centred = look.get("justify-content") in {"center", "end", "flex-end"} or "wrap" in look.get("flex-wrap", "")
+                self.strung(kids, look) if centred else self.abreast(kids, look)
+            elif flow == "grid" and len(looks.tracks(look.get("grid-template-columns", ""))) > 1:
+                self.abreast(kids, look, looks.tracks(look["grid-template-columns"]))
+            elif local(el) in ("ul", "ol") and (not look.get("list-style", "").startswith("none") or any("mark" in css(kid) for kid in kids)):
+                self.list_block(el)
+            elif local(el) in ("ul", "ol"):
+                for item in kids:
+                    self.dress(item)
+            elif self.has_blocks(el):
+                self.children(el)
+            elif "".join(el.itertext()).strip():
+                self.inline_para(el)
+            elif self.measure(look.get("height")):
+                self.pending_space = (self.pending_space or 0) + self.measure(look["height"], self.body_h)
+
+    def strung(self, kids, look):
+        jc = {"center": "center", "end": "right", "flex-end": "right"}.get(look.get("justify-content"))
+        paragraph = self.para(jc=jc)
+        for index, kid in enumerate(kids):
+            if index:
+                paragraph.append(make_run("\u2003", {}))
+                self.last_space = True
+            self.inline(kid, paragraph, {**self.fmt(), **self.span_fmt(css(kid), self.fmt().get("size") or self.fs)})
+        self.finish(paragraph)
+
+    def natural(self, el):
+        size = (self.base[-1].get("size") or self.fs) * 0.54
+        look = css(el)
+        capital = re.search(r"small-caps|uppercase", " ".join((look.get("font-variant", ""), look.get("font-variant-caps", ""), look.get("text-transform", ""), css(el.getparent()).get("font-variant-caps", ""))))
+        size = size * (1.2 if capital else 1) + self.measure(look.get("letter-spacing") or css(el.getparent()).get("letter-spacing"))
+        longest = max((len(" ".join(line.split())) for line in "\n".join([el.text or "", *("".join(kid.itertext()) + (kid.tail or "") for kid in el)] if self.has_blocks(el) else ["".join(el.itertext())]).split("\n")), default=0)
+        return longest * size + 4 + self.measure(look.get("padding-left")) + self.measure(look.get("padding-right"))
+
+    def abreast(self, kids, look, shape=None):
+        gap = self.measure(re.split(r"\s+", look.get("column-gap") or look.get("gap") or "0")[-1])
+        kids = [piece for kid in kids for piece in ([part for part in kid if is_tag(part)] if css(kid).get("display") == "contents" else [kid])]
+        room, packed = self.room(), False
+        if shape:
+            rows, row = [], []
+            for kid in kids:
+                if css(kid).get("grid-column", "").replace(" ", "") == "1/-1":
+                    rows += [row, [kid]] if row else [[kid]]
+                    row = []
+                    continue
+                row.append(kid)
+                if len(row) == len(shape):
+                    rows.append(row)
+                    row = []
+            rows += [row] if row else []
+        else:
+            rows, shape = [kids], []
+            for kid in kids:
+                own = css(kid)
+                fixed = own.get("width") or own.get("flex-basis") or next((part for part in own.get("flex", "").split() if re.search(r"\d(mm|pt|em|%)$", part)), "")
+                shape.append("1fr" if re.match(r"[1-9]", own.get("flex", "")) else fixed if self.measure(fixed, room) else "auto")
+            spread = look.get("justify-content") == "space-between" or css(kids[-1]).get("margin-left") == "auto"
+            if "1fr" not in shape:
+                shape[-2 if spread else -1] = "1fr"
+                packed = spread
+        ending = look.get("justify-content") in {"end", "flex-end", "right"}
+        shape = ["auto" if ending and track.endswith("fr") else track for track in shape]
+        count, widths = len(shape), []
+        for index, track in enumerate(shape):
+            share = re.fullmatch(r"([\d.]+)fr", track)
+            capped = re.fullmatch(r"fit-content\((.+)\)", track)
+            wanted = max((self.natural(row[index]) for row in rows if len(row) > index), default=0)
+            widths.append((0, float(share.group(1))) if share else (min(wanted, self.measure(capped.group(1), room)) if capped else self.measure(track, room) or wanted, 0))
+        gaps = gap * (count - 1)
+        fixed, shares = sum(width for width, _ in widths), sum(share for _, share in widths)
+        most = (room - gaps) * (0.72 if shares else 1)
+        squeeze = min(1, most / fixed) if fixed else 1
+        left = room - gaps - fixed * squeeze
+        sizes = [width * squeeze + (left * share / shares if shares else left if index == count - 1 and not ending else 0) + (gap if index < count - 1 else 0) for index, (width, share) in enumerate(widths)]
+        held, base = self.para_extra[-1], self.base[-1]
+        if self.pending_space:
+            space, self.pending_space = self.pending_space, None
+            self.put_block(self.spacer(space))
+        grid = "".join(f'<w:gridCol w:w="{twips(size)}"/>' for size in sizes)
+        table = node(
+            f'<w:tbl><w:tblPr><w:tblW w:w="{twips(sum(sizes))}" w:type="dxa"/><w:jc w:val="{"right" if ending else "left"}"/><w:tblInd w:w="{twips(held.get("left") or 0)}" w:type="dxa"/>'
+            '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+            f"<w:tblGrid>{grid}</w:tblGrid></w:tbl>"
+        )
+        spread = look.get("justify-content") == "space-between"
+        valign = {"center": "center", "end": "bottom", "flex-end": "bottom", "baseline": "bottom"}.get(look.get("align-items"), "top")
+        below = self.measure(look.get("row-gap"))
+        for row in rows:
+            tr = node("<w:tr><w:trPr><w:cantSplit/></w:trPr></w:tr>")
+            for index, kid in enumerate(row):
+                own = css(kid)
+                whole = len(row) == 1 and count > 1
+                width = sum(sizes) if whole else sizes[index]
+                strokes = {side: self.stroke(own, side) for side in looks.SIDES}
+                edges = "".join(f'<w:{side} w:val="{strokes[side][2]}" w:sz="{eighths(strokes[side][0])}" w:space="0" w:color="{strokes[side][1]}"/>' for side in ("top", "left", "bottom", "right") if strokes[side])
+                fill = colour(own.get("background") or own.get("background-color"), self.accent)
+                pad = gap if index < len(row) - 1 else 0
+                props = [f'<w:tcW w:w="{twips(width)}" w:type="dxa"/>']
+                if whole:
+                    props.append(f'<w:gridSpan w:val="{count}"/>')
+                if edges:
+                    props.append(f"<w:tcBorders>{edges}</w:tcBorders>")
+                if fill:
+                    props.append(f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>')
+                props.append(f'<w:tcMar><w:bottom w:w="{twips(below)}" w:type="dxa"/><w:right w:w="{twips(pad)}" w:type="dxa"/></w:tcMar><w:vAlign w:val="{valign}"/>')
+                tc = node(f"<w:tc><w:tcPr>{''.join(props)}</w:tcPr></w:tc>")
+                last = spread and index == len(row) - 1 and index
+                with self.into(tc), self.panel(None, base, {"after": 0, "leading": held.get("leading"), "jc": "right" if last else "left" if packed else held.get("jc"), "room": width - pad}):
+                    self.dress(kid, bare=True)
+                    if not [item for item in tc if item.tag == qn("w:p")] or tc[-1].tag != qn("w:p"):
+                        self.pending_space = None
+                        self.para(line=1 if len(tc) > 1 else None, rule="exact" if len(tc) > 1 else "atLeast")
+                tr.append(tc)
+            for _ in range(count - len(row) if len(row) > 1 else 0):
+                tr.append(node("<w:tc><w:tcPr/><w:p/></w:tc>"))
+            table.append(tr)
+        self.put_block(table)
+        self.last_kind = "table"
+
+    def spread(self, el):
+        for piece in list(el.iter("span", "b", "em")):
+            parent = piece.getparent()
+            previous = piece.getprevious()
+            if parent is None or local(parent) == "code" or "kcombo" in classes(parent):
                 continue
-            previous = span.getprevious()
+            if not (classes(piece) or local(parent) == "div") if local(piece) == "span" else previous is None or local(previous) != "span" or previous.tail:
+                continue
             before = (previous.tail if previous is not None else parent.text) or ""
-            if (previous is not None or before.strip()) and not before[-1:].isspace() and not (span.text or "")[:1].isspace():
+            if (previous is not None or before.strip()) and not before[-1:].isspace() and not (piece.text or "")[:1].isspace():
                 if previous is not None:
                     previous.tail = before + " "
                 else:
                     parent.text = before + " "
-            if span.tail and not span.tail[:1].isspace():
-                span.tail = " " + span.tail
-        self.children(el)
-        self.pending_space = 12 * self.z
+            if local(piece) == "span" and piece.tail and not piece.tail[:1].isspace() and piece.tail[:1] not in ",.;:!?)":
+                piece.tail = " " + piece.tail
 
     def document_part(self, el, cls):
         z, fs = self.z, self.fs
@@ -2372,7 +2694,7 @@ class Writer:
                 self.block(child)
             else:
                 loose.append(child if is_tag(child) else "")
-            if child.tail and child.tail.strip():
+            if child.tail:
                 loose.append(child.tail)
         flush()
 
@@ -2865,7 +3187,8 @@ class Writer:
             paragraph = self.para(
                 style="ListParagraph",
                 num=(num, depth),
-                after=after,
+                left=self.para_extra[-1].get("left", 0) + 1.6 * em * (depth + 1) if self.styled else None,
+                after=3 * z if self.styled else after,
                 jc="left" if steps or not self.justify else "both",
             )
             self.text(item.text, paragraph, self.fmt())
@@ -2889,7 +3212,8 @@ class Writer:
         if "codecard" in cls:
             self.code_card(el)
             return
-        if ({"wrap-left", "wrap-right"} & cls) and self.target is None and not self.floating:
+        noted = el.xpath('.//figcaption//sup[contains(@class, "fnr")]')
+        if ({"wrap-left", "wrap-right"} & cls) and self.target is None and not self.floating and not noted:
             self.float_figure(el, mark)
             return
         z = self.z
@@ -2898,8 +3222,8 @@ class Writer:
         images = [c for c in el if is_tag(c) and local(c) == "img"]
         align = (
             "left"
-            if "al-left" in cls or "wrap-left" in cls
-            else "right" if "al-right" in cls or "wrap-right" in cls else "center"
+            if "al-left" in cls or ("wrap-left" in cls and not noted)
+            else "right" if "al-right" in cls or ("wrap-right" in cls and not noted) else "center"
         )
         above = "cap-above" in cls and caption is not None
         if above:
@@ -2934,6 +3258,7 @@ class Writer:
         self.last_kind = "figure"
 
     def float_figure(self, el, mark):
+        self.land()
         z = self.z
         left = "wrap-left" in classes(el)
         whole = self.text_w
@@ -3110,28 +3435,38 @@ class Writer:
         return io.BytesIO(data)
 
     def image_file(self, img, figure, align, keep_next=False, after=None, share=False):
-        from PIL import Image
+        from PIL import Image, ImageOps
 
         path = self.image_path(img)
         if path is None:
             return False
         drawn = self.svg_png(path) if path.suffix.lower() == ".svg" else None
+        whole = False
         if path.suffix.lower() == ".svg" and drawn is None:
             return False
         try:
             with Image.open(drawn or path) as picture:
+                kind = picture.format
+                turned = drawn is None and (picture.getexif().get(0x0112, 1) != 1 or picture.mode == "CMYK")
+                if turned:
+                    picture = ImageOps.exif_transpose(picture)
+                    picture = picture.convert("RGB") if picture.mode == "CMYK" else picture
                 width_px, height_px = picture.size
                 if drawn is not None:
                     drawn.seek(0)
                     stream = drawn
-                elif path.suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"):
-                    stream = str(path)
+                elif turned and kind == "JPEG":
+                    stream = io.BytesIO()
+                    picture.save(stream, "JPEG", quality=93, subsampling=0)
+                    stream.seek(0)
+                elif not turned and picture.format in ("PNG", "JPEG", "GIF", "BMP", "TIFF"):
+                    stream, whole = str(path), True
                 else:
                     buffer = io.BytesIO()
                     picture.convert("RGBA" if picture.mode in ("RGBA", "LA", "P") else "RGB").save(buffer, "PNG")
                     buffer.seek(0)
                     stream = buffer
-        except OSError:
+        except (OSError, Image.DecompressionBombError):
             return False
         look_img, look_fig = css(img), css(figure)
         share_w = 1.0
@@ -3148,11 +3483,41 @@ class Writer:
         if height > limit:
             width, height = width * limit / height, limit
         paragraph = self.para(jc=align, keep_next=keep_next, before=8 * self.z, after=after, single=True, line=None)
-        self.add_picture(paragraph, stream, width, height)
+        named = self.beside(path) if whole else None
+        if named:
+            self.placed.add(named)
+        self.add_picture(paragraph, stream, width, height, named, img.get("alt"))
         return True
 
-    def add_picture(self, paragraph, stream, width, height):
-        inline = self.doc.part.new_pic_inline(stream, Emu(int(width * 12700)), Emu(int(height * 12700)))
+    def beside(self, path):
+        try:
+            return Path(path).resolve().relative_to(Path(self.essay).parent).as_posix()
+        except (ValueError, TypeError):
+            return None
+
+    def redrawn(self, stream):
+        from PIL import Image
+
+        data = Path(stream).read_bytes() if isinstance(stream, str) else stream.getvalue()
+        if data.startswith(b"\xff\xd8"):
+            return io.BytesIO(data[:2] + JFIF + data[2:])
+        kept = io.BytesIO()
+        with Image.open(io.BytesIO(data)) as picture:
+            picture.convert("RGBA" if picture.mode in ("RGBA", "LA", "P") else "RGB").save(kept, "PNG")
+        kept.seek(0)
+        return kept
+
+    def add_picture(self, paragraph, stream, width, height, named=None, alt=None):
+        size = Emu(int(width * 12700)), Emu(int(height * 12700))
+        try:
+            inline = self.doc.part.new_pic_inline(stream, *size)
+        except Exception:
+            inline = self.doc.part.new_pic_inline(self.redrawn(stream), *size)
+        props = inline.find(qn("wp:docPr"))
+        if named:
+            props.set("name", named)
+        if alt:
+            props.set("descr", alt)
         run = OxmlElement("w:r")
         drawing = OxmlElement("w:drawing")
         drawing.append(inline)
@@ -3341,10 +3706,21 @@ class Writer:
         below = "cap-below" in classes(el)
         if caption is not None and not below:
             self.caption(caption, keep_next=True, before=6 * z, after=8 * z, ident=el.get("id"))
-        table = el.find("table")
-        if table is not None:
-            self.table(table)
         sources = [c for c in el if is_tag(c) and "src" in classes(c)]
+        for child in el:
+            if not is_tag(child) or child is caption or child in sources or "mk" in classes(child):
+                continue
+            if local(child) == "table" and {"hm-tbl", "ms-tbl", "ck-tbl", "pl", "tech"} & classes(el):
+                self.spread(child)
+                with self.dressing(child):
+                    self.table(child)
+                continue
+            if local(child) == "table":
+                self.table(child)
+                continue
+            self.pending_space = 5 * z
+            with self.panel(None, {"size": self.cap}, {"jc": "left" if "pl-notes" in classes(child) else "center"}):
+                self.block(child)
         if caption is not None and below:
             self.caption(caption, keep_next=bool(sources), before=6 * z, after=0 if sources else 18 * z, ident=el.get("id"))
         for index, source in enumerate(sources):
@@ -3354,6 +3730,26 @@ class Writer:
         if not sources:
             self.pending_space = 18 * z
         self.last_kind = "table"
+
+    def ruled(self, text, size):
+        if self.ruler is None:
+            import pymupdf
+
+            path = fonts.find_system(self.font)
+            self.ruler = pymupdf.Font(fontfile=str(path)) if path else pymupdf.Font("tiro")
+        return self.ruler.text_length(text, size)
+
+    def reach(self, cell, size, bold):
+        def words(el):
+            if "mk" in classes(el):
+                return ""
+            return (el.text or "") + "".join(("\n" if is_tag(kid) and local(kid) in {"br", "p", "div", "li"} else "") + (words(kid) if is_tag(kid) else "") + (kid.tail or "") for kid in el)
+
+        text = MATH.sub(lambda found: tex_text((found.group(1) or found.group(2)).strip(PLAIN)).replace(" ", "\u00a0"), words(cell))
+        lines = [" ".join(part for part in re.split(r"[ \t\r]+", line) if part) for line in text.split("\n")]
+        pieces = lines if {"r", "c", "k"} & classes(cell) else [word for line in lines for word in re.split(r" |\u200b|(?<=-)", line)]
+        factor = 1.06 if bold else 1
+        return tuple(max((self.ruled(piece, size) for piece in found), default=0) * factor for found in (pieces, lines))
 
     def table(self, el):
         z = self.z
@@ -3373,6 +3769,9 @@ class Writer:
                 head_rows += name == "thead"
         if not rows:
             return
+        if self.styled and self.pending_space:
+            space, self.pending_space = self.pending_space, None
+            self.put_block(self.spacer(space))
         occupied = {}
         layout = []
         for r, (row, head) in enumerate(rows):
@@ -3392,22 +3791,33 @@ class Writer:
                 c += colspan
             layout.append(cells)
         columns = max(c for _, c in occupied) + 1
-        lengths = [1.0] * columns
-        for cells in layout:
+        look = css(el)
+        room = self.room() if self.styled else self.text_w
+        side = (16 if "auto" in look.get("width", "") else 5 if {"sm", "xs"} & cls else 6) if "data" in cls and not self.styled else 6
+        least, most = [2 * side * z] * columns, [2 * side * z] * columns
+        for (row, head), cells in zip(rows, layout):
             for c, cell, _, colspan in cells:
                 if colspan == 1:
-                    lengths[c] = max(lengths[c], len(" ".join("".join(cell.itertext()).split())))
-        look = css(el)
-        natural = sum(min(length, 40) * size * 0.52 + 14 for length in lengths)
+                    word, line = self.reach(cell, size, head or "total" in classes(row))
+                    least[c], most[c] = max(least[c], word + 2 * side * z + 2), max(most[c], line + 2 * side * z + 2)
+        natural = sum(most)
         if look.get("width") and look["width"] != "auto":
-            total = points(look["width"], self.fs, self.text_w) or self.text_w
+            total = points(look["width"], self.fs, room) or room
         elif "auto" in look.get("width", "") or look.get("min-width"):
-            minimum = points(look.get("min-width", "0%"), self.fs, self.text_w) or 0
-            total = max(minimum, min(natural, self.text_w))
+            minimum = points(look.get("min-width", "0%"), self.fs, room) or 0
+            total = max(minimum, min(natural, room))
         else:
-            total = self.text_w
-        total = min(total, self.text_w)
-        weights = [min(length, 40) ** 0.75 + 2 for length in lengths]
+            total = room
+        total = min(total, room)
+        squeeze = max(0.5, min(1, total / sum(least)))
+        size, side = size * squeeze, side * squeeze
+        slack = sum(most) - sum(least)
+        if sum(most) <= total:
+            weights = most
+        elif sum(least) < total and slack:
+            weights = [low + (total - sum(least)) * (high - low) / slack for low, high in zip(least, most)]
+        else:
+            weights = least
         group = next((c for c in el if is_tag(c) and local(c) == "colgroup"), None)
         shares = [float(m) for col in (group if group is not None else []) for m in re.findall(r"width:\s*([\d.]+)%", col.get("style") or "")]
         if len(shares) == columns and all(shares):
@@ -3423,6 +3833,9 @@ class Writer:
             outer += "".join(
                 f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{HAIR}"/>' for side in ("insideH", "insideV")
             )
+        elif self.styled and "data" not in cls:
+            lines = {side: self.stroke(look, side) for side in ("top", "left", "bottom", "right")}
+            outer = "".join(f'<w:{side} w:val="{line[2]}" w:sz="{eighths(line[0])}" w:space="0" w:color="{line[1]}"/>' for side, line in lines.items() if line)
         elif style != "minimal":
             outer = f'<w:top w:val="single" w:sz="10" w:space="0" w:color="{RULE}"/><w:bottom w:val="single" w:sz="10" w:space="0" w:color="{RULE}"/>'
         align = (
@@ -3433,8 +3846,8 @@ class Writer:
         table = node(
             f'<w:tbl><w:tblPr><w:tblW w:w="{twips(total)}" w:type="dxa"/><w:jc w:val="{align}"/>'
             f'<w:tblBorders>{outer}</w:tblBorders><w:tblLayout w:type="autofit"/>'
-            f'<w:tblCellMar><w:top w:w="{twips(2.6 * z)}" w:type="dxa"/><w:left w:w="{twips(6 * z)}" w:type="dxa"/>'
-            f'<w:bottom w:w="{twips(2.6 * z)}" w:type="dxa"/><w:right w:w="{twips(6 * z)}" w:type="dxa"/></w:tblCellMar>'
+            f'<w:tblCellMar><w:top w:w="{twips(2.6 * z * squeeze)}" w:type="dxa"/><w:left w:w="{twips(side * z)}" w:type="dxa"/>'
+            f'<w:bottom w:w="{twips(2.6 * z * squeeze)}" w:type="dxa"/><w:right w:w="{twips(side * z)}" w:type="dxa"/></w:tblCellMar>'
             '<w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" '
             f'w:noVBand="1"/></w:tblPr><w:tblGrid>{grid}</w:tblGrid></w:tbl>'
         )
@@ -3442,7 +3855,8 @@ class Writer:
         for r, ((row, head), cells) in enumerate(zip(rows, layout)):
             row_cls = classes(row)
             tr = OxmlElement("w:tr")
-            props = "<w:cantSplit/>" + ("<w:tblHeader/>" if head else "")
+            tall = max((self.measure(css(cell).get("height")) for cell in row if is_tag(cell)), default=0) if self.styled else 0
+            props = "<w:cantSplit/>" + (f'<w:trHeight w:val="{twips(tall)}" w:hRule="atLeast"/>' if tall else "") + ("<w:tblHeader/>" if head else "")
             tr.append(node(f"<w:trPr>{props}</w:trPr>"))
             starts = {c: (cell, rowspan, colspan) for c, cell, rowspan, colspan in cells}
             c = 0
@@ -3493,7 +3907,7 @@ class Writer:
                 c += colspan
             table.append(tr)
         self.put_block(table)
-        self.pending_space = self.pending_space or 10 * z
+        self.pending_space = self.measure(look.get("margin-bottom", "4pt")) if self.styled else self.pending_space or 10 * z
         self.last_kind = "table"
 
     def empty_cell(self, width, merge):
@@ -3525,6 +3939,11 @@ class Writer:
             borders.append(f'<w:top w:val="single" w:sz="6" w:space="0" w:color="{RULE}"/>')
         if "k" in cls:
             borders.append(f'<w:right w:val="single" w:sz="4" w:space="0" w:color="{HAIR}"/>')
+        if self.styled:
+            own = {side: self.stroke(css(cell), side) or side in ("top", "bottom") and self.stroke(css(cell.getparent()), side) for side in ("top", "left", "bottom", "right")}
+            borders = [line for line in borders if not own.get(re.match(r"<w:(\w+)", line).group(1))]
+            borders += [f'<w:{side} w:val="{line[2]}" w:sz="{eighths(line[0])}" w:space="0" w:color="{line[1]}"/>' for side, line in own.items() if line]
+            borders.sort(key=lambda line: ("top", "left", "bottom", "right").index(re.match(r"<w:(\w+)", line).group(1)))
         if borders:
             props.append(f"<w:tcBorders>{''.join(borders)}</w:tcBorders>")
         fill = None
@@ -3545,7 +3964,7 @@ class Writer:
         if th:
             pad = twips(5 * z)
             props.append(f'<w:tcMar><w:top w:w="{pad}" w:type="dxa"/><w:bottom w:w="{pad}" w:type="dxa"/></w:tcMar>')
-        valign = "center" if ({"vm", "k"} & cls) else "bottom" if th else "top"
+        valign = "center" if {"vm", "k"} & cls or self.styled and css(cell).get("vertical-align") == "middle" else "bottom" if th else "top"
         props.append(f'<w:vAlign w:val="{valign}"/>')
         tc = node(f"<w:tc><w:tcPr>{''.join(props)}</w:tcPr></w:tc>")
         jc = "center" if ({"c", "sp", "k", "cm"} & cls) else "right" if "r" in cls else "left"
@@ -3553,6 +3972,10 @@ class Writer:
         fmt = {"size": cell_size}
         if th or "total" in row_cls:
             fmt["bold"] = True
+        if self.styled:
+            own = css(cell)
+            fmt.update(self.span_fmt(own, cell_size))
+            jc = {"center": "center", "right": "right", "end": "right", "left": "left", "start": "left"}.get(own.get("text-align"), jc)
         if fill and fill != SOFT:
             red, green, blue = (int(fill[k:k + 2], 16) for k in (0, 2, 4))
             if 0.299 * red + 0.587 * green + 0.114 * blue < 150:
@@ -3569,38 +3992,93 @@ class Writer:
                     self.inline_para(cell, after=0, line=cell_size * 1.3, jc=jc)
         return tc
 
+    def listing(self, el, ident=None):
+        for child in el:
+            cls = classes(child) if is_tag(child) else {"mk"}
+            if "mk" in cls:
+                continue
+            if "cap" in cls:
+                self.caption(child, keep_next=True, before=6 * self.z, after=6 * self.z, ident=ident)
+            elif local(child) == "figure":
+                self.code_card(child)
+            elif {"ep", "sql-in", "sql-out"} & cls:
+                self.listing(child)
+            elif "ep-head" in cls:
+                self.endpoint_head(child)
+            elif "cnotes" in cls:
+                self.code_notes(child)
+            elif "sql-count" in cls:
+                self.pending_space = 4 * self.z
+                with self.panel(None, {"size": self.cap - 1, "color": MUTE}):
+                    self.inline_para(child, jc="center", after=12 * self.z)
+            elif {"ep-sec", "sql-name"} & cls:
+                look = {"bold": True, **({"font": self.cfont, "size": self.code} if "sql-name" in cls else {})}
+                with self.panel(None, look):
+                    self.inline_para(child, jc="left", keep_next=True, before=8 * self.z, after=3 * self.z)
+            else:
+                self.block(child)
+
+    def endpoint_head(self, el):
+        method, path = (el.find(f".//*[@class='{name}']") for name in ("ep-method", "ep-path"))
+        paragraph = self.para(jc="left", keep_next=True, after=4 * self.z)
+        self.inline(method, paragraph, self.fmt(bold=True, color=self.accent))
+        paragraph.append(make_run("\u2002", {}))
+        self.inline(path, paragraph, self.fmt(font=self.cfont, size=self.fs * 0.9, pre=True))
+
+    def code_notes(self, el):
+        size = self.cap
+        self.pending_space = 5 * self.z
+        for item in el:
+            mark, words = item.find("span[@class='cmk']"), item[-1]
+            paragraph = self.para(jc="left", left=size * 2.2, hanging=size * 2.2, tabs=[("left", size * 2.2, "none")], after=3 * self.z)
+            paragraph.append(self.code_mark(mark, size))
+            paragraph.append(make_run("\t", {}))
+            self.last_space = True
+            self.inline(words, paragraph, self.fmt(size=size))
+            self.finish(paragraph)
+        self.pending_space = 12 * self.z
+
+    def code_mark(self, el, size):
+        return make_run(f"\u00a0{''.join(el.itertext())}\u00a0", {"font": self.font, "size": size * 0.82, "bold": True, "color": "FFFFFF", "shade": self.accent})
+
     def code_card(self, el):
         z = self.z
         size = self.code
         bar = el.find("figcaption")
         pre = el.find(".//pre")
-        terminal = "term" in classes(el)
-        numbers = "nolines" not in classes(el)
+        pairs = pre.xpath("./div[contains(@class, 'crow')]") if pre is not None else []
         border = "D9D9D3"
+        widths = [self.text_w / 2] * 2 if pairs else [self.text_w]
+        grid = "".join(f'<w:gridCol w:w="{twips(width)}"/>' for width in widths)
+        across = '<w:gridSpan w:val="2"/>' if pairs else ""
+        edge = 0 if pairs else twips(4)
         table = node(
             f'<w:tbl><w:tblPr><w:tblW w:w="{twips(self.text_w)}" w:type="dxa"/><w:jc w:val="center"/>'
             "<w:tblBorders>"
             + "".join(
                 f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="{border}"/>'
-                for side in ("top", "left", "bottom", "right")
+                for side in ("top", "left", "bottom", "right", *(["insideV"] if pairs else []))
             )
             + '</w:tblBorders><w:tblLayout w:type="fixed"/>'
-            f'<w:tblCellMar><w:top w:w="{twips(4)}" w:type="dxa"/><w:left w:w="{twips(6)}" w:type="dxa"/>'
-            f'<w:bottom w:w="{twips(4)}" w:type="dxa"/><w:right w:w="{twips(8)}" w:type="dxa"/></w:tblCellMar>'
+            f'<w:tblCellMar><w:top w:w="{edge}" w:type="dxa"/><w:left w:w="{twips(6)}" w:type="dxa"/>'
+            f'<w:bottom w:w="{edge}" w:type="dxa"/><w:right w:w="{twips(8)}" w:type="dxa"/></w:tblCellMar>'
             '<w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" '
-            f'w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="{twips(self.text_w)}"/></w:tblGrid></w:tbl>'
+            f'w:noVBand="1"/></w:tblPr><w:tblGrid>{grid}</w:tblGrid></w:tbl>'
         )
         if bar is not None:
             name = bar.find(".//span[@class='fname']")
             lang = bar.find(".//span[@class='lang']")
+            changed = bar.find(".//span[@class='dstat']")
             tr = node(
                 f'<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w="{twips(self.text_w)}" w:type="dxa"/>'
+                f'{across}'
                 f'<w:tcBorders><w:bottom w:val="single" w:sz="4" w:space="0" w:color="{border}"/></w:tcBorders>'
                 '<w:shd w:val="clear" w:color="auto" w:fill="EFEFE9"/></w:tcPr></w:tc></w:tr>'
             )
             with self.into(tr.find(qn("w:tc"))):
                 paragraph = self.para(
-                    after=0,
+                    before=4 if pairs else None,
+                    after=4 if pairs else 0,
                     single=True,
                     line=None,
                     jc="left",
@@ -3613,11 +4091,41 @@ class Writer:
                         {"font": self.cfont, "size": size, "bold": True, "color": "303446"},
                     )
                 )
+                for part, tint in zip(changed if changed is not None else [], ("1F6F32", "A3261C")):
+                    paragraph.append(make_run(f"\u2002{part.text}", {"font": self.cfont, "size": size, "bold": True, "color": tint}))
                 if lang is not None:
                     paragraph.append(
                         make_run("\t" + "".join(lang.itertext()), {"size": size * 0.95, "color": "8C8FA1"})
                     )
             table.append(tr)
+        if pairs:
+            self.code_pairs(table, pairs, widths[0])
+        else:
+            self.code_body(table, el, pre)
+        self.put_block(table)
+        self.pending_space = 12 * z
+        self.last_kind = "code"
+
+    def code_pairs(self, table, pairs, width):
+        count = max(len(cell.findall("span[@class='ln']")) for pair in pairs for cell in pair)
+        for pair in pairs:
+            tr = node("<w:tr><w:trPr><w:cantSplit/></w:trPr></w:tr>")
+            for cell in pair:
+                fill = next((CODE_FILLS[c] for c in classes(cell) if c in CODE_FILLS), "F8F8F5")
+                tc = node(
+                    f'<w:tc><w:tcPr><w:tcW w:w="{twips(width)}" w:type="dxa"/>'
+                    f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/></w:tcPr></w:tc>'
+                )
+                with self.into(tc):
+                    if "chead" in classes(pair):
+                        paragraph = self.para(before=3, after=3, single=True, jc="left", keep_next=True)
+                        self.inline(cell, paragraph, self.fmt(italic=True, color=MUTE, size=self.code * 1.05))
+                    else:
+                        self.code_line(cell, count, False, {"color": "4C4F69"})
+                tr.append(tc)
+            table.append(tr)
+
+    def code_body(self, table, el, pre):
         lines = (
             pre.xpath(".//div[contains(concat(' ', normalize-space(@class), ' '), ' cl ')]") if pre is not None else []
         )
@@ -3627,55 +4135,64 @@ class Writer:
             '<w:shd w:val="clear" w:color="auto" w:fill="F8F8F5"/></w:tcPr></w:tc></w:tr>'
         )
         tc = tr.find(qn("w:tc"))
-        gutter = size * 3.2 if numbers else 0
+        count = max([len([s for s in line if is_tag(s) and "ln" in classes(s)]) for line in lines], default=0)
+        signs = any("dm" in classes(s) for line in lines for s in line if is_tag(s))
         with self.into(tc):
             for line in lines:
-                number = line.find("span[@class='ln']")
-                if number is None:
-                    number = next((s for s in line if is_tag(s) and "ln" in classes(s)), None)
-                body = next((s for s in line if is_tag(s) and "lc" in classes(s)), None)
-                fill = "FFF6D5" if "hl" in classes(line) else None
-                paragraph = self.para(
-                    after=0,
-                    line=size * 1.45,
-                    jc="left",
-                    left=gutter,
-                    hanging=gutter if numbers else None,
-                    tabs=[("right", gutter - size * 0.9, "none"), ("left", gutter, "none")] if numbers else None,
-                    fill=fill,
-                )
-                if numbers and number is not None:
-                    tint = "40A02B" if "prompt" in classes(number) else "A0A3B1"
-                    paragraph.append(
-                        make_run(
-                            "\t" + "".join(number.itertext()) + "\t",
-                            {"font": self.cfont, "size": size, "color": tint, "bold": "prompt" in classes(number)},
-                        )
-                    )
-                elif numbers:
-                    paragraph.append(make_run("\t\t", {"font": self.cfont, "size": size}))
-                if body is not None:
-                    self.code_runs(
-                        body,
-                        paragraph,
-                        {"font": self.cfont, "size": size, "color": "303446" if terminal else "4C4F69", "pre": True},
-                    )
+                self.code_line(line, count, signs, {"color": "303446" if "term" in classes(el) else "4C4F69"})
             if not lines and pre is not None:
                 for text in "".join(pre.itertext()).split("\n"):
-                    paragraph = self.para(after=0, line=size * 1.45, jc="left")
-                    paragraph.append(make_run(text, {"font": self.cfont, "size": size, "pre": True}))
+                    paragraph = self.para(after=0, line=self.code * 1.45, jc="left")
+                    paragraph.append(make_run(text, {"font": self.cfont, "size": self.code, "pre": True}))
             if not [c for c in tc if c.tag == qn("w:p")]:
                 self.para(after=0)
         table.append(tr)
-        self.put_block(table)
-        self.pending_space = 12 * z
-        self.last_kind = "code"
+
+    def code_line(self, line, count, signs, fmt):
+        size = self.code
+        cls = classes(line)
+        look = {"font": self.cfont, "size": size}
+        fill = next((CODE_FILLS[c] for c in cls if c in CODE_FILLS), None)
+        tint = next((CODE_TINTS[c] for c in cls if c in CODE_TINTS), None)
+        parts = {name: [s for s in line if is_tag(s) and name in classes(s)] for name in ("ln", "dm", "lc")}
+        stops, edge = [], 0
+        for index in range(count):
+            edge += size * (2.6 if index else 3.2)
+            stops.append(("right", edge - size * 0.9, "none"))
+        if signs:
+            edge += size
+            stops.append(("center", edge - size, "none"))
+        paragraph = self.para(
+            after=0,
+            line=size * 1.45,
+            jc="left",
+            left=edge,
+            hanging=edge or None,
+            tabs=[*stops, ("left", edge, "none")] if stops else None,
+            fill=fill,
+        )
+        if "d-hunk" in cls:
+            paragraph.append(make_run("".join(line.itertext()), {**look, "italic": True, "color": MUTE}))
+            return
+        for index in range(count):
+            number = parts["ln"][index] if index < len(parts["ln"]) else None
+            prompt = number is not None and "prompt" in classes(number)
+            shown = "".join(number.itertext()) if number is not None else ""
+            ending = "" if index < count - 1 or signs else "\t"
+            paragraph.append(make_run(f"\t{shown}{ending}", {**look, "color": "40A02B" if prompt else tint or "A0A3B1", "bold": prompt or None}))
+        if signs:
+            paragraph.append(make_run(f"\t{''.join(parts['dm'][0].itertext()) if parts['dm'] else ''}\t", {**look, "color": tint, "bold": True}))
+        for body in parts["lc"]:
+            self.code_runs(body, paragraph, {**look, **fmt, "pre": True})
 
     def code_runs(self, el, paragraph, fmt):
         if el.text:
             paragraph.append(make_run(el.text.replace("\u200b", "").replace(DOLLAR, "$"), fmt))
         for child in el:
-            if is_tag(child):
+            if is_tag(child) and "cmk" in classes(child):
+                paragraph.append(make_run("  ", fmt))
+                paragraph.append(self.code_mark(child, self.code))
+            elif is_tag(child):
                 tint = next((CODE_COLORS[c] for c in classes(child) if c in CODE_COLORS), None)
                 inner = {**fmt}
                 if tint:
@@ -4234,7 +4751,7 @@ class Writer:
                 put(sections[0]._sectPr, node(f'<w:pgNumType w:fmt="{style}"/>'), ORDERS["sectPr"])
         footer_text = footer or (pattern if numbered and plain_number else "")
         footer_kind = "footer" if footer else "number"
-        if begin != 1:
+        if begin != 1 and not self.counted_from:
             for found in sections[start]._sectPr.findall(qn("w:pgNumType")):
                 found.set(qn("w:start"), str(begin))
             if not sections[start]._sectPr.findall(qn("w:pgNumType")):
@@ -4266,6 +4783,12 @@ class Writer:
         for later in sections[start + 1 :]:
             if later._sectPr.find(qn("w:titlePg")) is not None:
                 later._sectPr.remove(later._sectPr.find(qn("w:titlePg")))
+        for index in self.unnumbered:
+            section = sections[index]
+            section.different_first_page_header_footer = True
+            for story in (section.first_page_footer, section.first_page_header):
+                story.is_linked_to_previous = False
+                self.fill_story(story, "", "footer")
         self.stamp_watermark()
 
     def stamp_watermark(self):

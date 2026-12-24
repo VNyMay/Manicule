@@ -779,7 +779,7 @@ async function histShow() {
 
 async function histRestore(item) {
   if (typeof saveNow === 'function') await saveNow();
-  const answer = await api('/api/version_restore', { name: item.name, current: S.source });
+  const answer = await api('/api/version_restore', { name: item.name, current: S.source, page: PING_ID });
   if (answer.error || typeof answer.source !== 'string') {
     toast(answer.error || 'This version could not be restored', true);
     return;

@@ -49,10 +49,13 @@ def test_learn_more_shows_the_lessons_to_someone_who_updated(app):
         app.wait("document.documentElement.classList.contains('home') && !!document.querySelector('#learnCard.open .learn-row')", 12, f"the lessons on Home for {state}")
 
 
-def test_it_opens_once_after_an_update(app):
+def test_it_opens_once_on_home_after_an_update(app):
     app.fresh()
     app.js(f"localStorage.setItem('studio.seen-version', '5.0.0'); UPDATE.info = {{ current: '{VERSION}', news: {json.dumps(NEWS)} }}; whatsNew(); 0")
-    app.wait("!!document.querySelector('#newsSheet:not(.leaving)')", 5, "What's new after the update")
+    time.sleep(1.2)
+    check(app.js("!document.querySelector('#newsSheet')"), "it must not open over a document someone writes in")
+    app.js("goHome(); 0")
+    app.wait("!!document.querySelector('#newsSheet:not(.leaving)')", 8, "What's new on Home after the update")
     app.browser.key("Escape")
     app.wait("!document.querySelector('#newsSheet:not(.leaving)')", 5, "Escape to close it")
     app.js("whatsNew(); 0")

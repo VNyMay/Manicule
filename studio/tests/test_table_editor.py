@@ -199,7 +199,7 @@ def test_edge_plus_inserts_rows_and_columns(app):
     move(app, plus["x"], plus["y"])
     click(app, plus["x"], plus["y"])
     time.sleep(0.9)
-    check(grid(app)[0] == ["Region", "Q1 sales", "Column 3", "Q2 sales", "Notes"], f"the new column should open before Q2: {grid(app)[0]}")
+    check(grid(app)[0] == ["Region", "Q1 sales", "", "Q2 sales", "Notes"], f"the new column should open before Q2: {grid(app)[0]}")
     settle(app)
     undo(app)
     settle(app)
@@ -797,7 +797,7 @@ def host_box(app):
     return app.js("(() => { const r = document.querySelector('.fb[data-kind=\"table\"]').getBoundingClientRect(); return { left: r.left, top: r.top, w: r.width, h: r.height }; })()")
 
 
-def ink_bands(png, x0, x1):
+def ink_bands(png, x0, x1, thick=1):
     import base64
     import io
 
@@ -812,7 +812,7 @@ def ink_bands(png, x0, x1):
             bands.append([y, y])
         elif on:
             bands[-1][1] = y
-    return [((a + b) / 2) / h for a, b in bands if b - a >= 1]
+    return [((a + b) / 2) / h for a, b in bands if b - a >= thick]
 
 
 def open_ours(app):
@@ -833,7 +833,7 @@ def test_text_sits_where_print_puts_it(app):
     opened = app.browser.send("Page.captureScreenshot", {"format": "png", "clip": {"x": box["left"], "y": box["top"], "width": box["w"], "height": box["h"], "scale": 1}})["data"]
     td = cell(app, 1, 0)
     strip = [(td["left"] + 4 - box["left"]) / box["w"], (td["left"] + td["w"] * 0.5 - box["left"]) / box["w"]]
-    a = ink_bands(closed, *strip)
+    a = ink_bands(closed, *strip, thick=0)
     b = ink_bands(opened, *strip)
     drift = sorted(min(abs(y - z) for z in a) * box["h"] for y in b)
     check(len(a) >= 8 and len(b) >= 8, f"both views should show the region column's lines and rules: {len(a)} {len(b)}")

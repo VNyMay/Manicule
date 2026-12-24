@@ -16,7 +16,7 @@ from .labels import latex_to_text
 from .tabs import printed_lines
 from .tables import (
     decimals_map, format_cell, is_number, merge_spans, parse_pipe, pick_columns, pick_rows,
-    read_delimited, read_file, sort_rows,
+    read_delimited, read_file, sort_rows, widest_words,
 )
 from .util import (
     MM_PX, OPTION, Bases, Options, Report, caption_state, caption_text, css_length, linked, paper_size, length_px, parse_range, read_text, resolve, slug, split_attrs, suggest,
@@ -242,6 +242,14 @@ NOTE_REF = re.compile(r'<sup class="fnr"[^>]*>[\s\S]*?</sup>')
 GUARDED = re.compile(r"^\\(?=\d+[.)](?:\s|$)|:::|%%|//(?:\s|$)|Table:\s)")
 
 
+def join_lines(lines):
+    text = ""
+    for line in lines:
+        piece = GUARDED.sub("", line.strip())
+        text += piece[:-2].rstrip() + HARD_BREAK if piece.endswith("\\\\") else piece + " "
+    return text.strip()
+
+
 class Line(NamedTuple):
     file: Path
     no: int
@@ -323,6 +331,7 @@ class Compiler(*KITS):
         self.wc_paused = False
         self.contents_here = False
         self.land_on = False
+        self.room = 1
         self.placed = set()
         self.lists_placed = set()
         self.cover_lines = []
@@ -418,20 +427,13 @@ class Compiler(*KITS):
         def flush():
             nonlocal para
             if para:
-                text = ""
-                for ln in para:
-                    piece = ln.text.strip()
-                    piece = GUARDED.sub("", piece)
-                    if piece.endswith("\\\\"):
-                        text += piece[:-2].rstrip() + HARD_BREAK
-                    else:
-                        text += piece + " "
-                alone = re.fullmatch(r"\$(?!\$)([^$]+?)\$(\s*\{[^{}]*\})?", text.strip())
+                text = join_lines(ln.text for ln in para)
+                alone = re.fullmatch(r"\$(?!\$)([^$]+?)\$(\s*\{[^{}]*\})?", text)
                 if alone and HARD_BREAK not in text:
                     attrs = split_attrs(alone.group(2))[1] if alone.group(2) else {}
                     blocks.append(Block("math", para[0], {"body": [alone.group(1)], "attrs": attrs}))
                 else:
-                    blocks.append(Block("para", para[0], {"text": text.strip()}))
+                    blocks.append(Block("para", para[0], {"text": text}))
                 para = []
 
         while i < len(lines):
@@ -584,11 +586,11 @@ class Compiler(*KITS):
                     if piece:
                         current.append(piece)
                     elif current:
-                        paragraphs.append(" ".join(current))
+                        paragraphs.append(join_lines(current))
                         current = []
                     j += 1
                 if current:
-                    paragraphs.append(" ".join(current))
+                    paragraphs.append(join_lines(current))
                 blocks.append(Block("quote", line, {"paragraphs": paragraphs}))
                 i = j
                 continue
@@ -609,13 +611,15 @@ class Compiler(*KITS):
                         marker = match.group(2)
                         items.append({
                             "depth": len(widths) - 1, "ordered": marker[0].isdigit(),
-                            "number": int(marker[:-1]) if marker[0].isdigit() else 1, "text": match.group(3).strip(),
+                            "number": int(marker[:-1]) if marker[0].isdigit() else 1, "text": [match.group(3)],
                         })
                     elif raw.strip() and raw[0].isspace() and items:
-                        items[-1]["text"] += " " + raw.strip()
+                        items[-1]["text"].append(raw)
                     else:
                         break
                     j += 1
+                for item in items:
+                    item["text"] = join_lines(item["text"])
                 blocks.append(Block("list", line, {"items": items}))
                 i = j
                 continue
@@ -680,6 +684,12 @@ class Compiler(*KITS):
         text = "".join(self.out)
         self.out = saved
         return text
+
+    def sub_room(self, lines, line, share):
+        saved, self.room = self.room, self.room * share
+        inner = self.sub_html(lines, line)
+        self.room = saved
+        return inner
 
     def ensure_section(self, line):
         if not self.section_open:
@@ -1164,7 +1174,7 @@ class Compiler(*KITS):
             self.counters["eq"] += 1
             n = self.counters["eq"]
             cite = f"({n})"
-            anchor = f"eq-{ident or 'n' + str(n)}"
+            anchor = f"eq-{ident or 'n' + self.appendix + str(n)}"
             self.register("eq", ident, f"Equation ({n})", anchor, block.line)
         elif tag:
             cite = escape(tag)
@@ -1435,7 +1445,7 @@ class Compiler(*KITS):
             key, word = CALLOUTS[name]
             self.counters[key] += 1
             n = self.counters[key]
-            anchor = f"{key}-{ident or 'n' + str(n)}"
+            anchor = f"{key}-{ident or 'n' + self.appendix + str(n)}"
             self.register(key, ident, f"{word} {n}", anchor, line, title)
             heading = f"{word} {n}"
             label = f'<b class="lab">{heading}</b>' + (f' <span class="ttl">({self.inline(title, line)})</span>' if title else "") + ". "
@@ -1578,7 +1588,7 @@ class Compiler(*KITS):
             return anchor, f'<figcaption class="cap">{self.inline(text, line)}</figcaption>', ""
         self.counters[kind] += 1
         n = self.counters[kind]
-        anchor = f"{kind}-{ident or 'n' + str(n)}"
+        anchor = f"{kind}-{ident or 'n' + self.appendix + str(n)}"
         label = f"{self.caption_word(kind)} {self.appendix}{self.caption_number(n)}"
         if ident:
             self.register(kind, ident, label, anchor, line, text or "")
@@ -1636,6 +1646,11 @@ class Compiler(*KITS):
     def text_width_px(self):
         paper = paper_size(self.cfg)
         return (paper[0] - 2 * float(self.cfg["margins"])) * MM_PX
+
+    def sideways_share(self):
+        margins = 2 * float(self.cfg["margins"])
+        paper = paper_size(self.cfg)
+        return (max(paper) - margins) / (paper[0] - margins)
 
     def check_resolution(self, path, shown_px, line):
         try:
@@ -1908,16 +1923,18 @@ class Compiler(*KITS):
         size = (opts.get("size") or "normal").lower()
         size_class = {"small": " sm", "tiny": " xs"}.get(size, "")
         width = opts.get("width")
+        letters = widest_words(rows, classes, sizes)
         wrap, classes, _ = self.layout(opts, line, "place")
+        shown = css_length(width, self.report, where) if width and width.lower() != "auto" else "40%" if wrap else "100%"
         edge = {"left": "0 auto 0 0", "right": "0 0 0 auto"}.get((opts.get("place") or "center").lower(), "0 auto")
         box = ""
         if wrap:
             style = "width:100%"
-            box = f' style="width:{css_length(width, self.report, where) if width and width.lower() != "auto" else "40%"}"'
+            box = f' style="width:{shown}"'
         elif width and width.lower() == "auto":
             style = f"width:auto;margin:{edge}"
         elif width:
-            style = f"width:{css_length(width, self.report, where)};margin:{edge}"
+            style = f"width:{shown};margin:{edge}"
         else:
             style = f"width:auto;min-width:62%;margin:{edge}" if width_cols <= 3 and not shares else ""
         if shares:
@@ -1941,6 +1958,16 @@ class Compiler(*KITS):
             if band:
                 paint.append(f"--tbl-band:{band[0]}")
                 table_style += " fill-bands"
+        zoom = max(0.5, min(2.0, float(self.cfg["font-size"]) / 12))
+        room = length_px(shown or "100%", self.text_width_px() / zoom * self.room * (self.sideways_share() if self.land_on else 1)) * 0.75
+        chosen = re.fullmatch(r"\d+(?:\.\d+)?", self.cfg.get("table-size", "").strip())
+        points = {" sm": 8.6, " xs": 7.6}.get(size_class) or min(9.5, float(chosen.group(0)) / zoom if chosen else 9.5)
+        if letters * points * 0.48 + width_cols * 11 > room:
+            fitted = max(4.5, min(points, (room - width_cols * 5) / (letters * 0.54)))
+            size_class += " wide" if fitted > 4.5 else " wide tight"
+            paint.append(f"--tbl:{fitted:.1f}pt")
+            if fitted * zoom < 6:
+                self.report.warn(where, f"this table is too wide for the page, so its text prints at only about {fitted * zoom:.0f} pt (hard to read). Use fewer columns or shorter words")
         if paint:
             style = ";".join([style, *paint]) if style else ";".join(paint)
         opts.finish(TABLE_KEYS)
@@ -2599,6 +2626,8 @@ class Compiler(*KITS):
         self.close_section()
         if self.wc_started and not self.wc_ended and not self.manual_wc and not self.wc_paused:
             self.emit("<!--WC-END-->")
+        if not self.wc_started:
+            self.emit("<!--WC-START--><!--WC-END-->")
         self.emit(self.notes_pages())
 
         text = self.resolve_cites("".join(self.out))

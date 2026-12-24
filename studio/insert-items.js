@@ -165,10 +165,12 @@ function insertRun(item) {
 }
 
 function insertTextAt(text, from, to) {
+  if (sheetHere()) return sheetType(text);
   const editor = FLOW.editor;
+  const [start, end] = flowBeside(from, to);
   const size = editor.state.doc.content.size;
-  const a = Math.max(1, Math.min(from, size - 1));
-  const b = Math.max(a, Math.min(to, size - 1));
+  const a = Math.max(1, Math.min(start, size - 1));
+  const b = Math.max(a, Math.min(end, size - 1));
   const tr = editor.state.tr.insertText(text, a, b);
   editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, a + text.length)).scrollIntoView());
   editor.commands.focus(null, { scrollIntoView: false });

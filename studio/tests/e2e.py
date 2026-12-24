@@ -104,6 +104,16 @@ BLOCK_DRIFT = """(() => {
 
 
 class Browser(Session):
+    screen = os.environ.get("E2E_SCREEN", "")
+
+    def start(self, extra=()):
+        super().start([*extra, f"--force-device-scale-factor={self.screen}"] if self.screen else extra)
+
+    def send(self, method, params=None, session=True):
+        if self.screen and method == "Emulation.setDeviceMetricsOverride" and not params.get("mobile"):
+            params = {**params, "deviceScaleFactor": 0}
+        return super().send(method, params, session)
+
     def js(self, code, tries=3):
         for attempt in range(tries):
             try:
@@ -154,6 +164,9 @@ def free_port():
     raise RuntimeError("no free port for the test server")
 
 
+SEEN_NOW = "typeof S === 'undefined' ? 'no page' : [String(S.path || '').split(/[\\\\/]/).pop(), document.documentElement.className, S.building ? 'building' : '', S.dirty ? 'dirty' : '', `${S.pages.length} pages`, document.getElementById('toast').textContent.slice(0, 80)].filter(Boolean).join(' | ')"
+
+
 class App:
     def __init__(self):
         self.temp = Path(tempfile.mkdtemp(prefix="manicule-tests-")).resolve()
@@ -166,6 +179,11 @@ class App:
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}/"
         env = dict(os.environ, ESSAY_BUILDER_DATA=str(self.data), ESSAY_BUILDER_ESSAYS=str(self.essays), MANICULE_STAMPS="off")
+        if not env.get("MANICULE_HOME"):
+            env = {name: value for name, value in env.items() if not name.lower().startswith("onedrive")}
+            env["MANICULE_HOME"] = str(self.temp / "home")
+            for name in ("Desktop", "Documents", "Downloads", "Pictures", "OneDrive"):
+                (self.temp / "home" / name).mkdir(parents=True)
         self.server = subprocess.Popen(
             [sys.executable, str(ROOT / "studio" / "serve.py"), str(self.essay), "--port", str(self.port), "--no-window", "--keep-running"],
             env=env,
@@ -237,7 +255,11 @@ class App:
             except RuntimeError:
                 pass
             time.sleep(0.2)
-        raise AssertionError(f"timed out waiting for {what or code}")
+        try:
+            seen = self.js(SEEN_NOW)
+        except Exception as error:
+            seen = str(error)[:80]
+        raise AssertionError(f"timed out waiting for {what or code} [{seen}]")
 
     def settled(self, timeout=30):
         self.wait("typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && S.pages.length && !S.dirty && S.lastSent === S.source && !!FLOW.lastRects && !FLOW.resuming && !FLOW.holding", timeout, "the pages to settle")
@@ -1883,6 +1905,7 @@ def test_chart_panel_groups_into_sections(app):
         check(app.js("document.querySelector('#panel .rows-more > .more-body').hidden"), "More should start closed")
         press(app, "#panel .rows-more > .more-head")
         app.wait("(() => { const body = document.querySelector('#panel .rows-more > .more-body'); return !body.hidden && !body.getAnimations().length; })()", 5, "More to open")
+        app.wait("!document.querySelector('.learn-tip')", 1.5, "the tip to step aside for the open panel")
         labels = app.js(LABELS_SHOWN)
         check(not labels["bad"], f"labels covered: {labels['bad']}")
         check({"Width", "Error bars"} <= set(labels["seen"]), f"More should hold layout and the rarer chart options: {labels['seen']}")
@@ -9301,7 +9324,7 @@ def test_motion_stays_calm():
 
 
 def test_motion_never_counts_frames():
-    timers = {"check.js": 1, "shell.js": 1, "sources.js": 1, "storage.js": 1, "studio.js": 2, "update.js": 1}
+    timers = {"check.js": 1, "shell.js": 1, "sources.js": 1, "storage.js": 2, "studio.js": 1, "update.js": 1}
     known = ["FEEL_EDGE.vy = FEEL_EDGE.vy * 0.5 + ((event.clientY - FEEL.y) / Math.max(4, now - FEEL_EDGE.movedAt)) * 0.5", "wait = Math.max(45, wait * 0.78)"]
     rules = {
         "a fixed share per frame": re.compile(r"\b([\w.]+) \+= \(.+? - \1\) \* \d*\.\d+\b"),
@@ -11506,10 +11529,6 @@ def test_word_import_reads_back_an_exported_essay():
         "Table: Counts\n\n| A | B |\n",
         "| 1 | 2 |",
     ]
-    from lib import docx_export
-
-    if docx_export.mathml_to_omml() is None:
-        wanted = [part for part in wanted if not part.startswith("$$")]
     lost = [part for part in wanted if part not in text]
     check(not lost, f"an essay saved as Word should come back with its structure, but these were lost: {lost} in {text}")
     check("heading-numbers" not in text and not report.errors, f"numbered headings should stay numbered and the essay should build: {report.errors} in {text}")
@@ -11899,10 +11918,6 @@ def test_word_lists_hang_under_the_text_and_lead_to_the_page():
     from docx import Document
     from docx.oxml.ns import qn
 
-    sys.path.insert(0, str(ROOT / "engine"))
-    from lib import docx_export
-
-    typeset = docx_export.mathml_to_omml() is not None
     folder = Path(tempfile.mkdtemp(prefix="eb-leaders-word-"))
     try:
         essay = leader_essay(folder, "words", ["contents-words: sections"])
@@ -11940,7 +11955,7 @@ def test_word_lists_hang_under_the_text_and_lead_to_the_page():
             check(len(right) == 1 and right[0].get(qn("w:leader")) == "dot" and abs(int(right[0].get(qn("w:pos"))) - width) <= 2, f"'{text[:40]}' should lead with dots to a right tab at the margin")
             check(re.fullmatch(r"[^\t]*\t[^\t]+\t\d+", text), f"'{text[:60]}' should read label, tab, text, tab, page")
             check(not re.search(r"|\$(?!\d)|\\frac", text), f"'{text[:60]}' should not show math source")
-            if typeset and ("Growth" in text or "Change in" in text):
+            if "Growth" in text or "Change in" in text:
                 check(paragraph.find(f".//{qn('m:oMath')}") is not None, f"'{text[:40]}' should keep its math typeset")
         check(len(rows["TOC1"]) + len(rows["TOC2"]) == len(LEADER_HEADINGS) and len(rows["TableofFigures"]) == 2 * len(LEADER_CAPTIONS), f"every entry should be listed: {[len(found) for found in rows.values()]}")
         check(rows["TOC2"][0].startswith("1.1\tShort part") and rows["TOC1"][-1].startswith("\tReferences"), f"numbers should sit in their own column: {rows['TOC2'][0]!r} {rows['TOC1'][-1]!r}")

@@ -182,7 +182,7 @@ class Session:
         self.events.clear()
         self.send("Page.navigate", {"url": uri})
         self.wait("Page.loadEventFired")
-        self.send("Runtime.evaluate", {"expression": "document.fonts.ready.then(() => true)", "awaitPromise": True})
+        self.send("Runtime.evaluate", {"expression": "document.fonts.ready.then(() => window.fitPages && fitPages())", "awaitPromise": True})
         result = self.send(
             "Page.printToPDF",
             {
@@ -234,18 +234,35 @@ def rest():
             SESSION.lock.release()
 
 
+def ready():
+    if not SESSION.alive():
+        SESSION.stop()
+        SESSION.start()
+    SESSION.used = time.time()
+    if not SESSION.resting:
+        SESSION.resting = True
+        threading.Thread(target=rest, daemon=True).start()
+
+
+def warm():
+    def start():
+        with SESSION.lock:
+            try:
+                ready()
+            except Exception:
+                SESSION.stop()
+
+    if not SESSION.alive() and not SESSION.lock.locked():
+        threading.Thread(target=start, daemon=True).start()
+
+
 def print_pdf(page, pdf):
     with SESSION.lock:
         for attempt in range(2):
             try:
-                if not SESSION.alive():
-                    SESSION.stop()
-                    SESSION.start()
+                ready()
                 SESSION.print_pdf(page.as_uri(), pdf)
                 SESSION.used = time.time()
-                if not SESSION.resting:
-                    SESSION.resting = True
-                    threading.Thread(target=rest, daemon=True).start()
                 return
             except Exception:
                 SESSION.stop()

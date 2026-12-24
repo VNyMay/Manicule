@@ -128,12 +128,46 @@ def test_dot_leaders_are_not_mistaken_for_right_to_left_text():
         assert spans and all("Type3" not in span["font"] for span in spans), f"contents lines should keep their real font: {[span['font'] for span in spans]}"
 
 
+def test_an_equation_in_arabic_text_reads_from_the_left():
+    import pymupdf
+
+    with pymupdf.open(build("equation", "ar", "اختبار", ["القيمة $7 + 9$ هنا في هذه التجربة."])) as doc:
+        page = next(page for page in doc if page.search_for("7"))
+        first, second = page.search_for("7")[0], page.search_for("9")[0]
+    assert abs(first.y0 - second.y0) < 3 and first.x0 < second.x0, f"7 + 9 should not print as 9 + 7: {first} {second}"
+
+
+def test_the_heads_of_an_arabic_table_stand_over_their_columns():
+    import pymupdf
+
+    rows = "| المدينة | الوصف |\n| --- | --- |\n| القاهرة | كبيرة |\n| دبي | حديثة |"
+    with pymupdf.open(build("table", "ar", "اختبار", [ARABIC, f":::table\n{rows}\n:::"])) as doc:
+        right = {word[4]: word[2] for page in doc for word in page.get_text("words")}
+    for head, cell in (("المدينة", "القاهرة"), ("الوصف", "كبيرة")):
+        assert abs(right[head] - right[cell]) < 3, f"{head} should end where {cell} ends: {right[head]:.1f} and {right[cell]:.1f}"
+
+
+def test_an_arabic_page_has_its_section_on_top_and_its_note_on_the_right():
+    import pymupdf
+
+    head = ["cover: no", "contents: no", "header: | {section} |"]
+    with pymupdf.open(build("heads", "ar", "اختبار", ["# المقدمة", ARABIC + "[^1]", "[^1]: ملاحظة قصيرة."], head)) as doc:
+        found = doc[0].get_text("words")
+        middle = doc[0].rect.width / 2
+    assert any(word[4] == "المقدمة" and word[3] < 25 * 72 / 25.4 for word in found), "the header should name the section"
+    note = [word for word in found if word[4] == "قصيرة"]
+    assert note and note[0][0] > middle, f"an Arabic note should start on the right: {note}"
+
+
 TESTS = [
+    test_an_arabic_page_has_its_section_on_top_and_its_note_on_the_right,
     test_right_to_left_words_extract_whole_in_every_reader,
     test_right_to_left_lines_read_in_logical_order,
     test_visible_page_is_unchanged_and_the_fix_runs_once,
     test_left_to_right_documents_are_left_alone,
     test_dot_leaders_are_not_mistaken_for_right_to_left_text,
+    test_an_equation_in_arabic_text_reads_from_the_left,
+    test_the_heads_of_an_arabic_table_stand_over_their_columns,
 ]
 
 

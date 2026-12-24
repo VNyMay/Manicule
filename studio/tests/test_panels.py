@@ -696,7 +696,7 @@ def test_settings_and_cards_have_no_copy_and_answer_touch(app):
     look = app.js(
         "(() => { const head = document.createElement('div'); head.className = 'fcall-head'; const title = document.createElement('span'); title.className = 'fcall-title'; head.append(title); document.body.append(head);"
         " const names = getComputedStyle(title).transitionProperty; head.remove();"
-        " const theme = [...document.styleSheets].filter((sheet) => (sheet.href || '').endsWith('depth.css')).flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.selectorText === '.theme:active');"
+        " const theme = [...document.styleSheets].filter((sheet) => (sheet.href || '').split('?')[0].endsWith('depth.css')).flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.selectorText === '.theme:active');"
         " return { names, theme: theme ? theme.style.scale : null }; })()"
     )
     check("background-color" in look["names"], f"a callout title should ease its hover tint: {look}")

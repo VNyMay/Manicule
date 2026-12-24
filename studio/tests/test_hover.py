@@ -102,6 +102,9 @@ REAL = r"""((i) => {
   const hl = list && list.querySelector(':scope > .glide-hl, :scope > .menu-hl');
   [...e.querySelectorAll('*')].slice(0, 12).forEach((c) => parts.push(pick(c) + getComputedStyle(c, '::after').scale + getComputedStyle(c, '::before').opacity));
   if (hl) parts.push(hl.className + JSON.stringify(hl.getBoundingClientRect()) + getComputedStyle(hl).opacity + getComputedStyle(hl).filter);
+  const places = e.closest('.fp-places');
+  const glow = places && places.querySelector(':scope > .fp-place-glow');
+  if (glow) parts.push(pick(glow));
   return parts.join('#');
 })"""
 
@@ -262,7 +265,7 @@ def test_hover_waits_for_a_moving_cursor(app):
         if (r.selectorText && r.selectorText.includes(':hover') && !r.selectorText.includes('data-hover-still') && !/::[\w-]+(\([^)]*\))?:hover/.test(r.selectorText)) out.push(href + ' ' + r.selectorText.slice(0, 80));
         if (r.cssRules) walk(r.cssRules, href);
       });
-      [...document.styleSheets].forEach((s) => { try { walk(s.cssRules, (s.href || 'inline').split('/').pop()); } catch (e) {} });
+      [...document.styleSheets].forEach((s) => { try { walk(s.cssRules, (s.href || 'inline').split('/').pop().split('?')[0]); } catch (e) {} });
       return out;
     })()""")
     check(not ungated, f"every hover rule should wait for a moving cursor: {ungated[:8]}")

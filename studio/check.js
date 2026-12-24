@@ -165,6 +165,7 @@ function checkKey(item) {
 
 const CHECK_SAID = [
   [/^this diagram is too wide\b[\s\S]*?about (\d+) pt[\s\S]*$/i, 'This diagram is too wide, so its text prints very small. Use shorter labels or fewer boxes in a row'],
+  [/^this table is too wide\b[\s\S]*$/i, 'This table is too wide, so its text prints very small. Use fewer columns or a sideways page'],
   [/^(.+?) \(id '[^']*'\) is never mentioned\b.*$/i, '$1 is never mentioned in the text'],
   [/^(.+?) is never mentioned in the text; refer to it with .*$/i, '$1 is never mentioned in the text'],
   [/^source '([^']+)' is never cited\b.*$/i, (all, key) => `${srcName(key)} is in your sources but never cited`],
@@ -200,12 +201,19 @@ function checkSay(text) {
   return /^[a-z][A-Z]/.test(words) ? words : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+function checkSourceAt(line) {
+  const head = line && srcBlocks().some((block) => line > block.open + 1 && line <= block.close) && lines()[line - 1].trim().match(/^@?([A-Za-z][\w:.-]*)\s*:?$/);
+  return head ? head[1] : '';
+}
+
 function checkAct(item) {
   const front = item.line && S.front && item.line >= S.front[0] && item.line <= S.front[1];
   if (front || /^No (title|research question)$/i.test(item.text)) {
     if (/\bwords?\b/i.test(item.text) && typeof flowStats === 'function') return { label: 'Word limit', run: () => flowStats() };
     return { label: 'Fill in', run: () => openCover() };
   }
+  const source = checkSourceAt(item.line);
+  if (source) return { label: 'Show', run: () => openSource(source) };
   return item.line ? { label: 'Show', run: () => checkJump(item.line, item.text) } : null;
 }
 
@@ -295,8 +303,9 @@ function checkMeter(data) {
   );
 }
 
-function checkMentionsOff(rows) {
-  if (!rows.some((item) => / is never mentioned\b/.test(item.text)) || typeof setHeader !== 'function') return null;
+const CHECK_MENTION = / is never mentioned\b/;
+
+function checkMentionsOff() {
   return h('button', {
     type: 'button',
     class: 'pill quiet small check-mute',
@@ -486,7 +495,9 @@ function checkDraw() {
   CHECK_GROUPS.forEach((group) => {
     const rows = findings.filter((item) => item.level === group.level);
     if (!rows.length) return;
-    parts.push(checkGroup(group.title, first ? null : rows.length, [...rows.map(checkRow), checkMentionsOff(rows)], null, first ? '' : group.label));
+    const last = rows.findLastIndex((item) => CHECK_MENTION.test(item.text));
+    const kids = rows.flatMap((item, index) => (index === last ? [checkRow(item), checkMentionsOff()] : [checkRow(item)]));
+    parts.push(checkGroup(group.title, first ? null : rows.length, kids, null, first ? '' : group.label));
     first = false;
   });
   parts.push(checkMeter(data));

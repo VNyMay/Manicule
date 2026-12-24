@@ -8,7 +8,7 @@ html.fv-open #tip {
   z-index: 2700;
 }
 
-html.fv-open .menu.ctx-menu {
+html:is(.fv-open, .fp-open) .menu.ctx-menu {
   z-index: 2700 !important;
 }
 
@@ -208,7 +208,7 @@ html.kbd .fv-late-row:focus-visible {
   transition: opacity calc(180ms * var(--pace)) ease, transform calc(260ms * var(--pace)) var(--ease-spring);
 }
 
-.fv-sheet .fp-card.renaming {
+.fp-sheet .fp-card.renaming {
   z-index: 3;
 }
 

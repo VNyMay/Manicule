@@ -1,8 +1,9 @@
 import base64
+import io
 import json
 import posixpath
 import re
-import shutil
+import unicodedata
 import zipfile
 import zlib
 from collections import Counter
@@ -21,7 +22,13 @@ MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
 DC = "http://purl.org/dc/elements/1.1/"
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"}
+REDRAWN = {".tif", ".tiff", ".emf", ".wmf", ".jfif", ".ico"}
+STRICT = re.compile(rb"http://purl\.oclc\.org/ooxml/(\w+)/")
 TEXT_WIDTH_CM = 16.0
+XML_LIMIT = 100_000_000
+MAP_LIMIT = 500_000_000
+FILE_LIMIT = 2_000_000_000
+WEB = re.compile(r"(?<![\w/@])https?://(?:\\_|/\\@|[^\s\\*`$<>\[\]{}])+")
 BREAK = "\\\\\n"
 GUARD = "\u200b"
 TAB = "\x1f"
@@ -68,11 +75,37 @@ ACCENTS = {
     "\u0307": "\\dot",
     "\u0308": "\\ddot",
     "\u030c": "\\check",
+    "\u030a": "\\mathring",
+    "\u20d6": "\\overleftarrow",
     "\u20d7": "\\vec",
+    "\u20db": "\\dddot",
+    "\u20e1": "\\overleftrightarrow",
 }
-FUNCTIONS = set("sin cos tan cot sec csc sinh cosh tanh arcsin arccos arctan log ln exp lim max min det gcd sup inf arg deg dim ker".split())
-FENCES = {"": ".", "{": "\\{", "}": "\\}", "‖": "\\|", "⌊": "\\lfloor", "⌋": "\\rfloor", "⌈": "\\lceil", "⌉": "\\rceil", "⟨": "\\langle", "⟩": "\\rangle"}
-LATEX_HINT = re.compile(r"\\[A-Za-z\\{}\[\],;:!|]|[\^_]\{")
+WIDE_ACCENTS = {"\u0302": "\\widehat", "\u0303": "\\widetilde", "\u0304": "\\overline", "\u20d7": "\\overrightarrow", "\u20d6": "\\overleftarrow", "\u20e1": "\\overleftrightarrow"}
+FUNCTIONS = set("sin cos tan cot sec csc sinh cosh tanh coth arcsin arccos arctan log ln lg exp lim max min det gcd sup inf arg deg dim ker Pr".split())
+NAME_SCRIPTS = {"sSup": ("", "sup"), "sSub": ("sub", ""), "sSubSup": ("sub", "sup"), "limLow": ("lim", ""), "limUpp": ("", "lim")}
+MATH_SCRIPTS = {"double-struck": "mathbb", "script": "mathcal", "fraktur": "mathfrak", "sans-serif": "mathsf", "monospace": "mathtt"}
+MATH_FACES = (("DOUBLE-STRUCK", "mathbb"), ("SCRIPT", "mathcal"), ("FRAKTUR", "mathfrak"), ("SANS-SERIF", "mathsf"), ("MONOSPACE", "mathtt"), ("BOLD ITALIC", "boldsymbol"), ("BOLD", "mathbf"))
+MATH_ARROWS = {"→": "xrightarrow", "←": "xleftarrow", "↔": "xleftrightarrow", "⇒": "xRightarrow", "⇐": "xLeftarrow", "⇔": "xLeftrightarrow", "⇌": "xrightleftharpoons", "↦": "xmapsto"}
+MATRICES = {("(", ")"): "pmatrix", ("[", "]"): "bmatrix", ("|", "|"): "vmatrix", ("‖", "‖"): "Vmatrix", ("{", "}"): "Bmatrix"}
+MATH_CHARS = {
+    **{char: "\\" + char for char in "{}%#&_$"},
+    "\\": "\\backslash ",
+    "~": "\\sim ",
+    "^": "\\wedge ",
+    "\u2212": "-",
+    "\u2003": "\\quad ",
+    "\u2002": "\\enspace ",
+    **dict.fromkeys("\u2004\u2005\u2006\u2009\u200a\u202f\u205f", "\\,"),
+    "\u00a0": "\\ ",
+    "ⅅ": "D",
+    "ⅆ": "d",
+    "ⅇ": "e",
+    "ⅈ": "i",
+    "ⅉ": "j",
+}
+FENCES = {"": ".", "∣": "|", "∥": "\\|", "〈": "\\langle", "〉": "\\rangle", "{": "\\{", "}": "\\}", "‖": "\\|", "⌊": "\\lfloor", "⌋": "\\rfloor", "⌈": "\\lceil", "⌉": "\\rceil", "⟨": "\\langle", "⟩": "\\rangle"}
+LATEX_HINT = re.compile(r"\\[A-Za-z\\{}\[\],;:!|$&#_]|[\^_]\{")
 FIGURE_CAPTION = re.compile(r"^(\*{0,3})(?:figure|fig\.?)\s*\w*\d+(?:\.\d+)*\s*[.:\-\u2013\u2014]?\1\s*", re.I)
 TABLE_CAPTION = re.compile(r"^(\*{0,3})table\s*\w*\d+(?:\.\d+)*\s*[.:\-\u2013\u2014]?\1\s*", re.I)
 LABEL_END = (".", ":", "-", "\u2013", "\u2014", "*")
@@ -242,6 +275,14 @@ def bare(text):
     return re.sub(r"\\([\\*_\[\]@$`{])", r"\1", text)
 
 
+def unpacked(text, limit=MAP_LIMIT):
+    worker = zlib.decompressobj()
+    data = worker.decompress(base64.b64decode(text), max(1, limit))
+    if not worker.eof:
+        raise ValueError("too large or cut short")
+    return data
+
+
 def code_of(pieces):
     words = [piece for piece in pieces if piece[3] == "text" and piece[0].strip()]
     if not words or not all("code" in piece[1][0] for piece in words) or any(piece[3] != "text" and piece[0] != BREAK for piece in pieces):
@@ -386,11 +427,19 @@ def numeral(count, fmt):
     return str(count)
 
 
+def math_char(char):
+    if char in MATH_CHARS:
+        return MATH_CHARS[char]
+    if not "\U0001d400" <= char <= "\U0001d7ff":
+        return char
+    plain, name = unicodedata.normalize("NFKC", char), unicodedata.name(char, "")
+    command = next((command for word, command in MATH_FACES if word in name), "")
+    return f"\\{command}{{{plain}}}" if command and plain.isalnum() else plain
+
+
 def math_text(text):
-    text = re.sub("[\u2061-\u2064]", "", text).replace("\u2212", "-").replace("\\", "\\backslash ")
-    for char in "{}%#&_$":
-        text = text.replace(char, "\\" + char)
-    return text
+    text = re.sub(r"(?<=\w) +(?=\w)", "\u00a0", re.sub("[\u200b\u2061-\u2064\u3016\u3017\u2592]", "", text))
+    return "".join(math_char(char) for char in unicodedata.normalize("NFC", text))
 
 
 def math_base(text):
@@ -407,6 +456,151 @@ def math_prop(node, kind, name):
     return found.get(m("val"), "") if found is not None else None
 
 
+def math_on(node, kind, name):
+    return math_prop(node, kind, name) in {"", "1", "on", "true"}
+
+
+def math_kids(node):
+    return [kid for kid in node if not kid.tag.endswith("Pr")] if node is not None else []
+
+
+def math_words(node):
+    return " ".join(re.sub("[\u200b\u2061]", "", "".join(part.text or "" for part in node.iter(m("t")))).split()) if node is not None else ""
+
+
+def math_scripts(node, low, high):
+    return (f"_{{{math_part(node, low)}}}" if low else "") + (f"^{{{math_part(node, high)}}}" if high else "")
+
+
+def math_name(node, star=False):
+    kids = math_kids(node)
+    kind = kids[0].tag.rpartition("}")[2] if len(kids) == 1 else ""
+    if kind in NAME_SCRIPTS:
+        base = math_name(kids[0].find(m("e")), star or kind.startswith("lim"))
+        return base + math_scripts(kids[0], *NAME_SCRIPTS[kind])
+    words = math_words(node) if all(kid.tag == m("r") for kid in kids) else ""
+    if words in FUNCTIONS:
+        return f"\\{words}"
+    if words in {"lim sup", "lim inf"}:
+        return f"\\{words.replace(' ', '')}"
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]*", words):
+        return f"\\operatorname{'*' if star else ''}{{{words}}}"
+    return omml(node).strip()
+
+
+def math_run(node):
+    text = "".join("\n" if part.tag == w("br") else part.text or "" for part in node if part.tag in {m("t"), w("br")})
+    looks, props = node.find(w("rPr")), node.find(m("rPr"))
+    normal = props is not None and props.find(m("nor")) is not None and text.strip()
+    weight, script = math_prop(node, "r", "sty"), math_prop(node, "r", "scr")
+    out = math_text(text)
+    if normal:
+        command = "textbf" if on(looks, "b") else "textit" if on(looks, "i") else "text"
+        out = f"\\{command}{{{math_text(text).replace(chr(92) + ' ', ' ')}}}"
+    elif weight == "p" and not script and text.strip() in FUNCTIONS:
+        out = f"\\{text.strip()} "
+    elif text.strip():
+        command = MATH_SCRIPTS.get(script) or {"b": "mathbf", "bi": "boldsymbol", "p": "mathrm" if re.search("[A-Za-z]", text) else ""}.get(weight, "")
+        out = f"\\{command}{{{out}}}" if command else out
+    color = (value(looks, "color") or "").lower()
+    if re.fullmatch(r"[0-9a-f]{6}", color) and color != "000000" and text.strip():
+        out = f"\\textcolor{{#{color}}}{{{out}}}"
+    return out
+
+
+def math_grid(node):
+    rows = [[omml(item).strip() for item in row.findall(m("e"))] for row in node.findall(m("mr"))]
+    sides = []
+    for column in node.findall(f"{m('mPr')}/{m('mcs')}/{m('mc')}/{m('mcPr')}"):
+        count, side = column.find(m("count")), column.find(m("mcJc"))
+        sides += [(side.get(m("val")) or "center")[:1] if side is not None else "c"] * number(count.get(m("val")) if count is not None else 1, 1)
+    width = max((len(row) for row in rows), default=0)
+    return rows, "".join((sides + ["c"] * width)[:width])
+
+
+def math_rows(rows):
+    return " \\\\ ".join(" & ".join(row) for row in rows)
+
+
+def math_lines(node):
+    lines = [omml(item).strip().replace("\\&", "&") for item in node.findall(m("e"))]
+    labels = [re.search(r"\\#\s*\(([\w.]+)\)$", line) for line in lines]
+    lines = [re.sub(r"\\#\s*\([\w.]+\)$", "", line) for line in lines]
+    return [re.sub(r"(&[^&]*&)\\quad ", r"\1", line).strip() for line in lines], [label.group(1) if label else "" for label in labels]
+
+
+def math_table(node):
+    rows, sides = math_grid(node)
+    if set(sides) <= {"c"}:
+        return f"\\begin{{matrix}} {math_rows(rows)} \\end{{matrix}}"
+    return f"\\begin{{array}}{{{sides}}} {math_rows(rows)} \\end{{array}}"
+
+
+def math_fence(node):
+    left, right, gap = math_prop(node, "d", "begChr"), math_prop(node, "d", "endChr"), math_prop(node, "d", "sepChr")
+    left, right, gap = "(" if left is None else left, ")" if right is None else right, "|" if gap is None else gap
+    cells = node.findall(m("e"))
+    lone = [math_kids(cell)[0] if len(math_kids(cell)) == 1 else None for cell in cells]
+    kinds = {kid.tag.rpartition("}")[2] if kid is not None else "" for kid in lone}
+    if kinds == {"m"}:
+        grids = [math_grid(kid) for kid in lone]
+        same = len({len(rows) for rows, _ in grids}) == 1
+        if len(grids) > 1 and same and gap in {"|", "∣"}:
+            rows = [[cell for part in line for cell in part] for line in zip(*(rows for rows, _ in grids))]
+            inner = f"\\begin{{array}}{{{'|'.join(sides for _, sides in grids)}}} {math_rows(rows)} \\end{{array}}"
+            return inner if not left and not right else f"\\left{FENCES.get(left, left)} {inner} \\right{FENCES.get(right, right)}"
+        rows, sides = grids[0]
+        if len(grids) == 1 and (left, right) in {("{", ""), ("", "}")} and len(sides) < 3:
+            name = "cases" if left else "rcases"
+            return f"\\begin{{{name}}} {math_rows(rows)} \\end{{{name}}}"
+        if len(grids) == 1 and (left, right) in MATRICES and set(sides) <= {"c"}:
+            return f"\\begin{{{MATRICES[left, right]}}} {math_rows(rows)} \\end{{{MATRICES[left, right]}}}"
+    if kinds == {"eqArr"} and len(cells) == 1 and (left, right) == ("{", ""):
+        lines, _ = math_lines(lone[0])
+        if all(line.count("&") < 2 for line in lines):
+            return "\\begin{cases} " + " \\\\ ".join(lines) + " \\end{cases}"
+    if kinds == {"f"} and len(cells) == 1 and (left, right) == ("(", ")") and math_prop(lone[0], "f", "type") == "noBar":
+        return f"\\binom{{{math_part(lone[0], 'num')}}}{{{math_part(lone[0], 'den')}}}"
+    between = f" \\middle{FENCES.get(gap, gap)} " if gap in {"|", "∣", "‖", "/"} else f" {math_text(gap)} "
+    return f"\\left{FENCES.get(left, left)} {between.join(omml(cell).strip() for cell in cells)} \\right{FENCES.get(right, right)}"
+
+
+def math_arrow(node):
+    kids = math_kids(node)
+    inner = kids[0] if node.tag in {m("e"), m("box")} and len(kids) == 1 else None
+    if inner is not None:
+        return math_arrow(inner)
+    command = MATH_ARROWS.get(math_prop(node, "groupChr", "chr") or "") if node.tag == m("groupChr") else None
+    if not command:
+        return None
+    text = math_part(node, "e")
+    return (command, "", text) if math_prop(node, "groupChr", "pos") == "top" else (command, text, "")
+
+
+def math_limit(node, kind):
+    base, limit = node.find(m("e")), math_part(node, "lim")
+    arrow = math_arrow(base) if base is not None else None
+    if arrow:
+        command, above, below = arrow
+        above, below = (above, limit) if kind == "limLow" else (limit, below)
+        return f"\\{command}[{below}]{{{above}}}" if below else f"\\{command}{{{above}}}"
+    kids = math_kids(base)
+    if len(kids) == 1 and kids[0].tag == m("groupChr"):
+        return omml(base).strip() + (f"_{{{limit}}}" if kind == "limLow" else f"^{{{limit}}}")
+    if kind == "limLow" and all(kid.tag == m("r") for kid in kids) and math_words(base) in FUNCTIONS:
+        return f"{math_name(base)}_{{{limit}}}"
+    return f"\\{'underset' if kind == 'limLow' else 'overset'}{{{limit}}}{{{omml(base).strip() if base is not None else ''}}}"
+
+
+def math_box(node):
+    inner = math_part(node, "e")
+    hidden = [side for side in ("hideTop", "hideBot", "hideLeft", "hideRight") if math_on(node, "borderBox", side)]
+    up, down, across = (math_on(node, "borderBox", strike) for strike in ("strikeBLTR", "strikeTLBR", "strikeH"))
+    if up or down or across:
+        inner = f"\\{'xcancel' if up and down else 'cancel' if up else 'bcancel' if down else 'sout'}{{{inner}}}"
+    return inner if hidden else f"\\boxed{{{inner}}}"
+
+
 def math_piece(node):
     if not node.tag.startswith(f"{{{M}}}"):
         return ""
@@ -414,68 +608,75 @@ def math_piece(node):
     if kind.endswith("Pr"):
         return ""
     if kind == "r":
-        text = "".join(part.text or "" for part in node.findall(m("t")))
-        if node.find(f"{m('rPr')}/{m('nor')}") is not None and text.strip():
-            return f"\\text{{{math_text(text)}}}"
-        return math_text(text)
+        return math_run(node)
     if kind == "f":
         top, bottom, shape = math_part(node, "num"), math_part(node, "den"), math_prop(node, "f", "type")
         if shape == "lin":
             return f"{top}/{bottom}"
-        return f"\\binom{{{top}}}{{{bottom}}}" if shape == "noBar" else f"\\frac{{{top}}}{{{bottom}}}"
-    if kind == "sSup":
-        return f"{math_base(math_part(node, 'e'))}^{{{math_part(node, 'sup')}}}"
-    if kind == "sSub":
-        return f"{math_base(math_part(node, 'e'))}_{{{math_part(node, 'sub')}}}"
-    if kind == "sSubSup":
-        return f"{math_base(math_part(node, 'e'))}_{{{math_part(node, 'sub')}}}^{{{math_part(node, 'sup')}}}"
+        return f"\\genfrac{{}}{{}}{{0pt}}{{}}{{{top}}}{{{bottom}}}" if shape == "noBar" else f"\\frac{{{top}}}{{{bottom}}}"
+    if kind in {"sSup", "sSub", "sSubSup"}:
+        return math_base(math_part(node, "e")) + math_scripts(node, *NAME_SCRIPTS[kind])
     if kind == "sPre":
-        return f"{{}}_{{{math_part(node, 'sub')}}}^{{{math_part(node, 'sup')}}}{math_base(math_part(node, 'e'))}"
+        return f"{{}}{math_scripts(node, 'sub', 'sup')}{math_base(math_part(node, 'e'))}"
     if kind == "rad":
         degree = math_part(node, "deg")
-        hidden = math_prop(node, "rad", "degHide") in {"", "1", "on", "true"}
-        return f"\\sqrt{{{math_part(node, 'e')}}}" if hidden or not degree else f"\\sqrt[{degree}]{{{math_part(node, 'e')}}}"
+        return f"\\sqrt{{{math_part(node, 'e')}}}" if math_on(node, "rad", "degHide") or not degree else f"\\sqrt[{degree}]{{{math_part(node, 'e')}}}"
     if kind == "nary":
         sign = math_prop(node, "nary", "chr")
         out = NARY.get("∫" if sign is None else sign, sign or "")
+        out += "\\limits" if "int" in out and math_prop(node, "nary", "limLoc") == "undOvr" else ""
         low, high = math_part(node, "sub"), math_part(node, "sup")
         return out + (f"_{{{low}}}" if low else "") + (f"^{{{high}}}" if high else "") + f" {math_part(node, 'e')}"
     if kind == "d":
-        left, right, gap = math_prop(node, "d", "begChr"), math_prop(node, "d", "endChr"), math_prop(node, "d", "sepChr")
-        left, right = "(" if left is None else left, ")" if right is None else right
-        inner = f" {'|' if gap is None else math_text(gap)} ".join(omml(item).strip() for item in node.findall(m("e")))
-        return f"\\left{FENCES.get(left, left)} {inner} \\right{FENCES.get(right, right)}"
+        return math_fence(node)
     if kind == "func":
-        name = math_part(node, "fName")
-        name = f"\\{name}" if name in FUNCTIONS else name if name.startswith("\\") else f"\\operatorname{{{name}}}"
-        return f"{name} {math_part(node, 'e')}"
+        return f"{math_name(node.find(m('fName')))} {math_part(node, 'e')}"
     if kind in {"limLow", "limUpp"}:
-        base, limit = math_part(node, "e"), math_part(node, "lim")
-        if kind == "limLow" and base in FUNCTIONS:
-            return f"\\{base}_{{{limit}}}"
-        return f"\\{'underset' if kind == 'limLow' else 'overset'}{{{limit}}}{{{base}}}"
+        return math_limit(node, kind)
     if kind == "acc":
-        sign = ACCENTS.get(math_prop(node, "acc", "chr") or "\u0302", "\\hat")
-        return f"{sign}{{{math_part(node, 'e')}}}"
+        inner, sign = math_part(node, "e"), math_prop(node, "acc", "chr") or "\u0302"
+        wide = WIDE_ACCENTS.get(sign) if len(math_words(node)) > 1 else None
+        return f"{wide or ACCENTS.get(sign, chr(92) + 'hat')}{{{inner}}}"
     if kind == "bar":
         return f"\\{'overline' if math_prop(node, 'bar', 'pos') == 'top' else 'underline'}{{{math_part(node, 'e')}}}"
     if kind == "groupChr":
+        arrow = math_arrow(node)
+        if arrow:
+            command, above, below = arrow
+            return f"\\{command}[{below}]{{{above}}}" if below else f"\\{command}{{{above}}}"
         return f"\\{'overbrace' if math_prop(node, 'groupChr', 'pos') == 'top' else 'underbrace'}{{{math_part(node, 'e')}}}"
+    if kind == "borderBox":
+        return math_box(node)
+    if kind == "phant" and math_prop(node, "phant", "show") in {"0", "off", "false"}:
+        flat = math_on(node, "phant", "zeroAsc") and math_on(node, "phant", "zeroDesc")
+        return f"\\{'vphantom' if math_on(node, 'phant', 'zeroWid') else 'hphantom' if flat else 'phantom'}{{{math_part(node, 'e')}}}"
     if kind == "m":
-        rows = " \\\\ ".join(" & ".join(omml(item).strip() for item in row.findall(m("e"))) for row in node.findall(m("mr")))
-        return f"\\begin{{matrix}} {rows} \\end{{matrix}}"
+        return math_table(node)
     if kind == "eqArr":
-        rows = " \\\\ ".join(omml(item).strip() for item in node.findall(m("e")))
-        return f"\\begin{{aligned}} {rows} \\end{{aligned}}"
+        lines, labels = math_lines(node)
+        if len(lines) == 1:
+            return lines[0].replace("&", "") + (f"\\tag{{{labels[0]}}}" if labels[0] else "")
+        if any(labels):
+            rows = " \\\\ ".join(f"{line} \\tag{{{label}}}" if label else f"{line} \\nonumber" for line, label in zip(lines, labels))
+            return f"\\begin{{align}} {rows} \\end{{align}}"
+        name = "aligned" if any("&" in line for line in lines) else "gathered"
+        rows = " \\\\ ".join(lines)
+        return f"\\begin{{{name}}} {rows} \\end{{{name}}}"
     return omml(node)
 
 
 def omml(node):
-    return "".join(math_piece(child) for child in node)
+    out = ""
+    for child in node:
+        piece = math_piece(child)
+        out += " " if re.search(r"\\[A-Za-z]+$", out) and re.match(r"[A-Za-z]", piece) else ""
+        out += piece
+    return out
 
 
 def latex(node):
-    text = " ".join(omml(node).split())
+    lines = [" ".join(line.split()) for line in omml(node).split("\n") if line.strip()]
+    text = lines[0] if len(lines) == 1 else "\\begin{gathered} " + " \\\\ ".join(lines) + " \\end{gathered}" if lines else ""
     if text and not LATEX_HINT.search(text):
         text = f"\\textstyle {text}"
     return text
@@ -484,8 +685,17 @@ def latex(node):
 class Converter:
     def __init__(self, path, images):
         self.zip = zipfile.ZipFile(path)
+        sizes = {"map": 0, "xml": 0, "file": 0}
+        for info in self.zip.infolist():
+            name = info.filename.lower()
+            sizes["map" if name.startswith("customxml/") else "xml" if name.endswith((".xml", ".rels")) else "file"] += info.file_size
+        if sizes["xml"] > XML_LIMIT or sizes["map"] > MAP_LIMIT or sizes["file"] > FILE_LIMIT:
+            self.zip.close()
+            raise ValueError("This Word file is too large")
         self.images = images
         self.saved = {}
+        self.main = self.main_part()
+        self.home = posixpath.dirname(self.main)
         self.notes = []
         self.note_ids = {}
         self.blocks = []
@@ -494,6 +704,7 @@ class Converter:
         self.math = 0
         self.lost = 0
         self.dropped = 0
+        self.hid = False
         self.caption = None
         self.trail = []
         self.fields = []
@@ -502,7 +713,7 @@ class Converter:
         self.refs = {}
         self.anchors = {}
         self.boxless = False
-        self.assets = ("", [])
+        self.assets = {}
         self.anchor_id = None
         self.tracked = set()
         self.comments = []
@@ -510,6 +721,7 @@ class Converter:
         self.started = set()
         self.headings = []
         self.numbered = 0
+        self.equation_ids = set()
         self.hint = ""
         self.ground = None
         self.cache = {}
@@ -522,14 +734,37 @@ class Converter:
         self.default_style = None
         self.styles = self.read_styles()
         self.abstracts, self.nums = self.read_numbering()
-        self.rels = self.read_rels("word/_rels/document.xml.rels")
+        self.rels = self.read_rels(self.rels_of(self.main))
         self.sources = {"footnote": self.read_notes("footnote"), "endnote": self.read_notes("endnote")}
+
+    def main_part(self):
+        for kind, target, outside in self.linked("_rels/.rels"):
+            if kind == "officeDocument" and not outside:
+                return posixpath.normpath(target.lstrip("/"))
+        return "word/document.xml"
+
+    def rels_of(self, name):
+        return posixpath.join(posixpath.dirname(name), "_rels", f"{posixpath.basename(name)}.rels")
+
+    def linked(self, name):
+        root = self.xml(name)
+        return [] if root is None else [((rel.get("Type") or "").rpartition("/")[2], rel.get("Target") or "", rel.get("TargetMode") == "External") for rel in root.findall(f"{{{PKG}}}Relationship")]
+
+    def part(self, kind):
+        for found, target, outside in self.linked(self.rels_of(self.main)):
+            if found == kind and not outside:
+                return self.member(target)
+        return posixpath.join(self.home, f"{kind}.xml")
+
+    def member(self, target):
+        return target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(self.home, target))
 
     def xml(self, name):
         try:
-            return ET.fromstring(self.zip.read(name))
+            data = self.zip.read(name)
         except KeyError:
             return None
+        return ET.fromstring(STRICT.sub(rb"http://schemas.openxmlformats.org/\1/2006/", data))
 
     def read_rels(self, name):
         if name in self.part_rels:
@@ -543,7 +778,7 @@ class Converter:
         return rels
 
     def read_styles(self):
-        root = self.xml("word/styles.xml")
+        root = self.xml(self.part("styles"))
         styles = {}
         if root is None:
             return styles
@@ -579,7 +814,7 @@ class Converter:
         return {"fmt": value(node, "numFmt") or "decimal", "text": (text.get(w("val")) or "") if text is not None else None, "start": number(start, 1), "left": left}
 
     def read_numbering(self):
-        root = self.xml("word/numbering.xml")
+        root = self.xml(self.part("numbering"))
         abstracts, nums = {}, {}
         if root is None:
             return abstracts, nums
@@ -595,7 +830,7 @@ class Converter:
         return abstracts, nums
 
     def read_notes(self, kind):
-        root = self.xml(f"word/{kind}s.xml")
+        root = self.xml(self.part(f"{kind}s"))
         notes = {}
         if root is None:
             return notes
@@ -659,28 +894,58 @@ class Converter:
         match = re.fullmatch(r"heading(\d)", lowered)
         return f"h{min(int(match.group(1)), 3)}" if match else "p"
 
-    def image(self, rel_id, extent):
+    def image(self, rel_id, extent, cut=None):
         target = self.rels.get(rel_id)
+        if target and target[1]:
+            self.warnings.append("skipped a picture that is only a link")
         if not target or target[1]:
             return None
-        member = posixpath.normpath(posixpath.join("word", target[0])).lstrip("/")
+        member = self.member(target[0])
         suffix = Path(member).suffix.lower()
-        if suffix not in IMAGE_TYPES:
+        if suffix not in IMAGE_TYPES | REDRAWN:
             self.warnings.append(f"skipped a picture in an unsupported format ({suffix or 'unknown'})")
             return None
-        if member not in self.saved:
+        if (member, cut) not in self.saved:
             try:
                 data = self.zip.read(member)
             except KeyError:
                 return None
+            if suffix in REDRAWN or cut and suffix != ".svg":
+                data, suffix = self.redrawn(data, cut), ".png"
+                if data is None:
+                    self.warnings.append("skipped a picture in an unsupported format")
+                    return None
             self.images.mkdir(parents=True, exist_ok=True)
             name = f"image{len(self.saved) + 1}{suffix}"
             (self.images / name).write_bytes(data)
-            self.saved[member] = name
+            self.saved[member, cut] = name
         width = None
         if extent:
             width = max(10, min(100, round(extent / 360000 / TEXT_WIDTH_CM * 100)))
-        return {"src": f"images/{self.saved[member]}", "width": width}
+        return {"src": f"images/{self.saved[member, cut]}", "width": width}
+
+    def cropped(self, node):
+        rect, turn = node.find(f".//{{{A}}}srcRect"), node.find(f".//{{{A}}}xfrm")
+        sides = [max(0, min(0.95, number(rect.get(side)) / 100000)) for side in "ltrb"] if rect is not None else [0] * 4
+        angle = round(number(turn.get("rot")) / 5400000) % 4 * 90 if turn is not None else 0
+        return (*sides, angle) if any(sides) or angle else None
+
+    def redrawn(self, data, cut=None):
+        from PIL import Image
+
+        try:
+            with Image.open(io.BytesIO(data)) as picture:
+                if picture.format in {"EMF", "WMF"}:
+                    picture.load(dpi=220)
+                if cut:
+                    left, top, right, bottom, angle = cut
+                    wide, tall = picture.size
+                    picture = picture.crop((round(left * wide), round(top * tall), round((1 - right) * wide), round((1 - bottom) * tall))).rotate(-angle, expand=True)
+                kept = io.BytesIO()
+                picture.convert("RGBA" if picture.mode in {"RGBA", "LA", "PA"} else "RGB").save(kept, "PNG")
+                return kept.getvalue()
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            return None
 
     def scan(self, node, state, extent=None):
         for child in node:
@@ -700,9 +965,15 @@ class Converter:
                 width = number(size.get("cx"), None) if size is not None else None
                 data = child.find(f".//{{{A}}}graphicData")
                 self.dropped += 1 if data is not None and re.search(r"/(chart|diagram)$", data.get("uri") or "") else 0
+                props = child.find(f".//{{{WP}}}docPr")
+                state["alt"] = " ".join((props.get("descr") or "").split()) if props is not None else ""
+            if child.tag.endswith("}pic"):
+                state["cut"] = self.cropped(child)
             picture = None
             if child.tag == f"{{{A}}}blip":
-                picture = self.image(child.get(f"{{{R}}}embed"), width)
+                picture = self.image(child.get(f"{{{R}}}embed") or child.get(f"{{{R}}}link"), width, state.pop("cut", None))
+                if picture and state.get("alt") and "generated" not in state["alt"]:
+                    picture["alt"] = state["alt"]
             elif child.tag == f"{{{V}}}imagedata":
                 picture = self.image(child.get(f"{{{R}}}id"), None)
             if picture:
@@ -816,13 +1087,17 @@ class Converter:
                         self.fields[-1]["code"] += part.text or ""
                     continue
                 if self.in_toc() or props.get("hidden") or (self.fields and self.fields[-1].get("skip")):
+                    self.hid = self.hid or bool(props.get("hidden") and tag == w("t") and (part.text or "").strip())
                     continue
                 if mode == "running" and self.fields and self.fields[-1]["kind"] in {"PAGE", "NUMPAGES", "SECTIONPAGES"}:
                     continue
                 target = self.field_link() or link
                 if tag == w("t"):
                     add(clean(part.text or ""), style, target)
-                elif tag == w("tab"):
+                elif tag == w("ruby"):
+                    for piece in part.findall(f"{w('rubyBase')}/{w('r')}"):
+                        run(piece, link)
+                elif tag in {w("tab"), w("ptab")}:
                     add(TAB if mode == "running" else "\t" if "code" in style[0] else " ", style, target)
                 elif tag == w("noBreakHyphen"):
                     add("-", style, target)
@@ -835,7 +1110,7 @@ class Converter:
                         state["page_break"] = True
                     elif part.get(w("type")) != "column":
                         add(" " if mode in {"plain", "running"} else BREAK, PLAIN, None, "mark")
-                elif tag in {w("footnoteReference"), w("endnoteReference")} and mode in {"full", "small"}:
+                elif tag in {w("footnoteReference"), w("endnoteReference")} and mode in {"full", "light", "small"}:
                     add(self.note_mark(tag.rpartition("}")[2][:-9], part.get(w("id"))), PLAIN, None, "mark")
             if mode != "running" and not self.in_toc():
                 self.scan(node, state)
@@ -888,7 +1163,7 @@ class Converter:
     def wrap(self, text, style, link):
         lead = text[: len(text) - len(text.lstrip(" "))]
         tail = text[len(text.rstrip(" ")) :]
-        core = text.strip(" ")
+        core = WEB.sub(lambda found: bare(found.group(0)), text.strip(" "))
         if not core:
             return text
         flags, color, shade, size = style
@@ -926,7 +1201,7 @@ class Converter:
             spot = len(self.notes)
             self.note_ids[key] = spot
             held = (self.rels, self.fields)
-            self.rels, self.fields = self.read_rels(f"word/_rels/{kind}s.xml.rels"), []
+            self.rels, self.fields = self.read_rels(self.rels_of(self.part(f"{kind}s"))), []
             text = " ".join(part for part in (flat(self.inline(p, "small")[0]) for p in note.iter(w("p"))) if part)
             self.rels, self.fields = held
             self.notes[spot - 1] = f"[^{spot}]: {text}"
@@ -1107,7 +1382,7 @@ class Converter:
                 self.refs[name] = f"{kind}:{ident}"
 
     def read_comments(self, body):
-        root = self.xml("word/comments.xml")
+        root = self.xml(self.part("comments"))
         if root is None:
             return
         found, order = {}, []
@@ -1123,7 +1398,7 @@ class Converter:
             para_id = last[-1].get("{http://schemas.microsoft.com/office/word/2010/wordml}paraId") if last else None
             found[ident] = {"author": (comment.get(w("author")) or "").strip(), "text": "\n".join(text for text in texts if text), "made": made, "para": para_id, "quote": "", "prefix": "", "suffix": ""}
             order.append(ident)
-        extended = self.xml("word/commentsExtended.xml")
+        extended = self.xml(self.part("commentsExtended"))
         parents, done = {}, set()
         if extended is not None:
             for entry in extended:
@@ -1275,12 +1550,14 @@ class Converter:
             return
         if mode != "full":
             text = flat(text)
+        if mode == "plain":
+            marks = "".join(self.note_mark(part.tag.rpartition("}")[2][:-9], part.get(w("id"))) for part in paragraph.iter() if part.tag in {w("footnoteReference"), w("endnoteReference")})
         if kind == "title" and text:
             self.settings.setdefault("title", text.replace("\\", ""))
-            self.title_block(text, "bold", 20)
+            self.title_block(text + marks, "bold", 20)
         elif kind == "subtitle" and text:
             self.settings.setdefault("subtitle", text.replace("\\", ""))
-            self.title_block(text, "italic", 0)
+            self.title_block(text + marks, "italic", 0)
         elif kind in HEADINGS and text:
             text = unwrapped(text)
             text += GUARD if text.endswith("}") and not re.search(r"\]\{[^{}]*\}$", text) else ""
@@ -1328,11 +1605,23 @@ class Converter:
         if not shown or self.inside:
             return False
         formula = shown.group(1) or shown.group(2)
-        lone = shown.group(1) is not None or self.anchor_id or re.search(r"\(\d+(?:\.\d+)*\)\s*$", text)
+        label = re.search(r"\\tag\{([\w.]+)\}$", formula.strip()) or re.search(r"\((\d+(?:\.\d+)*)\)\s*$", text)
+        lone = shown.group(1) is not None or self.anchor_id or label
         if not lone and shown.group(2) is not None and len(formula) < 12:
             return False
-        self.push(f"$${formula.strip()}$$" + (f" {{#{self.anchor_id}}}" if self.anchor_id else ""))
+        formula = re.sub(r"\\tag\{[\w.]+\}$", "", formula.strip()).strip()
+        if shown.group(1) is None and formula.startswith("\\textstyle "):
+            formula = formula[11:]
+        ident = self.anchor_id or (self.equation_id(label.group(1)) if label else "")
+        self.push(f"$${formula}$$" + (f" {{#{ident}}}" if ident else ""))
         return True
+
+    def equation_id(self, label):
+        ident = f"eq-{label.replace('.', '-')}"
+        while ident in self.equation_ids:
+            ident += "-x"
+        self.equation_ids.add(ident)
+        return ident
 
     def captioned(self, text, styled):
         bare = unwrapped(text)
@@ -1467,7 +1756,7 @@ class Converter:
         if 0 < len(filled) < 3 and EQUATION.fullmatch(filled[0]) and all(EQUATION_LABEL.fullmatch(text) for text in filled[1:]):
             formula = filled[0].strip("$")
             formula = formula[11:] if formula.startswith("\\textstyle ") else formula
-            self.push(f"$${formula}$$ {{#eq-{filled[1][1:-1].replace('.', '-')}}}" if filled[1:] else filled[0])
+            self.push(f"$${formula}$$ {{#{self.equation_id(filled[1][1:-1])}}}" if filled[1:] else filled[0])
             return
         if width and any(text not in marks for line in grid for text in line) or not state["pictures"]:
             if width:
@@ -1537,14 +1826,14 @@ class Converter:
         for kind in ("header", "footer"):
             refs = section.findall(w(f"{kind}Reference")) if section is not None else []
             pick = next((ref for ref in refs if ref.get(w("type")) == "default"), refs[0] if refs else None)
-            target = self.read_rels("word/_rels/document.xml.rels").get(pick.get(f"{{{R}}}id")) if pick is not None else None
+            target = self.read_rels(self.rels_of(self.main)).get(pick.get(f"{{{R}}}id")) if pick is not None else None
             if not target or target[1]:
                 continue
-            name = posixpath.normpath(posixpath.join("word", target[0])).lstrip("/")
+            name = self.member(target[0])
             root = self.xml(name)
             if root is None:
                 continue
-            self.rels, self.fields = self.read_rels(f"word/_rels/{posixpath.basename(name)}.rels"), []
+            self.rels, self.fields = self.read_rels(self.rels_of(name)), []
             slots = [[], [], []]
             for paragraph in root.iter(w("p")):
                 text = self.inline(paragraph, "running")[0].replace("|", "/")
@@ -1559,20 +1848,20 @@ class Converter:
             line = centre if not (left or right) else f"{left} | {centre} | {right}".strip()
             if re.search(r"[^\W\d_]", re.sub(r"\{pages?\}|\bpage\b|\bof\b", "", line, flags=re.I)) or "{pages}" in line:
                 self.settings[kind] = line
-        self.rels, self.fields = self.read_rels("word/_rels/document.xml.rels"), []
+        self.rels, self.fields = self.read_rels(self.rels_of(self.main)), []
         if "{page}" in self.settings.get("header", "") and "footer" not in self.settings:
             self.settings["page-numbers"] = "no"
 
     def source_map(self):
         for name in self.zip.namelist():
-            if re.fullmatch(r"customXml/item\d+\.xml", name):
-                root = self.xml(name)
-                if root is not None and root.tag == f"{{{MAP_NS}}}manicule":
-                    data = root.find(f"{{{MAP_NS}}}data")
-                    try:
-                        return json.loads(zlib.decompress(base64.b64decode((data.text or "").strip())).decode("utf-8"))
-                    except (ValueError, zlib.error, AttributeError):
-                        return None
+            data = self.zip.read(name) if re.fullmatch(r"customXml/item\d+\.xml", name) else b""
+            if MAP_NS.encode() in data[:4000]:
+                packed = re.search(rb"<(?:\w+:)?data\b[^>]*>([^<]*)<", data)
+                try:
+                    found = json.loads(unpacked(packed.group(1).strip()).decode("utf-8"))
+                except (ValueError, zlib.error, AttributeError):
+                    return None
+                return found if isinstance(found, dict) else None
         return None
 
     def segment(self, elements):
@@ -1595,7 +1884,7 @@ class Converter:
         source = (data.get("source") or "").replace("\r\n", "\n").replace("\r", "\n")
         lines = source.split("\n")
         self.refs.update(data.get("refs") or {})
-        self.assets = (data.get("folder") or "", data.get("assets") or [])
+        self.assets = data
         names, order, groups, current = {}, [], {}, None
         for child in body:
             if child.tag == w("sectPr"):
@@ -1694,8 +1983,8 @@ class Converter:
         return text if text.endswith("\n") else text + "\n"
 
     def convert(self, fallback_title):
-        root = self.xml("word/document.xml")
-        if root is None:
+        root = self.xml(self.main)
+        if root is None or root.find(w("body")) is None:
             raise ValueError("This file is not a Word document")
         body = root.find(w("body"))
         data = self.source_map()
@@ -1721,10 +2010,42 @@ class Converter:
             self.warnings.append(f"{self.lost} special symbol(s) could not be read")
         if self.dropped:
             self.warnings.append(f"{self.dropped} chart(s) or diagram(s) could not be brought in; add them again as pictures")
+        if self.hid:
+            self.warnings.append("hidden text was left out")
         self.tracked.discard(None)
         if self.tracked:
             self.warnings.append(f"{len(self.tracked)} tracked change(s) were accepted")
         return self.render()
+
+    def restore(self, folder):
+        pictures = {}
+        root = self.xml(self.main)
+        for drawing in root.iter(w("drawing")) if self.assets else []:
+            props, blip = drawing.find(f".//{{{WP}}}docPr"), drawing.find(f".//{{{A}}}blip")
+            target = self.rels.get(blip.get(f"{{{R}}}embed")) if blip is not None else None
+            if props is not None and target and not target[1]:
+                pictures[props.get("name")] = self.member(target[0])
+        missing, room = [], MAP_LIMIT
+        for named in self.assets.get("assets") or []:
+            copy = (folder / str(named)).resolve()
+            if folder.resolve() not in copy.parents or copy.exists():
+                continue
+            try:
+                if named in (self.assets.get("files") or {}):
+                    data = unpacked(self.assets["files"][named], room)
+                    room -= len(data)
+                elif named in pictures:
+                    data = self.zip.read(pictures[named])
+                else:
+                    missing.append(posixpath.basename(str(named)))
+                    continue
+            except (KeyError, ValueError, zlib.error, OSError):
+                missing.append(posixpath.basename(str(named)))
+                continue
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            copy.write_bytes(data)
+        if missing:
+            self.warnings.append(f"these files were not inside the Word file: {', '.join(missing[:4])}")
 
     def join(self, blocks):
         out, gaps = [], 0
@@ -1738,6 +2059,8 @@ class Converter:
                     lines.append(f"caption: {block['caption']}")
                 if block.get("id"):
                     lines.append(f"id: {block['id']}")
+                if block.get("alt") and block["alt"] != re.sub(r"[*_\\]", "", block.get("caption") or ""):
+                    lines.append(f"alt: {block['alt']}")
                 if block.get("width"):
                     lines.append(f"width: {block['width']}%")
                 lines.append(":::")
@@ -1783,14 +2106,9 @@ def import_docx(source, folder):
     converter = Converter(source, folder / "images")
     try:
         text = converter.convert(stem)
+        converter.restore(folder)
     finally:
         converter.zip.close()
-    home, assets = converter.assets
-    for relative in assets:
-        origin, copy = Path(home) / relative, folder / relative
-        if home and origin.is_file() and not copy.exists():
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(origin, copy)
     target = folder / f"{stem}.txt"
     target.write_text(text, encoding="utf-8")
     return target, converter.warnings

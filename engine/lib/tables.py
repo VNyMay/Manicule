@@ -189,6 +189,19 @@ def format_cell(text, digits, thousands, sci=None, group=0):
     return raw.replace("-", "−") if text.strip().startswith(("-", "−")) else raw
 
 
+def widest_words(rows, classes, sizes):
+    counts = []
+    for i, cls in enumerate(classes):
+        longest = 1
+        for r, row in enumerate(rows):
+            if sizes.get((r, i), (1, 1))[1] > 1:
+                continue
+            text = re.sub(r"\]\([^)]*\)|(?:https?://|www\.)\S+|\\[A-Za-z]+|[\\*_`$^{}[\]]", "", row[i])
+            longest = max([longest, *map(len, [text] if cls and r else re.split(r"[\s-]+", text))])
+        counts.append(longest)
+    return sum(counts)
+
+
 def merge_spans(rows, report, where):
     owner = {}
     for r, row in enumerate(rows):

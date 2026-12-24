@@ -1,10 +1,12 @@
 import hashlib
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from .setup import HERE, MODULES, browser, browser_flags
@@ -25,6 +27,10 @@ TINTS = ["#dfe9f3", "#f3e4d6", "#e0eedd", "#eadff0", "#f4dede", "#e1eeee", "#f2e
 
 
 CACHE = {}
+SHELF = {"folder": None, "code": "", "swept": False}
+SHELF_LOCK = threading.Lock()
+ROOM = 40_000_000
+RENDERERS = ("charts.js", "molecules.js", "package-lock.json", "maps/*.mjs", "lib/diagrams.py", "lib/science.py")
 
 
 UNZOOMED = (
@@ -54,16 +60,74 @@ def failed(result):
     return False
 
 
+def weight(result):
+    return sum(len(str(part)) for part in (result.values() if isinstance(result, dict) else result))
+
+
+def recall(key):
+    with SHELF_LOCK:
+        if key in CACHE:
+            CACHE[key] = CACHE.pop(key)
+            return CACHE[key]
+    if SHELF["folder"] is None:
+        return None
+    file = SHELF["folder"] / f"{key}.json"
+    try:
+        found = json.loads(file.read_text(encoding="utf-8"))
+        os.utime(file)
+    except (OSError, ValueError):
+        return None
+    result = tuple(found) if isinstance(found, list) else found
+    hold(key, result)
+    return result
+
+
+def hold(key, result):
+    with SHELF_LOCK:
+        CACHE[key] = result
+        size = sum(weight(item) for item in CACHE.values())
+        while size > ROOM and len(CACHE) > 1:
+            size -= weight(CACHE.pop(next(iter(CACHE))))
+
+
+def shelve(key, result):
+    folder = SHELF["folder"]
+    if folder is None:
+        return
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / f"{key}-{os.getpid()}.part"
+        part.write_text(json.dumps(result), encoding="utf-8")
+        os.replace(part, folder / f"{key}.json")
+        if not SHELF["swept"]:
+            SHELF["swept"] = True
+            files = sorted(((file.stat().st_mtime, file.stat().st_size, file) for file in folder.iterdir()), key=lambda item: item[0], reverse=True)
+            size = 0
+            for _, taken, file in files:
+                size += taken
+                if size > ROOM:
+                    file.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def shelf_code():
+    if SHELF["folder"] is not None and not SHELF["code"]:
+        SHELF["code"] = "|".join(f"{file.name}{file.stat().st_mtime_ns}" for pattern in RENDERERS for file in sorted(HERE.glob(pattern)))
+    return SHELF["code"]
+
+
 def memo(kind, items, render, extra=""):
-    keys = [hashlib.sha1(f"{kind}{extra}{json.dumps(item, sort_keys=True, default=str)}".encode()).hexdigest() for item in items]
-    todo = [i for i, key in enumerate(keys) if key not in CACHE]
-    fresh = {}
+    keys = [hashlib.sha1(f"{shelf_code()}{kind}{extra}{json.dumps(item, sort_keys=True, default=str)}".encode()).hexdigest() for item in items]
+    done = {i: result for i, key in enumerate(keys) if (result := recall(key)) is not None}
+    todo = [i for i in range(len(items)) if i not in done]
     if todo:
         for i, result in zip(todo, render([items[i] for i in todo])):
-            fresh[i] = result
+            done[i] = result
             if not failed(result):
-                CACHE[keys[i]] = result
-    return [CACHE[key] if key in CACHE else fresh[i] for i, key in enumerate(keys)]
+                hold(keys[i], result)
+                shelve(keys[i], result)
+    return [done[i] for i in range(len(items))]
 
 
 def q(text):

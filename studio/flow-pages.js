@@ -197,11 +197,28 @@ function flowSeenZoom() {
   return FLOW.seenZoom;
 }
 
+function flowPrintGrid() {
+  const ratio = window.devicePixelRatio || 1;
+  if (FLOW.ratio !== ratio) {
+    FLOW.ratio = ratio;
+    matchMedia(`(resolution: ${ratio}dppx)`).addEventListener('change', flowNewScreen, { once: true });
+  }
+  return /Windows/.test(navigator.userAgent) && 'currentCSSZoom' in FLOW.zoomer ? 1 / ratio : 1;
+}
+
+function flowNewScreen() {
+  if (!FLOW.zoomer || window.devicePixelRatio === FLOW.ratio) return;
+  flowZoomBox();
+  if (FLOW.on) flowMarkers();
+}
+
 function flowZoomBox() {
   if (!FLOW.zoomer) return;
   FLOW.seenZoom = 0;
   const zoom = flowZoom();
-  FLOW.zoomer.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
+  const grid = flowPrintGrid();
+  FLOW.zoomer.style.zoom = grid === 1 ? '' : grid;
+  FLOW.zoomer.style.transform = zoom === grid ? '' : `scale(${zoom / grid})`;
   FLOW.zoomer.style.setProperty('--doc-zoom', zoom);
   FLOW.zoomBox.style.width = `${FLOW.zoomer.offsetWidth * zoom}px`;
   if (FLOW.bar) FLOW.bar.style.setProperty('--page-w', `${FLOW.zoomer.offsetWidth * zoom}px`);
@@ -355,7 +372,7 @@ function flowBetween(node) {
 
 function flowPageLayout() {
   const rectsOf = FLOW.lastRects;
-  if (!rectsOf || !S.pages.length) return null;
+  if (!rectsOf || FLOW.rectsSource !== S.source || !S.pages.length) return null;
   const doc = FLOW.editor.state.doc;
   const entries = [];
   let k = 0;
@@ -391,12 +408,12 @@ function flowPageLayout() {
   let firstTop = null;
   entries.forEach((entry, index) => {
     entry.rects.forEach((rect, i) => {
+      ends[rect.page] = Math.max(ends[rect.page] || 0, rect.y1);
+      tops[rect.page] = Math.min(rect.page in tops ? tops[rect.page] : Infinity, rect.y0);
       if (entry.lifted) {
-        ends[rect.page] = Math.max(ends[rect.page] || 0, rect.y1);
+        if (i > 0 && rect.page > entry.rects[i - 1].page) breaks.push({ page: rect.page, offset: entry.offset, node: entry.node, part: i, rects: entry.rects, y0: rect.y0, skip: 0, apart: true });
         return;
       }
-      ends[rect.page] = Math.max(ends[rect.page] || 0, rect.y1);
-      if (!(rect.page in tops)) tops[rect.page] = rect.y0;
       if (rect.page === first && firstTop === null) firstTop = rect.y0;
       if (rect.page > first && !seen.has(rect.page)) {
         let lead = index;
@@ -473,7 +490,34 @@ function flowSplitPos(item) {
   return spot.pos;
 }
 
+const FLOW_MOVES = ['transform', 'translate', 'scale', 'rotate'];
+
+function flowStill(work) {
+  const dom = FLOW.editor && FLOW.editor.view.dom;
+  if (!dom || FLOW.still || !dom.getAnimations) return work();
+  const held = [];
+  dom.getAnimations({ subtree: true }).forEach((move) => {
+    const effect = move.effect;
+    if (!effect || effect.target === dom || !effect.setKeyframes || move instanceof CSSTransition) return;
+    const frames = effect.getKeyframes();
+    if (frames.some((frame) => FLOW_MOVES.some((name) => name in frame))) held.push([effect, frames]);
+  });
+  if (!held.length) return work();
+  FLOW.still = true;
+  held.forEach(([effect]) => effect.setKeyframes([]));
+  try {
+    return work();
+  } finally {
+    held.forEach(([effect, frames]) => effect.setKeyframes(frames));
+    FLOW.still = false;
+  }
+}
+
 function flowMarkers() {
+  return flowStill(flowMarkersNow);
+}
+
+function flowMarkersNow() {
   if (!FLOW.marks || !FLOW.editor || !FLOW.on) return;
   if (tabsPageless()) return tabsPaintPageless();
   FLOW.sheet.classList.remove('pageless');
@@ -611,6 +655,7 @@ function flowPagesRebuild(layout) {
         return;
       }
       const pos = flowSplitCached(item, measure, width);
+      if (pos === null && item.apart) return;
       if (pos === null) {
         const next = item.offset + item.node.nodeSize;
         if (next >= doc.content.size) return;
@@ -656,6 +701,10 @@ function flowFitEdges() {
 }
 
 function flowFitPages(typing = false) {
+  return flowStill(() => flowFitPagesNow(typing));
+}
+
+function flowFitPagesNow(typing) {
   const info = FLOW.pageInfo;
   if (!info || !FLOW.gaps || !FLOW.sheet || !FLOW.on || !S.pages.length || !S.pages[info.last] || !flowSeen()) return;
   const scale = FLOW_L;
@@ -728,6 +777,7 @@ function flowFitPages(typing = false) {
   flowPlaceLifts();
   flowFitBatch(batch);
   flowPlaceLifts();
+  flowFitApart();
   if (ending) ending();
   const range = typing ? FLOW.spillRange : null;
   FLOW.spillRange = null;
@@ -736,6 +786,7 @@ function flowFitPages(typing = false) {
     flowFitBatch(batch);
     flowSpill(range);
     flowPlaceLifts();
+    flowFitApart();
   }
   if (typing && shifted) flowSpillFollow();
   const sign = JSON.stringify([info.first, info.last, FLOW.spillLast, info.tops, info.ends, FLOW_L, S.pages.slice(info.first, info.last + 1).map((page) => [page.url, page.w, page.h])]);
@@ -751,6 +802,16 @@ function flowLifted(el) {
   if (!el.classList.contains('pg-lift')) return false;
   const lift = (FLOW.lifts || [])[Number(el.dataset.lift)];
   return Boolean(lift) && !lift.down;
+}
+
+function flowFitApart() {
+  const own = FLOW.gaps.filter((gap) => gap.kind === 'inline' && gap.el.isConnected && flowApart(gap.el));
+  if (own.length) flowFitBatch(own);
+}
+
+function flowApart(el) {
+  const host = el.closest('.pg-lift');
+  return Boolean(host) && flowLifted(host);
 }
 
 function flowPlaceLifts(last = false) {
@@ -777,7 +838,8 @@ function flowPlaceLifts(last = false) {
       const ends = want + el.getBoundingClientRect().height / zoom;
       let after = before ? before.nextElementSibling : null;
       while (after && (after.classList.contains('pg-gap') || flowLifted(after))) after = after.nextElementSibling;
-      const roof = Math.min(pager.box(pager.at(want)).bottom, after ? y(after.getBoundingClientRect().top) : Infinity);
+      const foot = pager.at(el.querySelector('.pg-gap.inline') ? ends - 1 : want);
+      const roof = Math.min(pager.box(foot).bottom, after ? y(after.getBoundingClientRect().top) : Infinity);
       if (last && want > target + 1 && ends > roof + FLOW_SPILL_TOL) {
         lift.down = true;
         dropped = true;
@@ -847,7 +909,7 @@ function flowFitBatch(list) {
   if (!flowSeen()) return;
   const zoom = flowSeenZoom();
   const size = (el) => (parseFloat(el.style.height) || 0) + (parseFloat(el.style.marginTop) || 0) + (parseFloat(el.style.marginBottom) || 0);
-  const plan = list.filter((gap) => gap.el.isConnected && (gap.kind !== 'nudge' || FLOW.rectsSource === S.source)).map((gap) => ({ gap }));
+  const plan = list.filter((gap) => gap.el.isConnected && (gap.kind !== 'nudge' || FLOW.rectsSource === S.source)).map((gap) => ({ gap, apart: gap.kind === 'inline' && flowApart(gap.el) }));
   for (let pass = 0; pass < 4 && plan.length; pass += 1) {
     const top = FLOW.sheet.getBoundingClientRect().top;
     plan.forEach((item) => {
@@ -856,11 +918,12 @@ function flowFitBatch(list) {
       item.follow = flowGapFollower(item.gap);
       item.floor = prev ? (flowFloorOf(item.gap.el, prev) - top) / zoom : -Infinity;
     });
-    let shift = 0;
+    let run = 0;
     let moved = false;
     const pushing = flowPushing();
     plan.forEach((item) => {
       const nudge = item.gap.kind === 'nudge';
+      const shift = item.apart ? 0 : run;
       const target = flowGapTarget(item.gap);
       const over = item.floor + shift - target;
       const pushed = nudge && (over > FLOW_FAR || (over > FLOW_PUSHED && pushing(item.gap)));
@@ -869,7 +932,7 @@ function flowFitBatch(list) {
       let next = pushed ? 0 : item.old + want - (item.follow + shift);
       if (!nudge) next = Math.max(0, next);
       item.next = next;
-      shift += next - item.old;
+      if (!item.apart) run += next - item.old;
       if (Math.abs(next - item.old) > 0.5) moved = true;
     });
     if (!moved) return;

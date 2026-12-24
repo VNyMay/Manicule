@@ -1,7 +1,9 @@
 import json
 import time
 
-CODES = {" ": ("Space", 32), "Enter": ("Enter", 13), "Escape": ("Escape", 27), "Delete": ("Delete", 46), "Backspace": ("Backspace", 8), ".": ("Period", 190), ",": ("Comma", 188)}
+CODES = {" ": ("Space", 32), "Enter": ("Enter", 13), "Escape": ("Escape", 27), "Delete": ("Delete", 46), "Backspace": ("Backspace", 8), ".": ("Period", 190), ",": ("Comma", 188), "/": ("Slash", 191), "\\": ("Backslash", 220), "Tab": ("Tab", 9), "ContextMenu": ("ContextMenu", 93)}
+CODES |= {name: (name, code) for code, name in enumerate(("PageUp", "PageDown", "End", "Home", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"), 33)}
+CODES |= {f"F{number}": (f"F{number}", 111 + number) for number in range(1, 13)}
 CTRL = 2
 SHIFT = 8
 

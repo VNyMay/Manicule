@@ -14,7 +14,7 @@ const SRC_TYPES = [
 const SRC_MORE = { chapter: 'Chapter', newspaper: 'Newspaper', report: 'Report', archive: 'Archive document', thesis: 'Thesis', interview: 'Interview', dataset: 'Dataset', image: 'Image' };
 
 const SRC_FORMS = {
-  book: [['author', 'Authors'], ['title', 'Title'], ['date', 'Year', 4], ['publisher', 'Publisher', 8], ['edition', 'Edition', 4, 1], ['city', 'City', 8, 1], ['doi', 'DOI', 12, 1], ['url', 'Link', 12, 1]],
+  book: [['author', 'Authors'], ['title', 'Title'], ['date', 'Year', 4], ['publisher', 'Publisher', 8], ['edition', 'Edition', 4, 1], ['city', 'City', 8, 1], ['editor', 'Editors', 12, 1], ['translator', 'Translators', 12, 1], ['doi', 'DOI', 12, 1], ['url', 'Link', 12, 1]],
   article: [['author', 'Authors'], ['title', 'Title'], ['container', 'Journal', 8], ['date', 'Year', 4], ['volume', 'Volume', 4], ['issue', 'Issue', 4], ['pages', 'Pages', 4], ['doi', 'DOI', 12, 1], ['url', 'Link', 12, 1]],
   website: [['author', 'Authors'], ['title', 'Title'], ['container', 'Site', 6], ['date', 'Published', 6], ['url', 'Link'], ['accessed', 'Accessed', 6, 1], ['licence', 'Licence', 6, 1]],
   video: [['author', 'Channel'], ['title', 'Title'], ['container', 'Platform', 6], ['date', 'Published', 6], ['url', 'Link'], ['accessed', 'Watched', 6, 1]],
@@ -32,15 +32,17 @@ const SRC_ALIAS = { journal: 'article', web: 'website', webpage: 'website', film
 
 const SRC_CONTAINER = { article: 'journal', website: 'site', video: 'site', newspaper: 'newspaper', chapter: 'book', image: 'site' };
 
-const SRC_ORDER = ['author', 'interviewer', 'editor', 'date', 'title', 'container', 'publisher', 'city', 'edition', 'volume', 'issue', 'pages', 'school', 'degree', 'url', 'doi', 'licence', 'accessed'];
+const SRC_ORDER = ['author', 'interviewer', 'editor', 'translator', 'date', 'title', 'container', 'publisher', 'city', 'edition', 'volume', 'issue', 'pages', 'school', 'degree', 'url', 'doi', 'licence', 'accessed'];
 
 const SRC_SLOT = { year: 'date', journal: 'container', site: 'container', newspaper: 'container', book: 'container', license: 'licence' };
 
 const SRC_STOP = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'for', 'to', 'how', 'what', 'why', 'with']);
 
-const SRC_PARTICLES = new Set(['van', 'von', 'de', 'da', 'del', 'della', 'der', 'di', 'du', 'la', 'le', 'bin', 'al', 'el', 'ibn', 'ten', 'ter']);
+const SRC_PARTICLES = new Set(['van', 'von', 'de', 'da', 'del', 'della', 'den', 'der', 'di', 'dos', 'du', 'la', 'le', 'bin', 'al', 'el', 'ibn', 'ten', 'ter', 'zu']);
 
-const SRC_ORG = /\b(embassy|commission|ministry|office|department|council|committee|agency|organi[sz]ation|university|institute|bank|government|association|society|union|nations|foundation|bureau|board|parliament|court|museum|library|archives?|company|ltd|inc|corporation|party|league|assembly|congress|senate|service|authority|centre|center|trust|fund|network|programme|program|press|news|times|school|college|academy|republic|kingdom|state|administration|secretariat|delegation|conference|tribunal|group|review|journal|magazine|post|guardian|herald|tribune|wikipedia|channel|tv|radio|media|studios?)\b/i;
+const SRC_JUNIOR = /^(?:jr|sr|ii|iii|iv)\.?$/i;
+
+const SRC_ORG = /\b(embassy|commission|ministry|office|department|council|committee|agency|organi[sz]ation|university|institutes?|bank|government|association|society|union|nations|foundation|bureau|board|parliament|court|museum|library|archives?|company|ltd|inc|corporation|party|league|assembly|congress|senate|services?|authority|centres?|centers?|trust|fund|network|programme|program|press|news|times|school|college|academy|academies|republic|kingdom|states?|administration|secretariat|delegation|conference|tribunal|group|review|journal|magazine|post|guardian|herald|tribune|wikipedia|channel|tv|radio|media|studios?)\b/i;
 
 const SRC_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 
@@ -111,7 +113,7 @@ function srcEntries() {
       const text = all[i].trim();
       const head = text.match(/^@?([A-Za-z][\w:.-]*)\s*:?\s*$/);
       if (!text) key = null;
-      else if (!key && head) {
+      else if (head && (!key || text.startsWith('@'))) {
         key = head[1];
         entries[key] = {};
       } else if (key) {
@@ -132,7 +134,7 @@ function srcWord(text) {
 }
 
 function sourceKey(fields, taken = srcTaken()) {
-  const first = String(fields.author || '').split(';')[0].trim();
+  const first = srcChunks(srcLeads(fields))[0] || '';
   let base = '';
   if (first.startsWith('{')) base = srcWord(first.slice(1).split(/[\s}]/)[0]);
   else if (first) base = srcWord(first.includes(',') ? first.split(',')[0] : first.split(/\s+/).pop());
@@ -149,6 +151,10 @@ function sourceKey(fields, taken = srcTaken()) {
 
 function srcClean(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+function srcDoi(value) {
+  return srcClean(value).replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, '').toLowerCase();
 }
 
 function srcEngineFields(fields) {
@@ -221,9 +227,9 @@ function srcDropExample(key, extra) {
 
 function srcPut(fields, extra) {
   const existing = srcEntries();
-  const doi = srcClean(fields.doi).toLowerCase();
+  const doi = srcDoi(fields.doi);
   const url = srcClean(fields.url).replace(/\/$/, '');
-  const same = Object.entries(existing).find(([, entry]) => (doi && String(entry.doi || '').toLowerCase() === doi) || (url && String(entry.url || '').replace(/\/$/, '') === url));
+  const same = Object.entries(existing).find(([, entry]) => (doi && srcDoi(entry.doi) === doi) || (url && String(entry.url || '').replace(/\/$/, '') === url));
   if (same) return { key: same[0], existed: true };
   const taken = srcTaken();
   const key = fields.key && /^[A-Za-z][\w:.-]*$/.test(fields.key) && !taken.has(fields.key) ? fields.key : sourceKey(fields, taken);
@@ -271,27 +277,49 @@ async function srcPreview(fields) {
 
 function srcLooksOrg(text) {
   const words = text.trim().split(/\s+/);
-  return SRC_ORG.test(text) || (words.length === 1 && text.length > 1 && text === text.toUpperCase());
+  return SRC_ORG.test(text) || words[0] === 'The' || (words.length === 1 && text.length > 1 && text === text.toUpperCase() && text !== text.toLowerCase());
+}
+
+function srcOffice(text) {
+  return /\b(?:of|for)\b/.test(text) && srcLooksOrg(text);
+}
+
+function srcChunks(text) {
+  const held = [];
+  const hidden = String(text || '').replace(/\{[^{}]*\}/g, (all) => `\u0000${held.push(all) - 1}\u0000`);
+  let chunks = hidden.split(';');
+  if (chunks.length < 2) {
+    chunks = hidden.split(/,?\s+and\s+/).filter((chunk) => chunk.trim());
+    const lone = (chunk) => !/[\s\u0000]/.test(chunk.trim()) && chunk !== chunk.toUpperCase();
+    if (chunks.length > 1 && srcLooksOrg(hidden) && ((srcOffice(chunks[0]) && !srcLooksOrg(chunks[chunks.length - 1])) || (!hidden.includes(',') && chunks.some(lone)))) chunks = [hidden];
+  }
+  return chunks.map((chunk) => chunk.replace(/\u0000(\d+)\u0000/g, (all, at) => held[at]).trim()).filter(Boolean);
 }
 
 function srcSplitName(text) {
   const words = srcClean(text).split(' ').filter(Boolean);
   if (words.length < 2) return { first: '', last: words.join('') };
+  const junior = words.length > 2 && SRC_JUNIOR.test(words[words.length - 1]) ? words.pop() : '';
   let at = words.length - 1;
   while (at > 1 && SRC_PARTICLES.has(words[at - 1].toLowerCase())) at -= 1;
-  return { first: words.slice(0, at).join(' '), last: words.slice(at).join(' ') };
+  return { first: [words.slice(0, at).join(' '), junior].filter(Boolean).join(', '), last: words.slice(at).join(' ') };
+}
+
+function srcNaturalName(first, last) {
+  const [given, ...junior] = first.split(/,\s*/);
+  return [given, last, ...junior].filter(Boolean).join(' ');
 }
 
 function srcNamesIn(text) {
   const value = String(text || '').trim();
   if (!value) return [];
-  const chunks = (value.includes(';') ? value.split(';') : value.split(/\s+and\s+/)).map((chunk) => chunk.trim()).filter(Boolean);
-  return chunks.map((raw) => {
+  return srcChunks(value).map((raw) => {
     if (/^\{.*\}$/.test(raw)) return { text: raw.slice(1, -1).trim(), org: true, first: '', last: raw.slice(1, -1).trim(), raw };
     if (/^org:/i.test(raw)) return { text: raw.slice(4).trim(), org: true, first: '', last: raw.slice(4).trim(), raw };
     if (raw.includes(',')) {
       const [family, given] = raw.split(/,(.*)/s).map((part) => (part || '').trim());
-      return { text: `${given} ${family}`.trim(), org: false, first: given, last: family, raw };
+      if (srcOffice(family)) return { text: raw, org: true, first: '', last: raw, raw };
+      return { text: srcNaturalName(given, family), org: false, first: given, last: family, raw };
     }
     const org = srcLooksOrg(raw);
     return { text: raw, org, ...(org ? { first: '', last: raw } : srcSplitName(raw)), raw };
@@ -310,6 +338,7 @@ function srcNameOut(person) {
   if (first && last) return `${last}, ${first}`;
   const lone = first || last;
   if (!lone.includes(' ') || lone.includes(',')) return lone;
+  if (srcLooksOrg(lone)) return `{${lone}}`;
   const split = srcSplitName(lone);
   return `${split.last}, ${split.first}`;
 }
@@ -326,22 +355,21 @@ function srcNamesSplit(text) {
   if (!value) return [];
   const pairs = [...value.matchAll(SRC_INITIALS)];
   if (pairs.length > 1) return pairs.map((pair) => ({ first: pair[2].trim(), last: pair[1].trim(), org: false }));
-  const chunks = value.includes(';') ? value.split(';') : value.split(/\s+and\s+/);
-  const names = chunks.flatMap((chunk) => {
+  const names = srcChunks(value).flatMap((chunk) => {
     const parts = chunk.split(',').map((part) => part.trim()).filter(Boolean);
-    return parts.length > 1 && parts.every((part) => part.split(' ').length > 1) ? parts : [chunk.trim()];
+    const particle = parts.length === 2 && SRC_PARTICLES.has(parts[0].split(' ')[0].toLowerCase());
+    return parts.length > 1 && !particle && !srcOffice(chunk) && parts.every((part) => part.split(' ').length > 1) ? parts : [chunk.trim()];
   }).filter(Boolean);
   return names.flatMap((name) => srcNamesIn(name)).map(({ first, last, org }) => ({ first, last, org }));
 }
 
+function srcLeads(fields) {
+  return srcClean(fields.author) || (srcType(fields.type) === 'chapter' ? '' : srcClean(fields.editor));
+}
+
 function srcLead(author) {
-  const raw = String(author || '').trim();
-  if (raw.startsWith('{')) return raw.slice(1).split('}')[0].trim();
-  return raw
-    .replace(/^org:\s*/i, '')
-    .split(/;| and /)[0]
-    .split(',')[0]
-    .trim();
+  const [first] = srcNamesIn(author);
+  return first ? first.last || first.text : '';
 }
 
 function srcWho(author) {
@@ -376,7 +404,7 @@ function srcParse(body) {
       continue;
     }
     let end = i;
-    while (end < body.length && body[end].trim()) end += 1;
+    while (end < body.length && body[end].trim() && (end === i || !/^\s*@[A-Za-z][\w:.-]*\s*:?\s*$/.test(body[end]))) end += 1;
     const used = [];
     for (let k = i; k < end; k += 1) if (!/^\s*(%%|\/\/)/.test(body[k])) used.push(k);
     const head = used.length ? body[used[0]].trim().match(/^@?([A-Za-z][\w:.-]*)\s*:?\s*$/) : null;
@@ -412,6 +440,8 @@ function srcFieldsOf(item) {
 
 function srcEntryWrite(body, item, fields) {
   const want = srcEngineFields(fields);
+  const was = srcFieldsOf(item);
+  const shown = new Set(srcFormFor(want.type).map(([name]) => name));
   const slots = {};
   Object.entries(want).forEach(([name, value]) => {
     slots[name === 'type' ? 'type' : SRC_SLOT[name] || name] = { name, value };
@@ -439,14 +469,19 @@ function srcEntryWrite(body, item, fields) {
       keepNext = true;
       continue;
     }
+    if (!slots[slot] && slot !== 'type' && srcType(was.type) === srcType(want.type) && !shown.has(slot)) {
+      out.push(text);
+      keepNext = true;
+      continue;
+    }
     if (done.has(slot) || !slots[slot]) {
       keepNext = false;
       continue;
     }
     done.add(slot);
     const next = slots[slot];
-    const was = field ? field.value : pair[2];
-    if (slot === 'type' ? srcType(was) === srcType(next.value) : srcClean(was) === srcClean(next.value)) {
+    const old = field ? field.value : pair[2];
+    if (slot === 'type' ? srcType(old) === srcType(next.value) : srcClean(old) === srcClean(next.value)) {
       out.push(text);
       keepNext = true;
       continue;
@@ -629,7 +664,7 @@ function srcRow(key) {
 
 function srcFace(fields) {
   const title = inlinePlain(fields.title) || '';
-  const who = srcShort(fields.author || '');
+  const who = srcShort(srcLeads(fields));
   const where = inlinePlain(fields.container || fields.publisher || fields.school || '');
   return { who: who || title || 'Untitled', year: srcYear(fields), title: who ? title : where };
 }
@@ -817,10 +852,10 @@ function srcUndoable(before, fallback = null) {
   };
 }
 
-function srcPeopleView(st, slot, label, changed) {
+function srcPeopleView(st, slot, label, changed, extra) {
   const people = st.people[slot];
   const lone = label === 'Channel';
-  if (!people.length) people.push({ first: '', last: '', org: lone });
+  if (!people.length && !extra) people.push({ first: '', last: '', org: lone });
   const list = h('div', { class: 'srcf-plist' });
   const filled = (person) => Boolean(srcClean(person.first) || srcClean(person.last));
   const shift = (change) => {
@@ -835,10 +870,10 @@ function srcPeopleView(st, slot, label, changed) {
   const drop = (person, node) => {
     const at = people.indexOf(person);
     people.splice(at, 1);
-    if (!people.length) people.push({ first: '', last: '', org: lone });
+    if (!people.length && !extra) people.push({ first: '', last: '', org: lone });
     shift(() => {
       node.remove();
-      if (!list.children.length) list.append(row(people[0]));
+      if (people.length && !list.children.length) list.append(row(people[0]));
       mark();
     });
     changed();
@@ -861,8 +896,13 @@ function srcPeopleView(st, slot, label, changed) {
     });
     srcAnimate(node, [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 260 });
     focusOn(person, org ? 'last' : 'first');
+    setTimeout(() => {
+      const body = node.closest('.panel-body');
+      const over = body ? node.getBoundingClientRect().bottom + 56 - body.getBoundingClientRect().bottom : 0;
+      if (over > 0) glideScroll(body, body.scrollTop + scrollUnits(body, over));
+    }, 280);
   };
-  const mark = () => list.classList.toggle('lone', people.length === 1);
+  const mark = () => list.classList.toggle('lone', people.length === 1 && !extra);
   const row = (person) => {
     const node = h('div', { class: `srcf-person${person.org ? ' org' : ''}` });
     node.srcPerson = person;
@@ -946,7 +986,7 @@ function srcFormView(start, { gaps = [], fresh = false, onChange = () => {}, onS
     type: srcType(start.type || 'website'),
     values: { ...start },
     orig: { ...start },
-    people: { author: srcNamesIn(start.author), editor: srcNamesIn(start.editor) },
+    people: { author: srcNamesIn(start.author), editor: srcNamesIn(start.editor), translator: srcNamesIn(start.translator) },
     gaps,
     more: false,
   };
@@ -960,7 +1000,7 @@ function srcFormView(start, { gaps = [], fresh = false, onChange = () => {}, onS
     const out = { type: st.type };
     if (start.key) out.key = start.key;
     SRC_ORDER.forEach((slot) => {
-      if (slot === 'author' || slot === 'editor') out[slot] = srcNamesOut(st.people[slot], st.orig[slot] || '');
+      if (st.people[slot]) out[slot] = srcNamesOut(st.people[slot], st.orig[slot] || '');
       else out[slot] = st.values[slot] || '';
     });
     return out;
@@ -974,8 +1014,8 @@ function srcFormView(start, { gaps = [], fresh = false, onChange = () => {}, onS
     lacks();
     onChange(read());
   };
-  const field = ([slot, label, span = 12]) => {
-    if (slot === 'author' || slot === 'editor') return srcPeopleView(st, slot, label, changed);
+  const field = ([slot, label, span = 12, extra = 0]) => {
+    if (st.people[slot]) return srcPeopleView(st, slot, label, changed, extra);
     const set = (value) => {
       st.values[slot] = value;
       changed();
@@ -1004,7 +1044,7 @@ function srcFormView(start, { gaps = [], fresh = false, onChange = () => {}, onS
   const draw = () => {
     const wanted = new Set(st.gaps.flatMap((gap) => gap.slots));
     const all = srcFormFor(st.type);
-    const hidden = all.filter((one) => one[3] && !(wanted.has(one[0]) && !srcClean(st.orig[one[0]])));
+    const hidden = all.filter((one) => one[3] && !(srcClean(st.orig[one[0]]) ? st.people[one[0]] : wanted.has(one[0])));
     main.replaceChildren(...all.filter((one) => !hidden.includes(one)).map(field));
     rest.replaceChildren(...hidden.map(field));
     more.hidden = !hidden.length;
@@ -1518,7 +1558,11 @@ function srcSourcePage() {
       if (SRC.next && SRC.next.key !== key) srcFlush();
       SRC.next = { key, fields: next };
       clearTimeout(SRC.timer);
-      SRC.timer = setTimeout(srcFlush, 600);
+      SRC.timer = setTimeout(() => {
+        srcFlush();
+        saveShown();
+      }, 600);
+      saveShown();
     },
     onSubmit: () => fresh && page.submit(),
   });
@@ -1847,7 +1891,7 @@ function srcTakeOut(key) {
   const before = S.source;
   const kept = found.body.slice(found.item.from, found.item.to);
   const slot = srcParse(found.body).findIndex((one) => one.key === key);
-  const who = srcShort(srcFieldsOf(found.item).author) || inlinePlain(srcFieldsOf(found.item).title);
+  const who = srcShort(srcLeads(srcFieldsOf(found.item))) || inlinePlain(srcFieldsOf(found.item).title);
   const { all, changes } = srcUncite(lines(), key, who);
   S.source = all.join('\n');
   srcDrop([key]);
@@ -1952,7 +1996,7 @@ function srcFind(key) {
 }
 
 function srcLabelNow(key, fields) {
-  const who = srcShort(fields.author) || inlinePlain(fields.title).split(/\s+/).slice(0, 3).join(' ') || key;
+  const who = srcShort(srcLeads(fields)) || inlinePlain(fields.title).split(/\s+/).slice(0, 3).join(' ') || key;
   S.sources = { ...(S.sources || {}), [key]: `${who} ${srcYear(fields)}`.trim() };
 }
 
@@ -2099,6 +2143,7 @@ function srcReadBib(text, rest = []) {
       key: hit[2],
       author: srcBibNames(raw.author || raw.organization || raw.organisation),
       editor: srcBibNames(raw.editor),
+      translator: srcBibNames(raw.translator),
       date: srcReadDate(plain('date') || plain('year')),
       title: [plain('title'), plain('subtitle')].filter(Boolean).join(': '),
       container: plain('journal', 'journaltitle', 'booktitle', 'website', 'maintitle'),
@@ -2114,7 +2159,6 @@ function srcReadBib(text, rest = []) {
       url: link,
       accessed: srcReadDate(plain('urldate')),
     };
-    if (!fields.author && fields.editor && type === 'book') fields.author = fields.editor;
     out.push(srcReadDone(fields, text.slice(hit.index, end)));
   }
   rest.push(text.slice(past));
@@ -2140,6 +2184,7 @@ function srcReadRis(text) {
       type,
       author: people('AU', 'A1'),
       editor: people('ED', 'A2'),
+      translator: people('A4'),
       date: srcReadDate(one('DA') || one('PY', 'Y1')) || srcReadDate(one('PY', 'Y1')),
       title: one('TI', 'T1'),
       container: one('T2', 'JO', 'JF', 'BT', 'JA'),
@@ -2164,7 +2209,7 @@ function srcReadDone(given, raw) {
     if (srcClean(value)) fields[name] = srcClean(value);
   });
   if (!srcDated(fields.type) && fields.date) fields.date = fields.date.slice(0, 4);
-  const known = srcClean(fields.title) && (fields.author || fields.date || fields.url || fields.doi);
+  const known = srcClean(fields.title) && (fields.author || fields.editor || fields.date || fields.url || fields.doi);
   return known ? { fields, raw } : { raw: srcClean(raw).slice(0, 160) };
 }
 
@@ -2248,10 +2293,10 @@ function srcManyLike(text) {
 }
 
 function srcTwin(fields) {
-  const doi = srcClean(fields.doi).toLowerCase();
+  const doi = srcDoi(fields.doi);
   const url = srcClean(fields.url).replace(/\/$/, '');
   const title = srcWord(fields.title);
-  const same = Object.entries(srcEntries()).find(([, entry]) => (doi && String(entry.doi || '').toLowerCase() === doi) || (url && String(entry.url || '').replace(/\/$/, '') === url) || (title && srcWord(entry.title) === title && srcYear(entry) === srcYear(fields)));
+  const same = Object.entries(srcEntries()).find(([, entry]) => (doi && srcDoi(entry.doi) === doi) || (url && String(entry.url || '').replace(/\/$/, '') === url) || (title && srcWord(entry.title) === title && srcYear(entry) === srcYear(fields)));
   return same ? same[0] : '';
 }
 
@@ -3222,7 +3267,7 @@ function srcListHit() {
   const numbered = srcStyle() === 'ieee';
   const shown = srcBook().rows.filter((row) => row.uses || all).map((row) => ({ key: row.key, html: (citeSample(row.key) || {}).full || '' })).filter((row) => row.html);
   if (!shown.length || numbered) return shown.length === 1 ? shown[0].key : '';
-  shown.sort((a, b) => citeBare(a.html).localeCompare(citeBare(b.html)));
+  shown.sort((a, b) => (citeSample(a.key) || {}).place - (citeSample(b.key) || {}).place);
   const wide = pieces[at].width / (tap.view.getBoundingClientRect().width / tap.view.offsetWidth || 1);
   const sheet = h('div', { class: 'srcs-measure', style: `width:${wide}px;font-family:${docFont()};font-size:${(Number(S.settings['font-size']) || 11) * FLOW_L}px` }, ...shown.map((row) => h('p', { html: citeSafe(row.html) })));
   document.body.append(sheet);

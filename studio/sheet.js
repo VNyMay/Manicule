@@ -28,6 +28,7 @@ const SHEET = {
   touch: false,
   steady: 0,
   quiet: false,
+  spot: null,
   busy: 0,
   clickAt: null,
 };
@@ -123,13 +124,36 @@ function sheetCellNear(r, c) {
   return cellAt(Math.max(0, Math.min(rows.length - 1, r)), Math.max(0, Math.min(rows[0].length - 1, c)));
 }
 
+const CELL_MIME = 'application/x-essay-cells';
+
+const CELL_PARTS = /\\[\s\S]|\$(?!\s)[^$\n]+?(?<!\s)\$(?!\d)|\|/g;
+
+function cellPipes(text, maths = !SHEET.grid.csv) {
+  return text.replace(CELL_PARTS, (part) => (part === '|' ? '\\|' : part[0] === '$' && maths ? part.replace(/\|/g, '\\|') : part));
+}
+
+function cellBare(text) {
+  return SHEET.grid.csv ? text : text.replace(CELL_PARTS, (part) => (part[0] === '$' ? part.replace(/\\\|/g, '|') : part));
+}
+
+function cellNodes(text) {
+  const nodes = inlineNodes(cellBare(text));
+  nodes.querySelectorAll('.chip').forEach((node) => node.classList.add('fchip'));
+  return nodes;
+}
+
+function cellPlain(text) {
+  return MERGE_MARKS.has(text) ? `[${text}]{}` : text;
+}
+
 function cellMd(td) {
-  return nodesToMd(td).replace(/\\\\\n/g, ' ').replace(/\s+/g, ' ').replace(/(?<!\\)\|/g, '\\|').trim();
+  return cellPlain(cellPipes(nodesToMd(td).replace(/\\\\\n/g, ' ').replace(/\s+/g, ' ')).trim());
 }
 
 function cellTokens(text) {
-  const whole = text.match(/^\[(.*)\]\{([^{}]*)\}$/);
-  return { inner: whole ? whole[1] : text, tokens: whole ? whole[2].match(/[A-Za-z][\w-]*="[^"]*"|\S+/g) || [] : [] };
+  const whole = wrappedAt(text, 0);
+  const styled = whole && whole.attrs !== undefined && whole.length === text.length;
+  return { inner: styled ? whole.inner : text, tokens: styled ? whole.attrs.match(/[A-Za-z][\w-]*="[^"]*"|\S+/g) || [] : [] };
 }
 
 function cellStyle(text, change) {
@@ -163,7 +187,7 @@ function joinFill(text, fill) {
 function readSheet() {
   if (!SHEET.root) return;
   SHEET.root.querySelectorAll('.sheet-scroll > .sheet-table td[data-r]').forEach((td) => {
-    if (td.dataset.merged) return;
+    if (td.dataset.merged || (td.kept !== undefined && td.kept === cellMd(td))) return;
     SHEET.grid.rows[Number(td.dataset.r)][Number(td.dataset.c)] = joinFill(cellMd(td), td.dataset.fill || '');
   });
 }
@@ -189,11 +213,7 @@ function lineName(axis) {
   if (!span) return axis === 'row' ? 'row' : 'column';
   const count = span.to - span.from + 1;
   if (count > 1) return `${count} ${axis === 'row' ? 'rows' : 'columns'}`;
-  const rows = SHEET.grid.rows;
-  const text = plainCell(axis === 'row' ? rows[span.from][0] : rows[0][span.from]);
-  const short = text.length > 18 ? `${text.slice(0, 17)}…` : text;
-  const id = axis === 'row' ? `row ${span.from + 1}` : `column ${colLetter(span.from)}`;
-  return short ? `${id} <span class="sheet-what">${short}</span>` : id;
+  return axis === 'row' ? `row ${span.from + 1}` : `column ${colLetter(span.from)}`;
 }
 
 function canDelete(axis) {
@@ -301,7 +321,22 @@ function chartPaint(axis, value) {
   sheetCommit(200);
 }
 
+function sheetColumnRefs(order) {
+  const names = SHEET.grid.rows[0].map((name) => String(name || '').trim().toLowerCase());
+  ['x', 'y'].forEach((key) => {
+    const parts = (rowGet(S.panel.model, key) || '').split(',').map((part) => part.trim());
+    const next = parts.map((part) => {
+      const [, number, rest] = /^(\d+)\s*(=.*)?$/.exec(part) || [];
+      if (!number || names.includes(number) || names[number - 1] === undefined) return part;
+      const at = order.indexOf(number - 1);
+      return at < 0 ? '' : `${at + 1}${rest || ''}`;
+    });
+    if (next.some((part, i) => part !== parts[i])) rowSet(S.panel.model, key, next.filter(Boolean).join(', '));
+  });
+}
+
 function sheetRecolour(axis, order) {
+  if (SHEET.mode === 'below' && axis === 'col') sheetColumnRefs(order);
   if (SHEET.mode !== 'below' || (axis === 'row') !== chartByRow()) return;
   const list = chartColours();
   if (!list.length) return;
@@ -320,12 +355,12 @@ function lineItems(axis) {
   const chart = SHEET.mode === 'below';
   const items = axis === 'row'
     ? [
-        { value: 'rowAbove', label: 'Insert row above', disabled: span.from === 0 && (headOn() || chart) },
-        { value: 'rowBelow', label: 'Insert row below' },
+        { value: 'rowAbove', label: 'Insert row above', stay: true, disabled: span.from === 0 && (headOn() || chart) },
+        { value: 'rowBelow', label: 'Insert row below', stay: true },
       ]
     : [
-        { value: 'colLeft', label: 'Insert column left' },
-        { value: 'colRight', label: 'Insert column right' },
+        { value: 'colLeft', label: 'Insert column left', stay: true, disabled: chart && span.from === 0 },
+        { value: 'colRight', label: 'Insert column right', stay: true },
       ];
   if (axis === 'col') {
     const sortable = sheetSortable();
@@ -338,8 +373,70 @@ function lineItems(axis) {
   if (paint) items.push({ value: 'paint', label: paint, rule: !['align', 'header'].includes(last.value) });
   items.push({ value: 'clear', label: 'Clear contents', hint: 'Delete', rule: true });
   const many = span.to - span.from + 1;
-  items.push({ value: axis === 'row' ? 'delRows' : 'delCols', label: `<span class="sheet-del">Delete ${many > 1 ? `${many} ${axis === 'row' ? 'rows' : 'columns'}` : axis === 'row' ? 'row' : 'column'}</span>`, hint: 'Ctrl+Shift+-', disabled: !canDelete(axis) });
+  items.push({ value: axis === 'row' ? 'delRows' : 'delCols', label: `<span class="sheet-del">Delete ${many > 1 ? `${many} ${axis === 'row' ? 'rows' : 'columns'}` : axis === 'row' ? 'row' : 'column'}</span>`, hint: 'Ctrl+Shift+-', stay: true, disabled: !canDelete(axis) });
   return items;
+}
+
+function sheetMenuOpen() {
+  return typeof openMenu !== 'undefined' && openMenu && openMenu.sheet ? openMenu : null;
+}
+
+function sheetMenu(anchor, items, act, up = false) {
+  showMenu(anchor, items, '', act, up);
+  if (!openMenu || openMenu.button !== anchor) return;
+  openMenu.sheet = true;
+  openMenu.gone = () => {
+    if (!SHEET.root) return;
+    SHEET.root.classList.remove('menued');
+    sheetGripPreview(null);
+  };
+  sheetMenuClear(openMenu.node);
+}
+
+function sheetMenuClear(node) {
+  const scroller = $('#scroll');
+  if (!document.documentElement.classList.contains('phone') || !scroller || !SHEET.active) return;
+  const under = SHEET.active.getBoundingClientRect().bottom + 24 - (innerHeight - node.offsetHeight * UI.size);
+  if (under > 0) scroller.scrollBy({ top: under, behavior: motionCalm() ? 'auto' : 'smooth' });
+}
+
+function sheetMenuKey(event) {
+  const menu = sheetMenuOpen();
+  if (!menu || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+  const lit = menu.node.querySelector('.list-row.active');
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || (event.key === 'Enter' && lit)) {
+    menu.move(event);
+    return true;
+  }
+  if (event.key.length === 1 || ['Enter', 'Tab', 'ArrowLeft', 'ArrowRight'].includes(event.key)) closeMenu();
+  return false;
+}
+
+function sheetMenuRenew() {
+  const menu = sheetMenuOpen();
+  if (!menu || !menu.renew) return;
+  menu.renew();
+  sheetMenuClear(menu.node);
+  const target = SHEET.point && document.elementFromPoint(SHEET.point.x, SHEET.point.y);
+  if (target && menu.node.contains(target)) sheetGripPreview({ target });
+}
+
+function sheetInsertItems() {
+  const chart = SHEET.mode === 'below';
+  const first = (axis) => (lineSpan(axis) || { from: 0 }).from === 0;
+  return [
+    { value: 'rowAbove', label: 'Insert row above', stay: true, disabled: first('row') && (chart || headOn()) },
+    { value: 'rowBelow', label: 'Insert row below', stay: true },
+    { value: 'colLeft', label: 'Insert column left', rule: true, stay: true, disabled: chart && first('col') },
+    { value: 'colRight', label: 'Insert column right', stay: true },
+  ];
+}
+
+function sheetDeleteItems() {
+  return [
+    { value: 'delRows', label: `<span class="sheet-del">Delete ${lineName('row')}</span>`, hint: 'Ctrl+Shift+-', stay: true, disabled: !canDelete('row') },
+    { value: 'delCols', label: `<span class="sheet-del">Delete ${lineName('col')}</span>`, stay: true, disabled: !canDelete('col') },
+  ];
 }
 
 function lineMenu(axis, index, anchor) {
@@ -348,20 +445,28 @@ function lineMenu(axis, index, anchor) {
   const span = lineSpan(axis);
   const inside = pickedAxis() === axis && span && index >= span.from && index <= span.to;
   if (!inside) pickLine(axis, index, index);
-  const handle = anchor || SHEET.root.querySelector(axis === 'row' ? `.row-handle[data-r="${index}"]` : `.col-handle[data-c="${index}"]`);
-  if (!handle) return;
-  const spot = handle.querySelector('.sheet-grip') || handle;
+  const grip = (at) => SHEET.root.querySelector(axis === 'row' ? `.row-handle[data-r="${at}"] .sheet-grip` : `.col-handle[data-c="${at}"] .sheet-grip`);
+  const first = anchor ? anchor.querySelector('.sheet-grip') || anchor : grip(index);
+  if (!first) return;
   SHEET.menuAt = Date.now();
-  const from = (lineSpan(axis) || { from: index }).from;
-  showMenu(spot, lineItems(axis), '', (value) => {
+  sheetMenu(first, () => lineItems(axis), (value) => {
+    const { from } = lineSpan(axis) || { from: index };
+    const spot = first.isConnected ? first : grip(from);
     if (value === 'paint') paintLine(axis, spot);
     else if (value === 'align') sheetAlignMenu(spot);
     else if (value === 'header') sheetHeader();
     else if (value === 'sortUp' || value === 'sortDown') sheetSort(from, value === 'sortDown');
     else if (value === 'clear') sheetClear();
-    else changeShape(value);
+    else {
+      changeShape(value);
+      const now = lineSpan(axis);
+      if (!now) return;
+      SHEET.anchor = axis === 'row' ? [now.from, 0] : [0, now.from];
+      pickLine(axis, now.from, now.from);
+      if (openMenu && !first.isConnected) openMenu.button = grip(now.from) || openMenu.button;
+    }
   });
-  SHEET.root.classList.toggle('menued', Boolean(openMenu && openMenu.button === spot));
+  SHEET.root.classList.toggle('menued', Boolean(openMenu && openMenu.button === first));
 }
 
 function sheetCellMenu(td, anchor) {
@@ -374,32 +479,25 @@ function sheetCellMenu(td, anchor) {
     SHEET.active = td;
     paintPicked();
   }
-  const picked = SHEET.picked.size;
-  const box = bounds() || { top: r, bottom: r, left: c, right: c };
-  const rowsOk = !(box.top === 0 && (headOn() || SHEET.mode === 'below'));
-  const items = [
-    { value: 'clear', label: picked ? 'Clear cells' : 'Clear cell', hint: 'Delete' },
-    { value: 'rowAbove', label: 'Insert row above', rule: true, disabled: !rowsOk },
-    { value: 'rowBelow', label: 'Insert row below' },
-    { value: 'colLeft', label: 'Insert column left' },
-    { value: 'colRight', label: 'Insert column right' },
-    { value: 'delRows', label: '<span class="sheet-del">Delete row</span>', rule: true },
-    { value: 'delCols', label: '<span class="sheet-del">Delete column</span>' },
-  ];
-  if (canMerge()) items.splice(1, 0, { value: 'merge', label: 'Merge cells' });
-  if (canUnmerge()) items.splice(1, 0, { value: 'unmerge', label: 'Unmerge cells' });
+  const items = () => {
+    const list = [
+      { value: 'clear', label: SHEET.picked.size ? 'Clear cells' : 'Clear cell', hint: 'Delete' },
+      ...sheetInsertItems().map((item, index) => ({ ...item, rule: index === 0 })),
+      ...sheetDeleteItems().map((item, index) => ({ ...item, rule: index === 0 })),
+    ];
+    if (canMerge()) list.splice(1, 0, { value: 'merge', label: 'Merge cells' });
+    if (canUnmerge()) list.splice(1, 0, { value: 'unmerge', label: 'Unmerge cells' });
+    return list;
+  };
   SHEET.menuAt = Date.now();
   SHEET.root.classList.add('menued');
-  showMenu(anchor || td, items, '', (value) => {
+  sheetMenu(anchor || td, items, (value) => {
     if (value === 'clear') {
-      if (picked) sheetClear();
-      else sheetClearCell(td);
+      if (SHEET.picked.size) sheetClear();
+      else sheetClearCell(SHEET.active || td);
     } else if (value === 'merge') mergeCells();
     else if (value === 'unmerge') unmergeCells();
-    else {
-      if (!picked) SHEET.picked = new Set();
-      changeShape(value);
-    }
+    else changeShape(value);
   });
 }
 
@@ -443,9 +541,16 @@ function sheetHeader() {
 
 const MERGE_MARKS = new Set(['<<', '>>', '^^']);
 
+function sheetWhole(box) {
+  if (!box) return box;
+  const cells = mergeMarksIn(box).flatMap(([r, c]) => [[r, c], mergeOwner(r, c)]);
+  const full = cells.reduce((out, [r, c]) => ({ top: Math.min(out.top, r), bottom: Math.max(out.bottom, r), left: Math.min(out.left, c), right: Math.max(out.right, c) }), box);
+  return ['top', 'bottom', 'left', 'right'].every((side) => full[side] === box[side]) ? box : sheetWhole(full);
+}
+
 function mergeCells() {
   readSheet();
-  const box = bounds();
+  const box = sheetWhole(bounds());
   if (!box || (box.top === box.bottom && box.left === box.right)) {
     toast('Select two or more cells');
     return;
@@ -453,14 +558,15 @@ function mergeCells() {
   sheetMark();
   const rows = SHEET.grid.rows;
   const texts = [];
+  const { fill } = splitFill(rows[box.top][box.left]);
   for (let r = box.top; r <= box.bottom; r += 1) {
     for (let c = box.left; c <= box.right; c += 1) {
-      const text = String(rows[r][c] || '').trim();
+      const text = splitFill(rows[r][c]).text.trim();
       if (text && !MERGE_MARKS.has(text)) texts.push(text);
       rows[r][c] = r === box.top ? (c === box.left ? '' : '<<') : '^^';
     }
   }
-  rows[box.top][box.left] = texts.join(' ');
+  rows[box.top][box.left] = joinFill(texts.join(' '), fill);
   SHEET.picked = new Set();
   drawSheet();
   sheetCommit(250);
@@ -563,7 +669,11 @@ function sheetWrite(grid) {
 
 function sheetSoon() {
   clearTimeout(SHEET.soon);
-  SHEET.soon = setTimeout(sheetFlush, 160);
+  SHEET.soon = setTimeout(() => {
+    sheetFlush();
+    saveShown();
+  }, 160);
+  saveShown();
 }
 
 function sheetFlush() {
@@ -577,7 +687,7 @@ function sheetSave(delay = 450) {
   if (!SHEET.root || !S.panel) return;
   const grid = SHEET.grid;
   if (grid.csv && grid.rows.some((row) => row.some((cell) => MERGE_MARKS.has(String(cell).trim())))) {
-    grid.rows = grid.rows.map((row) => row.map((cell) => String(cell).replace(/(?<!\\)\|/g, '\\|')));
+    grid.rows = grid.rows.map((row) => row.map((cell) => cellPipes(String(cell), true)));
     grid.csv = false;
     grid.tab = false;
     grid.sep = null;
@@ -664,7 +774,8 @@ function bounds() {
 }
 
 function stripState() {
-  const list = targets();
+  flowPaintSoon();
+  const list = targets().filter(([r, c]) => !mergeMark(r, c));
   const rows = SHEET.grid.rows;
   const shown = rows.length ? sheetAligns(rows, SHEET.grid.sep || [], headOn() || SHEET.mode === 'below') : [];
   SHEET.root.querySelectorAll('.sheet-bar [data-flag], .sheet-bar [data-side]').forEach((button) => {
@@ -697,6 +808,7 @@ function paintPicked() {
   });
   stripState();
   sheetAim();
+  sheetMenuRenew();
 }
 
 function pickRect(from, to) {
@@ -712,7 +824,7 @@ function pickRect(from, to) {
 
 function restyle(change) {
   readSheet();
-  const list = targets();
+  const list = targets().filter(([r, c]) => !mergeMark(r, c));
   if (!list.length) return;
   sheetMark();
   if (change.flag && change.on === undefined) {
@@ -1014,14 +1126,19 @@ function sheetInsert(axis, wanted, focus) {
   const rows = SHEET.grid.rows;
   const width = rows[0].length;
   const keep = SHEET.active && SHEET.active.isConnected ? [Number(SHEET.active.dataset.r), Number(SHEET.active.dataset.c)] : [at, 0];
+  const order = [...Array(axis === 'row' ? rows.length : width).keys()];
+  order.splice(at, 0, -1);
+  sheetRecolour(axis, order);
   if (axis === 'row') {
     const below = rows[at] || [];
     rows.splice(at, 0, Array.from({ length: width }, (_, c) => (String(below[c] || '').trim() === '^^' ? '^^' : '')));
   } else {
-    const names = new Set(rows[0].map((cell) => String(cell).trim()));
-    let n = at + 1;
-    while (names.has(`Column ${n}`)) n += 1;
-    rows.forEach((row, r) => row.splice(at, 0, String(row[at] || '').trim() === '<<' ? '<<' : r === 0 ? `Column ${n}` : ''));
+    const fresh = rows.map((row, r) => {
+      if (at >= width || !mergeMark(r, at)) return '';
+      const [top, left] = mergeOwner(r, at);
+      return left === at ? '' : r === top ? '<<' : '^^';
+    });
+    rows.forEach((row, r) => row.splice(at, 0, fresh[r]));
     if (SHEET.grid.sep) SHEET.grid.sep.splice(at, 0, '---');
     sheetColumnsEdit(width, (list, fresh) => {
       list.splice(at, 0, fresh);
@@ -1052,6 +1169,9 @@ function sheetDrop(axis, box) {
   const gone = axis === 'row' ? sheetRowsOut(from, count) : sheetColsOut(from, count);
   const before = axis === 'col' && gone ? sheetSpan() : null;
   sheetHeal(axis, from, count);
+  const order = [...Array(axis === 'row' ? rows.length : width).keys()];
+  order.splice(from, count);
+  sheetRecolour(axis, order);
   if (axis === 'row') rows.splice(from, count);
   else {
     rows.forEach((row) => row.splice(from, count));
@@ -1087,43 +1207,239 @@ function changeShape(kind) {
   else if (kind === 'delCols') sheetDrop('col', box);
 }
 
-function caretOffset(td) {
-  const chosen = window.getSelection();
-  if (!chosen.rangeCount || !td.contains(chosen.focusNode)) return null;
+const CELL_CHIP = '\ufffc';
+
+function chipWords(chip) {
+  return chip.classList.contains('math') ? chip.dataset.src.replace(/^\$+|\$+$/g, '') : chip.textContent;
+}
+
+function cellWords(range, word = () => CELL_CHIP) {
+  const part = range.cloneContents();
+  part.querySelectorAll('.chip').forEach((node) => node.replaceWith(word(node)));
+  return part.textContent;
+}
+
+function cellReach(td, node = td, offset = td.childNodes.length) {
   const range = document.createRange();
   range.selectNodeContents(td);
-  range.setEnd(chosen.focusNode, chosen.focusOffset);
-  return range.toString().length;
+  range.setEnd(node, offset);
+  return cellWords(range);
+}
+
+function cellPieces(td) {
+  const out = [];
+  const walk = (node) => node.childNodes.forEach((child) => {
+    if (child.nodeType === 3 || (child.nodeType === 1 && child.classList.contains('chip'))) out.push(child);
+    else walk(child);
+  });
+  walk(td);
+  return out;
+}
+
+function cellPoint(td, offset) {
+  let left = offset;
+  for (const node of cellPieces(td)) {
+    if (node.nodeType === 3 && left <= node.length) return [node, left];
+    if (node.nodeType === 1 && !left) return [node.parentNode, [...node.parentNode.childNodes].indexOf(node)];
+    left -= node.nodeType === 3 ? node.length : 1;
+  }
+  return [td, td.childNodes.length];
+}
+
+function cellRange(td, from, to) {
+  const range = document.createRange();
+  range.setStart(...cellPoint(td, from));
+  range.setEnd(...cellPoint(td, to));
+  return range;
+}
+
+function cellCaret(td, offset) {
+  const box = cellRange(td, Math.max(0, offset - 1), Math.max(1, offset)).getBoundingClientRect();
+  if (box.height) return { left: offset ? box.right : box.left, right: offset ? box.right : box.left, top: box.top, bottom: box.bottom };
+  const cell = td.getBoundingClientRect();
+  return { left: cell.left + 8, right: cell.left + 8, top: cell.top, bottom: cell.bottom };
+}
+
+function caretOffset(td) {
+  const chosen = window.getSelection();
+  return chosen.rangeCount && td.contains(chosen.focusNode) ? cellReach(td, chosen.focusNode, chosen.focusOffset).length : null;
 }
 
 function caretPlace(td, offset, whole = false) {
   td.focus({ preventScroll: true });
   const range = document.createRange();
   range.selectNodeContents(td);
-  if (!whole) {
-    range.collapse(false);
-    if (offset !== null && offset !== undefined) {
-      const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
-      let left = offset;
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (left <= node.length) {
-          range.setStart(node, left);
-          range.collapse(true);
-          break;
-        }
-        left -= node.length;
-      }
-    }
+  if (!whole) range.collapse(false);
+  if (!whole && offset !== null && offset !== undefined) {
+    range.setStart(...cellPoint(td, offset));
+    range.collapse(true);
   }
   const chosen = window.getSelection();
   chosen.removeAllRanges();
   chosen.addRange(range);
 }
 
+function sheetHere() {
+  return Boolean(SHEET.root && SHEET.mode !== 'below' && SHEET.active && SHEET.active.isConnected && FLOW.editor && !FLOW.editor.view.hasFocus());
+}
+
+function sheetSpot() {
+  const td = SHEET.active;
+  const at = { uid: SHEET.range.uid, r: Number(td.dataset.r), c: Number(td.dataset.c) };
+  const chosen = window.getSelection();
+  if (!SHEET.picked.size && chosen.rangeCount && td.contains(chosen.anchorNode) && td.contains(chosen.focusNode)) {
+    const range = chosen.getRangeAt(0);
+    return { ...at, from: cellReach(td, range.startContainer, range.startOffset).length, to: cellReach(td, range.endContainer, range.endOffset).length };
+  }
+  const kept = SHEET.spot;
+  if (kept && kept.uid === at.uid && kept.r === at.r && kept.c === at.c) return kept;
+  const end = cellReach(td).length;
+  return { ...at, from: end, to: end };
+}
+
+function sheetAnchor(spot) {
+  return {
+    caret: true,
+    getBoundingClientRect: () => {
+      const td = SHEET.root && cellAt(spot.r, spot.c);
+      return td ? cellCaret(td, spot.from) : new DOMRect();
+    },
+  };
+}
+
+function sheetBack() {
+  const spot = sheetSpot();
+  caretPlace(SHEET.active, spot.to);
+}
+
+function sheetEdit(spot, change) {
+  const td = SHEET.root && SHEET.range.uid === spot.uid ? cellAt(spot.r, spot.c) : null;
+  if (!td) return;
+  sheetFlush();
+  sheetMark();
+  const at = change(td);
+  td.normalize();
+  if (SHEET.picked.size) {
+    SHEET.picked = new Set();
+    paintPicked();
+  }
+  SHEET.geo = null;
+  sheetCommit(250);
+  caretPlace(td, at);
+}
+
+function sheetPut(spot, nodes) {
+  sheetEdit(spot, (td) => {
+    const range = cellRange(td, spot.from, spot.to);
+    range.deleteContents();
+    const before = cellReach(td).length;
+    nodes.reverse().forEach((node) => range.insertNode(node));
+    return spot.from + cellReach(td).length - before;
+  });
+}
+
+function sheetType(text) {
+  const spot = sheetSpot();
+  sheetPut(spot, [document.createTextNode(text)]);
+}
+
+function sheetCite(src, label) {
+  const spot = sheetSpot();
+  const before = cellReach(SHEET.active)[spot.from - 1];
+  sheetPut(spot, [...(before && !/[\s([]/.test(before) ? [document.createTextNode(' ')] : []), sheetChip('cite', src, label)]);
+}
+
+function sheetLink(link = null) {
+  const td = SHEET.active;
+  const spot = sheetSpot();
+  const point = cellPoint(td, spot.from)[0];
+  const node = link || (point.nodeType === 1 ? point : point.parentNode).closest('.sheet-table .rlink');
+  return {
+    now: node ? node.dataset.url : '',
+    put: (url) => sheetEdit(spot, () => {
+      if (node) {
+        node.dataset.url = url;
+        return spot.to;
+      }
+      const range = cellRange(td, spot.from, spot.to);
+      const fresh = h('span', { class: 'rlink', 'data-url': url });
+      if (range.collapsed) fresh.textContent = url;
+      else fresh.append(range.extractContents());
+      fresh.querySelectorAll('.rlink').forEach((inner) => inner.replaceWith(...inner.childNodes));
+      const before = cellReach(td).length;
+      range.insertNode(fresh);
+      return spot.from + cellReach(td).length - before;
+    }),
+    drop: () => sheetEdit(spot, () => {
+      node.replaceWith(...node.childNodes);
+      return spot.to;
+    }),
+  };
+}
+
+function sheetMarks([r, c] = targets()[0]) {
+  return attrList(cellTokens(String(SHEET.grid.rows[r][c] || '')).tokens.join(' '));
+}
+
+function sheetChip(kind, src, label) {
+  const node = chip(kind, src, label);
+  node.classList.add('fchip');
+  return node;
+}
+
+function sheetMath(node = null) {
+  const td = node ? node.closest('td[data-r]') : SHEET.active;
+  if (!td || SHEET.mode === 'below') return;
+  if (node && FLOW.pop && FLOW.popAnchor === node) {
+    FLOW.pop.querySelector('math-field, .fpop-input').focus();
+    return;
+  }
+  let spot = node ? null : sheetSpot();
+  if (node) {
+    const from = cellReach(td, node.parentNode, [...node.parentNode.childNodes].indexOf(node)).length;
+    spot = { uid: SHEET.range.uid, r: Number(td.dataset.r), c: Number(td.dataset.c), from, to: from + 1 };
+  }
+  const drop = () => sheetPut(spot, []);
+  flowInputPop(node || sheetAnchor(spot), {
+    value: cellWords(cellRange(td, spot.from, spot.to), chipWords),
+    placeholder: 'x^2 + sqrt(y)/2',
+    keep: !node,
+    math: true,
+    preview: (text) => (text.trim() ? mathHtml(text) : ''),
+    onDone: (text) => {
+      if (text.trim()) sheetPut(spot, [sheetChip('math', `$${text.trim()}$`, text.trim())]);
+      else if (node) drop();
+      else sheetBack();
+    },
+    onRemove: node ? drop : null,
+  });
+}
+
+function sheetTyped(td) {
+  const chosen = window.getSelection();
+  if (SHEET.mode === 'below' || !chosen.isCollapsed || !td.contains(chosen.focusNode)) return;
+  const text = cellReach(td, chosen.focusNode, chosen.focusOffset);
+  const tex = mathTyped(text);
+  if (!tex || tex.includes(CELL_CHIP)) return;
+  sheetPut({ uid: SHEET.range.uid, r: Number(td.dataset.r), c: Number(td.dataset.c), from: text.length - tex.length - 2, to: text.length }, [sheetChip('math', `$${tex}$`, tex)]);
+}
+
+function sheetChipBy(td, back) {
+  const chosen = window.getSelection();
+  if (!chosen.rangeCount || !chosen.isCollapsed || !td.contains(chosen.focusNode)) return null;
+  const at = cellReach(td, chosen.focusNode, chosen.focusOffset).length;
+  const from = back ? at - 1 : at;
+  return cellReach(td)[from] === CELL_CHIP ? { uid: SHEET.range.uid, r: Number(td.dataset.r), c: Number(td.dataset.c), from, to: from + 1 } : null;
+}
+
 function sheetFocus(r, c, whole = false) {
   if (!SHEET.root) return;
   const td = sheetCellNear(r, c);
-  if (td) caretPlace(td, null, whole);
+  if (!td) return;
+  if (SHEET.touch && sheetMenuOpen() && !SHEET.root.contains(document.activeElement)) {
+    SHEET.active = td;
+    paintPicked();
+  } else caretPlace(td, null, whole);
 }
 
 function moveTo(r, c) {
@@ -1148,7 +1464,16 @@ function sheetCsv(text, delim = ',') {
   let row = [];
   let cell = '';
   let quoted = false;
-  for (let i = 0; i < source.length; i += 1) {
+  let opened = -1;
+  let plain = false;
+  for (let i = 0; i < source.length || quoted; i += 1) {
+    if (i >= source.length) {
+      i = opened;
+      cell = '"';
+      quoted = false;
+      plain = true;
+      continue;
+    }
     const char = source[i];
     if (quoted) {
       if (char !== '"') cell += char;
@@ -1156,8 +1481,11 @@ function sheetCsv(text, delim = ',') {
         cell += '"';
         i += 1;
       } else quoted = false;
-    } else if (char === '"' && !cell) quoted = true;
-    else if (char === delim) {
+    } else if (char === '"' && !plain && !cell.trim()) {
+      quoted = true;
+      opened = i;
+      cell = '';
+    } else if (char === delim) {
       row.push(cell);
       cell = '';
     } else if (char === '\n') {
@@ -1178,10 +1506,77 @@ function sheetCsvLike(text) {
   return rows.length >= 2 && rows[0].length >= 2 && rows.every((row) => row.length === rows[0].length);
 }
 
+function sheetPicks() {
+  readSheet();
+  const box = bounds();
+  const across = [...Array(box.right - box.left + 1).keys()].map((step) => box.left + step);
+  return SHEET.grid.rows.slice(box.top, box.bottom + 1).map((row, step) => across.map((c) => (mergeMark(box.top + step, c) ? '' : cellBare(String(row[c])))));
+}
+
+function cellHtml(part) {
+  const box = h('td', {}, part);
+  box.querySelectorAll('.chip').forEach((node) => {
+    node.textContent = chipWords(node);
+  });
+  return box;
+}
+
+function sheetCopy(event) {
+  const target = event.target instanceof Element ? event.target : document.body;
+  const data = event.clipboardData;
+  if (!SHEET.root || !data || event.defaultPrevented || (target !== document.body && !SHEET.root.contains(target)) || target.closest('input, textarea')) return;
+  const td = target.closest('td[data-r]');
+  const chosen = window.getSelection();
+  if (SHEET.picked.size) {
+    const rows = sheetPicks();
+    const cells = rows.map((row) => row.map((text) => {
+      const { text: words, fill } = splitFill(text);
+      const box = cellHtml(inlineNodes(words));
+      if (fill) box.style.backgroundColor = fill;
+      box.dataset.md = cellPipes(text, true);
+      return box;
+    }));
+    data.setData('text/plain', cells.map((row) => row.map((box) => box.textContent).join('\t')).join('\n'));
+    data.setData('text/html', h('table', {}, ...cells.map((row) => h('tr', {}, ...row))).outerHTML);
+    data.setData(CELL_MIME, JSON.stringify(rows));
+    if (event.type === 'cut') sheetClear();
+  } else if (td && !chosen.isCollapsed && cellWords(chosen.getRangeAt(0)).includes(CELL_CHIP)) {
+    const range = chosen.getRangeAt(0);
+    data.setData('text/plain', cellWords(range, chipWords));
+    data.setData('text/html', cellHtml(range.cloneContents()).innerHTML);
+    if (event.type === 'cut') document.execCommand('delete');
+  } else return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function sheetPaste(event) {
+  const target = event.target instanceof Element ? event.target : document.body;
+  if (!SHEET.root || event.defaultPrevented || (target !== document.body && !SHEET.root.contains(target)) || target.closest('input, textarea')) return;
+  const box = SHEET.picked.size ? bounds() : null;
+  const td = box ? sheetCellNear(box.top, box.left) : target.closest('td[data-r]');
+  if (!td) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const data = event.clipboardData || window.clipboardData;
+  const text = data.getData('text/plain');
+  const cells = SHEET.mode === 'below' ? '' : data.getData(CELL_MIME);
+  const html = SHEET.mode === 'below' || cells ? null : new DOMParser().parseFromString(data.getData('text/html'), 'text/html').body;
+  const csv = sheetCsvLike(text);
+  if (cells) pasteCells(td, JSON.parse(cells).map((row) => row.map((cell) => cellPipes(cell))));
+  else if (html && html.querySelector('.chip[data-src]') && !html.querySelector('table')) sheetPut(sheetSpot(), cellPieces(html).map((node) => (node.nodeType === 3 ? document.createTextNode(node.nodeValue.replace(/\s+/g, ' ')) : cellNodes(node.dataset.src || '').firstChild)).filter(Boolean));
+  else if (csv || /[\t\n]/.test(text.trim())) pasteGrid(td, text, csv);
+  else document.execCommand('insertText', false, text.replace(/\s+/g, ' '));
+}
+
 function pasteGrid(td, text, csv = false) {
+  const lines = csv ? sheetCsv(text.trim(), sheetDelim(text.trim())) : text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((line) => line.split('\t'));
+  pasteCells(td, lines.map((cells) => cells.map((value) => cellPlain(escapeText(value.trim()).replace(/\|/g, '\\|')))));
+}
+
+function pasteCells(td, lines) {
   readSheet();
   sheetMark();
-  const lines = csv ? sheetCsv(text.trim(), sheetDelim(text.trim())) : text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map((line) => line.split('\t'));
   const before = sheetSpan();
   const r0 = Number(td.dataset.r);
   const c0 = Number(td.dataset.c);
@@ -1204,10 +1599,10 @@ function pasteGrid(td, text, csv = false) {
     cells.forEach((value, j) => {
       const c = c0 + j;
       if (c >= rows[0].length) {
-        rows.forEach((row, index) => row.push(index === 0 ? `Column ${row.length + 1}` : ''));
+        rows.forEach((row) => row.push(''));
         if (SHEET.grid.sep) SHEET.grid.sep.push('---');
       }
-      rows[r][c] = escapeText(value.trim()).replace(/\|/g, '\\|');
+      rows[r][c] = value;
       reach = [Math.max(reach[0], r), Math.max(reach[1], c)];
     });
   });
@@ -1235,7 +1630,7 @@ function sheetClear() {
   if (!list.length) return;
   sheetMark();
   list.forEach(([row, col]) => {
-    SHEET.grid.rows[row][col] = '';
+    if (!mergeMark(row, col)) SHEET.grid.rows[row][col] = joinFill('', splitFill(SHEET.grid.rows[row][col]).fill);
   });
   drawSheet();
   sheetCommit(250);
@@ -1293,23 +1688,29 @@ function sheetSort(c, down) {
   pickLine('col', c, c);
 }
 
+function cellBack(td, key) {
+  return key === 'ArrowUp' || (key !== 'ArrowDown' && (key === 'ArrowLeft') !== (getComputedStyle(td).direction === 'rtl'));
+}
+
 function cellEdge(td, key) {
   const chosen = window.getSelection();
   if (!chosen.rangeCount || !chosen.isCollapsed || !td.contains(chosen.anchorNode)) return false;
   const range = chosen.getRangeAt(0);
   const rest = document.createRange();
   rest.selectNodeContents(td);
-  if (key === 'ArrowUp' || key === 'ArrowLeft') rest.setEnd(range.startContainer, range.startOffset);
+  if (cellBack(td, key)) rest.setEnd(range.startContainer, range.startOffset);
   else rest.setStart(range.endContainer, range.endOffset);
   if (!rest.toString().trim()) return true;
   if (key === 'ArrowLeft' || key === 'ArrowRight') return false;
-  const caret = range.getClientRects()[0];
-  if (!caret) return false;
-  const box = td.getBoundingClientRect();
-  const style = getComputedStyle(td);
-  const line = caret.height || parseFloat(style.lineHeight) || 16;
-  if (key === 'ArrowUp') return caret.top - line / 2 < box.top + parseFloat(style.paddingTop || 0);
-  return caret.bottom + line / 2 > box.bottom - parseFloat(style.paddingBottom || 0);
+  const caret = range.getClientRects()[0] || cellCaret(td, caretOffset(td));
+  const mid = (caret.top + caret.bottom) / 2;
+  const boxes = cellPieces(td).flatMap((node) => {
+    if (node.nodeType === 1) return [node.getBoundingClientRect()];
+    const line = document.createRange();
+    line.selectNodeContents(node);
+    return [...line.getClientRects()];
+  });
+  return !boxes.some((box) => box.height && (key === 'ArrowUp' ? box.bottom <= mid : box.top >= mid));
 }
 
 function sheetAtEdge(td, key) {
@@ -1359,11 +1760,14 @@ function sheetKeys(event) {
   const width = SHEET.grid.rows[0].length;
   const mod = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
+  if (sheetMenuKey(event)) return;
   SHEET.root.classList.remove('menued');
   if (mod && !event.altKey && (key === 'z' || key === 'y')) {
     event.preventDefault();
     event.stopPropagation();
-    sheetUndo(key === 'z' && !event.shiftKey);
+    const back = key === 'z' && !event.shiftKey;
+    const fresh = back && !SHEET.undo.length && !SHEET.redo.length;
+    if (!sheetUndo(back) && fresh && FLOW.on) FLOW.editor.chain().focus().undo().run();
   } else if (event.key === 'Tab') {
     event.preventDefault();
     const next = c + (td.colSpan || 1);
@@ -1391,6 +1795,13 @@ function sheetKeys(event) {
     event.preventDefault();
     sheetExtend(td, event.key);
   } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key) && !mod && !event.shiftKey && !event.altKey) {
+    const back = cellBack(td, event.key);
+    const beside = event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? sheetChipBy(td, back) : null;
+    if (beside) {
+      event.preventDefault();
+      caretPlace(td, back ? beside.from : beside.to);
+      return;
+    }
     if (!cellEdge(td, event.key)) return;
     event.preventDefault();
     const cells = [...SHEET.root.querySelectorAll('.sheet-scroll > .sheet-table td[data-r]')];
@@ -1403,11 +1814,15 @@ function sheetKeys(event) {
       SHEET.picked = new Set();
       paintPicked();
     }
-    if (next) caretInCell(next, event.key === 'ArrowUp' || event.key === 'ArrowLeft');
+    if (next) caretInCell(next, cellBack(next, event.key));
     else leaveSheet(event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1);
   } else if (mod && !event.shiftKey && !event.altKey && key === 'a') {
     event.preventDefault();
     getSelection().selectAllChildren(td);
+  } else if (mod && !event.shiftKey && !event.altKey && key === 'm') {
+    event.preventDefault();
+    event.stopPropagation();
+    sheetMath();
   } else if (SHEET.picked.size && mod && ['b', 'i', 'u'].includes(key)) {
     event.preventDefault();
     restyle({ flag: { b: 'bold', i: 'italic', u: 'underline' }[key] });
@@ -1505,20 +1920,12 @@ function sheetBar(mode) {
   };
   const more = tool(icon('more', 16), 'More', () => {
     const hidden = [...more.parentNode.querySelectorAll('[data-fold]')].filter((item) => item.classList.contains('folded'));
-    showMenu(more, hidden.map((item, index) => ({ value: index, label: item.dataset.fold })), '', (index) => hidden[index].foldAct(more));
+    const file = mode !== 'below' && document.documentElement.classList.contains('phone-grid') ? [{ value: 'file', label: 'From a file', rule: true }] : [];
+    showMenu(more, [...hidden.map((item, index) => ({ value: index, label: item.dataset.fold })), ...file], '', (index) => (index === 'file' ? tableFill(S.panel.range) : hidden[index].foldAct(more)));
   }, 'sheet-more folded');
-  const insertItems = () => [
-    { value: 'rowAbove', label: 'Insert row above', disabled: (lineSpan('row') || { from: 0 }).from === 0 && (mode === 'below' || headOn()) },
-    { value: 'rowBelow', label: 'Insert row below' },
-    { value: 'colLeft', label: 'Insert column left', rule: true },
-    { value: 'colRight', label: 'Insert column right' },
-  ];
-  const deleteItems = () => [
-    { value: 'delRows', label: `<span class="sheet-del">Delete ${lineName('row')}</span>`, hint: 'Ctrl+Shift+-', disabled: !canDelete('row') },
-    { value: 'delCols', label: `<span class="sheet-del">Delete ${lineName('col')}</span>`, disabled: !canDelete('col') },
-  ];
-  const insertMenu = (anchor) => showMenu(anchor, insertItems(), '', (value) => changeShape(value));
-  const deleteMenu = (anchor) => showMenu(anchor, deleteItems(), '', (value) => changeShape(value));
+  const clear = () => mode !== 'below' && !SHEET.root.classList.contains('bar-below');
+  const insertMenu = (anchor) => sheetMenu(anchor, sheetInsertItems, changeShape, clear());
+  const deleteMenu = (anchor) => sheetMenu(anchor, sheetDeleteItems, changeShape, clear());
   const colourMenu = (anchor) => {
     const items = mode === 'below'
       ? [
@@ -1570,16 +1977,16 @@ function sheetBar(mode) {
   const insert = tool(`${icon('plus', 15)}<span>Insert</span>${icon('chevron', 14)}`, 'Insert rows and columns', () => insertMenu(insert), 'shape');
   const paint = tool(`${icon('palette', 15)}<span>Colour</span>${icon('chevron', 14)}`, 'Colours', () => colourMenu(paint), 'shape');
   const remove = tool(`<span>Delete</span>${icon('chevron', 14)}`, 'Delete rows and columns', () => deleteMenu(remove), 'shape ghost danger');
-  const gridMenu = (anchor) => showMenu(anchor, [
-    ...insertItems(),
+  const gridMenu = (anchor) => sheetMenu(anchor, () => [
+    ...sheetInsertItems(),
     { value: 'merge', label: 'Merge cells', rule: true, disabled: !canMerge() },
     { value: 'unmerge', label: 'Unmerge cells', disabled: !canUnmerge() },
-    ...deleteItems().map((item, index) => (index ? item : { ...item, rule: true })),
-  ], '', (value) => {
+    ...sheetDeleteItems().map((item, index) => (index ? item : { ...item, rule: true })),
+  ], (value) => {
     if (value === 'merge') mergeCells();
     else if (value === 'unmerge') unmergeCells();
     else changeShape(value);
-  });
+  }, clear());
   const grid = tool(`<span>Rows and columns</span>${icon('chevron', 14)}`, 'Add or delete rows and columns, merge cells', () => gridMenu(grid), 'sheet-grid');
   fold(insert, 'Insert', insertMenu);
   fold(paint, 'Colour', colourMenu);
@@ -1591,8 +1998,9 @@ function sheetBar(mode) {
     mark(tool('<b>B</b>', 'Bold (Ctrl+B)', () => restyle({ flag: 'bold' })), 'flag', 'bold'),
     mark(tool('<i>I</i>', 'Italic (Ctrl+I)', () => restyle({ flag: 'italic' })), 'flag', 'italic'),
     mark(tool('<u>U</u>', 'Underline (Ctrl+U)', () => restyle({ flag: 'underline' })), 'flag', 'underline'),
-    mark(tool('<s>S</s>', 'Strikethrough', () => restyle({ flag: 'strike' })), 'flag', 'strike'),
+    fold(mark(tool('<s>S</s>', 'Strikethrough', () => restyle({ flag: 'strike' })), 'flag', 'strike'), 'Strikethrough', () => restyle({ flag: 'strike' })),
     sep(),
+    tool(icon('equation', 17), 'Equation (Ctrl+M)', () => sheetMath()),
     size,
     font,
     fold(colour, 'Text colour', inkMenu),
@@ -1719,8 +2127,8 @@ function drawSheet() {
     const tr = h('tr', { class: [kind, total && r === SHEET.grid.rows.length - 1 && r >= Math.max(1, start) ? 'total' : ''].filter(Boolean).join(' ') }, h('th', { class: `row-handle${chart && shadeOf('row', r) ? ' shaded' : ''}`, 'data-r': r, 'aria-label': `Row ${r + 1}`, html: grip(chart ? shadeOf('row', r) : '', 'Drag to move row. Click for options') }));
     row.forEach((text, c) => {
       if (MERGE_MARKS.has(String(text).trim())) return;
-      const td = h('td', { 'data-r': r, 'data-c': c, contenteditable: 'true', spellcheck: 'false' });
-      const hint = bare && (SHEET_HINTS[r] || [])[c];
+      const td = h('td', { 'data-r': r, 'data-c': c, dir: 'auto', contenteditable: 'true', spellcheck: 'false' });
+      const hint = chart && r === 0 ? SHEET_HINTS[0][Math.min(c, 1)] : bare && (SHEET_HINTS[r] || [])[c];
       if (hint) td.dataset.hint = hint;
       let across = 1;
       while (c + across < row.length && String(row[c + across]).trim() === '<<') across += 1;
@@ -1738,7 +2146,8 @@ function drawSheet() {
         td.classList.add('filled');
         td.classList.toggle('ink-light', darkShade(painted.fill));
       }
-      td.append(inlineNodes(painted.text));
+      td.append(cellNodes(painted.text));
+      if (/\\[^\\*$[\]`|]|\{\}|\s\s/.test(painted.text)) td.kept = cellMd(td);
       tr.append(td);
     });
     body.push(tr);
@@ -1828,6 +2237,16 @@ function positionSheet() {
 }
 
 function foldBar(bar) {
+  foldItems(bar);
+  bar.style.marginLeft = '';
+  if (SHEET.mode === 'below' || !document.documentElement.classList.contains('phone')) return;
+  const box = bar.getBoundingClientRect();
+  const page = $('#scroll');
+  const over = Math.min(box.right - page.getBoundingClientRect().left - page.clientWidth + 8, box.left - 8);
+  if (over > 0) bar.style.marginLeft = `${(-over * bar.offsetWidth) / box.width}px`;
+}
+
+function foldItems(bar) {
   const items = [...bar.querySelectorAll('[data-fold]')];
   const more = bar.querySelector('.sheet-more');
   if (!more) return;
@@ -2034,7 +2453,9 @@ function sheetGlidePaint() {
   ];
   g.cross.forEach((el, i) => {
     const [bx, by, bw, bh] = bands[i];
-    el.style.transform = `translate(${bx}px, ${by}px) scale(${Math.max(0, bw)}, ${Math.max(0, bh)})`;
+    el.style.transform = `translate(${bx}px, ${by}px)`;
+    el.style.width = `${Math.max(0, bw)}px`;
+    el.style.height = `${Math.max(0, bh)}px`;
   });
 }
 
@@ -2258,16 +2679,25 @@ function sheetPointer(event) {
 function sheetGripPreview(point) {
   const el = SHEET.preview;
   if (!el || !SHEET.root) return;
-  const grip = point && point.target instanceof Element && !SHEET.drag && !SHEET.sizing ? point.target.closest('.sheet-table th:is(.row-handle, .col-handle) .sheet-grip') : null;
-  const geo = grip ? sheetGeo() : null;
+  const over = point && point.target instanceof Element && !SHEET.drag && !SHEET.sizing ? point.target : null;
+  const grip = over && over.closest('.sheet-table th:is(.row-handle, .col-handle) .sheet-grip');
+  const menu = sheetMenuOpen();
+  const item = over && menu && menu.node.contains(over) ? over.closest('.list-row:is([data-value="delRows"], [data-value="delCols"]):not(:disabled)') : null;
+  const geo = grip || item ? sheetGeo() : null;
   const th = grip ? grip.parentNode : null;
-  const row = th ? th.classList.contains('row-handle') : false;
-  const line = geo && th ? (row ? geo.rows : geo.cols)[Number(row ? th.dataset.r : th.dataset.c)] : null;
-  if (!line) {
+  const row = th ? th.classList.contains('row-handle') : Boolean(item) && item.dataset.value === 'delRows';
+  const span = item ? lineSpan(row ? 'row' : 'col') : null;
+  const at = th ? Number(row ? th.dataset.r : th.dataset.c) : -1;
+  const lines = geo ? (row ? geo.rows : geo.cols) : [];
+  const first = lines[span ? span.from : at];
+  const last = lines[span ? span.to : at];
+  el.classList.toggle('gone', Boolean(item));
+  if (!first || !last) {
     el.classList.remove('on');
     return;
   }
-  const box = row ? { x: geo.box.x, y: line.at, w: geo.box.w, h: line.size } : { x: line.at, y: geo.box.y, w: line.size, h: geo.box.h };
+  const size = last.at + last.size - first.at;
+  const box = row ? { x: geo.box.x, y: first.at, w: geo.box.w, h: size } : { x: first.at, y: geo.box.y, w: size, h: geo.box.h };
   el.style.transform = `translate(${box.x}px, ${box.y}px)`;
   el.style.width = `${box.w}px`;
   el.style.height = `${box.h}px`;
@@ -2706,6 +3136,14 @@ function sheetFitColumn(c) {
   });
 }
 
+function sheetCaretAt({ target, clientX, clientY }) {
+  const td = target.closest && target.closest('td[data-r]');
+  if (!td || !SHEET.root.contains(td)) return;
+  const spot = document.caretRangeFromPoint ? document.caretRangeFromPoint(clientX, clientY) : null;
+  SHEET.picked = new Set();
+  caretPlace(td, spot && td.contains(spot.startContainer) ? cellReach(td, spot.startContainer, spot.startOffset).length : null);
+}
+
 function sheetResize(event, edge) {
   const geo = sheetGeo();
   const frame = sheetScale();
@@ -2758,7 +3196,7 @@ function sheetResize(event, edge) {
       if (hold) rowSet(S.panel.model, 'width', hold);
       drawSheet();
       sheetCommit(200);
-    }
+    } else sheetCaretAt(event);
     sheetHoverShow(sheetHoverAt(SHEET.point));
     sheetPill();
   };
@@ -2777,6 +3215,7 @@ function openSheet(range) {
   SHEET.mode = sheetMode(range);
   SHEET.picked = new Set();
   SHEET.active = null;
+  SHEET.spot = null;
   SHEET.anchor = null;
   SHEET.reach = null;
   SHEET.undo = [];
@@ -2831,15 +3270,33 @@ function openSheet(range) {
     if (td && !td.dataset.merged && SHEET.grid.rows[Number(td.dataset.r)]) {
       SHEET.grid.rows[Number(td.dataset.r)][Number(td.dataset.c)] = joinFill(cellMd(td), td.dataset.fill || '');
       sheetSoon();
+      if (event.data && event.data.endsWith('$')) sheetTyped(td);
     } else sheetCommit();
   });
   table.addEventListener('beforeinput', (event) => {
+    const td = event.target.closest('td[data-r]');
+    const beside = td && /^delete(Content|Word)(Backward|Forward)$/.test(event.inputType) && !SHEET.picked.size ? sheetChipBy(td, event.inputType.endsWith('Backward')) : null;
+    if (beside) {
+      event.preventDefault();
+      sheetPut(beside, []);
+      return;
+    }
     if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
     event.preventDefault();
     sheetUndo(event.inputType === 'historyUndo');
   });
   table.addEventListener('keydown', sheetKeys);
-  table.addEventListener('focusout', () => sheetFlush());
+  table.addEventListener('focusout', () => {
+    if (SHEET.active && SHEET.range) SHEET.spot = sheetSpot();
+    sheetFlush();
+  });
+  table.addEventListener('click', (event) => {
+    const node = event.target.closest('.chip.math, .rlink');
+    if (!node || SHEET.picked.size || event.shiftKey || !getSelection().isCollapsed) return;
+    if (!node.classList.contains('rlink')) sheetMath(node);
+    else if (event.ctrlKey || event.metaKey) flowLinkOpen(node.dataset.url);
+    else flowLinkMenu(node);
+  });
   table.addEventListener('focusin', (event) => {
     const td = event.target.closest('td[data-r]');
     if (!td) return;
@@ -2867,15 +3324,6 @@ function openSheet(range) {
       sheetCellMenu(td, spot);
       setTimeout(() => spot.remove(), 30000);
     }
-  });
-  table.addEventListener('paste', (event) => {
-    const td = event.target.closest('td[data-r]');
-    const text = (event.clipboardData || window.clipboardData).getData('text/plain');
-    if (!td) return;
-    event.preventDefault();
-    const csv = sheetCsvLike(text);
-    if (csv || /[\t\n]/.test(text.trim())) pasteGrid(td, text, csv);
-    else document.execCommand('insertText', false, text.replace(/\s+/g, ' '));
   });
   table.addEventListener('pointerdown', sheetHandleDown);
   table.addEventListener('dblclick', (event) => {
@@ -2938,6 +3386,9 @@ function openSheet(range) {
   });
   document.addEventListener('pointermove', sheetPointer, { passive: true });
   document.addEventListener('keydown', sheetLooseKeys, true);
+  document.addEventListener('copy', sheetCopy, true);
+  document.addEventListener('cut', sheetCopy, true);
+  document.addEventListener('paste', sheetPaste, true);
   document.addEventListener('pointerout', sheetPointerOut, { passive: true });
   document.addEventListener('pointerdown', sheetPointerDown, { passive: true, capture: true });
   drawSheet();
@@ -2985,6 +3436,7 @@ function closeSheet() {
   if (SHEET.root && S.panel && SHEET.root.contains(document.activeElement)) readSheet();
   if (SHEET.drag && SHEET.drag.ghost) SHEET.drag.ghost.node.remove();
   if (SHEET.root) {
+    if (sheetMenuOpen()) closeMenu();
     if (typeof flowSheetRoom === 'function') flowSheetRoom(SHEET.root.parentNode, 0);
     if (SHEET.mode !== 'below' && SHEET.root.offsetParent && SHEET.root.offsetParent === SHEET.root.parentNode) {
       const { offsetTop, offsetLeft, offsetWidth } = SHEET.root;
@@ -3006,10 +3458,14 @@ function closeSheet() {
   cancelAnimationFrame(SHEET.hoverFrame);
   document.removeEventListener('pointermove', sheetPointer);
   document.removeEventListener('keydown', sheetLooseKeys, true);
+  document.removeEventListener('copy', sheetCopy, true);
+  document.removeEventListener('cut', sheetCopy, true);
+  document.removeEventListener('paste', sheetPaste, true);
   document.removeEventListener('pointerout', sheetPointerOut);
   document.removeEventListener('pointerdown', sheetPointerDown, { capture: true });
   SHEET.watch = null;
   SHEET.root = null;
+  flowPaintSoon();
   SHEET.range = null;
   SHEET.picked = new Set();
   SHEET.active = null;

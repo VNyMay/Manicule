@@ -61,6 +61,83 @@ function hyphenText(text, split) {
   return text.replace(LOOSE, (token) => (/[/@:\d_\\]|www\.|&[a-z]+;|@@/i.test(token) ? token : token.replace(WORD, (word) => split(word))));
 }
 
+function fitPages() {
+  if (window.fitted) return;
+  window.fitted = true;
+  const root = document.documentElement;
+  const { body } = document;
+  const size = (name) => (parseFloat(getComputedStyle(root).getPropertyValue(name)) * 96) / 25.4;
+  const padding = (style) => parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  const scale = (el, box) => (el.offsetWidth ? box.width / el.offsetWidth : 1);
+  let edge = 0;
+
+  const spills = (el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1;
+  const past = (el) => {
+    const box = el.getBoundingClientRect();
+    if (box.right > edge + 1) return true;
+    return getComputedStyle(el).overflowX === 'visible' && spills(el) && box.left + el.scrollWidth * scale(el, box) > edge + 1;
+  };
+  const room = (el) => {
+    let outer = el.parentElement;
+    while (getComputedStyle(outer).display.startsWith('inline')) outer = outer.parentElement;
+    const box = outer.getBoundingClientRect();
+    return box.width - padding(getComputedStyle(outer)) * scale(outer, box);
+  };
+  const shrink = (el, least) => {
+    const wide = [el, ...el.querySelectorAll('.base')].map((part) => part.getBoundingClientRect().width);
+    const box = el.getBoundingClientRect();
+    const need = el.matches('.katex') ? Math.max(...wide.slice(1)) : Math.max(wide[0], el.scrollWidth * scale(el, box));
+    const ratio = (room(el) / need) * 0.99;
+    if (ratio < 1) el.style.zoom = Math.max(least, ratio);
+    return ratio >= least;
+  };
+  const loosen = (el, over) => {
+    el.style.overflowWrap = 'anywhere';
+    if (getComputedStyle(el).whiteSpace === 'nowrap') el.style.whiteSpace = 'normal';
+    if (over(el)) shrink(el, 0.1);
+  };
+  const fit = (el) => {
+    if (el.matches('table')) {
+      if (!shrink(el, 0.5)) el.querySelectorAll('th, td').forEach((cell) => Object.assign(cell.style, { overflowWrap: 'anywhere', whiteSpace: 'normal' }));
+      return;
+    }
+    if (el.matches('.katex-display')) {
+      el.querySelectorAll('.katex').forEach((math) => { math.style.whiteSpace = 'normal'; });
+      if (past(el)) shrink(el, 0.1);
+      return;
+    }
+    if (el.matches('.katex, img, svg')) {
+      shrink(el, 0.1);
+      return;
+    }
+    const over = [...el.children].filter(past);
+    over.forEach((child) => { if (past(child)) fit(child); });
+    const words = [...el.childNodes].some((child) => child.nodeType === 3 && child.data.trim());
+    if (!over.length || (words && past(el))) loosen(el, past);
+  };
+
+  const pass = (blocks, side, hidden) => {
+    const away = document.createElement('style');
+    away.textContent = `${hidden} { display: none !important; }`;
+    document.head.append(away);
+    root.style.width = `${size(side) - 2 * size('--m')}px`;
+    blocks.forEach((block) => {
+      if (!spills(block)) return;
+      const box = block.getBoundingClientRect();
+      edge = box.left + block.clientWidth * scale(block, box);
+      if (past(block)) fit(block);
+    });
+    body.querySelectorAll('[dir]').forEach((el) => { if (spills(el) && getComputedStyle(el).direction === 'rtl') loosen(el, spills); });
+    root.style.width = '';
+    away.remove();
+  };
+  pass([...body.children], '--page-w', '.cover, .km-plate, .land');
+  const turned = [...body.querySelectorAll('.land')];
+  if (turned.length) pass(turned, '--page-h', '.cover, .km-plate');
+}
+
+const FIT = `<script>${fitPages};document.body.offsetWidth;document.fonts.ready.then(fitPages)</script>\n`;
+
 function renderFile(input, output, mode, pagesFile) {
 let html = fs.readFileSync(input, 'utf8');
 const pages = (mode === 'final' || mode === 'both') && fs.existsSync(pagesFile)
@@ -132,9 +209,9 @@ const MATH = new RegExp(
 );
 
 let count = 0;
-const AsciiMath = require('asciimath2tex');
+const AsciiMath = require('./ascii.js');
 
-const ascii = new (AsciiMath.default || AsciiMath)();
+const ascii = new AsciiMath();
 const PLAIN = '\uE000';
 const UNICODE = {
   '²': '^2', '³': '^3', '¹': '^1', '⁰': '^0', '⁴': '^4', '⁵': '^5', '⁶': '^6', '⁷': '^7', '⁸': '^8', '⁹': '^9',
@@ -286,7 +363,10 @@ const css = fs
     return `url(data:font/woff2;base64,${data})`;
   });
 const quiet = mode === 'both' ? '<style>.probe{color:transparent !important;position:absolute;left:45%;top:3px !important;font-size:2px;line-height:1;white-space:nowrap;text-transform:none !important;letter-spacing:0 !important}</style>' : '';
-html = html.replace('</head>', `<style>${css}</style>\n<style>.katex{font-size:1.06em}.tex-num{font-family:KaTeX_Main,'Times New Roman',serif;font-size:1.06em;line-height:0}.math-error{color:#c8102e;font-family:Consolas,'Courier New',monospace;font-size:.9em;background:#fdecee;border-radius:2px;padding:0 2px}.math-error.block{display:block;text-align:center;padding:4pt}</style>${quiet}\n</head>`);
+html = html.replace('</head>', `<style>${css}</style>\n<style>.katex{font-size:1.06em;direction:ltr;unicode-bidi:isolate}.tex-num{font-family:KaTeX_Main,'Times New Roman',serif;font-size:1.06em;line-height:0}.math-error{color:#c8102e;font-family:Consolas,'Courier New',monospace;font-size:.9em;background:#fdecee;border-radius:2px;padding:0 2px}.math-error.block{display:block;text-align:center;padding:4pt}</style>${quiet}\n</head>`);
+
+const end = html.lastIndexOf('</body>');
+if (end >= 0) html = html.slice(0, end) + FIT + html.slice(end);
 
 fs.writeFileSync(output, html);
 return `${mode}: ${entries.length} headings, ${count} formulas`;

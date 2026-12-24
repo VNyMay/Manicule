@@ -53,6 +53,16 @@ def menu_kept(name, editable):
     return name in MENU_KEEP or (editable and name == "other")
 
 
+def hold_files(paths):
+    from System.Collections.Specialized import StringCollection
+    from System.Windows.Forms import Clipboard
+
+    files = StringCollection()
+    for path in paths:
+        files.Add(path)
+    Clipboard.SetFileDropList(files)
+
+
 class NcParams(ctypes.Structure):
     _fields_ = [("rgrc", wt.RECT * 3), ("lppos", ctypes.c_void_p)]
 
@@ -112,10 +122,13 @@ class Api:
     def _leave(self):
         threading.Thread(target=self._ask, daemon=True).start()
         end = time.time() + 7
-        while time.time() < end and not self._gone:
+        while time.time() < end and self._leaving and not self._gone:
             time.sleep(0.1)
-        if not self._gone:
+        if self._leaving and not self._gone:
             self._window.destroy()
+
+    def stay(self):
+        self._leaving = False
 
     def _hwnd(self):
         if self._handle is None:
@@ -323,6 +336,18 @@ class Api:
 
         self._window.native.Invoke(Action(run))
         return done.get("effect", "None") != "None"
+
+    def copy_files(self, paths):
+        found = [str(item) for item in paths or [] if Path(str(item)).exists()]
+        if not found:
+            return False
+        try:
+            from System import Action
+
+            self._window.native.Invoke(Action(lambda: hold_files(found)))
+        except Exception:
+            return False
+        return True
 
     def choose_save(self, name, directory="", kind="pdf"):
         folder = directory if directory and Path(directory).is_dir() else ""

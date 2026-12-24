@@ -19,9 +19,10 @@ function ctxOpen(event, items) {
     popState(from, true);
   }
   node.style.animationName = 'none';
-  node.style.maxHeight = '';
+  node.style.maxHeight = `${(innerHeight - 16) / (UI.size || 1)}px`;
   node.classList.add('ctx-menu');
   node.querySelectorAll('.menu-list button.active').forEach((button) => button.classList.remove('active'));
+  menuWhole(node);
   const k = UI.size || 1;
   const box = node.getBoundingClientRect();
   const left = event.clientX + box.width > innerWidth - 8 ? Math.max(8, event.clientX - box.width) : event.clientX;
@@ -177,14 +178,16 @@ function ctxThink(event) {
   ];
 }
 
+const CTX_CARDS = '#recent button.sheet[data-path], #classicHome .ch-card[data-path], #homeHero[data-path]';
+
 function ctxCard(event) {
-  const card = event.target.closest('#recent button.sheet[data-path]');
+  const card = event.target.closest(CTX_CARDS);
   if (!card || card.classList.contains('renaming')) return null;
   return essayCardActions(card, card.dataset.path, S.startState || {}, true);
 }
 
 function ctxInit() {
-  holdOn('#recent button.sheet[data-path]:not(.renaming), .tk-card, .ProseMirror .sp-miss, .ProseMirror .gr-miss');
+  holdOn(`${CTX_CARDS}, .tk-card, .ProseMirror .sp-miss, .ProseMirror .gr-miss`);
   document.addEventListener('contextmenu', (event) => {
     if (event.shiftKey) return;
     const target = event.target;
@@ -192,7 +195,7 @@ function ctxInit() {
     if (target.closest('input, textarea, [contenteditable=true]:not(.ProseMirror), .ProseMirror [contenteditable=true]')) return;
     const chosen = window.getSelection();
     if (!target.closest('.ProseMirror') && chosen && !chosen.isCollapsed && chosen.containsNode(target, true)) return;
-    const items = (target.closest('#recent') && ctxCard(event)) || (target.closest('.tk-card') && ctxThink(event)) || (target.closest('.ProseMirror') && ctxEditor(event));
+    const items = ctxCard(event) || (target.closest('.tk-card') && ctxThink(event)) || (target.closest('.ProseMirror') && ctxEditor(event));
     if (items) ctxOpen(event, items);
     else event.preventDefault();
   });

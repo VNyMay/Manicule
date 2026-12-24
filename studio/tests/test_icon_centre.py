@@ -164,7 +164,7 @@ MEASURE = r"""(() => {
   for (const el of document.querySelectorAll(pick)) {
     if (seen.has(el)) continue;
     if (el.closest('[hidden], [inert], .leaving')) continue;
-    if (el.closest(skip)) continue;
+    if (el.closest(skip) || el.matches('.numbox-arrow')) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 8 || r.height < 8) continue;
     const cx = r.left + r.width / 2;

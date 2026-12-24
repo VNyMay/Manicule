@@ -1,4 +1,5 @@
 import difflib
+import io
 import json
 import math
 import re
@@ -23,6 +24,15 @@ ATTRS = re.compile(
 )
 ATTR_TOKEN = re.compile(r"#([\w:-]+)|\.([\w-]+)|([\w-]+)=(\"[^\"]*\"|'[^']*'|[^\s\"']+)|([\w-]+)")
 LENGTH = re.compile(r"^(\d+(?:\.\d+)?)\s*(%|cm|mm|in|pt|px|em)?$")
+
+
+def as_png(raw):
+    from PIL import Image
+
+    kept = io.BytesIO()
+    with Image.open(io.BytesIO(raw)) as picture:
+        picture.convert("RGBA" if picture.mode in {"RGBA", "LA", "PA"} else "RGB").save(kept, "PNG")
+    return kept.getvalue()
 
 
 class Report:
@@ -199,14 +209,19 @@ def linked(essay):
     return mapped
 
 
-def read_text(path):
-    data = Path(path).read_bytes()
+def decode_text(data):
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16", errors="replace")
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return data.decode("cp1252", errors="replace")
+        words = sum(len(run) for run in re.findall(rb"[\x80-\xff]{3,}", data))
+        arabic = words * 2 > sum(byte >= 0x80 for byte in data)
+        return data.decode("cp1256" if arabic else "cp1252", errors="replace")
+
+
+def read_text(path):
+    return decode_text(Path(path).read_bytes())
 
 
 def resolve(text, bases):

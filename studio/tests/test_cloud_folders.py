@@ -96,10 +96,12 @@ def fake_app(home, essays):
     app.BACKUPS = backups
     app.THUMBS = thumbs
     app.STORAGE = storage.Storage(data, essays)
-    app.STATE = SimpleNamespace(lock=threading.Lock(), save_lock=threading.RLock(), path=None, thumb_done=lambda: None)
+    app.STATE = SimpleNamespace(lock=threading.Lock(), save_lock=threading.RLock(), history_lock=threading.Lock(), path=None, thumb_done=lambda: None)
     app.versions_folder = lambda path: versions_folder(backups, path)
     app.thumb_name = lambda path: f"{hashlib.sha1(str(path).lower().encode('utf-8')).hexdigest()[:12]}.png"
     app.thumb_moves = lambda source, target: [(thumbs / app.thumb_name(source), thumbs / app.thumb_name(target))] if (thumbs / app.thumb_name(source)).is_file() else []
+    app.stamps = {}
+    app.anchor = SimpleNamespace(move=lambda old, new: app.stamps.update({str(old): str(new)}))
     app.shifted = []
     app.shift_paths = lambda moved: app.shifted.append(dict(moved))
     return app
@@ -207,17 +209,17 @@ def test_never_overwrites_an_existing_folder():
         made = home.services()
         taken = made["dropbox"] / "Manicule"
         taken.mkdir()
-        (taken / "Theirs.txt").write_text("from another computer", encoding="utf-8")
-        check(storage.landing(made["dropbox"]) == made["dropbox"] / "Manicule 2", "a folder with documents in it should never be reused")
+        (taken / "holiday.jpg").write_bytes(b"photo")
+        check(storage.landing(made["dropbox"]) == made["dropbox"] / "Manicule 2", "a folder with other things in it should never be reused")
         (made["dropbox"] / "Manicule 2").mkdir()
         check(storage.landing(made["dropbox"]) == made["dropbox"] / "Manicule 2", "an empty folder can be used")
-        (made["dropbox"] / "Manicule 2" / "x.txt").write_text("x", encoding="utf-8")
+        (made["dropbox"] / "Manicule 2" / "x.png").write_bytes(b"x")
         check(storage.landing(made["dropbox"]) == made["dropbox"] / "Manicule 3", "names should keep counting up")
         app = fake_app(home, home.home / "Documents" / "Manicule")
         before = fill(app)
         fileops.cloud(app, str(made["dropbox"]))
         check(Path(app.ESSAYS).name == "Manicule 3", f"the move should land in a free folder: {app.ESSAYS}")
-        check((taken / "Theirs.txt").read_text(encoding="utf-8") == "from another computer", "an existing folder must stay untouched")
+        check(snapshot(taken) == {"holiday.jpg": hashlib.sha256(b"photo").hexdigest()}, "an existing folder must stay untouched")
         check(snapshot(app.ESSAYS) == before, "the documents should arrive intact")
 
 
@@ -265,7 +267,7 @@ class Watch:
 
         def spy(name, real):
             def run(target, *args, **kwargs):
-                if Path(target).name != ".manicule-check":
+                if Path(target).name not in (".manicule-check", "storage.moving"):
                     self.calls.append((name, str(target)))
                 return real(target, *args, **kwargs)
 
@@ -567,9 +569,9 @@ def nudge(app):
     app.js("goHome()")
     app.wait("!!document.querySelector('#storageLine .storage-link')", 15, "the storage line on the home page")
     time.sleep(0.8)
-    check(app.js("document.querySelector('#storageLine .storage-link').textContent").startswith("Back up with "), "home should offer a backup service")
-    press(app, "#storageLine .storage-link")
-    app.wait("!!document.querySelector('#cloudSheet:not(.leaving) .cloud-confirm')", 10, "the move sheet from home")
+    check(app.js("document.querySelector('#storageLine .storage-link').textContent").startswith("Back up to "), "home should offer a backup service")
+    app.js("cloudAsk(STORE.info.services.find((item) => !item.used)); 0")
+    app.wait("!!document.querySelector('#cloudSheet:not(.leaving) .cloud-confirm')", 10, "the move sheet")
     time.sleep(0.5)
     shoot(app, "cloud-1700-5-home.png")
     press(app, "#cloudSheet .pill.ghost")

@@ -361,9 +361,10 @@ function xyChart(spec, index) {
     padded = true;
   }
 
-  const showLegend = spec.legend !== 'none' && (series.length > 1 || spec.legend === 'show');
+  const named = style.filter((s) => s.name);
+  const showLegend = spec.legend !== 'none' && named.length > 0 && (series.length > 1 || spec.legend === 'show');
   const leg = showLegend
-    ? legend(style.map((s) => ({ ...s, line: kind !== 'scatter' || spec.lines, mark: (spec.markers === false) ? undefined : (kind === 'scatter' || spec.markers || (kind === 'line' && series[0].x.length <= 30)) ? s.mark : undefined })), W - 20, 0, 'line')
+    ? legend(named.map((s) => ({ ...s, line: kind !== 'scatter' || spec.lines, mark: (spec.markers === false) ? undefined : (kind === 'scatter' || spec.markers || (kind === 'line' && series[0].x.length <= 30)) ? s.mark : undefined })), W - 20, 0, 'line')
     : { svg: '', height: 0 };
 
   const top = 10;
@@ -411,7 +412,7 @@ function xyChart(spec, index) {
   });
   out += `</g><g clip-path="url(#${id}m)">${dots}</g>`;
   fits.forEach((f, j) => {
-    const text = `${fits.length > 1 ? `${esc(f.name)}: ` : ''}y = ${sig(f.m)}x ${f.c < 0 ? '−' : '+'} ${sig(Math.abs(f.c))}, R² = ${f.r2.toFixed(3)}`;
+    const text = `${fits.length > 1 && f.name ? `${esc(f.name)}: ` : ''}y = ${sig(f.m)}x ${f.c < 0 ? '−' : '+'} ${sig(Math.abs(f.c))}, R² = ${f.r2.toFixed(3)}`;
     out += `<text x="${left + 8}" y="${top + 14 + j * 15}" fill="${f.color}" font-size="${FS - 1}" stroke="#fff" stroke-width="3" paint-order="stroke">${text}</text>`;
   });
   if (spec.xlabel) out += `<text x="${left + pw / 2}" y="${top + ph + 40}" text-anchor="middle" fill="${INK}" font-size="${FS + 0.5}">${esc(spec.xlabel)}</text>`;
@@ -444,8 +445,9 @@ function barChart(spec, index) {
   const reach = (s, sign) => s.y.map((v, i) => v + sign * ((s.yerr && Number.isFinite(s.yerr[i]) && s.yerr[i]) || 0)).filter(Number.isFinite);
   const ymax = Math.max(0, ...series.flatMap((s) => reach(s, 1)));
   const ymin = Math.min(0, ...series.flatMap((s) => reach(s, -1)));
-  const showLegend = spec.legend !== 'none' && m > 1;
-  const leg = showLegend ? legend(style.map((s) => ({ ...s })), W - 20, 0, 'bar') : { svg: '', height: 0 };
+  const named = style.filter((s) => s.name);
+  const showLegend = spec.legend !== 'none' && named.length > 0 && m > 1;
+  const leg = showLegend ? legend(named.map((s) => ({ ...s })), W - 20, 0, 'bar') : { svg: '', height: 0 };
 
   const longest = Math.max(...cats.map((c) => tw(c)));
   const rotate = !horizontal && longest > (W / n) * 0.9;

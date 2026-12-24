@@ -79,9 +79,20 @@ class Run:
         time.sleep(SETTLE)
 
     def outside(self, panel):
-        spot = ".panel-head" if panel else ".flow-doc p"
-        x, y = self.js(f"(() => {{ const r = document.querySelector('{spot}').getBoundingClientRect(); return [r.left + Math.min(40, r.width / 4), r.top + r.height / 2]; }})()")
-        self.app.browser.click(x, y)
+        spot = ".panel-head" if panel else ".flow-doc p, #scroll, .iv-sheet"
+        free = self.js(f"""(() => {{
+          for (const el of document.querySelectorAll('{spot}')) {{
+            const r = el.getBoundingClientRect();
+            for (const part of [0.05, 0.5, 0.9, 0.02]) {{
+              const at = [r.left + r.width * part, r.top + r.height / 2];
+              const hit = document.elementFromPoint(...at);
+              if (hit && el.contains(hit)) return at;
+            }}
+          }}
+          return null;
+        }})()""")
+        assert free, f"no free spot on {spot} to click beside the open menu"
+        self.app.browser.click(*free)
         time.sleep(SETTLE)
 
     def note(self, label, how, problem):

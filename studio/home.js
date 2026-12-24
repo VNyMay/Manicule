@@ -488,10 +488,10 @@ function homeContinue() {
   }
   HOME.pointing = path;
   hero.classList.add('home-going');
-  Promise.resolve(openPath(path)).catch(() => {
+  openPath(path).catch((error) => {
     hero.classList.remove('home-going');
     HOME.pointing = null;
-    toast('Could not open the document', true);
+    openFailed(error);
   });
 }
 
@@ -531,8 +531,8 @@ function homeOpenCard(card, path) {
   const list = card.closest('#recent');
   card.classList.add('opening');
   if (list) list.classList.add('busy');
-  Promise.resolve(openPath(path))
-    .catch(() => toast('Could not open the document', true))
+  openPath(path)
+    .catch(openFailed)
     .finally(() =>
       homeAfter(() => {
         card.classList.remove('opening');
@@ -548,7 +548,7 @@ function homeHero(state, path) {
   const quote = where.peek ? homeQuote(where.peek) : null;
   box.dataset.path = path;
   delete box.dataset.first;
-  box.classList.remove('home-going', 'first');
+  box.classList.remove('home-going', 'first', 'gone');
   const learned = homeLearned(path, info);
   const bare = !(where.paper && where.paper.url) && !(where.peek && (where.peek.paras || []).length) && !info.thumb;
   const desk = homeDesk(path, info, bare && learned && (learned.paras || []).length ? { ...where, peek: learned } : where);
@@ -583,7 +583,7 @@ function homeFirst() {
   const box = $('#homeHero');
   delete box.dataset.path;
   box.dataset.first = '1';
-  box.classList.remove('home-going');
+  box.classList.remove('home-going', 'gone');
   box.classList.add('first');
   const desk = h('div', { class: 'home-desk' }, h('div', { class: 'home-stack', 'data-edges': 0, style: '--edges:0' }, h('div', { class: 'home-sheet front blank' }, h('i', { class: 'home-caret' }))));
   desk.addEventListener('click', homeBlank);
@@ -601,11 +601,7 @@ function homeCard(state, path, index) {
   card.addEventListener('click', () => {
     if (!card.classList.contains('renaming')) homeOpenCard(card, path);
   });
-  card.addEventListener('keydown', (event) => {
-    if (event.key !== 'Delete' || event.target !== card || card.classList.contains('renaming')) return;
-    event.preventDefault();
-    essayCardActions(card, path, state, true).find((item) => item.danger).run();
-  });
+  card.addEventListener('keydown', (event) => essayCardKeys(event, card, path, state));
   return card;
 }
 
@@ -916,6 +912,40 @@ function homeArrow(event) {
   next.scrollIntoView({ block: 'nearest' });
 }
 
+function homeFacing(state, library) {
+  const facts = ({ path, modified, title }) => [path, modified, title];
+  return JSON.stringify([(state.recent || []).map((path) => facts({ ...(state.details || {})[path], path })), (library || []).map(facts)]);
+}
+
+async function homeAgain() {
+  const shown = () => document.documentElement.classList.contains('home') && document.visibilityState !== 'hidden' && S.startState && !S.recentPick && !document.querySelector('#start .renaming, #start .gone, .menu:not(.leaving)');
+  if (HOME.asking || !shown()) return;
+  HOME.asking = true;
+  const ask = (path) => fetch(path).then((reply) => reply.json()).catch(() => null);
+  const listed = S.library;
+  const [state, library] = await Promise.all([ask('/api/state'), listed ? api('/api/library').catch(() => null) : null]);
+  HOME.asking = false;
+  if (!state || state.open || (listed && !(library && library.items)) || !shown()) return;
+  followRenames(state);
+  const items = listed && library.items;
+  if (homeFacing(state, items) === homeFacing(S.startState, listed)) return;
+  const held = document.activeElement && document.activeElement.closest('#start [data-path]');
+  S.library = items || null;
+  HOME.paths = null;
+  flipKeyed('#recent [data-path]:not(.stacked)', 'data-path', () => showStart(state));
+  if (!held || held.isConnected) return;
+  focusCard(startCards().find((item) => item.dataset.path === held.dataset.path));
+}
+
+function homeSearchKeys(event) {
+  if (event.isComposing || !['Enter', 'ArrowDown'].includes(event.key)) return;
+  const card = document.querySelector('#start.home-all #recent button[data-path]');
+  if (!card) return;
+  event.preventDefault();
+  if (event.key === 'ArrowDown') card.focus();
+  else if (event.target.value.trim()) card.click();
+}
+
 async function homeFind(key) {
   const search = $('#recentSearch');
   const shown = $('#start').classList.contains('home-all');
@@ -979,8 +1009,13 @@ function homeInit() {
     if (typeof PHONE !== 'undefined') PHONE.query.addEventListener('change', () => requestAnimationFrame(homeTurned));
   });
   homeHelloNext();
-  window.addEventListener('focus', homeHello);
-  document.addEventListener('visibilitychange', homeHello);
+  ['focus', 'visibilitychange'].forEach((name) =>
+    (name === 'focus' ? window : document).addEventListener(name, () => {
+      homeHello();
+      homeAgain();
+    }),
+  );
+  $('#recentSearch').addEventListener('keydown', homeSearchKeys);
   window.addEventListener('keydown', homeKeys);
   const baseHome = goHome;
   goHome = async function () {

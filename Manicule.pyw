@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import urllib.error
 import urllib.request
 from pathlib import Path
 from tkinter import messagebox
@@ -28,6 +29,8 @@ DATA = Path(os.environ.get("MANICULE_DATA") or os.environ.get("ESSAY_BUILDER_DAT
 DATA.mkdir(parents=True, exist_ok=True)
 LOG = DATA / "studio.log"
 LOCK = DATA / "running.json"
+DOOR = DATA / "port.json"
+LOG_LIMIT = 1_000_000
 CONFIG = DATA / "launcher.json"
 
 if sys.platform == "win32":
@@ -45,29 +48,60 @@ if sys.platform == "win32":
 
     subprocess.Popen.__init__ = quiet
 
+if LOG.is_file() and LOG.stat().st_size > LOG_LIMIT:
+    try:
+        LOG.write_bytes(LOG.read_bytes()[-LOG_LIMIT // 4 :])
+    except OSError:
+        pass
 sys.stdout = sys.stderr = LOG.open("a", encoding="utf-8", errors="replace")
 for note in NOTES:
     print(note, flush=True)
 sys.path.insert(0, str(ENGINE))
 sys.path.insert(0, str(STUDIO))
 
+import opening  # noqa: E402
 
-def alive(port):
+
+def alive(port, patience):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=1.5):
-            return True
-    except OSError:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=patience) as answer:
+            return json.loads(answer.read()) == {"ok": True}
+    except (OSError, ValueError):
         return False
 
 
 def running():
-    if not LOCK.exists():
-        return None
+    for memory, patience, ready in ((LOCK, 1.5, True), (DOOR, 10, False)):
+        try:
+            port = int(json.loads(memory.read_text(encoding="utf-8"))["port"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        free = opening.door(port)
+        if free:
+            free.close()
+        elif alive(port, patience):
+            return port, ready
+    return None, False
+
+
+def let_go():
     try:
-        port = json.loads(LOCK.read_text(encoding="utf-8"))["port"]
-    except (ValueError, KeyError):
-        return None
-    return port if alive(port) else None
+        if json.loads(LOCK.read_text(encoding="utf-8")).get("pid") == os.getpid():
+            LOCK.unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def second_window(url):
+    window = opening.native(url)
+    try:
+        if window and window.wait(3) == 0:
+            return
+    except subprocess.TimeoutExpired:
+        return
+    import serve
+
+    serve.launch(url)
 
 
 def send(port, route, body):
@@ -76,7 +110,11 @@ def send(port, route, body):
         data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
-    urllib.request.urlopen(request, timeout=10).read()
+    try:
+        urllib.request.urlopen(request, timeout=30).read()
+    except urllib.error.HTTPError as error:
+        return json.loads(error.read()).get("error", "This document could not be opened")
+    return ""
 
 
 def make_shortcut():
@@ -228,19 +266,25 @@ def splash():
 
 def main():
     essay = sys.argv[1] if len(sys.argv) > 1 else None
-    import serve
-
-    port = running()
+    port, ready = running()
     if port:
-        if essay:
-            send(port, "/api/open", {"path": str(Path(essay).resolve())})
-        serve.launch(f"http://127.0.0.1:{port}/")
+        wrong = send(port, "/api/open", {"path": str(Path(essay).resolve())}) if essay else ""
+        if wrong:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror("Manicule", wrong, parent=root)
+        elif ready:
+            second_window(f"http://127.0.0.1:{port}/")
         return
     root, status = splash()
     outcome = {"note": "Starting"}
 
     def start():
+        early = None
         try:
+            door = opening.usual_door(DOOR)
+            early = opening.native(opening.address(door)) if INSTALLED else None
+            import serve
             from lib import setup
 
             outcome["note"] = "Preparing, the first start can take a minute"
@@ -248,13 +292,16 @@ def main():
             setup.ensure()
             outcome.pop("setup")
             outcome["note"] = "Opening"
-            server, url = serve.create(essay)
-            LOCK.write_text(json.dumps({"port": server.server_address[1]}), encoding="utf-8")
+            server, url = serve.create(essay, door=door)
+            LOCK.write_text(json.dumps({"port": server.server_address[1], "pid": os.getpid()}), encoding="utf-8")
+            outcome["server"] = server
             outcome["worker"] = threading.Thread(target=server.serve_forever, daemon=True)
             outcome["worker"].start()
-            serve.launch(url)
-            time.sleep(1.2)
+            serve.launch(url, early)
+            serve.shown()
         except BaseException as error:
+            if early:
+                early.kill()
             outcome["error"] = f"{type(error).__name__}: {error}"
         outcome["done"] = True
 
@@ -275,11 +322,15 @@ def main():
     root.withdraw()
     offer_shortcut(root)
     root.destroy()
+    import serve
+
     try:
         outcome["worker"].join()
+        outcome["server"].server_close()
         serve.anchor.drain()
+        serve.BACKUP.finish()
     finally:
-        LOCK.unlink(missing_ok=True)
+        let_go()
         serve.shutil.rmtree(serve.STATE.work, ignore_errors=True)
 
 

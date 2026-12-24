@@ -5,7 +5,7 @@ from .styling import style_css
 
 KINDS = {"fig", "tbl", "eq", "code", "sec", "def", "thm", "lem", "prop", "cor", "ex", "rem"}
 TOKEN = re.compile(
-    r"(?P<esc>\\[\\`*_$#\[\]{}()|~@<>!+.\-])"
+    r"(?P<esc>\\[\\`*_$#\[\]{}()|~@<>!+.\d\-])"
     r"|(?P<code>(?P<tick>`+)(?P<cbody>.+?)(?<!`)(?P=tick)(?!`))"
     r"|(?P<dm>\$\$(?P<dbody>.+?)\$\$)"
     r"|(?P<im>\$(?=[^\s$])(?P<mbody>(?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d))",
@@ -46,7 +46,7 @@ CHEM = re.compile(r"\\ce\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}")
 
 
 PLAIN = "\ue000"
-LATEX_HINT = re.compile(r"\\[A-Za-z\\{}\[\],;:!|]|[\^_]\{")
+LATEX_HINT = re.compile(r"\\[A-Za-z\\{}\[\],;:!|$&#_]|[\^_]\{")
 
 
 def is_plain(source, mode="auto"):
@@ -68,7 +68,7 @@ def clean_math(source, mode="auto"):
         parts.append(match.group(0).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
         last = match.end()
     parts.append(clean_plain(source[last:]))
-    return "".join(parts)
+    return "".join(parts).replace("\\$", "\\text{\\textdollar}")
 
 
 def clean_plain(source):
@@ -216,7 +216,8 @@ def render_inline(text, doc=None, where=""):
 
     def wrap(match):
         if match.group(3) is not None:
-            return keep(f'<a class="url" href="{attr(match.group(3))}">') + match.group(1) + keep("</a>")
+            label = re.sub(r"https?://[^\s\x00<>]+", lambda found: keep(found.group(0)), match.group(1))
+            return keep(f'<a class="url" href="{attr(match.group(3))}">') + label + keep("</a>")
         css = style_css(match.group(2), doc, where)
         return keep(f'<span style="{css}">') + match.group(1) + keep("</span>")
 
@@ -262,7 +263,7 @@ def render_inline(text, doc=None, where=""):
     text = REF.sub(reference, text)
     if doc is None or str(doc.cfg.get("smart-quotes", "yes")).strip().lower() not in {"no", "off", "false", "0"}:
         text = curl(text, store)
-    text = text.replace(HARD_BREAK, "<br>")
+    text = text.replace("$", SPECIAL["$"]).replace(HARD_BREAK, "<br>")
 
     for _ in range(4):
         if "\x00" not in text:
@@ -271,7 +272,7 @@ def render_inline(text, doc=None, where=""):
     return text
 
 
-ESCAPED = re.compile(r"\\([\\`*_$#\[\]{}()|~@<>!+.\-])")
+ESCAPED = re.compile(r"\\([\\`*_$#\[\]{}()|~@<>!+.\d\-])")
 CODE = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)", re.S)
 DISPLAY_MATH = re.compile(r"\$\$(.+?)\$\$", re.S)
 INLINE_MATH = re.compile(r"\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)")

@@ -190,9 +190,11 @@ table.data th {
   text-align: left;
   border-bottom: 0.8pt solid var(--rule);
 }
+table.data th[dir] { text-align: start; }
 table.data th.r { text-align: right; }
 table.data th.c, table.data th.sp { text-align: center; }
 table.data td { padding: 2.6pt 6pt; }
+table.data:not(.table-ruled) :is(th, td):empty::after { content: "\200b"; }
 figure.tbl table.data[style*="auto"] td, figure.tbl table.data[style*="auto"] th { padding-left: 16pt; padding-right: 16pt; }
 table.data td.r, table.data td.c, table.data td.k { white-space: nowrap; }
 table.data tr.first td { border-top: 0.5pt solid var(--hair); }
@@ -204,6 +206,9 @@ table.data td.r { text-align: right; }
 table.data.sm { font-size: 8.6pt; }
 table.data.xs { font-size: 7.6pt; }
 table.data.sm td, table.data.xs td { padding: 2.2pt 5pt; }
+table.data.wide { font-size: var(--tbl); }
+figure.tbl table.data.wide th, figure.tbl table.data.wide td { padding-left: 2.5pt; padding-right: 2.5pt; }
+table.data.tight th, table.data.tight td { white-space: normal; overflow-wrap: anywhere; }
 figure.tbl.breakable { break-inside: auto; }
 figure.tbl.breakable tr { break-inside: avoid; }
 figure.tbl.breakable thead { display: table-header-group; }
@@ -302,7 +307,7 @@ figure.science svg { margin: 0 auto; }
 figure.map svg text { font-family: inherit; }
 
 figure.fig.science:not(.wrap):not(.al-left):not(.al-right), figure.fig.map:not(.wrap):not(.al-left):not(.al-right) { margin-left: auto; margin-right: auto; }
-.mk { position: absolute; left: 0; align-self: start; justify-self: start; font-size: 3pt; line-height: 1; color: transparent; text-indent: 0; white-space: nowrap; }
+.mk { position: absolute; left: 0; align-self: start; justify-self: start; font-size: 3pt; line-height: 1; color: transparent; text-indent: 0; white-space: nowrap; letter-spacing: 0; word-spacing: 0; text-transform: none; }
 
 .mk-end { left: auto; right: 0; bottom: 0; }
 figure.tbl.wrap { margin-top: 2pt; margin-bottom: 8pt; }

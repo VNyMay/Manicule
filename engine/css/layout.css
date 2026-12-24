@@ -4,11 +4,11 @@
 .fnb[data-keep] + * { break-inside: avoid; }
 .fnb[data-tail] { break-before: avoid; }
 .fnm { break-before: page; }
-.fnote { padding: 0 0 2pt; background: #fffffd; break-after: page; break-inside: avoid; font-size: 9pt; line-height: 1.38; text-align: left; hyphens: manual; }
+.fnote { padding: 0 0 2pt; background: #fffffd; break-after: page; break-inside: avoid; font-size: 9pt; line-height: 1.38; text-align: start; hyphens: manual; }
 .fnote .fnn { display: inline-block; min-width: 1.5em; font-size: 0.75em; position: relative; top: -0.4em; line-height: 0; }
 .notes { margin: 0 0 12pt; }
 .notes .nh { margin: 14pt 0 6pt; font-weight: 700; break-after: avoid; }
-.en { position: relative; margin: 0 0 4pt; padding-left: 1.9em; font-size: 0.9em; line-height: 1.5; text-align: left; }
+.en { position: relative; margin: 0 0 4pt; padding-left: 1.9em; font-size: 0.9em; line-height: 1.5; text-align: start; }
 .en .nn { position: absolute; left: 0; width: 1.5em; text-align: right; }
 
 .land { page: land; }

@@ -49,7 +49,6 @@ const FV_DELETED = 'deleted:';
 const FV_PINS = 'studio.files.pins';
 const FV_OUTSIDE = "This can't be changed here";
 const FV_STARTER = 'subject:\ncover: no\ncontents: no\nsection-breaks: no\n---\n\n';
-const FV_PATH_KEYS = new Set(['/', '\\', '~']);
 const FV_ART = {
   open: '<path d="M14 4.5h5.5V10"/><path d="M19.5 4.5 11 13"/><path d="M17.5 14v4a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h4"/>',
   rename: '<path d="M4.5 19.5h4l10-10a2.8 2.8 0 0 0-4-4l-10 10z"/><path d="m13.5 6.5 4 4"/>',
@@ -60,7 +59,6 @@ const FV_ART = {
 };
 const FV_PLACE_ICONS = { essays: 'essays', recent: 'clock', desktop: 'desktop', documents: 'documents', downloads: 'downloads' };
 const FV_INSERTS = { image: new Set(FP_GROUPS[0][1].filter((ext) => !['tif', 'tiff', 'ico'].includes(ext))), sheet: new Set(['csv', 'tsv', 'xlsx', 'xlsm']) };
-const FV_NEW_FOLDER = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.7l1.2 1.3h6.7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5.5M9.25 13.75h5.5"/></svg>';
 const FV_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 function fvCalm() {
@@ -109,7 +107,9 @@ function fvBin() {
 }
 
 function fvAsk(loc) {
-  return loc === FV_RECENT ? { virtual: 'recent' } : loc === FV_DELETED ? { virtual: 'deleted' } : { path: loc };
+  if (fvVirtual(loc)) return { virtual: loc === FV_RECENT ? 'recent' : 'deleted' };
+  const group = FP_GROUPS.find(([label]) => label === FV.filter);
+  return { ...fpBody(FV, loc), ...(group ? { only: group[1] } : {}) };
 }
 
 function fvHereMine() {
@@ -198,25 +198,21 @@ function fvBuild(origin) {
   ui.search.addEventListener('input', () => {
     FV.term = ui.search.value.trim().toLowerCase();
     ui.pane.scrollTop = 0;
+    fpWiden(FV);
     fvApply({ flip: true });
   });
   ui.close = h('button', { type: 'button', class: 'round small fp-nav fv-close', title: 'Close', 'aria-label': 'Close', html: icon('close', 17), onclick: () => filesClose() });
-  ui.make = h('button', { type: 'button', class: 'round small fp-nav fv-make', title: 'New folder (Ctrl+Shift+N)', 'aria-label': 'New folder', html: FV_NEW_FOLDER, onclick: () => fvNewFolder() });
-  ui.fresh = h('button', { type: 'button', class: 'round small fp-nav fv-fresh', title: 'New document', 'aria-label': 'New document', html: fvArt('doc', 18), onclick: () => fvNewDoc() });
+  ui.make = h('button', { type: 'button', class: 'round small fp-nav fv-make', title: 'New folder (Ctrl+Shift+N)', 'aria-label': 'New folder', html: FP_NEW_FOLDER, onclick: () => fvNewFolder() });
+  ui.fresh = h('button', { type: 'button', class: 'round small fp-nav fv-fresh', title: 'New document (Ctrl+N)', 'aria-label': 'New document', html: fvArt('doc', 18), onclick: () => fvNewDoc() });
   ui.take = h('button', { type: 'button', class: 'round small fp-nav fv-take', title: 'Import', 'aria-label': 'Import', html: icon('upload', 17), onclick: () => fvImport() });
   ui.purge = h('button', { type: 'button', class: 'pill ghost small fv-purge', text: 'Empty', onclick: () => fvEmptyBin() });
-  ui.path = h('input', { type: 'text', class: 'fv-path', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Path', tabindex: '-1' });
-  ui.suggest = h('div', { class: 'fv-suggest', role: 'listbox', 'aria-label': 'Suggestions' });
-  ui.crumbs.addEventListener('click', (event) => {
-    if (event.target.closest('.fp-crumb:not(.here), .fp-crumb-more')) return;
-    fvPathOpen();
-  });
-  fvPathWire(ui);
+  fpPathBuild(FV, ui, fvPathHost());
   ui.bar = h('div', { class: 'fp-bar' }, ui.backBtn, ui.aheadBtn, ui.upBtn, ui.crumbs, ui.path, ui.suggest, ui.make, ui.fresh, ui.purge, ui.search, ui.close);
   const filters = [{ value: 'any', label: 'All' }, ...FP_GROUPS.map(([label]) => ({ value: label, label }))];
   ui.filter = fpFilterControl(filters, 'any', (value) => {
     FV.filter = value;
     ui.pane.scrollTop = 0;
+    fpWiden(FV);
     fvApply({ flip: true });
   });
   ui.sort = fpSortControl(FV, 'files', () => fvApply({ flip: true }));
@@ -261,6 +257,7 @@ function fvBuild(origin) {
     if (event.target === ui.root && !fvOnSheet(event)) filesClose();
   });
   ui.root.addEventListener('contextmenu', fvContext);
+  ui.root.addEventListener('paste', fvPasted);
   ui.root.addEventListener('dragover', fvDragOver);
   ui.root.addEventListener('dragleave', (event) => !ui.pane.contains(event.relatedTarget) && fvDropLit(null));
   ui.root.addEventListener('drop', fvTake);
@@ -308,7 +305,7 @@ function fvCatch(event) {
   if (FV_REPLAYED.has(event) || !FV.node || !event.isTrusted) return;
   document.documentElement.classList.remove('kbd');
   const moving = fvMoving();
-  const aimed = event.target.closest && event.target.closest('.fp-card, button, input, .fp-crumb, .fp-place, .fv-suggest-row');
+  const aimed = event.target.closest && event.target.closest('.fp-card, button, input, .fp-crumb, .fp-place, .fp-suggest-row');
   if (!moving.length || (aimed && FV.ui.sheet.contains(aimed) && fvSeen(aimed))) return;
   moving.forEach((anim) => {
     try {
@@ -464,6 +461,7 @@ function fvSide(info, enter = true) {
   const drives = (info.drives || []).map((item) => fvPlace(item.path, item.name, fpIcon(FP_ICONS[item.icon] || item.icon === 'folder' ? item.icon : 'drive', 17), { kind: 'fv-drive', title: item.mine ? item.name : item.path, mine: Boolean(item.mine) }));
   if (info.link) drives.push(fvLinkButton());
   const clouds = (info.clouds || []).map(fvCloudButton);
+  if (info.connect) clouds.push(fvConnectButton(info.connect));
   ui.places.replaceChildren(...places, ...(pins.length ? [head('Pinned'), ...pins] : []), ...(drives.length ? [head(info.side || 'This PC'), ...drives] : []), ...(clouds.length ? [head('Cloud'), ...clouds] : []), h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
   if (!enter || fvCalm()) return;
   [...places, ...pins, ...drives, ...clouds].forEach((button, index) => button.animate([{ opacity: 0, transform: 'translateX(-6px)' }, { opacity: 1, transform: 'none' }], { duration: tierPace(320, 260), delay: tierPace(140, 120) + index * tierPace(30, 20), easing: FV_EASE, fill: 'backwards' }));
@@ -490,6 +488,20 @@ function fvCloudButton(item) {
   return button;
 }
 
+function fvConnectButton(name) {
+  const button = h('button', { type: 'button', class: 'list-row fp-place fv-link fv-connect', html: `<span class="fp-place-icon">${fpIcon('cloud', 17)}</span><span class="fv-link-text"><span class="fp-place-name"></span><small class="fv-link-sub">Connect</small></span>` });
+  button.querySelector('.fp-place-name').textContent = name;
+  button.addEventListener('click', cloudConnect);
+  return button;
+}
+
+async function fvMoved() {
+  if (!FV.node) return;
+  await fvPlacesAgain();
+  await fvGo(FV.root, { quiet: true });
+  fvLibrary();
+}
+
 async function fvCloudConnect(kind, button) {
   if (typeof saveNow === 'function') await saveNow();
   const answer = await fvApi('/api/cloud_connect', { kind });
@@ -509,12 +521,13 @@ async function fvCloudOff(kind, path) {
   if (fvReal(FV.loc) && fpInside(FV.loc, path)) await fvGo(FV.root, { quiet: true });
 }
 
-async function fvPlacesAgain() {
+async function fvPlacesAgain(idle = false) {
   const info = await fvApi('/api/files_places');
   if (info.error || !FV.node) return;
   const pc = await fvApi('/api/browse_places');
   if (!FV.node) return;
   info.drives = pc.drives || [];
+  if (idle && JSON.stringify(info) === JSON.stringify(FV.places)) return;
   FV.places = info;
   FV.root = info.root;
   fvSide(info, false);
@@ -544,28 +557,14 @@ async function fvUnlink(path) {
   if (fvReal(FV.loc) && fpInside(FV.loc, path)) await fvGo(FV.root, { quiet: true });
 }
 
-function fvSidePaint() {
-  const ui = FV.ui;
+function fvSidePaint(loc = FV.loc) {
   let best = null;
-  ui.places.querySelectorAll('.fp-place[data-loc]').forEach((button) => {
-    button.classList.remove('on');
-    button.removeAttribute('aria-current');
+  FV.ui.places.querySelectorAll('.fp-place[data-loc]').forEach((button) => {
     const where = button.dataset.loc;
-    const hit = fvVirtual(where) ? FV.loc === where : fvReal(FV.loc) && fpInside(FV.loc, where);
+    const hit = fvVirtual(where) ? loc === where : fvReal(loc) && fpInside(loc, where);
     if (hit && (!best || where.length > best.dataset.loc.length)) best = button;
   });
-  const glow = ui.places.querySelector('.fp-place-glow');
-  if (best) {
-    best.classList.add('on');
-    best.setAttribute('aria-current', 'page');
-  }
-  if (glow) {
-    glow.classList.toggle('shown', Boolean(best));
-    if (best) {
-      glow.style.transform = `translateY(${best.offsetTop}px)`;
-      glow.style.height = `${best.offsetHeight}px`;
-    }
-  }
+  fpSideGlide(FV.ui.places, best);
 }
 
 async function fvGo(where, { direction = null, quiet = false, select = '', mark = '', keepHistory = false, origin = null } = {}) {
@@ -574,10 +573,13 @@ async function fvGo(where, { direction = null, quiet = false, select = '', mark 
   fpWait(FV, token);
   if (FV.pend) fvPendDrop();
   if (FV.ask) FV.ask.finish(false);
-  const answer = await fvApi('/api/files_list', fvAsk(where));
+  if (!quiet) fvSidePaint(where);
+  const answer = await fvApi('/api/files_list', { ...fvAsk(where), ...(FV.loc ? { term: '' } : {}) });
   fpWaited(FV, token);
   if (token !== FV.seq || !FV.node) return false;
   if (answer.error) {
+    FV.refused = answer.error;
+    fvSidePaint();
     if (!quiet) {
       fvNote(fvErr(answer));
       fpRefuseAt(origin);
@@ -596,6 +598,7 @@ async function fvGo(where, { direction = null, quiet = false, select = '', mark 
   const from = real(previous) && real(loc) && fpInside(previous, loc) && !fpSame(previous, loc) ? previous : '';
   FV.loc = loc;
   FV.listing = answer;
+  FV.wide = Boolean(answer.more);
   FV.items = answer.items || [];
   FV.picked = new Set();
   FV.anchor = -1;
@@ -617,7 +620,7 @@ async function fvGo(where, { direction = null, quiet = false, select = '', mark 
   fvFocus(index, { select: Boolean(select) && index >= 0, scroll: true, instant: true });
   if (index >= 0) FV.anchor = index;
   fvPaintNav();
-  if (FV.typing && !FV.typing.edited) fvPathFill(fvPathShown());
+  if (FV.typing && !FV.typing.edited) FV.ui.path.value = fvPathShown();
   return true;
 }
 
@@ -762,14 +765,14 @@ function fvApply({ flip = false, stagger = false, moved = null } = {}) {
 }
 
 function fvSign(item) {
-  return `${item.name}|${item.modified}|${item.size || 0}|${item.title || ''}`;
+  return `${item.name}|${item.modified}|${item.size || 0}|${item.title || ''}|${item.cloud ? 1 : item.waiting ? 2 : 0}`;
 }
 
 function fvEmpty() {
   const ui = FV.ui;
   fpMore(ui, FV.listing);
   const text = !FV.items.length ? (FV.loc === FV_RECENT ? 'No recent documents' : fvBin() ? 'Nothing deleted' : 'This folder is empty') : FV.term ? `No matches for \u201c${ui.search.value.trim()}\u201d` : 'Nothing of this type here';
-  fpEmptyPaint(ui, FV.listing, !FV.shown.length && Boolean(FV.listing), text);
+  fpEmptyPaint(ui, FV.listing, !FV.shown.length && Boolean(FV.listing) && !FV.widening, text);
 }
 
 function fvCard(item) {
@@ -793,7 +796,7 @@ function fvCard(item) {
   if (item.cloud) {
     card.classList.add('cloud');
     meta.textContent = 'Online only';
-  }
+  } else if (item.waiting) meta.textContent = 'Not uploaded yet';
   if (item.deleted) {
     const from = fvFolderName(item.from);
     card.classList.add('fv-gone-item');
@@ -1072,7 +1075,7 @@ async function fvOpenEssay(item) {
     if (typeof flowQuiet === 'function' && writing) flowQuiet(true);
     let state;
     try {
-      state = await api('/api/open', { path: item.path });
+      state = await cloudWait(api('/api/open', { path: item.path }));
     } catch (error) {
       state = { error: 'Could not open that file' };
     }
@@ -1095,11 +1098,14 @@ async function fvInsert(item) {
   if (!kind || !fvWriting()) return;
   const file = await fpBytes(item);
   if (!file) return;
+  if (kind === 'sheet') {
+    tableInsert([file], null, () => filesClose(true));
+    return;
+  }
   const path = await upload(file);
   if (!path) return;
   filesClose(true);
-  if (kind === 'image') flowInsertBlocks([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure');
-  else flowInsertBlocks([':::table', `src: ${path}`, ':::'], 'table');
+  flowInsertBlocks([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure');
 }
 
 function fvLookOpen(item, card = null) {
@@ -1195,7 +1201,7 @@ function fvLater() {
   if (later) requestAnimationFrame(() => fvReload(later));
 }
 
-async function fvReload({ focus = '', moved = null, flip = true } = {}) {
+async function fvReload({ focus = '', moved = null, flip = true, idle = false } = {}) {
   if (!FV.node || !FV.loc) return;
   const token = ++FV.seq;
   let answer;
@@ -1205,10 +1211,12 @@ async function fvReload({ focus = '', moved = null, flip = true } = {}) {
     answer = { error: 'Could not open that folder' };
   }
   if (token !== FV.seq || !FV.node) return;
+  FV.ui.stage.classList.remove('fp-busy');
   if (answer.error) {
     fvGo(FV.root, { quiet: true });
     return;
   }
+  if (idle && fpUnchanged(FV.listing.items || [], answer.items || [])) return;
   if (FV.ui.grid.querySelector('.fp-card.renaming .fv-rename:not([readonly])')) {
     FV.later = { moved: FV.later && FV.later.moved ? { ...FV.later.moved, ...(moved || {}) } : moved, flip };
     return;
@@ -1224,6 +1232,14 @@ async function fvReload({ focus = '', moved = null, flip = true } = {}) {
   const keep = FV.picked.has(FV.shown[index].path);
   if (keep) FV.anchor = index;
   fvFocus(index, { select: !keep, scroll: true });
+}
+
+FV.reload = () => fvReload();
+
+function fvRefresh(idle = true) {
+  if (!FV.node || !FV.listing || FV.loading || FV.typing || FV.pend || FV.drag || FV.band || FV.ask || FV.ui.grid.querySelector('.renaming')) return;
+  fvReload({ idle });
+  fvPlacesAgain(true);
 }
 
 function fvNewFolder() {
@@ -1469,7 +1485,7 @@ async function fvTrash(items) {
   const paths = items.map((item) => item.path);
   const cards = FV.cards.filter((card) => paths.includes(card.dataset.path));
   const at = Math.max(0, Math.min(...items.map((item) => FV.shown.indexOf(item)).filter((index) => index >= 0)));
-  if (S.path && items.some((item) => fpSame(item.path, S.path) || fpInside(S.path, item.path))) {
+  if (S.name && items.some((item) => fpSame(item.path, S.path) || fpInside(S.path, item.path))) {
     fvNote('Close this document before deleting it');
     return;
   }
@@ -1514,8 +1530,32 @@ function fvClipboard(mode) {
   if (!items.length || items.some((item) => item.deleted)) return;
   if (mode === 'cut' && !fvGuard(items)) return;
   FV.clip = { mode, paths: items.map((item) => item.path) };
+  const native = typeof nativeApi === 'function' && nativeApi();
+  if (native && native.copy_files) native.copy_files(FV.clip.paths);
   FV.cards.forEach((card) => card.classList.toggle('fv-cut', mode === 'cut' && FV.clip.paths.includes(card.dataset.path)));
   fvNote(mode === 'cut' ? `${items.length === 1 ? 'Cut' : `${items.length} cut`}` : `${items.length === 1 ? 'Copied' : `${items.length} copied`}`);
+}
+
+function fvCopyPath(items) {
+  if (!items.length || fvBin()) return;
+  FV.clip = null;
+  FV.cards.forEach((card) => card.classList.remove('fv-cut'));
+  fpCopyPath(items.map((item) => item.path), FV.ui);
+}
+
+function fvPasted(event) {
+  if (event.target.closest && event.target.closest('input')) return;
+  clearTimeout(FV.pasting);
+  event.preventDefault();
+  event.stopPropagation();
+  const files = event.clipboardData ? [...event.clipboardData.files] : [];
+  const text = event.clipboardData ? event.clipboardData.getData('text/plain').trim() : '';
+  const own = FV.clip && files.length === FV.clip.paths.length && files.every((file) => FV.clip.paths.some((path) => fpNameOf(path) === file.name));
+  if (files.length && !own) {
+    if (fvHereMine() && fvReal(FV.loc)) fvBring(files, FV.loc);
+    else fvNote(FV_OUTSIDE);
+  } else if (FV.clip) fvPaste();
+  else if (fpPathLike(text) && !text.includes('\n')) fvPathOpen(text);
 }
 
 async function fvPaste(into = '') {
@@ -1569,7 +1609,7 @@ async function fvCopyInto(paths, target) {
 }
 
 function fvNameFor(path) {
-  const name = String(path).split(/[\\/]/).pop();
+  const name = fpNameOf(path);
   return /\.txt$/i.test(name) ? name.slice(0, -4) : name;
 }
 
@@ -2210,6 +2250,7 @@ function fvMenuFor(items) {
     if (items.every((item) => item.dir)) menu.push(items.every((item) => fvPinned(item.path)) ? { label: 'Unpin', run: () => fvPin(items.map((item) => item.path), false) } : { label: 'Pin to sidebar', run: () => fvPin(items.map((item) => item.path)) });
     if (one && !one.dir && FV.places && FV.places.save) menu.push({ label: 'Download a copy', run: () => fvSaveCopy(one) });
     if (one && !(FV.places && FV.places.reveal === false)) menu.push({ label: 'Show in folder', run: () => api('/api/reveal', { path: one.path }) });
+    if (!(FV.places && FV.places.reveal === false)) menu.push({ label: items.length === 1 ? 'Copy path' : 'Copy paths', run: () => fvCopyPath(items) });
     if (items.every(fvMine)) menu.push({ label: 'Delete', danger: true, run: () => fvTrash(items) });
   } else {
     if (mine && here) menu.push({ label: 'New folder', run: () => fvNewFolder() });
@@ -2260,6 +2301,7 @@ function fvKeys(event) {
   if (!FV.node) return;
   if (typeof openMenu !== 'undefined' && openMenu) return;
   if (typeof FP !== 'undefined' && FP.node) return;
+  if (document.querySelector('.keys-back:not(.leaving)')) return;
   if (FV.ask) {
     fvAskKey(event);
     return;
@@ -2317,17 +2359,18 @@ function fvKeys(event) {
     fvTrap(event);
     return;
   }
-  if (mod && lower === 'f') {
+  if (fpRefreshKey(event)) {
+    event.preventDefault();
+    fvRefresh(false);
+    return;
+  }
+  if (fpSearchKey(event)) {
     event.preventDefault();
     ui.search.focus();
     ui.search.select();
     return;
   }
-  if ((mod && lower === 'l' && !event.shiftKey) || (event.altKey && lower === 'd') || key === 'F4') {
-    event.preventDefault();
-    fvPathOpen();
-    return;
-  }
+  if (fpPathCall(FV, event)) return;
   if (event.altKey && (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp')) {
     event.preventDefault();
     if (key === 'ArrowUp') fvUp();
@@ -2398,7 +2441,8 @@ function fvKeys(event) {
   if (key === 'Enter') {
     event.preventDefault();
     const one = chosen.length === 1 ? chosen[0] : !chosen.length && focused ? focused : null;
-    if (one) fvActivate(one, FV.cards[FV.shown.indexOf(one)]);
+    if (one && event.altKey) one.dir || fvLookOpen(one, FV.cards[FV.shown.indexOf(one)]);
+    else if (one) fvActivate(one, FV.cards[FV.shown.indexOf(one)]);
     return;
   }
   if (key === 'Backspace') {
@@ -2434,22 +2478,27 @@ function fvKeys(event) {
     fvSelectAll();
     return;
   }
+  if (mod && event.shiftKey && lower === 'c') {
+    event.preventDefault();
+    fvCopyPath(chosen);
+    return;
+  }
   if (mod && (lower === 'x' || lower === 'c')) {
     event.preventDefault();
     fvClipboard(lower === 'x' ? 'cut' : 'copy');
     return;
   }
   if (mod && lower === 'v') {
-    event.preventDefault();
-    fvPaste();
+    if (FV.clip && !FV.clip.away) {
+      event.preventDefault();
+      fvPaste();
+    } else {
+      clearTimeout(FV.pasting);
+      FV.pasting = setTimeout(() => FV.node && FV.clip && fvPaste(), 250);
+    }
     return;
   }
-  if (!mod && !event.altKey && FV_PATH_KEYS.has(key)) {
-    event.preventDefault();
-    const here = fvPathShown();
-    fvPathOpen(key === '~' || !here ? key : `${here.replace(/[\\/]+$/, '')}${fpSep(here)}`);
-    return;
-  }
+  if (fpPathStart(FV, event)) return;
   if (key.length === 1 && !mod && !event.altKey) {
     if (key === ' ') event.preventDefault();
     const now = performance.now();
@@ -2563,260 +2612,31 @@ function fvPathShown() {
   return fvReal(FV.loc) ? FV.loc : '';
 }
 
-function fvPathBase() {
-  return fvPathShown() || FV.root || '';
-}
-
-function fvPathSep() {
-  return fpSep(fvPathBase() || '/');
+function fvPathHost() {
+  return {
+    here: fvPathShown,
+    root: () => FV.root || '',
+    home: () => (FV.places && FV.places.home) || FV.root || '',
+    fits: fvOpenable,
+    label: (item) => (fvIsEssay(item) ? fvLabel(item) : item.name),
+    art: () => fvArt('doc', 15),
+    ready: () => FV.pend && fvPendDrop(),
+    paint: () => FV.listing && fvCrumbs(FV.listing),
+    go: (path) => fvGo(path, { quiet: true }),
+    take: (item, parent) => (fvOpenable(item) ? fvActivate(item) : fvGo(parent, { select: item.path })),
+  };
 }
 
 function fvPathAbs(raw) {
-  let text = String(raw || '').trim().replace(/^"(.*)"$/, '$1').trim();
-  if (!text) return '';
-  const base = fvPathBase();
-  const sep = fvPathSep();
-  const home = (FV.places && FV.places.home) || FV.root || base;
-  if (text === '~' || /^~[\\/]/.test(text)) text = `${home}${sep}${text.slice(1)}`;
-  else if (/^[a-z]:$/i.test(text)) text = `${text}\\`;
-  else if (/^[a-z]:[\\/]/i.test(text)) text = String(text);
-  else if (/^[\\/]/.test(text)) text = sep === '\\' ? `${(base.match(/^[a-z]:/i) || ['C:'])[0]}${text}` : text;
-  else text = `${base}${sep}${text}`;
-  const drive = (text.match(/^[a-z]:/i) || [''])[0];
-  const parts = [];
-  text
-    .slice(drive.length)
-    .split(/[\\/]+/)
-    .forEach((part) => {
-      if (!part || part === '.') return;
-      if (part === '..') parts.pop();
-      else parts.push(part);
-    });
-  return drive ? `${drive.toUpperCase()}\\${parts.join('\\')}` : `/${parts.join('/')}`;
-}
-
-function fvPathSplit(text) {
-  const raw = String(text || '').replace(/^"/, '');
-  if (!raw.trim() || /^[a-z]:$/i.test(raw.trim()) || raw.trim() === '~') return null;
-  const cut = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
-  const head = cut >= 0 ? raw.slice(0, cut + 1) : '';
-  const part = raw.slice(cut + 1);
-  if (part === '.' || part === '..') return null;
-  const folder = head ? fvPathAbs(head) : fvPathBase();
-  return folder ? { folder, head, part } : null;
-}
-
-function fvPathList(folder) {
-  const typing = FV.typing;
-  const key = String(folder).toLowerCase();
-  if (typing && typing.cache.has(key)) return typing.cache.get(key);
-  const asked = fvApi('/api/files_list', { path: folder, peek: true }).then((answer) => (answer.error ? [] : answer.items || []));
-  if (typing) typing.cache.set(key, asked);
-  return asked;
-}
-
-function fvPathWire(ui) {
-  ui.path.addEventListener('input', (event) => {
-    if (!FV.typing) return;
-    FV.typing.edited = true;
-    fvPathSuggest(Boolean(event.inputType && event.inputType.startsWith('insert')));
-  });
-  ui.path.addEventListener('keydown', fvPathKey);
-  ui.path.addEventListener('blur', () => setTimeout(() => FV.typing && FV.node && document.activeElement !== FV.ui.path && fvPathClose(false), 0));
-  ui.suggest.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const row = event.target.closest('.fv-suggest-row');
-    if (row && FV.typing) fvPathTake(Number(row.dataset.i), true);
-  });
+  return fpPathAbs(FV, raw);
 }
 
 function fvPathOpen(seed = null) {
-  if (!FV.node) return;
-  const ui = FV.ui;
-  if (FV.pend) fvPendDrop();
-  if (!FV.typing) {
-    FV.typing = { edited: false, cache: new Map(), list: [], at: -1, token: 0 };
-    ui.sheet.classList.add('fv-typing');
-    ui.path.tabIndex = 0;
-    if (!fvCalm() && ui.path.animate) ui.path.animate([{ opacity: 0, transform: 'translateY(2px) scale(0.99)' }, { opacity: 1, transform: 'none' }], { duration: tierPace(220, 160), easing: FV_EASE });
-  }
-  fvPathFill(seed === null ? fvPathShown() : seed);
-  ui.path.focus({ preventScroll: true });
-  if (seed === null) {
-    ui.path.select();
-    ui.path.scrollLeft = ui.path.scrollWidth;
-  } else {
-    FV.typing.edited = true;
-    ui.path.setSelectionRange(ui.path.value.length, ui.path.value.length);
-    fvPathSuggest(false);
-  }
-}
-
-function fvPathFill(text) {
-  FV.ui.path.value = text;
+  fpPathOpen(FV, seed);
 }
 
 function fvPathClose(focus = true) {
-  if (!FV.typing) return;
-  const ui = FV.ui;
-  FV.typing = null;
-  ui.sheet.classList.remove('fv-typing');
-  ui.path.tabIndex = -1;
-  fvSuggestPaint([]);
-  if (FV.listing) fvCrumbs(FV.listing);
-  if (focus) ui.grid.focus({ preventScroll: true });
-  if (!fvCalm() && ui.crumbs.animate) ui.crumbs.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tierPace(200, 150), easing: 'ease-out' });
-}
-
-async function fvPathSuggest(grow) {
-  const typing = FV.typing;
-  if (!typing) return;
-  const input = FV.ui.path;
-  const text = input.value;
-  const end = input.selectionStart === text.length && input.selectionEnd === text.length;
-  const token = ++typing.token;
-  const split = fvPathSplit(text);
-  if (!split) {
-    typing.list = [];
-    fvSuggestPaint([]);
-    return;
-  }
-  const items = await fvPathList(split.folder);
-  if (FV.typing !== typing || token !== typing.token || input.value !== text) return;
-  const part = split.part.toLowerCase();
-  const found = items.filter((item) => (item.dir || fvOpenable(item)) && item.name.toLowerCase().startsWith(part));
-  found.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) : a.dir ? -1 : 1));
-  typing.list = found.slice(0, 8).map((item) => ({ item, text: `${split.head}${item.name}` }));
-  typing.at = -1;
-  fvSuggestPaint(typing.list);
-  const first = typing.list[0];
-  if (grow && end && part && first && first.text.length > text.length && first.text.toLowerCase().startsWith(text.toLowerCase())) {
-    input.value = `${text}${first.text.slice(text.length)}`;
-    input.setSelectionRange(text.length, input.value.length);
-  }
-}
-
-function fvSuggestPaint(list) {
-  const ui = FV.ui;
-  const box = ui.suggest;
-  const typing = FV.typing;
-  if (!list.length || !typing) {
-    box.classList.remove('shown');
-    box.replaceChildren();
-    return;
-  }
-  box.replaceChildren(
-    ...list.map((entry, index) => {
-      const row = h('div', { class: `fv-suggest-row${index === typing.at ? ' on' : ''}`, role: 'option', 'data-i': String(index), 'aria-selected': index === typing.at ? 'true' : 'false', html: `<span class="fv-suggest-icon">${entry.item.dir ? fpIcon('folder', 15) : fvArt('doc', 15)}</span><span class="fv-suggest-name"></span>` });
-      row.querySelector('.fv-suggest-name').textContent = fvIsEssay(entry.item) ? fvLabel(entry.item) : entry.item.name;
-      return row;
-    }),
-  );
-  const bar = ui.bar.getBoundingClientRect();
-  const field = ui.path.getBoundingClientRect();
-  const k = bar.width / Math.max(1, ui.bar.offsetWidth) || 1;
-  box.style.left = `${(field.left - bar.left) / k}px`;
-  box.style.top = `${(field.bottom - bar.top) / k + 4}px`;
-  box.style.width = `${Math.max(220, field.width / k)}px`;
-  const fresh = !box.classList.contains('shown');
-  box.classList.add('shown');
-  if (fresh && !fvCalm() && box.animate) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: tierPace(200, 150), easing: FV_EASE });
-}
-
-function fvPathTake(index, go = false) {
-  const typing = FV.typing;
-  const entry = typing && typing.list[index];
-  if (!entry) return;
-  const input = FV.ui.path;
-  if (go) {
-    fvPathGo(entry.text);
-    return;
-  }
-  typing.at = index;
-  input.value = entry.text;
-  input.setSelectionRange(input.value.length, input.value.length);
-  fvSuggestPaint(typing.list);
-}
-
-function fvPathKey(event) {
-  const typing = FV.typing;
-  if (!typing) return;
-  event.stopPropagation();
-  const input = FV.ui.path;
-  const key = event.key;
-  if (key === 'Escape') {
-    event.preventDefault();
-    fvPathClose();
-    return;
-  }
-  if (key === 'Enter') {
-    event.preventDefault();
-    fvPathGo(input.value);
-    return;
-  }
-  if (key === 'Tab') {
-    event.preventDefault();
-    const inline = input.selectionStart < input.selectionEnd && input.selectionEnd === input.value.length;
-    const entry = inline ? typing.list.find((item) => item.text.toLowerCase() === input.value.toLowerCase()) : typing.list[Math.max(0, typing.at)];
-    if (!entry && !inline) return;
-    const text = entry ? entry.text : input.value;
-    input.value = entry && entry.item.dir ? `${text}${fvPathSep()}` : text;
-    input.setSelectionRange(input.value.length, input.value.length);
-    typing.edited = true;
-    fvPathSuggest(false);
-    return;
-  }
-  if ((key === 'ArrowDown' || key === 'ArrowUp') && typing.list.length) {
-    event.preventDefault();
-    const count = typing.list.length;
-    const next = typing.at < 0 ? (key === 'ArrowDown' ? 0 : count - 1) : (typing.at + (key === 'ArrowDown' ? 1 : -1) + count) % count;
-    fvPathTake(next);
-    return;
-  }
-  if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'l') {
-    event.preventDefault();
-    input.select();
-  }
-}
-
-async function fvPathGo(text) {
-  const typing = FV.typing;
-  if (!typing) return;
-  const target = fvPathAbs(text);
-  if (!target) {
-    fvPathClose();
-    return;
-  }
-  typing.token += 1;
-  fvSuggestPaint([]);
-  if (fpSame(target, FV.loc)) {
-    fvPathClose();
-    return;
-  }
-  const went = await fvGo(target, { quiet: true });
-  if (!FV.node || FV.typing !== typing) return;
-  if (went) {
-    fvPathClose();
-    return;
-  }
-  const parent = fpParentOf(target);
-  const leaf = String(target).split(/[\\/]/).pop().toLowerCase();
-  const items = parent && !fpSame(parent, target) ? await fvApi('/api/files_list', { path: parent, peek: true }).then((answer) => (answer.error ? [] : answer.items || [])) : [];
-  if (!FV.node || FV.typing !== typing) return;
-  const item = items.find((entry) => !entry.dir && entry.name.toLowerCase() === leaf) || items.find((entry) => !entry.dir && fvIsEssay(entry) && fvLabel(entry).toLowerCase() === leaf);
-  if (item) {
-    fvPathClose();
-    if (fvOpenable(item)) {
-      fvActivate(item);
-      return;
-    }
-    await fvGo(parent, { select: item.path });
-    return;
-  }
-  fvNote("Can't find that");
-  fvShake(FV.ui.path);
-  FV.ui.path.focus({ preventScroll: true });
+  fpPathClose(FV, focus);
 }
 
 function fvBarBuild() {
@@ -2896,6 +2716,10 @@ function filesShortcut(event) {
 }
 
 window.addEventListener('keydown', filesShortcut, true);
+window.addEventListener('focus', () => fvRefresh());
+window.addEventListener('blur', () => {
+  if (FV.clip) FV.clip.away = true;
+});
 window.addEventListener('keyup', (event) => FV.node && FV.drag && (event.key === 'Control' || event.key === 'Meta') && fvDragMode(false), true);
 window.addEventListener('pointermove', (event) => FV.node && fvPointerMove(event), { passive: true });
 window.addEventListener('pointerup', (event) => FV.node && fvPointerUp(event));
@@ -2911,7 +2735,7 @@ window.addEventListener('resize', () => {
   if (!FV.node) return;
   fvGlow(true);
   if (FV.listing) fvCrumbs(FV.listing);
-  if (FV.typing) fvSuggestPaint(FV.typing.list);
+  if (FV.typing) fpSuggestPaint(FV, FV.typing.list);
 });
 
 function filesInit() {

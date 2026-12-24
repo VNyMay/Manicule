@@ -207,7 +207,11 @@ function notesHeaderCheck() {
 
 function notesWriteSoon(wait = 350) {
   clearTimeout(NOTES.writeTimer);
-  NOTES.writeTimer = setTimeout(notesWriteNow, wait);
+  NOTES.writeTimer = setTimeout(() => {
+    notesWriteNow();
+    saveShown();
+  }, wait);
+  saveShown();
 }
 
 function notesWriteNow() {
@@ -255,6 +259,11 @@ function notesWriteNow() {
   NOTES.header = FLOW.header;
   NOTES.sign = notesHeaderSign(FLOW.header);
   schedule(500);
+}
+
+function notesFlush(leaving = false) {
+  if (leaving) NOTES.cards.forEach(notesReply);
+  if (NOTES.writeTimer) notesWriteNow();
 }
 
 function flowNotesSave() {
@@ -388,7 +397,9 @@ const FlowNotes = () => TT.Extension.create({
             }
             const from = tr.mapping.map(range.from, 1);
             const to = tr.mapping.map(range.to, -1);
+            const gone = to > from ? null : flowNodeMoved(tr, range.from);
             if (to > from) ranges.set(id, { from, to });
+            else if (gone !== null) ranges.set(id, { from: range.from + gone, to: range.to + gone });
             else lost = true;
           });
           if (meta && meta.set) ranges.set(meta.set.id, { from: meta.set.from, to: meta.set.to });
@@ -651,7 +662,10 @@ function flowNoteAdd() {
   const start = notesIndexOf(at, from);
   const end = notesIndexOf(at, to);
   const quote = text.slice(start, end).replace(/\n+$/, '');
-  if (!quote.trim()) return;
+  if (!quote.trim()) {
+    toast('Select some text first');
+    return;
+  }
   const last = (localStorage.getItem('studio.note-colour') || '').toLowerCase();
   const colour = /^#[0-9a-f]{6}$/.test(last) && last !== NOTE_YELLOW ? last : '';
   const note = { id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, quote, prefix: text.slice(Math.max(0, start - 24), start), suffix: text.slice(start + quote.length, start + quote.length + 24), text: '', made: Date.now(), color: colour, replies: [], done: 0, gone: false, fresh: true };
@@ -817,6 +831,7 @@ function flowNotesPlace() {
     }
     if (!card) card = notesMake(note, rail);
     else if (card.hidden) notesUnhide(card);
+    card.el.classList.toggle('on', note.id === FLOW.noteOn);
     items.push({ card, y: (anchor.getBoundingClientRect().top - sheetTop) / zoom });
   });
   NOTES.cards.forEach((card, id) => {
@@ -1052,6 +1067,7 @@ function notesClose(card) {
 function notesLeft(card) {
   if (!document.hasFocus() || card.el.contains(document.activeElement)) return;
   const note = noteById(card.id);
+  notesReply(card);
   if (note && note.fresh && !note.text && !note.replies.length && !note.done) {
     NOTES.all = NOTES.all.filter((item) => item !== note);
     NOTES.undo.pop();

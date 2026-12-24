@@ -26,4 +26,4 @@ def latex_to_text(text):
         body = re.sub(r"\^\{([^{}]*)\}|\^(\w)", lambda m: (m.group(1) or m.group(2)).translate(SUPERSCRIPT), body)
         return body.replace("{", "").replace("}", "").replace("\\ ", " ").replace("\\,", " ")
 
-    return re.sub(r"\$([^$]+)\$", convert, text)
+    return re.sub(r"\$(?=[^\s$])([^$]+?)(?<=\S)\$(?!\d)", convert, text)

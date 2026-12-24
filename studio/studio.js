@@ -50,7 +50,7 @@ async function api(path, body) {
   const response = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
+    body: JSON.stringify({ ...(S.name && document.hasFocus() ? { of: S.path } : {}), ...(body || {}) }),
   });
   return followRenames(await response.json());
 }
@@ -72,6 +72,11 @@ function followRenames(state) {
   });
   if (moved.length) S.library = null;
   return state;
+}
+
+function folderOf(path) {
+  const text = String(path || '');
+  return text.slice(0, Math.max(text.lastIndexOf('\\'), text.lastIndexOf('/')) + 1);
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -102,14 +107,17 @@ function toast(text, bad = false, actions = [], stay = 0) {
       class: 'toast-act pill ghost small',
       text: action.label,
       onclick: () => {
+        toast.stays = false;
         conceal(node);
         action.run();
+        if (S.kept && node.classList.contains('leaving')) keptPaint();
       },
     }));
   });
   node.className = `${bad === true ? 'bad' : bad === 'ok' ? 'ok' : ''}${actions.length ? ' acts' : ''}${swap ? ' swap' : ''}`;
   node.setAttribute('role', bad === true ? 'alert' : 'status');
   reveal(node);
+  toast.stays = stay === Infinity;
   toast.span = stay || (actions.length ? 7000 : 3200);
   toast.rest = stay || 1800;
   toastWait(node, toast.span);
@@ -124,17 +132,18 @@ function toast(text, bad = false, actions = [], stay = 0) {
 
 function toastWait(node, ms) {
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => conceal(node), ms);
+  if (toast.stays) return;
+  toast.timer = setTimeout(() => (S.kept ? keptPaint() : conceal(node)), ms);
 }
 
 function setStatus(kind) {
   const node = $('#status');
-  if (S.saveFailed && S.name && S.source !== savedSource) kind = 'unsaved';
+  S.shown = kind;
+  kind = saveTruth(kind);
   const look = kind === 'busy' || kind === 'stalled' ? 'busy' : kind === 'bad' || kind === 'unsaved' ? 'bad' : '';
   const said = kind === 'unsaved' ? 'Not saved' : kind === 'busy' ? 'Saving' : kind === 'stalled' ? 'Redrawing' : kind === 'bad' ? 'Fix needed' : 'Saved';
   if (node.className !== look) node.className = look;
   if (node.textContent !== said) node.textContent = said;
-  if (kind === 'ok' && S.source !== S.openedSource) S.savedAt = new Date();
   node.onclick = kind === 'bad' && typeof checkOpen === 'function' ? () => checkOpen() : null;
   node.title = kind === 'bad' ? 'See what to fix' : '';
   S.stalled = kind === 'stalled';
@@ -148,7 +157,7 @@ function updatePill(kind) {
   pill.hidden = !open;
   if (!open) return;
   const parts = [];
-  const state = S.saveFailed && S.source !== savedSource ? 'unsaved' : (kind === 'idle' ? '' : kind) || (S.dirty && S.source !== savedSource ? 'busy' : S.stalled ? 'stalled' : 'ok');
+  const state = saveTruth((kind === 'idle' ? '' : kind) || (S.stalled ? 'stalled' : 'ok'));
   parts.push(state === 'unsaved' ? 'Not saved' : state === 'busy' ? 'Saving' : state === 'stalled' ? 'Saved, redrawing' : state === 'bad' ? 'Fix needed' : S.savedAt ? `Saved ${S.savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Saved');
   const limit = parseInt(String(headerValue('word-limit') || (S.settings && S.settings['word-limit']) || '').replace(/[^\d]/g, ''), 10) || 0;
   const words = Number(S.words) || 0;
@@ -198,8 +207,8 @@ function updatePill(kind) {
     wordsPart.parentElement.onclick = () => flowStats();
   }
   const first = segments[0].parentElement;
-  first.title = state === 'bad' ? 'See what to fix' : 'Version history';
-  first.onclick = () => (state === 'bad' && typeof checkOpen === 'function' ? checkOpen() : openVersions());
+  first.title = state === 'bad' ? 'See what to fix' : state === 'unsaved' ? 'See why' : 'Version history';
+  first.onclick = () => (state === 'bad' && typeof checkOpen === 'function' ? checkOpen() : state === 'unsaved' && (S.saveFailed || S.clash) ? saveSay() : openVersions());
   const pagesPart = segments.find((node) => node !== segments[0] && /page/.test(node.textContent));
   const pageCount = pageTotal;
   if (pagesPart && pill.pagesWas !== undefined && pill.pagesWas !== pageCount) countText(pagesPart, pill.pagesWas, pageCount, (value) => String(Math.round(value)));
@@ -281,12 +290,16 @@ function commitHistory() {
 }
 
 let saveTimer = null;
+let saveFirst = 0;
+let saveChain = Promise.resolve(true);
+let savedSource = null;
+let sentSource = null;
+const JOURNAL = 'manicule.unsaved:';
+const LOST = 'Connection lost';
 
 function saveStamp() {
   return Math.round((performance.timeOrigin + performance.now()) * 10) / 10;
 }
-let savedSource = null;
-const JOURNAL = 'manicule.unsaved:';
 
 function journalWrite() {
   if (!S.name || S.source === savedSource) return;
@@ -297,92 +310,305 @@ function journalWrite() {
   }
 }
 
-function journalClear(text, path = S.path) {
+function journalRead(path) {
   try {
     const kept = JSON.parse(localStorage.getItem(JOURNAL + path) || 'null');
-    if (!kept || kept.source === text) localStorage.removeItem(JOURNAL + path);
+    return kept && typeof kept.source === 'string' ? kept : null;
   } catch (error) {
-    return;
+    return null;
   }
 }
 
-function journalOffer(disk) {
-  const key = JOURNAL + S.path;
-  let kept = null;
-  try {
-    kept = JSON.parse(localStorage.getItem(key) || 'null');
-  } catch (error) {
-    kept = null;
+function journalClear(text, path = S.path) {
+  const kept = journalRead(path);
+  if (!kept || kept.source === text) localStorage.removeItem(JOURNAL + path);
+}
+
+async function journalHand() {
+  const paths = Object.keys(localStorage).filter((key) => key.startsWith(JOURNAL)).map((key) => key.slice(JOURNAL.length));
+  for (const path of paths) {
+    const kept = journalRead(path);
+    const answer = kept && Date.now() - kept.at < 3000 ? null : kept ? await api('/api/unsaved', { path, ...kept }).catch(() => null) : { ok: true };
+    if (answer && answer.ok === true) localStorage.removeItem(JOURNAL + path);
   }
-  if (!kept || typeof kept.source !== 'string') return;
-  if (kept.source === disk) {
-    localStorage.removeItem(key);
-    return;
-  }
-  const at = new Date(kept.at);
+}
+
+function keptWhen(time) {
+  const at = new Date(time);
   const today = at.toDateString() === new Date().toDateString();
-  const when = at.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return at.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+function keptSay(text, actions) {
+  S.kept = { text, actions: actions.map((action) => ({ label: action.label, run: () => {
+    S.kept = null;
+    action.run();
+  } })) };
+  keptPaint();
+}
+
+function keptPaint() {
+  toast(S.kept.text, false, S.kept.actions, Infinity);
+}
+
+function keptClear() {
+  S.kept = null;
+  if (toast.stays) conceal($('#toast'));
+  toast.stays = false;
+}
+
+function keptAnswer(path) {
+  localStorage.removeItem(JOURNAL + path);
+  return api('/api/unsaved', { path, done: true }).catch(() => null);
+}
+
+function keptOffer(state) {
   const path = S.path;
+  const near = journalRead(path);
+  let kept = state.unsaved && typeof state.unsaved.source === 'string' ? state.unsaved : null;
+  if (near && near.source === state.source) journalClear(near.source, path);
+  else if (near && (!kept || near.at > kept.at)) kept = near;
+  if (!kept) return;
   setTimeout(() => {
-    if (S.path !== path) return;
-    toast(`Unsaved writing from ${when}`, false, [
-      { label: 'Restore', run: () => S.path === path && restoreSource(kept.source) },
-      { label: 'Discard', run: () => localStorage.removeItem(key) },
+    if (S.path !== path || !S.name || S.source === kept.source) return;
+    keptSay(`Unsaved writing from ${keptWhen(kept.at)}`, [
+      { label: kept.newer ? 'Restore as a copy' : 'Restore', run: () => S.path === path && keptRestore(path, kept) },
+      { label: 'Discard', run: () => keptAnswer(path) },
     ]);
   }, 1200);
 }
 
-function saveSoon() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 250);
-}
-
-async function saveNow() {
-  if (typeof sheetFlush === 'function') sheetFlush();
-  clearTimeout(saveTimer);
-  saveTimer = null;
-  if (!S.name || S.source === savedSource) return;
-  const text = S.source;
-  const path = S.path;
-  journalWrite();
-  try {
-    const answer = await api('/api/save', { source: text, keep: keepVersions(), stamp: saveStamp(), path: S.path });
-    if (answer && answer.conflict) {
-      if (typeof conflictAsk === 'function') conflictAsk();
-      return;
-    }
-    if (!answer || answer.error) throw new Error('save');
-    savedSource = text;
-    journalClear(text, path);
-    if (typeof proofSaved === 'function') proofSaved();
-  } catch (error) {
-    savedSource = null;
-    const lost = error instanceof TypeError || /fetch/i.test(String(error && error.message));
-    if (!S.saveFailed) toast(lost ? 'Not saved yet. Connection lost.' : 'Not saved. The file may be read-only or in use.', true, [{ label: 'Try again', run: () => saveNow() }]);
-    S.saveFailed = true;
-    setStatus('unsaved');
-    clearTimeout(S.saveRetry);
-    S.saveRetry = setTimeout(() => S.saveFailed && saveNow(), 4000);
+async function keptRestore(path, kept) {
+  if (!kept.newer) {
+    restoreSource(kept.source);
+    if (await saveNow()) keptAnswer(path);
     return;
   }
-  clearTimeout(S.saveRetry);
-  if (S.saveFailed) {
-    S.saveFailed = false;
-    toast('Saved');
-    setStatus(S.source !== savedSource ? 'busy' : S.stalled ? 'stalled' : 'ok');
+  await savePart();
+  const state = await api('/api/restore_copy', { source: kept.source, at: Math.round(kept.at) }).catch(() => null);
+  if (!state || state.error || !state.open) {
+    toast((state && state.error) || 'Could not restore it', true);
+    return;
   }
+  await keptAnswer(path);
+  load(state);
+  toast('Restored as a copy');
+}
+
+function keptHome(list) {
+  const item = (list || [])[0];
+  if (!item) return keptClear();
+  const name = item.name.length > 32 ? `${item.name.slice(0, 31).trim()}…` : item.name;
+  const text = `Unsaved writing from ${keptWhen(item.at)} in “${name}”`;
+  if (S.kept && S.kept.text === text) return;
+  const again = () => document.documentElement.classList.contains('home') && keptHome(list);
+  keptSay(text, [
+    item.gone
+      ? {
+          label: 'Restore',
+          run: async () => {
+            const state = await api('/api/unsaved', { path: item.path, restore: true }).catch(() => null);
+            if (state && state.open) return load(state);
+            toast((state && state.error) || 'Could not restore it', true);
+            setTimeout(again, 3000);
+          },
+        }
+      : {
+          label: 'Open',
+          run: () => openPath(item.path).catch((error) => {
+            openFailed(error);
+            setTimeout(again, 3000);
+          }),
+        },
+    {
+      label: 'Discard',
+      run: async () => {
+        await keptAnswer(item.path);
+        S.startState = { ...S.startState, unsaved: list.slice(1) };
+        if (document.documentElement.classList.contains('home')) keptHome(list.slice(1));
+      },
+    },
+  ]);
+}
+
+function editsWaiting() {
+  if (typeof SHEET !== 'undefined' && SHEET.soon) return true;
+  if (typeof SRC !== 'undefined' && SRC.next) return true;
+  if (typeof NOTES !== 'undefined' && NOTES.writeTimer) return true;
+  return Boolean(S.edit && S.edit.cover && S.edit.cover.waiting());
+}
+
+function gatherEdits(leaving = false) {
+  const at = document.activeElement;
+  if (leaving && at && /^(INPUT|TEXTAREA)$/.test(at.tagName)) at.blur();
+  if (leaving && typeof FLOW !== 'undefined' && FLOW.pop) flowPopClose();
+  if (typeof sheetFlush === 'function') sheetFlush();
+  if (typeof SRC !== 'undefined' && SRC.next) srcFlush();
+  if (typeof notesFlush === 'function') notesFlush(leaving);
+  if (S.edit && S.edit.cover && S.edit.cover.waiting()) S.edit.cover.flush();
+}
+
+function saveTruth(kind) {
+  if (!S.name) return kind;
+  const board = typeof THINK === 'undefined' ? {} : THINK;
+  if (S.saveFailed || S.clash || board.failed) return 'unsaved';
+  if (['ok', 'idle', 'stalled'].includes(kind) && (S.source !== savedSource || board.pending || board.sending || editsWaiting())) return 'busy';
+  return kind;
+}
+
+function saveShown() {
+  if (S.name && S.shown && !S.dirty) setStatus(S.shown);
+}
+
+function saveSoon() {
+  const now = performance.now();
+  saveFirst = saveFirst || now;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, Math.max(0, Math.min(250, saveFirst + 1500 - now)));
+}
+
+function saveNow(leaving = false) {
+  if (typeof sheetFlush === 'function') sheetFlush();
+  if (typeof notesFlush === 'function') notesFlush();
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  saveFirst = 0;
+  if (!S.name || (S.source === savedSource && sentSource === savedSource)) return saveChain.then(() => true);
+  journalWrite();
+  sentSource = S.source;
+  const job = { text: S.source, path: S.path, rev: S.rev, stamp: saveStamp(), leaving };
+  saveChain = saveChain.then(() => saveSend(job)).catch(() => false);
+  return saveChain;
+}
+
+function savePart() {
+  gatherEdits(true);
+  return saveNow(true);
+}
+
+async function saveSend(job) {
+  const here = () => Boolean(S.name) && S.path === job.path;
+  if (here() && !job.always && job.text === savedSource && sentSource === savedSource) return true;
+  if (here()) sentSource = job.text;
+  let answer = null;
+  try {
+    answer = await api('/api/save', { source: job.text, keep: keepVersions(), stamp: job.stamp, path: job.path, page: PING_ID, rev: here() ? S.rev : job.rev, leaving: job.leaving || undefined });
+  } catch (error) {
+    const lost = error instanceof TypeError || /fetch/i.test(String(error && error.message));
+    return saveTrouble(job.path, lost ? LOST : 'The file may be read-only or in use');
+  }
+  if (answer && answer.conflict) {
+    if (here() && typeof conflictAsk === 'function') conflictAsk();
+    return false;
+  }
+  if (!answer || answer.error || answer.ok === false) return saveTrouble(job.path, answer && answer.stale ? 'The document is not there any more' : (answer && answer.error) || 'The file may be read-only or in use');
+  if (answer.late) return true;
+  if (answer.copy) toast(`Changed somewhere else. Yours is “${answer.copy}”`, false, [{ label: 'Open it', run: () => openPath(`${folderOf(job.path)}${answer.copy}.txt`).catch(openFailed) }]);
+  saveLanded(job.path, job.text, answer.rev, job.stamp);
+  if (here() && typeof proofSaved === 'function') proofSaved();
+  return true;
+}
+
+function saveLanded(path, text, rev, stamp) {
+  journalClear(text, path);
+  if (!S.name || S.path !== path || stamp < (S.savedStamp || 0)) return;
+  const failed = S.saveFailed;
+  S.savedStamp = stamp;
+  savedSource = text;
+  S.revSource = text;
+  S.rev = rev;
+  if (stamp < (S.failStamp || 0) && text !== S.source) return;
+  S.saveFailed = '';
+  S.leaveAnyway = false;
+  S.clash = false;
+  S.saveTries = 0;
+  clearTimeout(S.saveRetry);
+  if (text !== S.openedSource || S.savedAt) S.savedAt = new Date();
+  if (failed) {
+    toast('Saved');
+    setStatus(S.dirty ? 'busy' : S.shown);
+  } else saveShown();
+}
+
+function saveTrouble(path, reason) {
+  if (!S.name || S.path !== path) {
+    toast(`“${path.slice(folderOf(path).length).replace(/\.txt$/i, '')}” is not saved. ${reason}.`, true);
+    return false;
+  }
+  const first = !S.saveFailed;
+  savedSource = null;
+  S.failStamp = saveStamp();
+  S.saveFailed = reason;
+  S.saveTries = (S.saveTries || 0) + 1;
+  if (first) saveSay();
+  setStatus(S.dirty ? 'busy' : S.shown);
+  clearTimeout(S.saveRetry);
+  S.saveRetry = setTimeout(() => S.saveFailed && saveNow(), Math.min(30000, 4000 * 1.5 ** (S.saveTries - 1)));
+  return false;
+}
+
+function saveSay() {
+  if (S.clash && typeof conflictAsk === 'function') return conflictAsk();
+  if (!S.saveFailed) return;
+  const lost = S.saveFailed === LOST;
+  toast(lost ? 'Not saved yet. Connection lost.' : `Not saved. ${S.saveFailed}.`, true, [
+    { label: 'Try again', run: async () => (await saveNow()) || saveSay() },
+    ...(lost ? [] : [{ label: 'Save a copy', run: saveCopy }]),
+  ], 12000);
+}
+
+async function saveCopy() {
+  gatherEdits(true);
+  if (typeof flowQuiet === 'function') flowQuiet(true);
+  const state = await api('/api/save_copy', { source: S.source, path: S.path }).catch(() => null);
+  if (!state || state.error || !state.open) {
+    if (typeof flowQuiet === 'function') flowQuiet(false);
+    toast((state && state.error) || 'Could not save a copy', true, [{ label: 'Try again', run: saveCopy }]);
+    return;
+  }
+  journalClear(S.source);
+  savedSource = S.source;
+  sentSource = S.source;
+  load(state);
+  toast(`Saved as “${String(state.name).replace(/\.txt$/i, '')}”`);
+}
+
+async function saveTold() {
+  const failing = S.saveFailed;
+  if (document.activeElement === $('#title')) $('#title').dispatchEvent(new Event('change'));
+  gatherEdits();
+  const saved = await saveNow();
+  const board = typeof thinkFlush === 'function' ? await thinkFlush() : true;
+  if (S.saveFailed) {
+    if (failing) saveSay();
+  } else if (board === false) toast('The board could not be saved', true);
+  else if (saved) toast('Saved');
+}
+
+function saveKeys(event) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+  const key = event.key.toLowerCase();
+  if (key !== 's' && key !== 'p') return;
+  event.preventDefault();
+  if (key === 's' && !event.repeat) setTimeout(saveTold);
 }
 
 function saveOnLeave(event) {
-  if (typeof sheetFlush === 'function') sheetFlush();
-  if (!S.name || S.source === savedSource) return;
+  gatherEdits(true);
+  if (!S.name || (S.source === savedSource && sentSource === savedSource)) return;
   journalWrite();
   if (S.saveFailed && event && event.type === 'beforeunload') {
     event.preventDefault();
     event.returnValue = '';
   }
-  const body = JSON.stringify({ source: S.source, leaving: true, stamp: saveStamp(), path: S.path });
-  if (!navigator.sendBeacon('/api/save', new Blob([body], { type: 'application/json' }))) fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
+  if (S.leftSource === S.source) return;
+  S.leftSource = S.source;
+  saveSoon();
+  const more = { leaving: true, stamp: saveStamp(), path: S.path, page: PING_ID, rev: S.rev };
+  const send = (part) => navigator.sendBeacon('/api/save', new Blob([JSON.stringify({ ...part, ...more })], { type: 'application/json' }));
+  if (send({ source: S.source })) return;
+  if (S.rev && send({ patch: { ...proofCut(S.revSource, S.source), size: S.revSource.length } })) return;
+  fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: S.source, ...more }) }).catch(() => null);
 }
 
 function schedule(delay = 700) {
@@ -413,14 +639,28 @@ async function run() {
   S.building = true;
   const sent = S.source;
   const sentPath = S.path;
+  const stamp = saveStamp();
+  sentSource = sent;
   let result;
   try {
-    result = await api('/api/render', { source: sent, have: S.fontStamp || '', dpi: wantedDpi(), stamp: saveStamp(), path: sentPath });
+    result = await api('/api/render', { source: sent, have: S.fontStamp || '', dpi: wantedDpi(), stamp, path: sentPath, page: PING_ID, rev: S.rev });
   } catch (error) {
     result = { fatal: String(error), internal: true };
   }
   S.building = false;
-  if (S.path !== sentPath || (result && result.stale)) return;
+  if (S.path !== sentPath || !S.name) return;
+  if (result && result.stale) {
+    S.stale = (S.stale || 0) + 1;
+    await api('/api/disk', { path: sentPath, page: PING_ID, claim: true }).catch(() => null);
+    if (S.path !== sentPath || !S.name) return;
+    if (S.stale < 4) {
+      schedule(250);
+      return;
+    }
+    result = { fatal: 'No pages came back', internal: true };
+  } else S.stale = 0;
+  if (result && result.rev) saveLanded(sentPath, sent, result.rev, stamp);
+  else if (result && result.unsaved) saveTrouble(sentPath, result.unsaved);
   if (!result || (!result.fatal && !Array.isArray(result.pages) && !(result.errors && result.errors.length))) result = { fatal: String((result && result.error) || 'No pages came back'), internal: true };
   if (S.source !== sent) {
     schedule(250);
@@ -507,7 +747,7 @@ async function applyResult(result, sent) {
   await Promise.all(result.pages.map((page) => loadImage(page.url)));
   if (sent !== undefined && S.source !== sent) {
     schedule(250);
-    return;
+    return false;
   }
   const start = S.pendingStart != null ? S.pendingStart : S.sel ? S.sel.start : null;
   S.pendingStart = null;
@@ -2060,7 +2300,7 @@ function settingRow(label, field, stack = false) {
 }
 
 async function makeCopy() {
-  await settle();
+  if (!(await settle())) return saveSay();
   const state = await api('/api/copy');
   if (state.error) {
     toast(state.error, true);
@@ -2144,6 +2384,7 @@ function undo(step) {
 }
 
 async function settle() {
+  gatherEdits();
   while (S.dirty || S.building || S.timer) {
     if (!S.building && S.timer) {
       clearTimeout(S.timer);
@@ -2152,6 +2393,7 @@ async function settle() {
     }
     await sleep(120);
   }
+  return saveNow();
 }
 
 function lineWhere(line) {
@@ -2317,11 +2559,22 @@ async function nativeLeave() {
   const win = nativeApi();
   if (!win || S.leaving) return;
   S.leaving = true;
+  const stuck = (saved) => saved === false && S.saveFailed && !S.leaveAnyway;
   const settle = async () => {
-    await Promise.resolve(saveNow()).catch(() => null);
+    const saved = await savePart();
+    if (stuck(saved)) return saved;
+    if (typeof thinkFlush === 'function') await thinkFlush({ type: 'leave' });
     if (typeof proofBefore === 'function') await Promise.resolve(proofBefore('/api/close')).catch(() => null);
+    return saved;
   };
-  await Promise.race([settle(), sleep(5000)]);
+  const saved = await Promise.race([settle(), sleep(5000)]);
+  if (stuck(saved)) {
+    S.leaving = false;
+    S.leaveAnyway = true;
+    if (win.stay) win.stay();
+    saveSay();
+    return;
+  }
   sayBye();
   win.close();
 }
@@ -2353,10 +2606,18 @@ function bindNative() {
     lastDown = now;
     api.start_drag();
   });
-  setInterval(async () => {
-    const mode = await api.state();
-    if (mode !== S.winMode) setWindowMode(mode);
-  }, 350);
+  let looking = 0;
+  const lookSoon = () => {
+    clearTimeout(looking);
+    looking = setTimeout(async () => {
+      const mode = await api.state();
+      if (mode !== S.winMode) setWindowMode(mode);
+    }, 120);
+  };
+  window.addEventListener('resize', lookSoon);
+  window.addEventListener('focus', lookSoon);
+  document.addEventListener('visibilitychange', lookSoon);
+  lookSoon();
   $('#edges').addEventListener('mousedown', (event) => {
     const edge = event.target.dataset && event.target.dataset.edge;
     if (edge && event.button === 0) api.start_resize(edge);
@@ -2376,7 +2637,8 @@ async function goHome() {
   closeEditor(true);
   closePanel();
   closeSettings();
-  await settle();
+  if (await savePart()) await Promise.race([settle(), sleep(1500)]);
+  else await settle();
   let state;
   try {
     state = await api('/api/close');
@@ -2384,6 +2646,9 @@ async function goHome() {
     toast('Could not reach home. Try again.', true);
     return;
   }
+  clearTimeout(S.timer);
+  S.timer = null;
+  S.dirty = false;
   S.name = '';
   S.sel = null;
   S.source = '';
@@ -2439,6 +2704,32 @@ function openExportMenu() {
 
 async function exportAs(kind, extra = undefined) {
   if (S.busyExport) return;
+  S.busyExport = true;
+  try {
+    await exportRun(kind, extra);
+  } finally {
+    S.busyExport = false;
+    exportBusy(false);
+  }
+}
+
+async function exportKeep(answer, target, kind, extra) {
+  const copied = await api('/api/copy_export', { name: answer.name, essay: answer.essay, path: target, kind }).catch(() => ({ error: 'Could not save the file there' }));
+  if (copied.error) {
+    toast(String(copied.error).replace(/^\w+: /, ''), true, [
+      { label: 'Try again', run: () => exportKeep(answer, target, kind, extra) },
+      { label: 'Save elsewhere', run: () => exportAs(kind, extra) },
+    ]);
+    return;
+  }
+  S.lastExport = target;
+  toast(`Saved ${String(target).split(/[\\/]/).pop()}`, 'ok', [
+    { label: 'Open', run: () => api('/api/open_path', { path: target }) },
+    { label: 'Show in folder', run: () => api('/api/reveal', { path: target }) },
+  ]);
+}
+
+async function exportRun(kind, extra) {
   const format = EXPORTS[kind] || EXPORTS.pdf;
   const base = `${String(S.title || S.name || 'Document').replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Document'}${format.suffix || ''}`;
   let handle = null;
@@ -2468,53 +2759,43 @@ async function exportAs(kind, extra = undefined) {
       handle = null;
     }
   }
-  S.busyExport = true;
   exportBusy(true);
   setStatus('busy');
   toast(format.making || (kind === 'docx' ? 'Making your Word file\u2026' : 'Making your PDF\u2026'));
-  try {
-    await settle();
-    const answer = (await api(format.route, format.body ? format.body() : extra).catch(() => ({ error: 'Could not export' }))) || { error: 'Could not export' };
-    setStatus(answer.problems ? 'bad' : 'ok');
-    if (answer.error) {
-      toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems ? [{ label: 'Show me', run: () => checkOpen() }] : []);
-      return;
-    }
-    const url = `/export/${encodeURIComponent(answer.name)}`;
-    if (target) {
-      const copied = await api('/api/copy_export', { name: answer.name, path: target, kind }).catch(() => ({ error: 'Could not save the file there' }));
-      if (copied.error) toast(String(copied.error).replace(/^\w+: /, ''), true);
-      else {
-        S.lastExport = target;
-        toast(`Saved ${String(target).split(/[\\/]/).pop()}`, 'ok', [
-          { label: 'Open', run: () => api('/api/open_path', { path: target }) },
-          { label: 'Show in folder', run: () => api('/api/reveal', { path: target }) },
-        ]);
-      }
-      return;
-    }
-    if (handle) {
-      try {
-        const blob = await (await fetch(url)).blob();
-        const writer = await handle.createWritable();
-        await writer.write(blob);
-        await writer.close();
-      } catch (error) {
-        toast(`Could not save ${handle.name}`, true);
-        return;
-      }
-      toast(`Saved ${handle.name}`, 'ok');
-      return;
-    }
-    const link = h('a', { href: url, download: answer.name });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    toast(`Saved ${answer.name}`, 'ok');
-  } finally {
-    S.busyExport = false;
-    exportBusy(false);
+  if (!(await settle())) {
+    setStatus('ok');
+    saveSay();
+    return;
   }
+  const answer = (await api(format.route, format.body ? format.body() : extra).catch(() => ({ error: 'Could not export' }))) || { error: 'Could not export' };
+  setStatus(answer.problems ? 'bad' : 'ok');
+  if (answer.error) {
+    toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems ? [{ label: 'Show me', run: () => checkOpen() }] : []);
+    return;
+  }
+  const url = `/export/${encodeURIComponent(answer.name)}`;
+  if (target) {
+    await exportKeep(answer, target, kind, extra);
+    return;
+  }
+  if (handle) {
+    try {
+      const blob = await (await fetch(url)).blob();
+      const writer = await handle.createWritable();
+      await writer.write(blob);
+      await writer.close();
+    } catch (error) {
+      toast(`Could not save ${handle.name}`, true);
+      return;
+    }
+    toast(`Saved ${handle.name}`, 'ok');
+    return;
+  }
+  const link = h('a', { href: url, download: answer.name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  toast(`Saved ${answer.name}`, 'ok');
 }
 
 function buildPalette() {
@@ -2928,8 +3209,10 @@ function dropDocument(event) {
 }
 
 async function dropFile(event) {
+  if (event.defaultPrevented) return;
   event.preventDefault();
-  const file = [...event.dataTransfer.files].find((item) => item.type.startsWith('image/'));
+  if (FLOW.on && flowDropFiles(FLOW.editor.view, event)) return;
+  const file = [...event.dataTransfer.files].find((item) => item.type.startsWith('image/') || tableFile(item));
   if (!file) {
     const doc = [...event.dataTransfer.files].find(docFile);
     if (doc) openDeviceFile(doc);
@@ -2939,6 +3222,10 @@ async function dropFile(event) {
   if (hit) {
     const range = S.ranges.find((item) => String(item.id) === hit.dataset.id);
     if (range) S.sel = range;
+  }
+  if (tableFile(file)) {
+    tableInsert([file], { x: event.clientX, y: event.clientY });
+    return;
   }
   const path = await upload(file);
   if (path) insertLines([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure');
@@ -2985,6 +3272,7 @@ function timeAgo(seconds) {
 }
 
 function showStart(state) {
+  if (S.startState !== state || !document.documentElement.classList.contains('home')) keptHome(state.unsaved);
   S.startState = state;
   reveal($('#start'));
   S.homeFresh = !document.documentElement.classList.contains('home');
@@ -3083,11 +3371,7 @@ function showStart(state) {
         }
         homeOpenCard(card, path);
       };
-      card.onkeydown = (event) => {
-        if (event.key !== 'Delete' || S.recentPick) return;
-        event.preventDefault();
-        essayCardActions(card, path, state, true).find((item) => item.danger).run();
-      };
+      card.onkeydown = (event) => essayCardKeys(event, card, path, state);
       const more = h('button', { type: 'button', class: 'sheet-more round small', title: 'More', 'aria-label': 'More', html: icon('more', 18) });
       more.addEventListener('click', (event) => {
         event.stopPropagation();
@@ -3105,7 +3389,8 @@ function showStart(state) {
 }
 
 function deletedToast(text, tokens) {
-  toast(text, false, tokens && tokens.length ? [{ label: 'Undo', run: async () => {
+  const undo = async () => {
+    S.undelete = null;
     const back = await api('/api/untrash', { tokens });
     if (back.error) {
       toast(back.error.replace(/^\w+: /, ''), true);
@@ -3114,7 +3399,9 @@ function deletedToast(text, tokens) {
     S.library = null;
     showStart(back);
     toast(tokens.length > 1 ? 'Documents brought back' : 'Document brought back');
-  } }] : []);
+  };
+  S.undelete = tokens && tokens.length ? undo : null;
+  toast(text, false, S.undelete ? [{ label: 'Undo', run: undo }] : []);
 }
 
 function homeSwap(change) {
@@ -3126,6 +3413,14 @@ function homeSwap(change) {
   start.classList.add('home-swap');
   clearTimeout(homeSwap.timer);
   homeSwap.timer = setTimeout(() => start.classList.remove('home-swap'), 800);
+}
+
+function startCards() {
+  return [...document.querySelectorAll('#start [data-path]')].filter((item) => item.getClientRects().length);
+}
+
+function focusCard(card) {
+  if (card) (card.matches('button') ? card : card.querySelector('button')).focus({ preventScroll: true });
 }
 
 function settleCard(path) {
@@ -3158,6 +3453,7 @@ function essayCard(state, path, index) {
 function essayCardActions(card, path, state, full = false) {
   const stem = (path.split(/[\\/]/).pop() || '').replace(/\.txt$/i, '');
   const gone = async (route) => {
+    const at = card.contains(document.activeElement) ? startCards().indexOf(card) : -1;
     card.classList.add('gone');
     await new Promise((resolve) => setTimeout(resolve, 320));
     try {
@@ -3167,13 +3463,14 @@ function essayCardActions(card, path, state, full = false) {
       if (route === '/api/trash') deletedToast('Document deleted', next.undo);
       else toast('Removed from Recent');
       showStart(next);
+      if (at >= 0) focusCard(startCards()[at] || startCards()[at - 1]);
     } catch (error) {
       card.classList.remove('gone');
       toast(error.message || 'Could not do that', true);
     }
   };
   const items = [
-    { label: 'Open', run: () => openPath(path) },
+    { label: 'Open', run: () => homeOpenCard(card, path) },
     { label: 'Rename', rule: true, run: () => renameEssayCard(card, path, stem, state) },
     {
       label: 'Make a copy',
@@ -3193,6 +3490,12 @@ function essayCardActions(card, path, state, full = false) {
   ];
   if (full) items.push({ label: 'Delete', danger: true, run: () => gone('/api/trash') });
   return items;
+}
+
+function essayCardKeys(event, card, path, state) {
+  if (!['F2', 'Delete'].includes(event.key) || S.recentPick || event.repeat || event.target.closest('input') || card.classList.contains('renaming')) return;
+  event.preventDefault();
+  essayCardActions(card, path, state, true).find((item) => (event.key === 'F2' ? item.label === 'Rename' : item.danger)).run();
 }
 
 function renameEssayCard(card, path, stem, state) {
@@ -3216,7 +3519,7 @@ function renameEssayCard(card, path, stem, state) {
   const stop = (event) => event.stopPropagation();
   ['click', 'dblclick', 'mousedown', 'pointerdown', 'contextmenu', 'keydown', 'keypress', 'keyup', 'input'].forEach((name) => input.addEventListener(name, stop));
   let done = false;
-  const finish = async (save) => {
+  const finish = async (save, keyed = false) => {
     if (done) return;
     done = true;
     card.classList.remove('renaming');
@@ -3226,6 +3529,7 @@ function renameEssayCard(card, path, stem, state) {
     if (!save || !name || name === stem) {
       showStart(state);
       settleCard(path);
+      if (keyed) focusCard(startCards().find((item) => item.dataset.path === path));
       return;
     }
     const next = await api('/api/rename_file', { path, name });
@@ -3254,14 +3558,15 @@ function renameEssayCard(card, path, stem, state) {
     toast(`Renamed to ${name}`);
     showStart(next);
     settleCard(next.renamed || path);
+    if (keyed) focusCard(startCards().find((item) => item.dataset.path === (next.renamed || path)));
   };
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      finish(true);
+      finish(true, true);
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      finish(false);
+      finish(false, true);
     }
   });
   input.addEventListener('blur', () => finish(true));
@@ -3348,19 +3653,29 @@ function coverDesignerClose() {
   document.querySelectorAll('.cover-layer, .cvs').forEach((node) => node.remove());
 }
 
-async function openPath(path) {
+async function openPath(path, fresh = false) {
   if (typeof flowQuiet === 'function') flowQuiet(true);
   let state;
   try {
-    state = await api('/api/open', { path });
+    if (!fresh) await savePart();
+    state = await cloudWait(api('/api/open', { path }));
+    if (state.error || !state.open) throw Object.assign(new Error(state.error || 'Could not open the document'), { plain: state.error });
   } catch (error) {
     if (typeof flowQuiet === 'function' && S.name) flowQuiet(false);
+    if (typeof homeAgain === 'function') homeAgain();
     throw error;
   }
   load(state);
 }
 
+function openFailed(error) {
+  toast((error && error.plain) || 'Could not open the document', true);
+}
+
 function load(state) {
+  S.loads = (S.loads || 0) + 1;
+  if (S.name && S.path !== (state.path || state.name)) savePart();
+  keptClear();
   document.documentElement.classList.remove('booting');
   if (!state.open) {
     showStart(state);
@@ -3386,6 +3701,12 @@ function load(state) {
   S.history = [state.source];
   S.index = 0;
   savedSource = state.source;
+  sentSource = state.source;
+  S.rev = state.rev;
+  S.revSource = state.source;
+  S.savedStamp = 0;
+  S.failStamp = 0;
+  S.leftSource = null;
   S.openedSource = state.source;
   S.ranges = [];
   S.sel = null;
@@ -3396,9 +3717,12 @@ function load(state) {
   S.words = Number.isFinite(peek.words) ? peek.words : null;
   S.wordsOf = null;
   S.savedAt = null;
-  S.saveFailed = false;
+  S.saveFailed = '';
+  S.saveTries = 0;
+  S.clash = false;
+  S.shown = 'ok';
   clearTimeout(S.saveRetry);
-  journalOffer(state.source);
+  keptOffer(state);
   S.issues = [];
   renderIssues();
   closeEditor(true);
@@ -3410,6 +3734,7 @@ function load(state) {
   lockHits();
   schedule(0);
   if (typeof proofStart === 'function') proofStart();
+  if (typeof copiesCheck === 'function') setTimeout(copiesCheck, 700);
 }
 
 function bind() {
@@ -3525,6 +3850,9 @@ function bind() {
     const redoing = key === 'y' || (key === 'z' && event.shiftKey);
     if (event.target && event.target.tagName === 'MATH-FIELD' && ['z', 'y'].includes(key)) {
       return;
+    } else if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(key) && !S.name) {
+      event.preventDefault();
+      if (!redoing && !event.repeat && S.undelete) S.undelete();
     } else if ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(key) && inEditor && ((redoing ? S.edit.redos : S.edit.typed) || 0) > 0) {
       return;
     } else if ((event.ctrlKey || event.metaKey) && key === 'z') {
@@ -3550,7 +3878,11 @@ function bind() {
         conceal($('#palette'));
       } else if (S.edit) closeEditor();
       else if (S.multi && S.multi.size) clearMulti();
-      else deselect();
+      else {
+        const open = S.panel && !S.settingsOpen;
+        deselect();
+        if (open && FLOW.on && FLOW.editor) FLOW.editor.view.dom.focus({ preventScroll: true });
+      }
     } else if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key) && S.sel && !typing) {
       event.preventDefault();
       move(event.key === 'ArrowUp' ? -1 : 1);
@@ -3615,6 +3947,7 @@ function bind() {
     return true;
   };
   document.addEventListener('copy', (event) => {
+    if (flowWriting()) return;
     if (pagePicked(event)) {
       event.preventDefault();
       clipPages(event);
@@ -3626,6 +3959,7 @@ function bind() {
     writeBlockClip(event, ranges);
   });
   document.addEventListener('cut', (event) => {
+    if (flowWriting()) return;
     if (pagePicked(event)) {
       event.preventDefault();
       const picked = pickedPages();
@@ -3661,6 +3995,10 @@ function bind() {
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName) || event.target.isContentEditable;
     if (typing || S.edit || !S.pages.length || (typeof CV !== 'undefined' && CV.mode === 'page')) return;
     const block = readBlockClip(event);
+    if (!block && flowWriting()) {
+      flowPasteLost(event);
+      return;
+    }
     const picked = pickedPages();
     if (picked.length && !(block && block.page)) S.sel = lastRangeOn(picked[picked.length - 1], true);
     const text = (event.clipboardData.getData('text/plain') || '').replace(/\r/g, '');
@@ -3733,6 +4071,12 @@ const BOOTED = document.readyState === 'loading' ? new Promise((done) => documen
 async function main() {
   window.addEventListener('pagehide', saveOnLeave);
   window.addEventListener('beforeunload', saveOnLeave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden' || !S.name) return;
+    gatherEdits();
+    saveNow();
+  });
+  window.addEventListener('keydown', saveKeys, true);
   window.addEventListener('pywebviewready', bindNative);
   if (nativeApi()) bindNative();
   TEMPLATES.forEach((template) => {
@@ -3742,15 +4086,17 @@ async function main() {
   buildPalette();
   loadPlaces();
   const starting = api('/api/starters').catch(() => null);
+  await journalHand();
   const state = followRenames(await (await fetch('/api/state')).json());
   await BOOTED;
   if (!state.open) {
     const starters = await starting;
     if (starters && typeof GALLERY !== 'undefined' && !GALLERY.items) GALLERY.items = starters.items || [];
   }
-  load(state);
+  if (!S.loads) load(state);
   pickTheme();
   welcomeAsk();
+  setTimeout(() => fetch(`/api/ping?c=${PING_ID}&shown=1`).catch(() => null), 60);
 }
 
 main();

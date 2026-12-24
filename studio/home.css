@@ -747,6 +747,7 @@ html:not(.phone) .home-hero.first .home-go {
   animation: home-rise calc(400ms * var(--pace)) var(--ease-out) calc(var(--i, 0) * 45ms) backwards;
 }
 
+#homeHero.gone,
 #start:not(.home-all) #recent button.stacked.gone {
   animation: sheet-gone 320ms cubic-bezier(0.5, 0, 0.75, 0) forwards;
 }
@@ -976,7 +977,11 @@ html:not(.phone) .home-hero.first .home-go {
 }
 
 #start .home-start .storage-line .storage-text {
-  flex: none;
+  flex: 0 1 auto;
+}
+
+#start .home-start .storage-line.safe .storage-icon {
+  color: var(--on-mat);
 }
 
 #start .home-start .storage-line .storage-text b {

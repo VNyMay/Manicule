@@ -1,8 +1,11 @@
 import json
 import re
+import shutil
 import time
 from difflib import SequenceMatcher
 from pathlib import Path
+
+import saving
 
 STAMP = "%Y-%m-%d %H-%M-%S"
 INDEX = "history.json"
@@ -10,6 +13,8 @@ WINDOW = 60
 FOREVER = 9999
 HOUR = 3600
 DAY = 86400
+WORTH = 60
+OPEN = {}
 
 
 def moment(file):
@@ -43,10 +48,7 @@ def store(folder, data):
     for key in ("names", "notes", "stats"):
         data[key] = {name: value for name, value in data[key].items() if name in names}
     data["sealed"] = [name for name in data["sealed"] if name in names]
-    target = Path(folder) / INDEX
-    spare = target.with_suffix(".tmp")
-    spare.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    spare.replace(target)
+    saving.write(Path(folder) / INDEX, json.dumps(data, indent=1, ensure_ascii=False))
 
 
 def body(text):
@@ -111,14 +113,45 @@ def fresh_name(folder, when):
     return target
 
 
+def dropped(old, new):
+    low, high = 0, min(len(old), len(new))
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if old.startswith(new[:middle]) else (low, middle - 1)
+    head, low, high = low, 0, min(len(old), len(new)) - low
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if old.endswith(new[len(new) - middle :]) else (low, middle - 1)
+    return len(old) - head - low
+
+
+def text_of(file):
+    return file.read_text(encoding="utf-8", errors="replace")
+
+
+def latest(folder):
+    for file in reversed(snapshots(folder)):
+        text = text_of(file)
+        if not saving.blank(text):
+            return text, file.stat().st_mtime * 1000
+    return None
+
+
+def holds(folder, text):
+    wanted = saving.same(text)
+    return any(saving.same(text_of(file)) == wanted for file in snapshots(folder)[-40:])
+
+
 def snapshot(folder, source, keep=FOREVER, force=False, seal=False, note=None):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     data = load(folder)
     files = snapshots(folder)
     now = time.time()
-    last = files[-1] if files else None
-    if last is not None and last.read_text(encoding="utf-8", errors="replace") == source:
+    name, began = OPEN.get(str(folder), ("", 0))
+    last = next((file for file in files if file.name == name), files[-1] if files else None)
+    before = text_of(last) if last is not None else ""
+    if last is not None and before == source:
         if seal and last.name not in data["sealed"]:
             data["sealed"].append(last.name)
             store(folder, data)
@@ -128,13 +161,17 @@ def snapshot(folder, source, keep=FOREVER, force=False, seal=False, note=None):
         and not force
         and not seal
         and note is None
-        and now - moment(last) < WINDOW
+        and last.name == name
+        and time.monotonic() - began < WINDOW
+        and dropped(before, source) < WORTH
         and last.name not in data["names"]
         and last.name not in data["notes"]
         and last.name not in data["sealed"]
     )
     target = last if open_window else fresh_name(folder, now)
-    target.write_text(source, encoding="utf-8")
+    saving.write(target, saving.native(source))
+    if not open_window:
+        OPEN[str(folder)] = (target.name, time.monotonic())
     if seal or force:
         data["sealed"].append(target.name)
     if note is not None:
@@ -230,6 +267,24 @@ def rename(folder, name, label):
     else:
         data["names"].pop(Path(name).name, None)
     store(folder, data)
+
+
+def merge(source, target):
+    source, target = Path(source), Path(target)
+    mine, data = load(source), load(target)
+    for file in snapshots(source):
+        place, number = target / file.name, 2
+        while place.exists():
+            place, number = target / f"{file.stem}~{number}.txt", number + 1
+        shutil.move(str(file), str(place))
+        for key in ("names", "notes"):
+            if file.name in mine[key]:
+                data[key][place.name] = mine[key][file.name]
+        if file.name in mine["sealed"]:
+            data["sealed"].append(place.name)
+    store(target, data)
+    (source / INDEX).unlink(missing_ok=True)
+    source.rmdir()
 
 
 def name_current(folder, source, label, keep=FOREVER):

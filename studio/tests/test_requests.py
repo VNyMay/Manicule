@@ -170,9 +170,12 @@ def gone_and_facts(url, temp):
     if not answer.get("ok") or not doomed.is_file() or "Still here" not in doomed.read_text(encoding="utf-8"):
         found.append(f"a save after the file vanished must write it again, not claim success: {answer} exists={doomed.is_file()}")
     post(url + "/api/close", b"{}")
-    status, answer = post(url + "/api/save", json.dumps({"source": "title: Doomed\n---\n\nLost\n", "path": str(doomed)}).encode("utf-8"))
+    status, answer = post(url + "/api/save", json.dumps({"source": "title: Doomed\n---\n\nLast words\n", "path": str(doomed)}).encode("utf-8"))
+    if not answer.get("ok") or "Last words" not in doomed.read_text(encoding="utf-8"):
+        found.append(f"a save that arrives after going Home must still be written: {answer}")
+    status, answer = post(url + "/api/save", json.dumps({"source": "title: Doomed\n---\n\nLost\n"}).encode("utf-8"))
     if answer.get("ok") or "Lost" in doomed.read_text(encoding="utf-8"):
-        found.append(f"a save with no document open must not be answered as saved: {answer}")
+        found.append(f"a save that names no document must not be answered as saved: {answer}")
     return found
 
 

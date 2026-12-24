@@ -93,6 +93,8 @@ def test_header_and_footer_edit_in_place(app):
     check(not app.js("!!document.querySelector('.furn-edit')"), "a single click in the margin should go to the text, like Word and Docs")
     double(app, x, y)
     app.wait("!!document.querySelector('.furn-edit.footer')", 5, "the footer editor")
+    check(app.js("(() => { const at = FURN.edit.page; furnClose(); furnEdit('footer', at); return document.activeElement.classList.contains('furn-in'); })()"), "the footer editor should hold the caret at once, so the first key never lands in the text")
+    app.wait("document.querySelectorAll('.furn-edit').length === 1", 5, "the first editor to leave")
     values = app.js("[...document.querySelectorAll('.furn-edit .furn-in')].map((input) => input.value)")
     check(values == ["", "{page}", ""], f"the footer editor should hold the page number where it prints: {values}")
     shown = app.js("[...document.querySelectorAll('.furn-edit .furn-in')].map((field) => field.textContent).join('|')")

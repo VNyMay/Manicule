@@ -143,7 +143,7 @@ def test_highlights_copy_the_corner_shape():
     for name, source in COPIES.items():
         text = (STUDIO / name).read_text(encoding="utf-8")
         for m in re.finditer(r"(\w+)\.style\.borderRadius = [^\n]*\n([^\n]*)", text):
-            if f"{m.group(1)}.style.cornerShape = {source}.cornerShape" not in m.group(2):
+            if not re.search(rf"\b{m.group(1)}\.style\.cornerShape = (?:{re.escape(source)}|look)\.cornerShape", m.group(2)):
                 bad.append(f"{name}: {m.group(0).splitlines()[0].strip()}")
     assert not bad, "a highlight that copies a radius must copy the corner shape too:\n" + "\n".join(bad)
 

@@ -23,6 +23,8 @@ const HELP_QUESTIONS = [
   ['How do I change the colours or size of the app?', 'Press Design, then App settings at the bottom of the list. On Home, press the palette at the top right.'],
   ['Is what I see what prints?', 'Yes. The pages you write on are the pages of your PDF, with the same breaks, page numbers and footnotes. They settle a moment after you stop typing.'],
   ['Is my work saved?', 'Yes, as you type. Nothing is lost if the app closes.'],
+  ['How do I make a backup?', 'On Home, find the line that says where your documents are kept. Press its button and pick a cloud folder like OneDrive, another drive or a backup file. A backup folder keeps up with your changes by itself.'],
+  ['How do I restore a backup, or move to a new computer?', 'On Home, find the line that says where your documents are kept. Press its button, choose Restore a backup and pick your backup folder or file. Documents you already have stay as they are.'],
 ];
 
 const HELP_ALSO = {
@@ -30,7 +32,7 @@ const HELP_ALSO = {
   referencing: 'cite citation', reference: 'reference', references: 'reference', bibliography: 'reference', 'works cited': 'reference',
   appendices: 'appendix', footnotes: 'footnote', pictures: 'image', picture: 'image', images: 'image', photo: 'image',
   graph: 'chart', graphs: 'chart', words: 'word', wordcount: 'word count', toc: 'contents', margin: 'margins', font: 'fonts',
-  docx: 'word', pdf: 'export', backup: 'version', undo: 'version', history: 'version', theme: 'colours', dark: 'colours', settings: 'design app',
+  docx: 'word', pdf: 'export', sync: 'cloud', dropbox: 'cloud', google: 'cloud', icloud: 'cloud', usb: 'drive', undo: 'version', history: 'version', theme: 'colours', dark: 'colours', settings: 'design app',
 };
 
 const HELP_LESSONS = {
@@ -182,7 +184,7 @@ function helpOpen(question) {
 }
 
 document.addEventListener('keydown', (event) => {
-  const sheet = [...document.querySelectorAll('.keys-back')].pop();
+  const sheet = [...document.querySelectorAll('.keys-back:not(.leaving)')].pop();
   if (!sheet || sheet.contains(event.target) || event.key === 'Escape' || event.key === 'F1') return;
   const field = sheet.querySelector('input:not([type=checkbox]):not([type=radio]), textarea');
   if (field && event.key === 'Tab') return;

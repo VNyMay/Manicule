@@ -680,6 +680,106 @@ def test_drop_from_the_system(app):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+PICKED = "window.__picked === undefined ? 'waiting' : window.__picked"
+
+
+def pick_open(app, folder, options):
+    app.js(f"localStorage.setItem('studio.pick.bench', {json.dumps(str(folder))}); window.__picked = undefined; 0")
+    app.js(f"chooseFiles({{ purpose: 'bench', {options} }}).then((out) => {{ window.__picked = out ? out.map((item) => item.path || item.name) : null; }}); 0")
+    app.wait(f"FP.node && FP.listing && fpSame(FP.here, {json.dumps(str(folder))}) && !FP.loading", 15, "the picker in its folder")
+    time.sleep(0.7)
+
+
+def pick_type(app, text):
+    app.js("FP.ui.path.select(); 0")
+    app.browser.type(text)
+    app.browser.key("Enter")
+
+
+def test_picker_takes_a_typed_path(app):
+    from PIL import Image
+
+    app.fresh()
+    folder = bench(app, "Pick path bench", dirs=["Sub", "Second"])
+    Image.new("RGB", (60, 40), (32, 120, 210)).save(folder / "Sub" / "blue.png")
+    doc(folder / "Sub", "Note", "Words here.")
+    typing = "document.activeElement === FP.ui.path"
+    try:
+        size(app, SIZES["wide"])
+        root = folder.anchor
+        pick_open(app, folder, "accept: 'image/*'")
+        app.js(f"fpGo({json.dumps(root)}).then(() => 0)")
+        app.wait(f"fpSame(FP.here, {json.dumps(root)}) && !FP.loading", 15, "the picker at the drive")
+        time.sleep(0.6)
+        spot = app.js("(() => { const r = FP.ui.crumbs.querySelector('.fp-crumb.here').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        click(app, *spot)
+        app.wait(typing, 5, "a click on the drive to give a path field")
+        assert app.js("[FP.ui.path.value, FP.ui.path.selectionStart, FP.ui.path.selectionEnd]") == [root, 0, len(root)], "the path should be ready to replace"
+        shot(app, "pick-path")
+        app.browser.type(str(folder) + "\\S")
+        app.wait("document.querySelectorAll('.fp-back .fp-suggest-row').length === 2", 5, "folders to be suggested")
+        over = app.js("(() => { const r = document.querySelector('.fp-back .fp-suggest-row').getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(hit && hit.closest('.fp-suggest-row')); })()")
+        assert over, "the suggestions should sit above the files"
+        shot(app, "pick-path-suggest")
+        pick_type(app, str(folder / "Sub"))
+        app.wait(f"fpSame(FP.here, {json.dumps(str(folder / 'Sub'))}) && !FP.typing", 5, "Enter to go to the folder")
+        time.sleep(0.5)
+        app.browser.key("l", CTRL)
+        app.wait(typing, 5, "Ctrl+L")
+        app.browser.key("Escape")
+        app.wait("!FP.typing && FP.node && document.activeElement === FP.ui.grid", 5, "Escape to leave only the path field")
+        app.browser.key("\\")
+        app.wait(typing, 5, "a slash to start a path")
+        pick_type(app, str(folder / "Nowhere"))
+        app.wait("FP.ui.note.classList.contains('shown')", 5, "a note for an unknown path")
+        assert app.js("[FP.ui.note.textContent, FP.ui.path.value]") == ["Can't find that", str(folder / "Nowhere")], "the text stays for fixing"
+        pick_type(app, str(folder / "Sub" / "Note.txt"))
+        app.wait("FP.ui.note.textContent === \"Can't use that here\" && !FP.typing", 5, "a note for a file of the wrong kind")
+        assert app.js(PICKED) == "waiting", "a wrong kind of file should not be taken"
+        app.js(f"""(() => {{
+              const data = new DataTransfer();
+              data.setData('text/plain', {json.dumps('"' + str(folder / 'Second') + '"')});
+              FP.ui.grid.focus();
+              FP.ui.grid.dispatchEvent(new ClipboardEvent('paste', {{ clipboardData: data, bubbles: true, cancelable: true }}));
+              return 0;
+            }})()""")
+        app.wait(typing, 5, "a pasted path to open the field")
+        app.browser.key("Enter")
+        app.wait(f"fpSame(FP.here, {json.dumps(str(folder / 'Second'))}) && !FP.typing", 5, "the pasted path with quotes")
+        time.sleep(0.5)
+        app.browser.key("l", CTRL)
+        app.wait(typing, 5, "Ctrl+L again")
+        pick_type(app, str(folder / "Sub" / "blue.png"))
+        app.wait("!FP.node && Array.isArray(window.__picked)", 5, "Enter on a picture to take it")
+        assert app.js(PICKED) == [str(folder / "Sub" / "blue.png")], app.js(PICKED)
+
+        time.sleep(0.6)
+        pick_open(app, folder, "folder: true")
+        app.browser.key("l", CTRL)
+        app.wait(typing, 5, "the path field when choosing a folder")
+        pick_type(app, "Sub")
+        app.wait(f"fpSame(FP.here, {json.dumps(str(folder / 'Sub'))}) && !FP.typing", 5, "a folder name on its own")
+        app.browser.key("Escape")
+        app.wait("!FP.node", 5, "the picker to close")
+
+        time.sleep(0.6)
+        pick_open(app, folder, "save: true, name: 'Essay.pdf', ext: 'pdf'")
+        app.js("FP.ui.name.focus(); FP.ui.name.select(); 0")
+        app.browser.type(str(folder / "Second" / "Final.pdf"))
+        app.browser.key("Enter")
+        app.wait(f"fpSame(FP.here, {json.dumps(str(folder / 'Second'))}) && FP.ui.name.value === 'Final'", 5, "a full path in the name to go there and keep the name")
+        time.sleep(0.5)
+        app.browser.key("Enter")
+        app.wait("Array.isArray(window.__picked)", 5, "the second Enter to save")
+        assert app.js(PICKED) == [str(folder / "Second" / "Final.pdf")], app.js(PICKED)
+        assert app.errors() == "[]", app.errors()
+    finally:
+        if app.js("!!FP.node"):
+            app.js("fpDone(null, true); 0")
+        size(app, PLAIN)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def test_path_bar(app):
     app.fresh()
     folder = bench(app, "Path bench", dirs=["Sub", "Second"])
@@ -702,7 +802,7 @@ def test_path_bar(app):
         app.wait("FV.ui.path.value === 'Sub' && FV.ui.path.selectionStart === 2 && FV.ui.path.selectionEnd === 3", 5, "inline completion of Sub")
         shot(app, "path-complete")
         app.browser.key("Tab")
-        app.wait(f"FV.ui.path.value === 'Sub\\\\' && document.querySelectorAll('.fv-suggest-row').length === 1", 5, "Tab to accept and list the folder")
+        app.wait(f"FV.ui.path.value === 'Sub\\\\' && document.querySelectorAll('.fp-suggest-row').length === 1", 5, "Tab to accept and list the folder")
         shot(app, "path-suggest")
         app.browser.key("Enter")
         app.wait(f"fpSame(FV.loc, {json.dumps(str(folder / 'Sub'))}) && !FV.typing", 5, "Enter on a folder path")
@@ -1123,6 +1223,7 @@ LIVE = [
     test_move_and_copy_keep_sidecars,
     test_drop_from_the_system,
     test_path_bar,
+    test_picker_takes_a_typed_path,
     test_input_during_animation,
     test_touch_selection_on_a_tablet,
     test_changes_need_an_opened_folder,

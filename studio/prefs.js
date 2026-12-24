@@ -1,6 +1,11 @@
 (() => {
   const STAMP = 'studio.prefs-changed';
   const saved = window.SAVED_PREFS || {};
+  const run = localStorage.getItem('run');
+  if (window.SAVED_RUN && run !== window.SAVED_RUN) {
+    if (run) Object.keys(localStorage).forEach((key) => key.startsWith('studio.') && localStorage.removeItem(key));
+    localStorage.setItem('run', window.SAVED_RUN);
+  }
   const newer = (Number(saved[STAMP]) || 0) >= (Number(localStorage.getItem(STAMP)) || 0);
   if (newer) Object.keys(saved).forEach((key) => localStorage.setItem(key, saved[key]));
   const set = Storage.prototype.setItem;

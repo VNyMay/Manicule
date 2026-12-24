@@ -20,6 +20,7 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
 import ebfile
+import saving
 from lib import lookup
 
 AGENT = "Manicule"
@@ -675,15 +676,6 @@ def evidence_folder(essay_path):
     return ebfile.sidecars(Path(essay_path))["evidence"]
 
 
-def write_atomic(target, data):
-    temp = target.with_name(f".{target.name}.saving")
-    try:
-        temp.write_bytes(data)
-        ebfile.replace(temp, target)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
 def save(essay_path, data):
     folder = evidence_folder(essay_path)
     folder.mkdir(parents=True, exist_ok=True)
@@ -715,8 +707,8 @@ def save(essay_path, data):
         entry["marks"] = annotate.clean(data.get("marks"), *size)
     picture = data.get("png")
     if isinstance(picture, (bytes, bytearray)) and picture.startswith(PNG):
-        write_atomic(folder / f"{ident}.png", bytes(picture))
-    write_atomic(folder / f"{ident}.json", ebfile.dumps(entry))
+        saving.write(folder / f"{ident}.png", bytes(picture))
+    saving.write(folder / f"{ident}.json", ebfile.dumps(entry))
     return entry
 
 
@@ -1362,7 +1354,7 @@ def source_fresh(file, kind, ident, fields):
     found["fetched"] = ebfile.stamp()
     if file is not None:
         file.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(file, json.dumps(found, ensure_ascii=False).encode("utf-8"))
+        saving.write(file, json.dumps(found, ensure_ascii=False))
     return {**found, "cached": False}
 
 

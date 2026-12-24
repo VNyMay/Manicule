@@ -133,7 +133,7 @@ html {
   }
 
   .flow-handle {
-    translate: calc(53px - 100%) calc(13px - 50%);
+    translate: calc(59px - 100%) calc(13px - 50%);
   }
 
   #recent .sheet-more {

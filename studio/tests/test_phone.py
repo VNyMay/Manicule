@@ -1,4 +1,5 @@
 import io
+import re
 import sys
 import tempfile
 import time
@@ -208,6 +209,8 @@ def run_phone(desk, play, browser, device):
         time.sleep(1.5)
         pad.blur()
         check(pad.js(READ)["zoom"] == 1, f"{device}: Write did not come back as a reflow")
+        clear = pad.js("() => { flowCoverToggle(false, FLOW.sheet); const row = document.querySelector('.flow-page-switches').getBoundingClientRect(); return { tall: row.height, row: row.bottom, text: FLOW.sheet.getBoundingClientRect().top + parseFloat(getComputedStyle(FLOW.sheet).paddingTop) }; }")
+        check(clear["tall"] and clear["row"] <= clear["text"], f"{device}: the Cover and Contents switches lie on the first line: {clear}")
 
         pad.tap_on("#phoneMore")
         pad.settle("#phoneSheet")
@@ -414,7 +417,7 @@ def test_phone_files(desk):
 
 def strip_phone(route):
     response = route.fetch()
-    body = response.text().replace('<link rel="stylesheet" href="phone.css">', "").replace('<script src="phone.js"></script>', "")
+    body = re.sub(r'<link rel="stylesheet" href="phone\.css(\?v=\w+)?">|<script src="phone\.js(\?v=\w+)?"></script>', "", response.text())
     route.fulfill(response=response, body=body)
 
 
@@ -443,7 +446,7 @@ def snap(desk, play, browser, spec, bare):
         pad.start()
         page.evaluate("() => { const el = document.activeElement; if (el && el.blur) el.blur(); document.querySelector('#scroll').scrollTo(0, 0); }")
         time.sleep(1.5)
-        phone = page.evaluate("() => Boolean(document.querySelector('link[href=\\'phone.css\\']'))")
+        phone = page.evaluate("() => Boolean(document.querySelector('link[href^=\\'phone.css\\']'))")
         check(phone != bare, "the before shot still loads the phone files")
         page.add_style_tag(content="#statusPill { visibility: hidden !important; }")
         shots = [stable(page)]

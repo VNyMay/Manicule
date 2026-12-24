@@ -430,15 +430,17 @@ function fileChooser({ value, accept = '', onPick, label = 'Choose file' }) {
 
 const headerCache = new Map();
 
-async function headerOf(path) {
+async function headerOf(path, all = false) {
   const url = fileUrl(path);
   if (!url || !/\.(csv|tsv|txt)$/i.test(path)) return [];
-  if (headerCache.has(path)) return headerCache.get(path);
+  if (all && headerCache.has(path)) return headerCache.get(path);
+  if (!all) return (await headerOf(path, true)).filter(Boolean);
   let header = [];
   try {
     const text = await (await fetch(url)).text();
     const first = text.replace(/^﻿/, '').split(/\r?\n/)[0] || '';
-    header = first.split(first.includes('\t') ? '\t' : ',').map((cell) => cell.trim().replace(/^"|"$/g, '')).filter(Boolean);
+    header = first.split(first.includes('\t') ? '\t' : ',').map((cell) => cell.trim().replace(/^"|"$/g, ''));
+    if (!header.some(Boolean)) header = [];
   } catch (error) {
     header = [];
   }

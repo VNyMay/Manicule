@@ -128,6 +128,31 @@ def test_the_hero_page_is_sharp_webp():
     check(not old.exists(), "the old PNG hero page should be replaced")
 
 
+def test_a_document_opened_during_a_build_keeps_its_own_picture():
+    first, second = essay("Slow"), essay("Next")
+    real = serve.build.studio_build
+
+    def slow(path, source, output):
+        check(Path(path) == first, f"the build should be for the document it was asked for: {path}")
+        shutil.copyfile(pdf("slow"), output)
+        serve.STATE.path = second
+        return {"pdf": True, "regions": {}, "title": "Slow"}
+
+    serve.STATE.path = first
+    serve.build.studio_build = slow
+    try:
+        serve.STATE.render(first.read_text(encoding="utf-8"), owner=str(first))
+        serve.STATE.thumb_done()
+        check(serve.thumb_url(second) is None or serve.thumb_url(second) == "", f"the next document should not get this picture: {serve.thumb_url(second)}")
+        check(bool(serve.thumb_url(first)), "the picture belongs to the document that was built")
+        check(serve.STATE.peek_page(0)["url"] == "", "the open page of the next document should not come from the last one")
+        serve.STATE.path = first
+        check(bool(serve.STATE.peek_page(0)["url"]), "the first document should still have its open page")
+    finally:
+        serve.build.studio_build = real
+        serve.STATE.last_pdf = serve.STATE.last_of = None
+
+
 def test_old_png_thumbnails_keep_working():
     path = essay("Older")
     old = legacy(path)
@@ -270,6 +295,7 @@ TESTS = [
     test_home_thumbnails_are_sharp_webp,
     test_wide_pages_still_cover_the_card,
     test_the_hero_page_is_sharp_webp,
+    test_a_document_opened_during_a_build_keeps_its_own_picture,
     test_old_png_thumbnails_keep_working,
     test_renames_carry_old_and_new_pictures,
     test_unchanged_first_page_is_not_redrawn,

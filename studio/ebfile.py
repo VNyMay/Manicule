@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 import anchor
@@ -23,6 +24,7 @@ LIMIT = 2_000_000_000
 EXTENSION = ".manicule"
 EXTENSIONS = (EXTENSION, ".eb")
 NOT_OURS = "This is not a Manicule file"
+DAMAGED = "This file is damaged"
 TOO_LARGE = "This file would be too large to open"
 SYSTEM = ("/etc", "/bin", "/sbin", "/usr", "/lib", "/lib64", "/boot", "/dev", "/proc", "/sys", "/System", "/Library", "/private/etc", "/root")
 WINDOWS = ("SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData")
@@ -38,6 +40,26 @@ class Missing(ValueError):
         super().__init__(f"{names[0]}{more} {verb}")
 
 
+class Damaged(ValueError):
+    pass
+
+
+def opened(path):
+    try:
+        return zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, NotImplementedError, UnicodeDecodeError):
+        raise ValueError(NOT_OURS) from None
+
+
+def chunks(bundle, name):
+    try:
+        with bundle.open(name) as reader:
+            while chunk := reader.read(1 << 20):
+                yield chunk
+    except (OSError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error):
+        raise Damaged(DAMAGED) from None
+
+
 def is_bundle(path):
     return Path(path).suffix.lower() in EXTENSIONS
 
@@ -50,9 +72,9 @@ def waiting(bundle, essays):
 
 def title(path):
     try:
-        with zipfile.ZipFile(path) as bundle:
-            manifest = load_json(bundle.read("manifest.json"))
-    except (OSError, KeyError, zipfile.BadZipFile):
+        with opened(path) as bundle:
+            manifest = load_json(b"".join(chunks(bundle, "manifest.json")))
+    except (OSError, KeyError, ValueError):
         return ""
     found = manifest.get("title") if manifest else ""
     return found.strip() if isinstance(found, str) else ""
@@ -124,9 +146,9 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def sha_stream(handle):
+def sha_stream(parts):
     hashed = hashlib.sha256()
-    for chunk in iter(lambda: handle.read(1 << 20), b""):
+    for chunk in parts:
         hashed.update(chunk)
     return hashed.hexdigest()
 
@@ -264,7 +286,7 @@ def pack(essay_path, out_path, anyway=False):
         anchor.now(essay)
         known = record.events(record.read(paths["record.jsonl"]))
         log = record.append(essay, {"kind": "milestone", "words": known[-1].get("words", 0) if known else 0, "delta": 0, "detail": {"sealed": essay_sha, "text": text}}, log=True)[1]
-    state = record.check(log.decode("utf-8"))
+    state = record.check(log.decode("utf-8", "replace"))
     stamps = anchor.final(state["head"])
     board = paths["board.json"].read_bytes() if paths["board.json"].is_file() else dumps(BOARD)
     files = {"essay.txt": raw, "board.json": board, "record.jsonl": log, **extra}
@@ -284,7 +306,7 @@ def pack(essay_path, out_path, anyway=False):
                 if isinstance(content, Path):
                     bundle.write(content, name)
                     with open(content, "rb") as handle:
-                        hashes[name] = sha_stream(handle)
+                        hashes[name] = sha_stream(iter(lambda: handle.read(1 << 20), b""))
                 else:
                     bundle.writestr(name, content)
                     hashes[name] = sha(content)
@@ -350,22 +372,15 @@ def unpack(eb_path, dest_parent):
     source = Path(eb_path)
     parent = Path(dest_parent)
     stem = clean_stem(source.stem)
-    try:
-        bundle = zipfile.ZipFile(source)
-    except zipfile.BadZipFile:
-        raise ValueError(NOT_OURS) from None
-    with bundle:
+    with opened(source) as bundle:
         infos = bundle.infolist()
         if any(not safe(info.filename) for info in infos):
             raise ValueError("This file is not safe to open")
         names = {info.filename for info in infos}
         if "essay.txt" not in names or "manifest.json" not in names:
             raise ValueError(NOT_OURS)
-        try:
-            manifest = json.loads(bundle.read("manifest.json"))
-        except ValueError:
-            manifest = {}
-        if not isinstance(manifest, dict) or manifest.get("format") != "eb":
+        manifest = load_json(b"".join(chunks(bundle, "manifest.json"))) or {}
+        if manifest.get("format") != "eb":
             raise ValueError(NOT_OURS)
         if sum(info.file_size for info in infos) > LIMIT:
             raise ValueError("This file is too large to open")
@@ -381,8 +396,13 @@ def unpack(eb_path, dest_parent):
                 if root not in target.parents:
                     raise ValueError("This file is not safe to open")
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with bundle.open(info) as reader, open(target, "wb") as writer:
-                    shutil.copyfileobj(reader, writer)
+                try:
+                    with open(target, "wb") as writer:
+                        writer.writelines(chunks(bundle, info))
+                except Damaged:
+                    if info.filename == "essay.txt":
+                        raise
+                    target.unlink()
             links = carried(manifest.get("links"), names, stem)
             if links:
                 mapped = temp / f"{stem}.linked" / "map.json"
@@ -414,8 +434,8 @@ def load_json(data):
 
 def verify(eb_path):
     try:
-        bundle = zipfile.ZipFile(eb_path)
-    except (OSError, zipfile.BadZipFile):
+        bundle = opened(eb_path)
+    except (OSError, ValueError):
         return {"ok": False, "code": "", "reasons": [NOT_OURS]}
     reasons = []
     with bundle:
@@ -424,8 +444,15 @@ def verify(eb_path):
             reasons.append("The file contains unsafe paths")
         reasons += [f"{name} is missing" for name in REQUIRED if name not in names]
 
+        def whole(name, take):
+            try:
+                return take(chunks(bundle, name))
+            except Damaged:
+                if f"{name} is damaged" not in reasons:
+                    reasons.append(f"{name} is damaged")
+
         def read(name):
-            return bundle.read(name) if name in names else None
+            return whole(name, b"".join) if name in names else None
 
         manifest = load_json(read("manifest.json"))
         if manifest is not None and manifest.get("format") != "eb":
@@ -439,7 +466,9 @@ def verify(eb_path):
             reasons.append(f"The writing record is broken at line {state['bad']}")
         if state and seal and (state["head"] != seal.get("head") or state["count"] != seal.get("events")):
             reasons.append("The writing record does not match this copy")
-        if seal and seal.get("code") not in record.codes(seal.get("head")):
+        if not seal and "seal.json" in names:
+            reasons.append("The verification code is missing")
+        if seal and str(seal.get("code")) not in record.codes(seal.get("head")):
             reasons.append("The verification code does not match this copy")
         if essay is not None and seal:
             essay_sha = sha(essay)
@@ -458,9 +487,8 @@ def verify(eb_path):
                     if name not in REQUIRED:
                         reasons.append(f"{name} is missing")
                     continue
-                with bundle.open(name) as handle:
-                    if sha_stream(handle) != value:
-                        reasons.append(f"{name} was changed after it was shared")
+                if whole(name, sha_stream) not in (None, value):
+                    reasons.append(f"{name} was changed after it was shared")
             reasons += [f"{name} was added after it was shared" for name in sorted(names - set(sealed) - {"seal.json"})]
         elif seal:
             reasons.append("The list of files is missing")
@@ -469,5 +497,5 @@ def verify(eb_path):
         if timed["bad"] or any(item.get("head") != seal.get("head") for item in outside):
             reasons.append("A date confirmed online does not match")
     head = state["head"] if state else seal.get("head", "")
-    code = seal.get("code") if seal.get("code") in record.codes(head) else record.code(head)
+    code = seal["code"] if str(seal.get("code")) in record.codes(head) else record.code(head)
     return {"ok": not reasons, "code": code, "reasons": reasons, "stamps": timed}

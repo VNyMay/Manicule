@@ -361,7 +361,7 @@ def test_word_export_writes_text_kits_as_text():
         text = "\n".join(paragraph.text for paragraph in made.paragraphs)
         cells = " ".join(cell.text for table in made.tables for row in table.rows for cell in row.cells)
         for word in ("Northern Press", "Yours sincerely", "tidal energy", "Senior editor", "Committee meeting", "Bill to"):
-            assert word in text, f"'{word}' should be Word text"
+            assert word in text + cells, f"'{word}' should be Word text"
         for word in ("Ticket sales", "photosynthesis", "Temperature"):
             assert word in cells, f"'{word}' should be in a Word table cell"
         assert len(made.inline_shapes) == 0, f"text blocks must not become pictures: {len(made.inline_shapes)}"

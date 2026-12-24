@@ -268,10 +268,13 @@ html body .fp-places .fp-place-glow {
 }
 
 @media (hover: hover) {
-  html:not([data-hover-still]) .fp-place.list-row.on:hover,
-  html:not([data-hover-still]) .list-row.on:not(.xp-kind, .pd-part, .menu .list-row, .has-glide > .list-row):hover {
+  html:not([data-hover-still]) .list-row.on:not(.fp-place, .xp-kind, .pd-part, .menu .list-row, .has-glide > .list-row):hover {
     background-color: color-mix(in srgb, var(--clr-fill) 88%, #000000);
     color: var(--clr-on-fill);
+  }
+
+  html:not([data-hover-still]) body .fp-places:has(> .fp-place.on:hover) > .fp-place-glow {
+    background: color-mix(in srgb, var(--clr-fill) 88%, #000000);
   }
 }
 

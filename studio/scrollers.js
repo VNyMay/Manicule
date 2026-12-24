@@ -85,6 +85,10 @@ function scrollersStart() {
     records.forEach((record) => record.addedNodes.forEach((node) => node.nodeType === 1 && requestAnimationFrame(() => scrollersScan(node))));
   }).observe(document.body, { childList: true });
   window.addEventListener('resize', () => document.querySelectorAll('.sc-mask').forEach(scrollersEdges));
+  document.addEventListener('animationend', (event) => {
+    const el = event.target.closest('.sc-mask');
+    if (el) scrollersEdges(el);
+  });
 }
 
 scrollersStart();

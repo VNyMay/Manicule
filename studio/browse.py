@@ -40,6 +40,13 @@ DIMENSIONS = 240
 SIZING_SECONDS = 1.5
 BYTES_CAP = 200 * 1024 * 1024
 RECENT_MAX = 24
+SIZED = {}
+SIZED_MAX = 20000
+ORDERS = {
+    "modified": lambda item: -item["modified"],
+    "size": lambda item: -item.get("size", 0),
+    "kind": lambda item: item.get("ext", ""),
+}
 PDF_LOCK = threading.Lock()
 KNOWN = (
     ("desktop", "Desktop", "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}"),
@@ -78,15 +85,24 @@ def through_link(path):
     return False
 
 
+def settled(path, strict=False):
+    found = Path(path).resolve(strict=strict)
+    if str(found).startswith("\\\\") and re.match(r"[A-Za-z]:", str(path)):
+        return Path(os.path.abspath(path))
+    return found
+
+
 def clean(raw, want="any"):
     text = str(raw or "").strip()
+    if re.match(r"%[^%\\/]+%", text):
+        text = os.path.expandvars(text)
     if odd(text):
         raise ValueError("Not a local path")
     path = Path(text)
     if not path.is_absolute():
         raise ValueError("Not a local path")
     try:
-        real = path.resolve(strict=True)
+        real = settled(path, True)
     except (OSError, RuntimeError):
         raise ValueError("That place is not there any more")
     if odd(str(real)):
@@ -179,20 +195,44 @@ def scan(folder):
 def size_images(folder, items):
     sized = 0
     budget = time.monotonic() + SIZING_SECONDS
+    if len(SIZED) > SIZED_MAX:
+        SIZED.clear()
     for item in items:
         if item.get("kind") != "image" or item.get("cloud"):
             continue
-        if sized >= DIMENSIONS or time.monotonic() >= budget:
-            return
-        sized += 1
-        size = dimensions(Path(folder) / item["name"])
-        if size:
-            item["w"], item["h"] = size
+        mark = (item["path"], item["modified"], item["size"])
+        if mark not in SIZED:
+            if sized >= DIMENSIONS or time.monotonic() >= budget:
+                continue
+            sized += 1
+            SIZED[mark] = dimensions(Path(folder) / item["name"])
+        if SIZED[mark]:
+            item["w"], item["h"] = SIZED[mark]
 
 
-def listing(raw):
+def natural(item):
+    parts = re.split(r"([0-9]+)", item["name"].lower())
+    return [int(part) if index % 2 else part for index, part in enumerate(parts)]
+
+
+def ordered(items, by="", rev=False):
+    found = sorted(items, key=natural)
+    if by in ORDERS:
+        found.sort(key=ORDERS[by])
+    if rev:
+        found.reverse()
+    return sorted(found, key=lambda item: not item["dir"])
+
+
+def listing(raw, by="", rev=False, term="", only=None):
     folder = clean(raw, "dir")
-    found = sorted(scan(folder), key=lambda item: (not item["dir"], item["name"].lower(), item["name"]))
+    found = scan(folder)
+    term = str(term or "").strip().lower()
+    if term:
+        found = [item for item in found if term in item["name"].lower()]
+    if only:
+        found = [item for item in found if item["dir"] or item["ext"] in only]
+    found = ordered(found, by, rev)
     more = len(found) > LIMIT
     items = found[:LIMIT]
     size_images(folder, items)
@@ -206,6 +246,11 @@ def listing(raw):
         "more": more,
         "total": len(found),
     }
+
+
+def wanted(body):
+    only = body.get("only")
+    return {"by": str(body.get("by") or ""), "rev": bool(body.get("rev")), "term": body.get("term"), "only": {str(ext) for ext in only} if isinstance(only, list) else None}
 
 
 def known_folder(guid):
@@ -265,7 +310,7 @@ def places(essays):
         if not path:
             return
         try:
-            real = Path(path).resolve(strict=True)
+            real = settled(path, True)
         except (OSError, RuntimeError):
             return
         if not real.is_dir() or os.path.normcase(str(real)) in seen:
@@ -273,14 +318,15 @@ def places(essays):
         seen.add(os.path.normcase(str(real)))
         out.append({"id": ident, "name": name, "path": str(real), "icon": icon})
 
-    home = Path.home()
+    given = os.environ.get("MANICULE_HOME")
+    home = Path(given) if given else Path.home()
     for ident, name, guid in KNOWN:
-        add(ident, name, known_folder(guid) or home / name, ident)
+        add(ident, name, (None if given else known_folder(guid)) or home / name, ident)
     for variable in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
         if os.environ.get(variable):
             add("onedrive", "OneDrive", os.environ[variable], "cloud")
     add("essays", "Manicule", essays, "essays")
-    return {"places": out, "drives": drives()}
+    return {"places": out, "drives": drives(), "home": str(Path.home())}
 
 
 def read_recent(store):
@@ -343,11 +389,13 @@ def sheet_rows(path):
         finally:
             book.close()
     else:
+        from lib.util import decode_text
+
         with path.open("rb") as handle:
-            head = handle.read(65536).decode("utf-8-sig", "replace")
-        lines = head.splitlines()
-        if len(head) == 65536 and lines:
-            lines = lines[:-1]
+            data = handle.read(65536)
+        if len(data) == 65536:
+            data = data[: data.rfind(b"\n") + 1] or data
+        lines = decode_text(data).splitlines()
         delimiter = "\t" if ext == ".tsv" else ","
         if ext != ".tsv":
             try:

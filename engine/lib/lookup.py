@@ -38,9 +38,8 @@ CROSSREF_TYPES = {
 }
 ARTICLE_TYPES = {"scholarlyarticle", "newsarticle", "article", "blogposting", "reportagenewsarticle", "analysisnewsarticle", "techarticle", "report", "liveblogposting"}
 VIDEO_HOSTS = ("youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "ted.com")
-SUFFIXES = {"jr", "jr.", "sr", "sr.", "ii", "iii", "iv"}
-MONTHS = [m[:3].lower() for m in citations.MONTHS]
-FIELDS = ("type", "author", "editor", "date", "title", "container", "publisher", "city", "edition", "volume", "issue", "pages", "school", "degree", "url", "doi", "accessed")
+STAFF = re.compile(r"\b(staff|editors|editorial|newsroom|team|reporters?|correspondents?|contributors?)\b", re.I)
+FIELDS = ("type", "author", "editor", "translator", "date", "title", "container", "publisher", "city", "edition", "volume", "issue", "pages", "school", "degree", "url", "doi", "accessed")
 
 
 class NotFound(Exception):
@@ -109,38 +108,17 @@ def iso(parts):
 
 def date_text(text):
     text = tidy(text)
-    match = re.search(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", text)
-    if match:
-        return iso(match.groups())
-    match = re.search(r"(\d{4})[-/.](\d{1,2})\b", text)
-    if match:
-        return iso(match.groups())
-    match = re.search(r"\b(\d{1,2})\s+([A-Za-z]{3,})\.?,?\s+(\d{4})", text)
-    if match and match.group(2)[:3].lower() in MONTHS:
-        return iso([match.group(3), MONTHS.index(match.group(2)[:3].lower()) + 1, match.group(1)])
-    match = re.search(r"\b([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})", text)
-    if match and match.group(1)[:3].lower() in MONTHS:
-        return iso([match.group(3), MONTHS.index(match.group(1)[:3].lower()) + 1, match.group(2)])
-    match = re.search(r"\b([A-Za-z]{3,})\.?\s+(\d{4})", text)
-    if match and match.group(1)[:3].lower() in MONTHS:
-        return iso([match.group(2), MONTHS.index(match.group(1)[:3].lower()) + 1])
-    match = re.search(r"\b(1[5-9]\d\d|20\d\d)\b", text)
-    return match.group(1) if match else ""
+    return iso(citations.date_parts(text))
 
 
 def person(name):
     name = re.sub(r"^\s*by\s+", "", tidy(name), flags=re.I).strip(" ,;")
     if not name:
         return ""
-    if "," in name:
-        family, given = [p.strip() for p in name.split(",", 1)]
-        return f"{family}, {given}" if given else family
-    parts = name.split()
-    if len(parts) == 1:
-        return parts[0]
-    if parts[-1].lower() in SUFFIXES and len(parts) > 2:
-        parts = parts[:-1]
-    return f"{parts[-1]}, {' '.join(parts[:-1])}"
+    who = citations.parse_name(name)
+    if who.org or STAFF.search(name):
+        return org(name) if " " in name else name
+    return ", ".join(part for part in (who.family, who.given, who.suffix) if part)
 
 
 def org(name):
@@ -203,13 +181,11 @@ def crossref(doi):
     subtitle = tidy((item.get("subtitle") or [""])[0])
     if subtitle and subtitle.lower() not in title.lower():
         title = f"{title}: {subtitle}"
-    people = []
-    for who in item.get("author") or []:
-        if who.get("family"):
-            people.append(f"{tidy(who['family'])}, {tidy(who.get('given', ''))}".strip(", "))
-        elif who.get("name"):
-            people.append(org(who["name"]))
-    editors = [f"{tidy(w['family'])}, {tidy(w.get('given', ''))}".strip(", ") for w in item.get("editor") or [] if w.get("family")]
+
+    def people(role):
+        names = [", ".join(part for part in map(tidy, (who.get("family"), who.get("given"), who.get("suffix"))) if part) if who.get("family") else org(who.get("name")) for who in item.get(role) or []]
+        return join_people(names)
+
     stamp = ""
     for name in ("published-print", "published-online", "issued", "published", "created"):
         parts = ((item.get(name) or {}).get("date-parts") or [[]])[0]
@@ -220,13 +196,15 @@ def crossref(doi):
     containers = [tidy(c) for c in item.get("container-title") or [] if tidy(c)]
     return {
         "type": source_type,
-        "author": join_people(people),
-        "editor": join_people(editors),
+        "author": people("author"),
+        "editor": people("editor"),
+        "translator": people("translator"),
         "date": stamp,
         "title": title,
         "container": containers[0] if containers and source_type != "book" else "",
         "publisher": tidy(item.get("publisher", "")) if source_type in {"book", "chapter", "report", "thesis", "dataset"} else "",
         "city": tidy(item.get("publisher-location", "")) if source_type in {"book", "chapter"} else "",
+        "edition": tidy(item.get("edition-number", "")) if source_type in {"book", "chapter"} else "",
         "volume": tidy(item.get("volume", "")),
         "issue": tidy(item.get("issue", "")),
         "pages": tidy(item.get("page", "")),
@@ -388,6 +366,8 @@ def split_people(text):
         return []
     if ";" in text:
         parts = text.split(";")
+    elif citations.names_an_office(text) and len(citations.name_chunks(text)) == 1:
+        parts = [text]
     elif re.search(r"\s(?:and|&)\s", text):
         parts = re.split(r",\s*|\s+(?:and|&)\s+", text)
     elif "," in text and all(" " in p.strip() for p in text.split(",")):

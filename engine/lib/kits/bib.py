@@ -138,8 +138,8 @@ class Kit:
                     entries[key].number = order[key]
                 good.append((key, suppress, locator))
             parsed.append(good)
-        if style in {"apa", "harvard", "chicago"}:
-            citations.assign_suffixes(cited)
+        loose = sorted((e for e in entries.values() if e not in cited), key=lambda e: e.sort_key(style)) if self.bib_all else []
+        citations.mark_alike([*cited, *loose], style)
         noted = set()
         notes = getattr(self, "bib_notes", set())
         names = getattr(self, "bib_names", set())
@@ -166,7 +166,7 @@ class Kit:
                 self.cite_map[label] = re.sub(r"<[^>]+>", "", shown)
                 return re.sub(r"(\s*\([^()]*\))$", r"<!--cite-->\1<!--/cite-->", shown) if narrative else f"<!--cite-->{shown}<!--/cite-->"
             if index in names:
-                shown = " and ".join(citations.note_names(entries[key].authors, True) or entries[key].get("title") for key, _, _ in items)
+                shown = " and ".join(citations.note_names(entries[key].leads, True) or entries[key].get("title") for key, _, _ in items)
                 if form:
                     self.cite_map[html.unescape(f"[{raw}]{{{form['text']}}}")] = shown
                 return shown
@@ -175,8 +175,8 @@ class Kit:
                 for key, _, locator in items:
                     first = key not in noted
                     noted.add(key)
-                    parts.append(citations.chicago_note(entries[key], locator, first).rstrip("."))
-                shown = re.sub(r"([?!])((?:</em>|”)?)\.$", r"\1\2", "; ".join(parts) + ".")
+                    parts.append(citations.chicago_note(entries[key], locator, first))
+                shown = "; ".join([re.sub(r"\.(”?)$", r"\1", part) for part in parts[:-1]] + parts[-1:])
                 self.cite_map.setdefault(html.unescape(f"[{raw}]{{{form['text']}}}" if form else f"[{raw}]"), re.sub(r"<[^>]+>", "", shown))
                 return shown
             shown = citations.cite_group(items, entries, style, order, narrative)
@@ -202,19 +202,17 @@ class Kit:
         if style in citations.NOTE_STYLES:
             text = re.sub(r'\s+(<span class="cn">)', r"\1", text)
             text = re.sub(r'(<span class="cn"><sup class="fnr"[^>]*>(?:<a [^>]*>)?\d+(?:</a>)?</sup></span>)([.,;:?!])', r"\2\1", text)
-        shown = list(entries.values()) if self.bib_all else cited
-        if self.bib_all:
-            for e in sorted((e for e in shown if e not in cited), key=lambda e: e.sort_key()):
-                order.setdefault(e.key, len(order) + 1)
-                e.number = order[e.key]
-        if style == "ieee":
-            shown = sorted(shown, key=lambda e: e.number or 10**6)
-        else:
-            shown = sorted(shown, key=lambda e: e.sort_key())
+        for e in loose:
+            order.setdefault(e.key, len(order) + 1)
+            e.number = order[e.key]
+        shown = sorted([*cited, *loose], key=lambda e: e.number if style == "ieee" else e.sort_key(style))
         make = citations.REFERENCE[style]
-        paragraphs = []
+        paragraphs, before = [], ()
         for e in shown:
-            body = make(e)
+            e.place = len(paragraphs) + 1
+            who = e.people(style)
+            body = make(e, who == before) if style == "mla" and who else make(e)
+            before = who
             if style == "ieee":
                 paragraphs.append(f'<p class="ref num"><span class="refnum">[{e.number}]</span> {body}</p>')
             else:

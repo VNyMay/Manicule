@@ -291,9 +291,11 @@ function furnEdit(kind, page) {
   FURN.layer.append(box);
   furnPlaceEdit();
   reveal(box);
-  setTimeout(() => {
-    if (FURN.edit && FURN.edit.box === box) (inputs.find((input) => input.value) || inputs[1]).end();
-  }, 0);
+  const take = () => {
+    if (FURN.edit && FURN.edit.box === box && !box.contains(document.activeElement)) (inputs.find((input) => input.value) || inputs[1]).end();
+  };
+  take();
+  setTimeout(take, 0);
   setTimeout(() => document.addEventListener('mousedown', furnOutside, true), 0);
 }
 
@@ -374,10 +376,15 @@ function furnField(side, kind, page) {
     mark();
   } });
   field.addEventListener('input', mark);
-  document.addEventListener('selectionchange', () => {
+  const keep = () => {
+    if (!field.isConnected) {
+      document.removeEventListener('selectionchange', keep);
+      return;
+    }
     const sel = window.getSelection();
     if (sel.rangeCount && field.contains(sel.anchorNode)) saved = sel.getRangeAt(0).cloneRange();
-  });
+  };
+  document.addEventListener('selectionchange', keep);
   field.end = () => {
     field.focus();
     const range = document.createRange();

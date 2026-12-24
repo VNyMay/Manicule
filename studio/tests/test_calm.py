@@ -13,7 +13,7 @@ LOOK = """(() => [...document.querySelectorAll('#panel *')].filter((el) => el.ge
 }))()"""
 
 CALM_RULES = """((on) => {
-  const link = document.querySelector('link[href="calm.css"]');
+  const link = document.querySelector('link[href^="calm.css"]');
   const root = document.documentElement;
   if (on) {
     link.disabled = false;

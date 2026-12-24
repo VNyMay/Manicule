@@ -179,7 +179,7 @@ def test_pressing_the_grip_hides_its_tooltip(app):
 HOVER_EASED = """((files) => {
   const watched = ['color', 'background-color', 'box-shadow', 'opacity', 'transform', 'translate', 'scale', 'border-top-color'];
   const out = [];
-  [...document.styleSheets].filter((sheet) => files.some((name) => (sheet.href || '').endsWith('/' + name))).forEach((sheet) => {
+  [...document.styleSheets].filter((sheet) => files.some((name) => (sheet.href || '').split('?')[0].endsWith('/' + name))).forEach((sheet) => {
     const walk = (rules) => [...rules].forEach((rule) => {
       if (rule.cssRules && !rule.selectorText) return walk(rule.cssRules);
       if (!rule.selectorText || !/:hover/.test(rule.selectorText)) return;

@@ -3,11 +3,28 @@ function flowFigureSelected() {
   return sel instanceof TT.NodeSelection && sel.node.type.name === 'figureBlock';
 }
 
+const FLOW_GRIP_BLOCK = 'Drag to move, click for options (Shift+F10)';
+const FLOW_GRIP_SECTION = `Drag to move the section, click for options (${KEYS_APPLE ? 'Option' : 'Alt'}: heading only)`;
+
+function flowGripTip(text) {
+  if (FLOW.grip.getAttribute('aria-label') === text) return;
+  FLOW.grip.removeAttribute('title');
+  FLOW.grip.dataset.tip = text;
+  FLOW.grip.setAttribute('aria-label', text);
+}
+
+function flowSeenTop() {
+  const top = $('#scroll').getBoundingClientRect().top;
+  return FLOW.bar && !FLOW.bar.hidden ? Math.max(top, FLOW.bar.getBoundingClientRect().bottom) : top;
+}
+
 function flowHandleMount() {
   if (FLOW.handle) return;
   const plus = h('button', { type: 'button', tabindex: '-1', class: 'fh-btn round small square', html: icon('plus', 16), title: 'Add below' });
-  const grip = h('button', { type: 'button', tabindex: '-1', class: 'fh-btn fh-grip round small square', html: icon('grip', 16), title: 'Drag to move, click for options (Shift+F10)' });
+  const grip = h('button', { type: 'button', tabindex: '-1', class: 'fh-btn fh-grip round small square', html: icon('grip', 16), title: FLOW_GRIP_BLOCK });
   FLOW.handle = h('div', { class: 'flow-handle', contenteditable: 'false' }, plus, grip);
+  FLOW.grip = grip;
+  FLOW.handle.addEventListener('mousedown', (event) => event.preventDefault());
   FLOW.sheet.append(FLOW.handle);
   plus.addEventListener('mousedown', (event) => {
     event.preventDefault();
@@ -25,10 +42,10 @@ function flowHandleMount() {
     }
     tr = tr.insertText('/', at);
     tr = tr.setSelection(TT.TextSelection.create(tr.doc, at + 1));
-    FLOW.editor.view.dispatch(tr);
+    flowOneStep(() => FLOW.editor.view.dispatch(tr));
     FLOW.editor.commands.focus();
     flowSlashCheck();
-    if (FLOW.slash) FLOW.slash.plus = true;
+    if (FLOW.slash) Object.assign(FLOW.slash, { plus: true, step: tr });
   });
   grip.addEventListener('pointerdown', flowGripDown);
   grip.addEventListener('click', (event) => {
@@ -95,8 +112,8 @@ function flowBlockMenu(pos, anchor) {
     );
   }
   items.push(
-    { label: 'Move up', icon: 'up', cls: textLike ? 'sep-top' : '', run: () => flowMoveNode(pos, -1) },
-    { label: 'Move down', icon: 'down', run: () => flowMoveNode(pos, 1) },
+    { label: 'Move up', icon: 'up', cls: textLike ? 'sep-top' : '', run: () => flowMoveHeld(pos, -1) },
+    { label: 'Move down', icon: 'down', run: () => flowMoveHeld(pos, 1) },
     { label: 'Make a copy', icon: 'copy', run: () => flowDuplicate(pos) },
   );
   if (heading) items.push(flowHeadingMore(anchor, pos, rare));
@@ -129,9 +146,12 @@ function flowHandleTrack(event) {
   const sheet = FLOW.sheet.getBoundingClientRect();
   const zoom = flowZoom();
   const line = node.type.name === 'figureBlock' ? 18 : Math.min(box.height / zoom, parseFloat(getComputedStyle(dom).lineHeight) || 24);
-  FLOW.handle.style.top = `${(box.top - sheet.top) / zoom + line / 2 - 13}px`;
-  FLOW.handle.style.left = `${(box.left - sheet.left) / zoom - 58}px`;
+  const seen = flowSeenTop();
+  const top = box.top < seen && box.bottom > seen + 40 ? seen + 8 : box.top;
+  FLOW.handle.style.top = `${(top - sheet.top) / zoom + line / 2 - 13}px`;
+  FLOW.handle.style.left = `${(box.left - sheet.left) / zoom - 64}px`;
   FLOW.handle.classList.add('on');
+  flowGripTip(flowHeadingHolds(pos) ? FLOW_GRIP_SECTION : FLOW_GRIP_BLOCK);
 }
 
 function flowSelectionChanged(force = false) {
@@ -169,29 +189,191 @@ function flowDomFor(uid) {
   return found;
 }
 
+function flowBump(dom, direction) {
+  if (!dom || !dom.animate || motionCalm()) return;
+  dom.animate([{ translate: '0 0' }, { translate: `0 ${direction * 4}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+}
+
+function flowFindNode(doc, node) {
+  let found = null;
+  doc.forEach((other, offset) => {
+    if (other === node && found === null) found = offset;
+  });
+  return found;
+}
+
+function flowNodeMoved(tr, pos) {
+  const $pos = tr.before.resolve(pos);
+  for (let depth = 1; depth <= $pos.depth; depth += 1) {
+    let found = null;
+    tr.doc.descendants((other, at) => {
+      if (found === null && other === $pos.node(depth)) found = at;
+      return found === null;
+    });
+    if (found !== null) return found - $pos.before(depth);
+  }
+  return null;
+}
+
+function flowFollowNode(tr, pos) {
+  const { doc } = FLOW.editor.state;
+  const node = tr.before.nodeAt(pos);
+  if (!node) return null;
+  const { pos: after, deleted } = tr.mapping.mapResult(pos, 1);
+  if (doc.nodeAt(after) === node) return after;
+  const found = flowFindNode(doc, node);
+  if (found !== null) return found;
+  const at = deleted ? tr.mapping.map(pos, -1) : after;
+  const near = doc.nodeAt(at);
+  return near && near.type === node.type && !doc.resolve(at).depth ? at : null;
+}
+
+function flowMoveFollow(tr) {
+  if (!FLOW.editor) return;
+  const drag = FLOW.blockDrag;
+  if (drag) {
+    if (tr.docChanged && drag.pos !== null) drag.pos = flowFollowNode(tr, drag.pos);
+    drag.known = FLOW.editor.state.doc;
+    drag.stale = true;
+  }
+  if (FLOW.pin && FLOW.pin.pos !== null && tr.docChanged) FLOW.pin.pos = flowFollowNode(tr, FLOW.pin.pos);
+  const past = tr.getMeta('history$');
+  if (!past || !FLOW.moved) return;
+  const { doc } = FLOW.editor.state;
+  const [was, now] = past.redo ? ['from', 'at'] : ['at', 'from'];
+  const held = (where, pos) => (pos >= 0 && pos < where.content.size ? where.nodeAt(pos) : null);
+  const move = FLOW.moved.find((item) => held(doc, item[now]) === item.node && held(tr.before, item[was]) === item.node);
+  if (move && move.tops[now] !== null) queueMicrotask(() => flowPin(move[now], move.tops[now]));
+}
+
+function flowSheetTop(dom) {
+  let top = dom.offsetTop;
+  for (let host = dom.offsetParent; host && host !== FLOW.sheet && FLOW.sheet.contains(host); host = host.offsetParent) top += host.offsetTop;
+  return top;
+}
+
+function flowTopOf(pos) {
+  const dom = pos === null ? null : FLOW.editor.view.nodeDOM(pos);
+  if (!dom || !dom.getBoundingClientRect) return null;
+  return FLOW.sheet.getBoundingClientRect().top + flowSheetTop(dom) * flowSeenZoom() - $('#scroll').getBoundingClientRect().top;
+}
+
+function flowPin(pos, top) {
+  if (document.documentElement.classList.contains('focus-mode')) return;
+  const scroll = $('#scroll');
+  const kinds = ['wheel', 'keydown', 'pointerdown', 'touchstart'];
+  const pin = { pos, top, still: 0, until: performance.now() + 20000 };
+  const stop = () => {
+    if (FLOW.pin === pin) FLOW.pin = null;
+    kinds.forEach((kind) => window.removeEventListener(kind, stop, { capture: true }));
+  };
+  const hold = () => {
+    const now = flowTopOf(pin.pos);
+    const was = scroll.scrollTop;
+    if (now !== null && Math.abs(now - top) > 1) {
+      cancelAnimationFrame(scroll.glideFrame);
+      scroll.scrollTop += (now - top) / scrollZoom(scroll);
+    }
+    pin.still = Math.abs(scroll.scrollTop - was) > 0.5 ? 0 : pin.still + 1;
+  };
+  const tick = () => {
+    if (FLOW.pin !== pin || !FLOW.on || !FLOW.editor) return stop();
+    hold();
+    if (performance.now() > pin.until || (pin.still > 30 && !S.dirty && S.lastSent === S.source)) return stop();
+    requestAnimationFrame(tick);
+  };
+  FLOW.pin = pin;
+  kinds.forEach((kind) => window.addEventListener(kind, stop, { capture: true, passive: true }));
+  hold();
+  requestAnimationFrame(tick);
+}
+
+function flowMoveBlocks(from, to, target, { main = from, top = null, home = null, stay = false, mend = null } = {}) {
+  if (target >= from && target <= to) return null;
+  const { view } = FLOW.editor;
+  const { doc, selection } = view.state;
+  const node = doc.nodeAt(main);
+  const tops = { from: home === null ? flowTopOf(main) : home, at: top };
+  const tr = view.state.tr.delete(from, to);
+  const put = tr.mapping.map(target);
+  tr.insert(put, doc.slice(from, to).content);
+  if (mend) mend(tr, put, to - from);
+  const at = doc.resolve(main).depth ? put + main - from : flowFindNode(tr.doc, node);
+  const shift = at - main;
+  if (selection.from >= from && selection.to <= to) {
+    tr.setSelection(selection instanceof TT.NodeSelection ? TT.NodeSelection.create(tr.doc, selection.from + shift) : TT.TextSelection.create(tr.doc, selection.anchor + shift, selection.head + shift));
+  } else tr.setSelection(node.type.name === 'figureBlock' ? TT.NodeSelection.create(tr.doc, at) : TT.TextSelection.near(tr.doc.resolve(at + 1)));
+  if (top === null) tr.scrollIntoView();
+  view.dispatch(tr.setMeta(FLOW_CLOSE_HISTORY, true));
+  view.dispatch(view.state.tr.setMeta(FLOW_CLOSE_HISTORY, true));
+  if (!stay) FLOW.editor.commands.focus(null, { scrollIntoView: false });
+  FLOW.moved = [{ node, from: main, at, tops }, ...(FLOW.moved || []).slice(0, 40)];
+  if (top !== null) flowPin(at, top);
+  return at;
+}
+
+function flowRows() {
+  const { view } = FLOW.editor;
+  const rows = [];
+  view.state.doc.forEach((node, offset) => {
+    const dom = view.nodeDOM(offset);
+    if (dom && dom.offsetHeight) rows.push({ node, offset, end: offset + node.nodeSize, dom });
+  });
+  return rows;
+}
+
+function flowPickedSpan() {
+  const { selection, doc } = FLOW.editor.state;
+  const { from, to } = selection;
+  const picked = [];
+  doc.forEach((node, offset) => {
+    const end = offset + node.nodeSize;
+    if (offset < to && end > from) picked.push({ offset, end });
+  });
+  if (picked.length > 1 && to <= picked[picked.length - 1].offset + 1) picked.pop();
+  if (picked.length > 1 && from >= picked[0].end - 1) picked.shift();
+  return picked.length ? { from: picked[0].offset, to: picked[picked.length - 1].end, many: picked.length > 1 } : null;
+}
+
+function flowMoveSpan({ from, to }, direction) {
+  const rows = flowRows();
+  const own = rows.filter((row) => row.offset >= from && row.end <= to);
+  const near = direction < 0 ? rows.filter((row) => row.end <= from).pop() : rows.find((row) => row.offset >= to);
+  if (!own.length || !near) {
+    own.forEach((row) => flowBump(row.dom, direction));
+    return true;
+  }
+  return flowMoveBlocks(from, to, direction < 0 ? near.offset : near.end) !== null;
+}
+
 function flowMoveNode(pos, direction) {
-  const { state } = FLOW.editor;
-  const node = state.doc.nodeAt(pos);
-  if (!node) return false;
-  const $pos = state.doc.resolve(pos);
-  const index = $pos.index(0);
-  const target = index + direction;
-  if (target < 0 || target >= state.doc.childCount) return false;
-  const other = state.doc.child(target);
-  let tr = state.tr.delete(pos, pos + node.nodeSize);
-  const insertAt = direction < 0 ? pos - other.nodeSize : pos + other.nodeSize;
-  tr = tr.insert(insertAt, node);
-  if (node.type.name === 'figureBlock') tr = tr.setSelection(TT.NodeSelection.create(tr.doc, insertAt));
-  else tr = tr.setSelection(TT.TextSelection.near(tr.doc.resolve(insertAt + 1)));
-  FLOW.editor.view.dispatch(tr.scrollIntoView());
-  return true;
+  const node = FLOW.editor.state.doc.nodeAt(pos);
+  return Boolean(node) && flowMoveSpan({ from: pos, to: pos + node.nodeSize }, direction);
+}
+
+function flowMoveHeld(pos, direction) {
+  const index = flowSections().findIndex((item) => item.offset === pos);
+  return index < 0 ? flowMoveNode(pos, direction) : flowSectionStep(index, direction, false);
+}
+
+function flowMoveItem(direction) {
+  const { $from, $to } = FLOW.editor.state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const list = $from.node(depth);
+    if (!['bulletList', 'orderedList'].includes(list.type.name) || $to.pos > $from.end(depth)) continue;
+    const near = direction < 0 ? $from.index(depth) - 1 : $to.index(depth) + 1;
+    if (near < 0 || near >= list.childCount) continue;
+    const from = $from.posAtIndex($from.index(depth), depth);
+    const to = $from.posAtIndex($to.index(depth) + 1, depth);
+    return flowMoveBlocks(from, to, direction < 0 ? from - list.child(near).nodeSize : to + list.child(near).nodeSize) !== null;
+  }
+  return false;
 }
 
 function flowMoveCurrent(direction) {
-  const { state } = FLOW.editor;
-  const $from = state.selection.$from;
-  const pos = state.selection instanceof TT.NodeSelection && $from.depth === 0 ? state.selection.from : $from.before(1);
-  return flowMoveNode(pos, direction);
+  if (flowMoveItem(direction)) return true;
+  const span = flowPickedSpan();
+  return Boolean(span) && flowMoveSpan(span, direction);
 }
 
 function flowDuplicate(pos) {
@@ -303,9 +485,22 @@ function flowWithId(lines) {
   return [lines[0], `id: ${ident}`, ...lines.slice(1)];
 }
 
+function flowHeadingHas(node, flag) {
+  return new RegExp(`(^|[\\s{])${flag}(?=[\\s}])`).test(node.attrs.tail || '');
+}
+
+function flowHeadingBreaks(node) {
+  return node.attrs.level === 1 && !/^(no|off|false)$/i.test(String((S.settings || {})['section-breaks'] || 'yes'));
+}
+
+function flowOwnPage(node) {
+  if (node.type.name !== 'heading') return flowIsBreak(node);
+  return flowHeadingBreaks(node) ? !flowHeadingHas(node, 'samepage') && !flowHeadingHas(node, 'nobreak') : flowHeadingHas(node, 'newpage') || flowHeadingHas(node, 'pagebreak');
+}
+
 function flowHeadingItems(pos, node) {
   const tail = node.attrs.tail || '';
-  const has = (flag) => new RegExp(`(^|[\\s{])${flag}(?=[\\s}])`).test(tail);
+  const has = (flag) => flowHeadingHas(node, flag);
   const toggle = (flags, on) => () => {
     const drop = [flags].flat();
     const inner = tail.replace(/^\{|\}$/g, '').split(/\s+/).filter((part) => part && !drop.includes(part) && !(drop.includes('nonumber') && part === 'unnumbered'));
@@ -322,8 +517,8 @@ function flowHeadingItems(pos, node) {
   const afterByDefault = after === 'all' || (['sections', 'yes', 'on', 'true'].includes(after) && node.attrs.level === 1);
   const shownAfter = has('showwords') || (afterByDefault && !has('hidewords'));
   const shortName = ((tail.match(/\btoc="([^"]*)"/) || [])[1] || '').trim();
-  const breaks = node.attrs.level === 1 && !/^(no|off|false)$/i.test(String((S.settings || {})['section-breaks'] || 'yes'));
-  const ownPage = breaks ? !has('samepage') && !has('nobreak') : has('newpage') || has('pagebreak');
+  const breaks = flowHeadingBreaks(node);
+  const ownPage = flowOwnPage(node);
   const refresh = () => {
     const now = FLOW.editor.state.doc.nodeAt(pos);
     return now && now.type.name === 'heading' ? flowHeadingItems(pos, now) : [];
@@ -444,7 +639,7 @@ function flowGlow(pos) {
 }
 
 function flowChartTable(rows) {
-  const cells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+  const cells = (row) => splitPipeLine(row);
   const grid = rows.filter((row, index) => index !== 1).map(cells);
   const width = Math.max(...grid.map((row) => row.length));
   grid.forEach((row) => { while (row.length < width) row.push(''); });
@@ -597,6 +792,7 @@ function flowWordLists(html) {
 }
 
 function flowCellText(cell) {
+  if (cell.dataset.md !== undefined && !/[\r\n]|(?<!\\)\|/.test(cell.dataset.md)) return cell.dataset.md;
   const copy = cell.cloneNode(true);
   copy.querySelectorAll('p, div, br, li, h1, h2, h3, h4, h5, h6, tr, blockquote, pre').forEach((el) => el.after(' '));
   return escapeText(copy.textContent.replace(/\s+/g, ' ').trim()).replace(/\|/g, '\\|');
@@ -614,7 +810,7 @@ function flowLayoutTable(table, width, height) {
 function flowPasteTables(html) {
   if (!/<table/i.test(html)) return html;
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const tables = [...doc.body.querySelectorAll('table')].filter((table) => !table.querySelector('table'));
+  const tables = [...doc.body.querySelectorAll('table')].filter((table) => !table.querySelector('table') && !table.closest('[data-fb]'));
   let changed = false;
   tables.forEach((table) => {
     const grid = [];
@@ -820,6 +1016,13 @@ function flowPasteClean(html) {
   const doc = new DOMParser().parseFromString(html.replace(/<!\[if !supportLists\]>|<!\[endif\]>/gi, ''), 'text/html');
   doc.querySelectorAll(FLOW_PASTE_DROP).forEach((node) => node.remove());
   doc.querySelectorAll('a > div, a > p').forEach((node) => node.closest('a').replaceWith(...node.closest('a').childNodes));
+  doc.querySelectorAll('h1 br, h2 br, h3 br, h4 br, h5 br, h6 br').forEach((br) => br.replaceWith(' '));
+  const beside = (node, step) => {
+    let at = node[step];
+    while (at && ((at.nodeType === 3 && !at.textContent.trim()) || at.nodeType === 8 || at.tagName === 'BR')) at = at[step];
+    return !at || (at.nodeType === 1 && /^(?:P|UL|OL|H[1-6]|TABLE|DIV|BLOCKQUOTE|PRE|HR)$/.test(at.tagName));
+  };
+  [...doc.querySelectorAll('br')].filter((br) => !br.closest('p, li, td, th') && beside(br, 'previousSibling') && beside(br, 'nextSibling') && (br.previousElementSibling || br.nextElementSibling)).forEach((br) => br.remove());
   flowPasteNotes(doc);
   flowPasteImages(doc);
   flowPasteQuotes(doc);
@@ -869,8 +1072,33 @@ async function flowPasteRichFinish(html, wanted) {
   return true;
 }
 
+const FLOW_PLAIN_MARKS = [
+  [/(^|\s)\*\*(?![\s*])([^*]*[^\s*])\*\*(?![\w*])/g, '$1<strong>$2</strong>'],
+  [/(^|\s)\*(?![\s*])([^*]*[^\s*])\*(?![\w*])/g, '$1<em>$2</em>'],
+  [/(^|\s)~~(?![\s~])([^~]*[^\s~])~~(?![\w~])/g, '$1<s>$2</s>'],
+  [/(^|\s)`([^`]+)`(?![\w`])/g, '$1<code>$2</code>'],
+];
+
+function flowPlainRuns(lines) {
+  const texts = lines.map((line) => line.trim());
+  const widest = Math.max(...texts.map((text) => text.length));
+  const verse = texts.length > 2 && texts.every((text) => /^[^\p{L}]*\p{Lu}/u.test(text));
+  const out = [];
+  let current = '';
+  texts.forEach((text, i) => {
+    current += current && !/[^\s-]-$/.test(current) ? ` ${text}` : text;
+    const next = texts[i + 1];
+    const full = widest >= 45 && text.length >= widest * 0.7 && !verse;
+    if (next && !/[.!?:;"”)]$/.test(text) && (full || /^\p{Ll}/u.test(next))) return;
+    out.push(current);
+    current = '';
+  });
+  return out;
+}
+
 function flowPlainHtml(text) {
-  const esc = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const plain = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const esc = (value) => FLOW_PLAIN_MARKS.reduce((out, [find, put]) => out.replace(find, put), plain(value));
   const bullet = /^\s*(?:[-*\u2022\u25aa\u2013])\s+/;
   const number = /^\s*\d+[.)]\s+/;
   return text.replace(/\r\n?/g, '\n').split(/\n\s*\n/).map((chunk) => {
@@ -880,34 +1108,101 @@ function flowPlainHtml(text) {
     if (lines.every((line) => number.test(line))) return `<ol>${lines.map((line) => `<li><p>${esc(line.replace(number, ''))}</p></li>`).join('')}</ol>`;
     const short = lines.length > 2 && lines.every((line) => line.trim().length < 40);
     if (short) return lines.map((line) => `<p>${esc(line.trim())}</p>`).join('');
-    const paras = [];
-    let current = '';
-    lines.forEach((line) => {
-      current = current ? `${current} ${line.trim()}` : line.trim();
-      if (/[.!?:;"”)]$/.test(line.trim())) {
-        paras.push(current);
-        current = '';
-      }
-    });
-    if (current) paras.push(current);
-    return paras.map((text) => `<p>${esc(text)}</p>`).join('');
+    return flowPlainRuns(lines).map((run) => `<p>${esc(run)}</p>`).join('');
   }).join('');
+}
+
+function flowCopyRows(node) {
+  if (!['table', 'pipetable'].includes(node.attrs.kind)) return null;
+  const rows = flowLines(node.attrs.src).filter((line) => /^\s*\|.*\|\s*$/.test(line) && !/^\s*\|[\s:|-]+\|\s*$/.test(line));
+  return rows.map((line) => line.trim().slice(1, -1).split(/(?<!\\)\|/).map((cell) => (/^\s*(?:\^\^|<<)\s*$/.test(cell) ? '' : inlinePlain(cell.replace(/\\\|/g, '|')))));
+}
+
+function flowCopyBlock(node) {
+  const rows = flowCopyRows(node);
+  if (rows) return rows.map((cells) => cells.join('\t')).join('\n');
+  const { kind, src } = node.attrs;
+  if (kind === 'math') return src.replace(/^\s*\$\$\s*|\s*\$\$\s*(\{[^{}]*\})?\s*$/g, '');
+  return kind === 'fence' ? flowLines(src).slice(1, -1).join('\n') : '';
+}
+
+function flowCopyLines(node, depth = 0) {
+  if (node.isInline) return [node.isText ? node.text : node.textContent];
+  if (node.isTextblock) return [node.textBetween(0, node.content.size, '\n', (leaf) => (leaf.type.name === 'hardBreak' ? '\n' : leaf.type.spec.leafText ? leaf.type.spec.leafText(leaf) : ''))];
+  if (node.type.name === 'figureBlock') return [flowCopyBlock(node)];
+  const out = [];
+  if (!flowIsList(node)) {
+    node.forEach((child) => out.push(...flowCopyLines(child, depth)));
+    return node.type.name === 'listItem' ? [out.join('\n')] : [out.filter(Boolean).join('\n\n')];
+  }
+  node.forEach((item, offset, index) => {
+    const mark = node.type.name === 'orderedList' ? `${(node.attrs.start || 1) + index}. ` : '- ';
+    item.forEach((child) => {
+      if (flowIsList(child)) out.push(...flowCopyLines(child, depth + 1));
+      else out.push(`${'   '.repeat(depth)}${child === item.firstChild ? mark : '  '}${flowCopyLines(child).join('')}`);
+    });
+  });
+  return [out.join('\n')];
+}
+
+function flowCopyText(slice) {
+  const whole = slice.openStart > 1 && slice.content.childCount === 1 && slice.content.firstChild.textContent && flowSliceInline(slice);
+  let content = slice.content;
+  if (whole) while (content.childCount === 1 && !content.firstChild.isTextblock) content = content.firstChild.content;
+  const out = [];
+  content.forEach((node) => out.push(...flowCopyLines(node)));
+  return content.firstChild && content.firstChild.isInline ? out.join('') : out.filter(Boolean).join('\n\n');
+}
+
+function flowCopyDom(node) {
+  const rows = flowCopyRows(node);
+  const attrs = { 'data-fb': '', 'data-kind': node.attrs.kind, 'data-src': node.attrs.src };
+  const [head, ...body] = rows || [];
+  if (rows && rows.length) return ['div', attrs, ['table', { border: '1', style: 'border-collapse:collapse' }, ['tbody', ['tr', ...head.map((cell) => ['th', cell])], ...body.map((cells) => ['tr', ...cells.map((cell) => ['td', cell])])]]];
+  const text = flowCopyBlock(node);
+  return text ? ['div', attrs, node.attrs.kind === 'fence' ? ['pre', text] : ['p', text]] : ['div', attrs];
+}
+
+function flowPasteExact(view, text) {
+  const { schema, tr } = view.state;
+  const lines = text.replace(/\r\n?/g, '\n').split('\n').filter((line) => line.trim());
+  const nodes = lines.map((line) => schema.nodes.paragraph.create(null, schema.text(line)));
+  view.dispatch(tr.replaceSelection(new TT.Slice(TT.Fragment.from(nodes), 1, 1)).setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView());
 }
 
 function flowPastePlain(view, event) {
   const data = event.clipboardData;
   if (!data || data.types.includes('text/html') || data.types.includes('application/x-essay-block') || data.types.includes('application/x-essay-inline')) return false;
   const text = data.getData('text/plain');
-  if (!text || !/\n/.test(text.trim())) return false;
+  if (!text || !(/\n/.test(text.trim()) || FLOW_PLAIN_MARKS.some(([find]) => text.search(find) >= 0))) return false;
   const { $from } = view.state.selection;
   if ($from.parent.type.spec.code || $from.parent.type.name === 'codeBlock') return false;
   event.preventDefault();
-  view.pasteHTML(flowPlainHtml(flowSmartText(text)));
+  if (view.input.shiftKey) {
+    flowPasteExact(view, text);
+    return true;
+  }
+  const gap = (edge, side) => {
+    const { selection } = view.state;
+    if (edge.test(text) && selection.$from.parent.isTextblock && /\S/.test(side(selection.$from, selection.$to))) view.dispatch(view.state.tr.insertText(' '));
+  };
+  flowOneStep(() => {
+    gap(/^[ \t]/, ($a) => $a.parent.textBetween(Math.max(0, $a.parentOffset - 1), $a.parentOffset, '', '.'));
+    view.pasteHTML(flowPlainHtml(flowSmartText(text)));
+    gap(/[ \t]$/, ($a) => $a.parent.textBetween($a.parentOffset, Math.min($a.parent.content.size, $a.parentOffset + 1), '', '.'));
+  });
   return true;
 }
 
 function flowPasteFiles(event) {
-  const files = [...((event.clipboardData && event.clipboardData.files) || [])].filter((file) => file.type.startsWith('image/'));
+  const all = [...((event.clipboardData && event.clipboardData.files) || [])];
+  const files = all.filter((file) => file.type.startsWith('image/'));
+  const tables = all.filter(tableFile);
+  if (tables.length) {
+    event.preventDefault();
+    tableInsert(tables);
+    return true;
+  }
   if (!files.length) return false;
   const html = event.clipboardData.getData('text/html');
   if (html && (/<table/i.test(html) || new DOMParser().parseFromString(html, 'text/html').body.textContent.trim())) return false;
@@ -988,7 +1283,32 @@ function flowListSplit(tr, slice, any = false) {
   return { from: map.map(end, 1), to: map.map(stop, -1) };
 }
 
+function flowPasteItems(view, slice) {
+  const { $from } = view.state.selection;
+  const item = $from.depth > 1 ? $from.node(-1) : null;
+  if (!item || item.type.name !== 'listItem' || slice.content.childCount < 2) return false;
+  const lines = [];
+  slice.content.forEach((node) => lines.push(node));
+  if (!lines.every((node) => node.type.name === 'paragraph')) return false;
+  const list = $from.node(-2).type.create(null, lines.filter((node) => node.content.size).map((node) => item.type.create(null, node.type.create(null, node.content))));
+  if (!list.childCount) return false;
+  const tr = view.state.tr.replaceSelection(new TT.Slice(TT.Fragment.from(list), 3, 3));
+  view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+  return true;
+}
+
+function flowPasteLink(view, event) {
+  const { selection } = view.state;
+  const url = ((event.clipboardData && event.clipboardData.getData('text/plain')) || '').trim();
+  if (view.input.shiftKey || selection.empty || !(selection instanceof TT.TextSelection) || !/^(?:https?:\/\/|mailto:)\S+$/i.test(url)) return false;
+  if (!selection.$from.sameParent(selection.$to) || !selection.$from.parent.textBetween(selection.$from.parentOffset, selection.$to.parentOffset).trim()) return false;
+  const { from, to } = selection;
+  view.dispatch(view.state.tr.addMark(from, to, view.state.schema.marks.rlink.create({ url })).setMeta('uiEvent', 'paste').scrollIntoView());
+  return true;
+}
+
 function flowPasteIntoList(view, slice) {
+  if (flowPasteItems(view, slice)) return true;
   const tr = view.state.tr;
   if (!tr.selection.empty) tr.deleteSelection();
   const spot = flowListSplit(tr, slice);
@@ -999,21 +1319,29 @@ function flowPasteIntoList(view, slice) {
 }
 
 async function flowInsertImages(files) {
+  const home = S.path;
   const paths = await Promise.all(files.map((file) => upload(file).catch(() => null)));
+  if (S.path !== home) return;
   paths.filter(Boolean).forEach((path) => setTimeout(() => flowInsertBlocks([':::figure', `src: ${path}`, 'width: 70%', ':::'], 'figure'), 0));
 }
 
 function flowDropFiles(view, event) {
-  const files = [...((event.dataTransfer && event.dataTransfer.files) || [])].filter((file) => file.type.startsWith('image/'));
-  if (!files.length) return false;
+  const all = [...((event.dataTransfer && event.dataTransfer.files) || [])];
+  const files = all.filter((file) => file.type.startsWith('image/'));
+  const tables = all.filter(tableFile);
+  if (!files.length && !tables.length) return false;
   event.preventDefault();
-  const spot = view.posAtCoords({ left: event.clientX, top: event.clientY });
+  const point = { x: event.clientX, y: event.clientY };
+  const page = view.dom.getBoundingClientRect();
+  const spot = view.posAtCoords({ left: Math.max(page.left + 1, Math.min(point.x, page.right - 1)), top: point.y });
   if (spot) FLOW.editor.commands.setTextSelection(spot.pos);
-  flowInsertImages(files);
+  if (files.length) flowInsertImages(files);
+  if (tables.length) tableInsert(tables, point);
   return true;
 }
 
 function flowAlign(value) {
+  if (sheetHere()) return alignColumns(value);
   const editor = FLOW.editor;
   const { state } = editor;
   const justified = !/^(no|off|false)$/i.test(String((S.settings || {}).justify || 'yes'));
@@ -1042,6 +1370,7 @@ function flowCurrentAlign() {
 }
 
 function flowFmtAt() {
+  if (sheetHere()) return sheetMarks();
   const { state } = FLOW.editor;
   const marks = state.selection.empty ? state.storedMarks || state.selection.$from.marks() : [];
   if (!state.selection.empty) {
@@ -1054,12 +1383,14 @@ function flowFmtAt() {
 }
 
 function flowSetFmt(key, value) {
+  if (sheetHere()) return restyle({ key, value });
   const editor = FLOW.editor;
   const { state } = editor;
   const type = state.schema.marks.fmt;
-  const merge = (list) => {
+  const merge = (list, block, at) => {
     const kept = list.filter((item) => item.key !== key && item.flag !== key);
-    if (value) kept.push(value === true ? { flag: key } : { key, value });
+    const want = typeof value === 'function' ? value(list, block, at) : value;
+    if (want) kept.push(want === true ? { flag: key } : { key, value: want });
     return attrString(kept);
   };
   if (state.selection.empty) {
@@ -1075,12 +1406,12 @@ function flowSetFmt(key, value) {
   }
   let tr = state.tr;
   const { from, to } = state.selection;
-  state.doc.nodesBetween(from, to, (node, pos) => {
+  state.doc.nodesBetween(from, to, (node, pos, parent) => {
     if (!node.isText) return true;
     const a = Math.max(from, pos);
     const b = Math.min(to, pos + node.nodeSize);
     const old = node.marks.filter((mark) => mark.type === type);
-    const attrs = merge(old.length ? attrList(old.map((mark) => mark.attrs.attrs).join(' ')) : []);
+    const attrs = merge(old.length ? attrList(old.map((mark) => mark.attrs.attrs).join(' ')) : [], parent, state.doc.resolve(pos).before());
     old.forEach((mark) => {
       tr = tr.removeMark(a, b, mark);
     });
@@ -1092,7 +1423,14 @@ function flowSetFmt(key, value) {
 }
 
 function flowClearFormat() {
-  FLOW.editor.chain().focus().unsetAllMarks().run();
+  const { state, view } = FLOW.editor;
+  const { from, to, empty, $from } = state.selection;
+  const kept = ['rlink', 'printed'];
+  const tr = state.tr;
+  if (empty) tr.setStoredMarks((state.storedMarks || $from.marks()).filter((mark) => kept.includes(mark.type.name)));
+  else Object.values(state.schema.marks).filter((type) => !kept.includes(type.name)).forEach((type) => tr.removeMark(from, to, type));
+  view.dispatch(tr);
+  view.focus();
 }
 
 function flowBlockType() {
@@ -1110,7 +1448,15 @@ function flowBlockType() {
 function flowSetBlock(value) {
   const chain = FLOW.editor.chain().focus();
   const now = flowBlockType();
-  if (now === 'quote' && value !== 'quote') chain.toggleBlockquote();
+  const { from, to } = FLOW.editor.state.selection;
+  let listed = false;
+  let boxed = false;
+  FLOW.editor.state.doc.nodesBetween(from, to, (node) => {
+    listed = listed || flowIsList(node);
+    boxed = boxed || node.type.name === 'callout';
+  });
+  if (listed && !boxed) chain.clearNodes();
+  else if (now === 'quote' && value !== 'quote') chain.toggleBlockquote();
   if (value === 'p') chain.setParagraph();
   else if (value === 'quote') {
     if (now !== 'quote') chain.setParagraph().toggleBlockquote();
@@ -1118,107 +1464,274 @@ function flowSetBlock(value) {
   chain.run();
 }
 
+const FLOW_NEAR = 260;
+const FLOW_CARD = { figure: 180, text: 120 };
+
 function flowGripCalm() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function flowHeadingHolds(pos) {
+  const { doc } = FLOW.editor.state;
+  const node = doc.nodeAt(pos);
+  if (!node || node.type.name !== 'heading') return false;
+  const next = doc.nodeAt(pos + node.nodeSize);
+  return Boolean(next) && !flowIsBreak(next) && !srcGuarded(next) && !(next.type.name === 'heading' && next.attrs.level <= node.attrs.level);
+}
+
+function flowGripSpan(pos, alone) {
+  const node = FLOW.editor.state.doc.nodeAt(pos);
+  const picked = flowPickedSpan();
+  if (picked && picked.many && pos >= picked.from && pos < picked.to) return { from: picked.from, to: picked.to };
+  const section = !alone && flowHeadingHolds(pos) && flowSections().find((item) => item.offset === pos);
+  return section ? { from: section.from, to: section.to, section } : { from: pos, to: pos + node.nodeSize };
 }
 
 function flowGripDown(event) {
   if (event.button !== 0 || FLOW.blockDrag) return;
   const pos = flowHandleAt();
   const view = FLOW.editor && FLOW.editor.view;
-  const node = pos == null || !view ? null : view.state.doc.nodeAt(pos);
-  const dom = node && view.nodeDOM(pos);
-  if (!node || !dom || !dom.getBoundingClientRect) return;
+  const dom = pos == null || !view ? null : view.nodeDOM(pos);
+  if (!dom || !dom.getBoundingClientRect) return;
   event.preventDefault();
   const tip = document.getElementById('tip');
   if (tip && !tip.hidden) conceal(tip);
   liftCapture(event);
-  FLOW.blockDrag = { pos, node, dom, x: event.clientX, y: event.clientY, live: false };
+  FLOW.blockDrag = { pos, known: view.state.doc, alone: event.altKey, touch: liftDirect(event), x: event.clientX, y: event.clientY, cx: event.clientX, cy: event.clientY, live: false };
   window.addEventListener('pointermove', flowGripMove);
   window.addEventListener('pointerup', flowGripUp);
   window.addEventListener('pointercancel', flowGripCancel);
   window.addEventListener('keydown', flowGripKey, true);
+  window.addEventListener('keyup', flowGripKey, true);
 }
 
-function flowGripBlocks() {
-  const view = FLOW.editor.view;
-  const scroll = document.getElementById('scroll');
-  const top = scroll ? scroll.scrollTop : 0;
-  const blocks = [];
-  view.state.doc.forEach((node, offset) => {
-    const dom = view.nodeDOM(offset);
-    if (!dom || !dom.getBoundingClientRect) return;
-    const rect = dom.getBoundingClientRect();
-    blocks.push({ node, offset, dom, top: rect.top + top, bottom: rect.bottom + top, shift: 0, anim: null });
+function flowGripLay(drag) {
+  if (drag.pos === null || drag.known !== FLOW.editor.state.doc || !drag.known.nodeAt(drag.pos)) return false;
+  const span = flowGripSpan(drag.pos, drag.alone);
+  const blocks = flowRows().map((row) => ({ ...row, shift: 0, anim: null, dim: null }));
+  const first = blocks.findIndex((block) => block.offset >= span.from);
+  let last = first;
+  while (blocks[last + 1] && blocks[last + 1].end <= span.to) last += 1;
+  if (first < 0 || !blocks.some((block) => block.offset === drag.pos)) return false;
+  const heads = span.section && new Set(flowSections().map((item) => item.from));
+  Object.assign(drag, { span, blocks, first, last, slot: null, level: 1, stale: false });
+  drag.main = blocks.find((block) => block.offset === drag.pos);
+  drag.slots = [...blocks.keys(), blocks.length].filter((slot) => {
+    if (slot === first || slot === last + 1) return true;
+    if (slot > first && slot <= last) return false;
+    if (heads) return slot === blocks.length || heads.has(blocks[slot].offset);
+    return !slot || !flowFloats(blocks[slot - 1].node);
   });
-  return blocks;
+  return true;
+}
+
+function flowGripCard(drag) {
+  const { dom, node } = drag.main;
+  const { zoom } = drag;
+  const heading = node.type.name === 'heading';
+  const rect = dom.getBoundingClientRect();
+  const sheet = FLOW.sheet.getBoundingClientRect();
+  const more = drag.blocks.filter((block, index) => index >= drag.first && index <= drag.last && block !== drag.main && !(block.offset < drag.pos && drag.span.section)).length;
+  const copy = dom.cloneNode(true);
+  copy.removeAttribute('contenteditable');
+  copy.removeAttribute('data-lift');
+  copy.classList.remove('pg-lift', 'has-caret', 'focus-now', 'ProseMirror-selectednode');
+  copy.querySelectorAll('.pg-gap, .fb-bar, .fb-size, .fb-cap').forEach((part) => part.remove());
+  const page = h('div', { class: 'flow-doc flow-ghost-page' }, copy);
+  const card = h('div', { class: `flow-ghost${more ? ' lift-stack' : ''}`, contenteditable: 'false', 'aria-hidden': 'true' }, page);
+  if (more) card.dataset.more = `+${more}`;
+  let { left, width } = rect;
+  if (heading) {
+    const words = document.createRange();
+    words.selectNodeContents(dom);
+    ({ left, width } = words.getBoundingClientRect());
+  }
+  const figure = node.type.name === 'figureBlock';
+  const scale = figure ? Math.max(0.3, Math.min(1, FLOW_CARD.figure / dom.offsetHeight)) : 1;
+  if (scale < 1) {
+    copy.style.width = `${rect.width / zoom}px`;
+    copy.style.zoom = scale;
+  } else if (!figure && dom.offsetHeight > FLOW_CARD.text) page.classList.add('cut');
+  card.style.width = `${Math.ceil((width * scale) / zoom) + (heading ? 1 : 0)}px`;
+  drag.left = (Math.max(left, Math.min(drag.x - 24 * zoom, left + width * (1 - scale))) - sheet.left) / zoom;
+  card.style.left = `${drag.left}px`;
+  FLOW.sheet.append(card);
+  if (drag.ghost) drag.ghost.remove();
+  drag.ghost = card;
+  drag.high = card.offsetHeight;
+  drag.grab = Math.max(6, Math.min(drag.grab, drag.high - 14));
+  drag.ghost.style.translate = `${drag.at.x.toFixed(2)}px ${drag.at.y.toFixed(2)}px`;
+  requestAnimationFrame(() => card.classList.add('up'));
 }
 
 function flowGripStart(drag) {
-  const view = FLOW.editor.view;
-  drag.live = true;
-  drag.blocks = flowGripBlocks();
-  drag.index = drag.blocks.findIndex((block) => block.offset === drag.pos);
-  if (drag.index < 0) return false;
-  const source = drag.blocks[drag.index];
-  const next = drag.blocks[drag.index + 1];
-  const rect = drag.dom.getBoundingClientRect();
+  if (!flowGripLay(drag)) return false;
+  const { view } = FLOW.editor;
+  const rect = drag.main.dom.getBoundingClientRect();
   const sheet = FLOW.sheet.getBoundingClientRect();
-  drag.zoom = rect.height / Math.max(1, drag.dom.offsetHeight) || 1;
-  drag.gap = next && next.top > source.top ? next.top - source.top : rect.height;
-  drag.grabY = drag.y - rect.top;
-  drag.grabX = drag.x - rect.left;
-  drag.left = (rect.left - sheet.left) / drag.zoom;
-  drag.home = (rect.top - sheet.top) / drag.zoom;
-  drag.at = { x: 0, y: drag.home, vx: 0, vy: 0 };
-  drag.goal = { x: 0, y: drag.home };
-  const ghost = h('div', { class: 'flow-doc flow-ghost', contenteditable: 'false', 'aria-hidden': 'true' });
-  const copy = drag.dom.cloneNode(true);
-  copy.removeAttribute('contenteditable');
-  ghost.append(copy);
-  ghost.style.width = `${rect.width / drag.zoom}px`;
-  ghost.style.left = `${drag.left}px`;
-  ghost.style.top = `${drag.home}px`;
-  FLOW.sheet.append(ghost);
-  drag.ghost = ghost;
-  drag.dim = drag.dom.animate([{ opacity: 1 }, { opacity: 0.18 }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
+  drag.live = true;
+  drag.zoom = flowSeenZoom();
+  drag.home = flowTopOf(drag.pos);
+  drag.top = sheet.top;
+  drag.tall = FLOW.sheet.offsetHeight;
+  drag.grab = (drag.y - rect.top) / drag.zoom;
+  drag.at = { x: 0, y: (rect.top - sheet.top) / drag.zoom, vx: 0, vy: 0 };
+  drag.goal = { x: 0, y: drag.at.y };
+  drag.line = h('div', { class: 'iv-drop flow-drop' });
+  FLOW.sheet.append(drag.line);
+  flowGripCard(drag);
   view.dom.classList.add('flow-moving');
   document.body.classList.add('feel-dragging');
   FLOW.handle.classList.remove('on');
-  drag.slot = drag.index;
-  requestAnimationFrame(() => ghost.classList.add('up'));
   flowGripSpin(drag);
   return true;
 }
 
-function flowGripSlot(drag, docY) {
-  const blocks = drag.blocks;
-  let slot = blocks.length;
-  for (let index = 0; index < blocks.length; index += 1) {
-    if (index === drag.index) continue;
-    const block = blocks[index];
-    if (docY < (block.top + block.bottom) / 2) {
-      slot = index;
-      break;
-    }
-  }
-  return slot;
+function flowGripMeasure(drag) {
+  const base = flowSheetTop(drag.main.dom) - drag.main.dom.offsetTop;
+  drag.blocks.forEach((block) => {
+    block.top = base + block.dom.offsetTop;
+    block.bottom = block.top + block.dom.offsetHeight;
+  });
+  drag.pager = FLOW.pageInfo && S.pages.length && !tabsPageless() && !phoneReflow() ? flowSpillPager() : null;
 }
 
-function flowGripRoom(drag) {
-  const calm = flowGripCalm();
+function flowGripPage(drag, y) {
+  return drag.pager ? drag.pager.at(y) : 0;
+}
+
+function flowGripNeed(drag, next) {
+  let need = 0;
+  for (const block of [...drag.blocks.slice(drag.first, drag.last + 1), next]) {
+    if (!block) break;
+    if (flowIsBreak(block.node)) continue;
+    const tall = block.bottom - block.top;
+    if (block.node.type.name !== 'heading') return need + (block.node.type.name === 'figureBlock' ? tall : Math.min(tall, (parseFloat(getComputedStyle(block.dom).lineHeight) || 24) * 2));
+    need += tall;
+  }
+  return need;
+}
+
+function flowGripLand(drag, slot) {
+  const { blocks, first, last, pager } = drag;
+  const home = slot === first || slot === last + 1;
+  const next = home ? blocks[first] : blocks[slot];
+  const prev = slot === last + 1 ? blocks[first - 1] : blocks[slot - 1];
+  if (!prev) return [next.top - 8];
+  if (!next) return [prev.bottom + 8];
+  const page = flowGripPage(drag, prev.bottom - 1);
+  if (page === flowGripPage(drag, next.top + 1)) return [next.top > prev.bottom ? (next.top + prev.bottom) / 2 : next.top - 3];
+  if (home || !pager) return [next.top - 8];
+  const ends = [next.top - 8, prev.bottom + 8];
+  if (flowOwnPage(drag.blocks[first].node) || flowOwnPage(drag.main.node)) return ends;
+  const gone = first < slot ? blocks[last].bottom - blocks[first].top : 0;
+  const room = pager.box(page).bottom - prev.bottom + gone;
+  return flowGripNeed(drag, next) <= room ? ends.reverse() : ends;
+}
+
+function flowGripAim(drag) {
+  const scroll = document.getElementById('scroll').getBoundingClientRect();
+  const sheet = FLOW.sheet.getBoundingClientRect();
+  const { blocks, first, last, zoom } = drag;
+  flowGripMeasure(drag);
+  drag.goal.x = ((drag.cx - drag.x) / zoom) * 0.18;
+  const roof = (flowSeenTop() + 8 - sheet.top) / zoom + 6;
+  drag.goal.y = Math.max(roof, Math.min((scroll.bottom - 8 - sheet.top) / zoom - drag.high, (drag.cy - sheet.top) / zoom - drag.grab));
+  const y = (Math.max(scroll.top, Math.min(scroll.bottom, drag.cy)) - sheet.top) / zoom;
+  const clear = (land) => sheet.top + land * zoom > flowSeenTop() + 4 && sheet.top + land * zoom < scroll.bottom - 4;
+  const back = (slot) => slot === first || slot === last + 1;
+  const places = drag.slots
+    .map((slot) => {
+      const low = slot < blocks.length ? blocks[slot].top : Infinity;
+      const high = slot ? Math.min(blocks[slot - 1].bottom, low) : -Infinity;
+      return { slot, off: Math.max(0, high - y, y - low) };
+    })
+    .filter((place) => place.off < scroll.height / zoom)
+    .sort((a, b) => a.off - b.off);
+  const { slot, off } = places.find((place) => !place.off || back(place.slot) || flowGripLand(drag, place.slot).some(clear)) || { slot: first };
+  const home = back(slot);
+  const lands = flowGripLand(drag, slot);
+  let land = lands.find(clear) || (home || off ? lands[0] : Math.max(roof, Math.min(y, (scroll.bottom - 12 - sheet.top) / zoom)));
+  const source = blocks[first];
+  const page = flowGripPage(drag, source.top + 1);
+  const tall = source.bottom - source.top;
+  const after = blocks[first + 1];
+  drag.gap = after && after.top > source.top && flowGripPage(drag, after.top + 1) === page ? after.top - source.top : tall;
+  const hole = slot > first && !home ? land - drag.gap : land;
+  const open = lands.includes(land) && clear(hole) && first === last && tall <= FLOW_NEAR && !flowFloats(source.node) && page === flowGripPage(drag, source.bottom - 1) && page === flowGripPage(drag, land);
+  if (open) land = hole;
+  const seen = clear(land);
+  drag.slot = home || !seen ? null : slot;
+  drag.land = land;
+  drag.line.style.top = `${land}px`;
+  drag.line.style.left = `${(FLOW.editor.view.dom.getBoundingClientRect().left - sheet.left) / zoom}px`;
+  drag.line.style.width = `${FLOW.editor.view.dom.offsetWidth}px`;
+  drag.line.classList.toggle('on', seen && (!home || page !== flowGripPage(drag, y)));
+  flowGripRoom(drag, open && drag.slot !== null);
+  flowGripDim(drag, drag.slot === null ? 0.4 : open ? 0 : 0.18);
+}
+
+function flowGripRoom(drag, near) {
+  const calm = flowGripCalm() || drag.snap;
   drag.blocks.forEach((block, index) => {
-    if (index === drag.index) return;
+    if (index >= drag.first && index <= drag.last) return;
     let shift = 0;
-    if (index > drag.index && index < drag.slot) shift = -drag.gap;
-    if (index < drag.index && index >= drag.slot) shift = drag.gap;
+    if (near && index > drag.last && index < drag.slot) shift = -drag.gap;
+    if (near && index < drag.first && index >= drag.slot) shift = drag.gap;
     if (shift === block.shift) return;
     const from = block.anim ? getComputedStyle(block.dom).transform : 'none';
     if (block.anim) block.anim.cancel();
     block.shift = shift;
-    const to = `translateY(${shift / drag.zoom}px)`;
-    block.anim = block.dom.animate([{ transform: from === 'none' ? 'translateY(0px)' : from }, { transform: to }], { duration: calm ? 1 : 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
+    block.anim = block.dom.animate([{ transform: from === 'none' ? 'translateY(0px)' : from }, { transform: `translateY(${shift}px)` }], { duration: calm ? 1 : 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' });
   });
+}
+
+function flowGripDim(drag, level) {
+  if (drag.level === level) return;
+  drag.blocks.slice(drag.first, drag.last + 1).forEach((block) => {
+    const from = block.dim ? getComputedStyle(block.dom).opacity : 1;
+    if (block.dim) block.dim.cancel();
+    block.dim = block.dom.animate([{ opacity: from }, { opacity: level }], { duration: flowGripCalm() ? 1 : 160, easing: 'ease-out', fill: 'forwards' });
+  });
+  drag.level = level;
+}
+
+function flowGripFollow(drag, dt) {
+  const scroll = document.getElementById('scroll');
+  const box = scroll.getBoundingClientRect();
+  const up = drag.cy < box.top + box.height / 2;
+  const step = up === drag.cy < drag.y - 8 && Math.abs(drag.cy - drag.y) > 8 ? edgeStep(scroll, up ? drag.cy - flowSeenTop() + box.top : drag.cy, 70, dt * 1000) : 0;
+  if (step) scrollNudge(scroll, step);
+  if (drag.stale && !flowGripAgain(drag)) return;
+  const { top } = FLOW.sheet.getBoundingClientRect();
+  const tall = FLOW.sheet.offsetHeight;
+  if (top === drag.top && tall === drag.tall) return;
+  drag.at.y += (drag.top - top) / drag.zoom;
+  drag.top = top;
+  drag.tall = tall;
+  flowGripAim(drag);
+}
+
+function flowGripAgain(drag) {
+  const moves = flowGripShown(drag);
+  if (!flowGripLay(drag)) {
+    flowGripCancel();
+    return false;
+  }
+  flowGripClear(moves);
+  drag.zoom = flowSeenZoom();
+  drag.snap = true;
+  flowGripAim(drag);
+  drag.snap = false;
+  return true;
+}
+
+function flowGripShown(drag) {
+  return drag.blocks.flatMap((block) => [block.anim, block.dim]).filter(Boolean);
+}
+
+function flowGripClear(moves) {
+  moves.forEach((move) => move.cancel());
 }
 
 function flowGripSpin(drag) {
@@ -1227,11 +1740,7 @@ function flowGripSpin(drag) {
     if (FLOW.blockDrag !== drag && !drag.settling) return;
     const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000));
     last = now;
-    const scroll = document.getElementById('scroll');
-    if (scroll && drag.edge && !drag.settling) {
-      scrollNudge(scroll, drag.edge * dt * 60);
-      flowGripAim(drag);
-    }
+    if (!drag.settling) flowGripFollow(drag, dt);
     const calm = flowGripCalm();
     const [k, z] = drag.settling ? [520, 0.8] : [1100, 0.9];
     const at = drag.at;
@@ -1239,7 +1748,7 @@ function flowGripSpin(drag) {
       at.x = drag.goal.x;
       at.y = drag.goal.y;
     } else springStep(at, drag.goal, k, z, dt);
-    drag.ghost.style.transform = `translate(${at.x.toFixed(2)}px, ${(at.y - drag.home).toFixed(2)}px)`;
+    drag.ghost.style.translate = `${at.x.toFixed(2)}px ${at.y.toFixed(2)}px`;
     const still = Math.abs(at.x - drag.goal.x) < 0.3 && Math.abs(at.y - drag.goal.y) < 0.3 && Math.abs(at.vx) + Math.abs(at.vy) < 6;
     if (drag.settling && still) return drag.done();
     requestAnimationFrame(step);
@@ -1251,54 +1760,43 @@ function flowGripMove(event) {
   const drag = FLOW.blockDrag;
   if (!drag) return;
   if (!event.buttons) return flowGripCancel();
+  drag.cx = event.clientX;
+  drag.cy = event.clientY;
   if (!drag.live) {
     if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
     if (!flowGripStart(drag)) return flowGripEnd();
   }
-  drag.cx = event.clientX;
-  drag.cy = event.clientY;
-  flowGripAim(drag);
-  const scroll = document.getElementById('scroll');
-  if (scroll) {
-    const box = scroll.getBoundingClientRect();
-    const near = Math.min(event.clientY - box.top, box.bottom - event.clientY);
-    drag.edge = near < 70 ? (event.clientY - box.top < 70 ? -1 : 1) * Math.round((70 - near) / 4) : 0;
-  }
+  if (!drag.stale || flowGripAgain(drag)) flowGripAim(drag);
 }
 
-function flowGripAim(drag) {
-  const scroll = document.getElementById('scroll');
-  const sheet = FLOW.sheet.getBoundingClientRect();
-  drag.goal.x = ((drag.cx - drag.x) / drag.zoom) * 0.18;
-  drag.goal.y = (drag.cy - drag.grabY - sheet.top) / drag.zoom;
-  const slot = flowGripSlot(drag, drag.cy + (scroll ? scroll.scrollTop : 0));
-  if (slot === drag.slot) return;
-  drag.slot = slot;
-  flowGripRoom(drag);
+function flowGripAlone(drag, alone) {
+  if (drag.alone === alone) return;
+  drag.alone = alone;
+  if (drag.live && flowGripAgain(drag)) flowGripCard(drag);
 }
 
 function flowGripKey(event) {
-  if (event.key !== 'Escape' || !FLOW.blockDrag) return;
+  const drag = FLOW.blockDrag;
+  if (!drag || !['Escape', 'Alt'].includes(event.key)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  flowGripCancel();
+  if (event.key === 'Alt') flowGripAlone(drag, event.type === 'keydown');
+  else if (event.type === 'keydown') flowGripCancel();
 }
 
-function flowGripListeners() {
+function flowGripEnd() {
   window.removeEventListener('pointermove', flowGripMove);
   window.removeEventListener('pointerup', flowGripUp);
   window.removeEventListener('pointercancel', flowGripCancel);
   window.removeEventListener('keydown', flowGripKey, true);
-}
-
-function flowGripEnd() {
-  flowGripListeners();
+  window.removeEventListener('keyup', flowGripKey, true);
   FLOW.blockDrag = null;
 }
 
 function flowGripRelease(drag) {
-  drag.blocks.forEach((block) => block.anim && block.anim.cancel());
-  if (drag.dim) drag.dim.cancel();
+  flowGripClear(flowGripShown(drag));
+  drag.ghost.remove();
+  drag.line.remove();
   FLOW.editor.view.dom.classList.remove('flow-moving');
   document.body.classList.remove('feel-dragging');
 }
@@ -1312,64 +1810,70 @@ function flowGripCancel() {
 function flowGripBack(drag) {
   if (!drag || !drag.live) return;
   FLOW.blockDropped = performance.now();
-  drag.slot = drag.index;
-  flowGripRoom(drag);
-  drag.goal = { x: 0, y: drag.home };
+  const source = drag.blocks.find((block) => block.offset === drag.pos);
+  drag.slot = null;
+  drag.line.classList.remove('on');
   drag.ghost.classList.remove('up');
+  flowGripRoom(drag, false);
+  flowGripDim(drag, 0.4);
+  drag.goal = { x: 0, y: source ? source.top : drag.at.y };
   drag.settling = true;
   drag.done = () => {
     drag.settling = false;
-    drag.ghost.remove();
     flowGripRelease(drag);
   };
 }
 
-function flowGripUp() {
+function flowGripUp(event) {
   const drag = FLOW.blockDrag;
+  if (drag && drag.live) {
+    drag.cx = event.clientX;
+    drag.cy = event.clientY;
+    if (drag.stale && !flowGripAgain(drag)) return;
+    flowGripAim(drag);
+  }
   flowGripEnd();
   if (!drag || !drag.live) return;
   FLOW.blockDropped = performance.now();
-  const { blocks, index, slot } = drag;
-  if (slot === index || slot === index + 1) return flowGripBack(drag);
-  const view = FLOW.editor.view;
-  const scroll = document.getElementById('scroll');
-  const top = scroll ? scroll.scrollTop : 0;
-  const seen = new Map(blocks.map((block) => [block.dom, block.dom.getBoundingClientRect().top + top]));
-  const ghostTop = drag.ghost.getBoundingClientRect().top;
-  const ghostLeft = drag.ghost.getBoundingClientRect().left;
+  if (drag.slot === null) return flowGripBack(drag);
+  const { view } = FLOW.editor;
+  const { span, blocks, slot, zoom } = drag;
+  const scroll = document.getElementById('scroll').getBoundingClientRect();
+  const seen = new Map(blocks.map((block) => [block.dom, block.dom.getBoundingClientRect().top]));
+  const card = drag.ghost.getBoundingClientRect();
+  const top = Math.max(flowSeenTop() - scroll.top + 16, Math.min(scroll.height - 120, FLOW.sheet.getBoundingClientRect().top + (drag.land + 6) * zoom - scroll.top));
+  const target = slot < blocks.length ? blocks[slot].offset : blocks[blocks.length - 1].end;
+  const how = { top, home: drag.home, stay: drag.touch && !view.hasFocus() };
   flowGripRelease(drag);
-  const source = blocks[index];
-  const target = slot < blocks.length ? blocks[slot].offset : view.state.doc.content.size;
-  let tr = view.state.tr.delete(source.offset, source.offset + source.node.nodeSize);
-  const at = tr.mapping.map(target);
-  tr = tr.insert(at, source.node);
-  if (source.node.type.name === 'figureBlock') tr = tr.setSelection(TT.NodeSelection.create(tr.doc, at));
-  else tr = tr.setSelection(TT.TextSelection.near(tr.doc.resolve(at + 1)));
-  view.dispatch(tr);
-  drag.ghost.remove();
-  if (flowGripCalm()) return;
-  const now = scroll ? scroll.scrollTop : 0;
+  const at = span.section ? flowMoveSection(span.section, target, how) : flowMoveBlocks(span.from, span.to, target, { ...how, main: drag.pos });
+  if (at !== null && !flowGripCalm()) requestAnimationFrame(() => FLOW.editor && FLOW.editor.view === view && flowGripLanding({ at, end: at + span.to - drag.pos, seen, card, zoom }));
+}
+
+function flowGripLanding({ at, end, seen, card, zoom }) {
+  const { view } = FLOW.editor;
+  const scroll = document.getElementById('scroll').getBoundingClientRect();
+  const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const play = (dom, frames, duration) => dom.animate(frames, { duration, easing: ease });
   view.state.doc.forEach((node, offset) => {
     const dom = view.nodeDOM(offset);
     if (!dom || !dom.getBoundingClientRect) return;
     const rect = dom.getBoundingClientRect();
+    if (rect.bottom < scroll.top - 200 || rect.top > scroll.bottom + 200) return;
     if (offset === at) {
-      const dx = (ghostLeft - rect.left) / drag.zoom;
-      const dy = (ghostTop - rect.top) / drag.zoom;
-      dom.animate(
-        [
-          { transform: `translate(${dx}px, ${dy}px) scale(1.02) rotate(-0.4deg)`, boxShadow: '0 18px 40px -14px rgb(0 0 0 / 0.35)', background: 'var(--sheet, #fff)' },
-          { transform: 'translate(0px, 0px) scale(0.995)', boxShadow: '0 2px 6px -2px rgb(0 0 0 / 0.12)', background: 'var(--sheet, #fff)', offset: 0.7 },
-          { transform: 'none', boxShadow: '0 0 0 rgb(0 0 0 / 0)', background: 'transparent' },
-        ],
-        { duration: 460, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-      );
+      const landed = play(dom, [
+        { transform: `translate(${(card.left - rect.left) / zoom + 14}px, ${(card.top - rect.top) / zoom + 6}px) scale(1.01)`, boxShadow: '0 18px 40px -14px rgb(0 0 0 / 0.35)', background: 'var(--sheet, #fff)' },
+        { transform: 'translate(0px, 0px) scale(0.998)', boxShadow: '0 2px 6px -2px rgb(0 0 0 / 0.12)', background: 'var(--sheet, #fff)', offset: 0.7 },
+        { transform: 'none', boxShadow: '0 0 0 rgb(0 0 0 / 0)', background: 'transparent' },
+      ], 460);
+      landed.onfinish = caretSoon;
+      return;
+    }
+    if (offset > at && offset < end) {
+      play(dom, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], 340);
       return;
     }
     const was = seen.get(dom);
-    if (was == null) return;
-    const dy = (was - (rect.top + now)) / drag.zoom;
-    if (Math.abs(dy) < 0.5) return;
-    dom.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    const dy = was == null ? 0 : (was - rect.top) / zoom;
+    if (Math.abs(dy) > 0.5 && Math.abs(dy) < 320) play(dom, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], 340);
   });
 }

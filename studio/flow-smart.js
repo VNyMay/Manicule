@@ -122,6 +122,31 @@ const FlowSmart = () => TT.Extension.create({
   },
 });
 
+const FLOW_MARK_RULES = [
+  ['bold', '\\*\\*', '*'],
+  ['bold', '__', '_'],
+  ['italic', '\\*', '*'],
+  ['italic', '_', '_'],
+  ['strike', '~~', '~'],
+];
+const FLOW_RULES_ON = ['heading', 'bulletList', 'blockquote', 'code', 'chip', 'flowSmart', 'flowMarkRules'];
+
+const FlowMarkRules = () => TT.Extension.create({
+  name: 'flowMarkRules',
+  addInputRules() {
+    const { marks, nodes } = this.editor.schema;
+    return [
+      ...FLOW_MARK_RULES.map(([name, wrap, char]) => TT.markInputRule({ find: new RegExp(`(?:^|\\s)(${wrap}(?![\\s${char}])([^${char}]*[^\\s${char}])${wrap})$`), type: marks[name] })),
+      TT.wrappingInputRule({
+        find: /^(\d{1,2})\.\s$/,
+        type: nodes.orderedList,
+        getAttributes: (match) => ({ start: Number(match[1]) }),
+        joinPredicate: (match, node) => node.childCount + node.attrs.start === Number(match[1]),
+      }),
+    ];
+  },
+});
+
 const FLOW_PRINT_KEY = new TT.PluginKey('flowPrint');
 const FLOW_PRINT_OPENERS = new Set([...' \t\n\r\u00a0([{\u2014\u2013\u00ab\u2018\u201c\u2039/-']);
 const FLOW_PRINT_ELIDED = /^(\d\ds?|tis|twas|em|cause|n)\b/i;

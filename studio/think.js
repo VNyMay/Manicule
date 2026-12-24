@@ -22,6 +22,7 @@ const THINK = {
   refSource: null,
   els: new Map(),
   paths: new Map(),
+  fingers: new Map(),
   frozen: null,
   memo: null,
   lastCard: null,
@@ -727,8 +728,19 @@ function thinkGive(id, item) {
 }
 
 function thinkPlain(text) {
-  const base = typeof inlinePlain === 'function' ? inlinePlain(String(text || '')) : String(text || '');
-  return base
+  return thinkEven(inlinePlain(String(text || '')));
+}
+
+function thinkName(node) {
+  return thinkEven(
+    mathRuns(node.text)
+      .map((run) => (run.tex ? mathTex(run.tex) : run.text.replace(/\\\$/g, '$')))
+      .join(''),
+  );
+}
+
+function thinkEven(text) {
+  return text
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
@@ -797,13 +809,13 @@ function thinkEssayText() {
 }
 
 function thinkPart(claim) {
-  return (claim.text && thinkEssayText().parts.get(thinkPlain(claim.text))) || null;
+  return (claim.text && thinkEssayText().parts.get(thinkName(claim))) || null;
 }
 
 function thinkUsedIn(node) {
   const { parts } = thinkEssayText();
   const key = thinkCiteKey(node);
-  const spots = key ? thinkClaims().flatMap((claim, index) => ((parts.get(thinkPlain(claim.text)) || { keys: new Set() }).keys.has(key) ? [index + 1] : [])) : [];
+  const spots = key ? thinkClaims().flatMap((claim, index) => ((parts.get(thinkName(claim)) || { keys: new Set() }).keys.has(key) ? [index + 1] : [])) : [];
   if (spots.length > 2) return `${spots.length} claims`;
   if (spots.length) return `${spots.length === 1 ? 'Claim' : 'Claims'} ${spots.join(', ')}`;
   return thinkInEssay(node) ? 'In the text' : '';
@@ -824,12 +836,12 @@ function thinkInEssay(node) {
   if (!node || !node.text) return false;
   const essay = thinkEssayText();
   if (!essay.source) return false;
-  if (node.kind === 'claim') return essay.heads.has(thinkPlain(node.text));
+  if (node.kind === 'claim') return essay.heads.has(thinkName(node));
   if (node.kind === 'source') {
     return essay.cited.has(thinkCiteKey(node));
   }
   if (node.kind === 'quote') {
-    const words = thinkPlain(node.text).split(' ').slice(0, 8).join(' ');
+    const words = thinkName(node).split(' ').slice(0, 8).join(' ');
     return words.length > 14 && essay.flat.includes(words);
   }
   if (node.kind === 'image') return Boolean(node.ref) && !String(node.ref).startsWith('@') && essay.source.includes(node.ref);
@@ -877,16 +889,16 @@ async function thinkJump(id) {
   else thinkSetMode('write');
   if (thinkOn() || !FLOW.editor) return;
   const doc = FLOW.editor.state.doc;
-  const want = thinkPlain(node.text);
+  const want = thinkName(node);
   const key = thinkCiteKey(node);
   const words = want.split(' ').slice(0, 6).join(' ');
   let at = null;
   doc.descendants((item, pos) => {
     if (at !== null) return false;
-    if (node.kind === 'claim' && item.type.name === 'heading' && thinkPlain(item.textContent) === want) at = pos + 1;
+    if (node.kind === 'claim' && item.type.name === 'heading' && thinkPlain(flowInlineMd(item)) === want) at = pos + 1;
     else if (node.kind === 'source' && key && !item.isTextblock && item.attrs && JSON.stringify(item.attrs).includes(key)) at = pos;
     else if (node.kind === 'source' && key && item.isText && item.text.includes(`@${key}`)) at = pos;
-    else if (node.kind === 'quote' && item.isTextblock && words && thinkPlain(item.textContent).includes(words)) at = pos + 1;
+    else if (node.kind === 'quote' && item.isTextblock && words && thinkPlain(flowInlineMd(item)).includes(words)) at = pos + 1;
     else if (node.kind === 'image' && item.attrs && item.attrs.src && node.ref && String(item.attrs.src).includes(node.ref)) at = pos;
     return at === null;
   });
@@ -940,7 +952,12 @@ function thinkDataRows(node) {
 }
 
 function thinkNumber(value) {
-  const clean = String(value).replace(/[\s, ]/g, '').replace(/%$/, '');
+  const clean = String(value)
+    .replace(/\s/g, '')
+    .replace(/^\u2212/, '-')
+    .replace(/%$/, '')
+    .replace(/^(-?\d+),(\d{1,2})$/, '$1.$2')
+    .replace(/,/g, '');
   return /^-?\d*\.?\d+$/.test(clean) ? Number(clean) : null;
 }
 
@@ -963,6 +980,7 @@ function thinkDataView(node) {
     const share = top && numbers[index] !== null ? Math.max(0.03, Math.abs(numbers[index]) / top) : 0;
     box.append(h('div', { class: 'tk-drow', style: `--v:${share.toFixed(3)};--i:${index}` }, h('span', { class: 'tk-dl', text: label }), h('span', { class: 'tk-dtrack' }, h('i')), h('span', { class: 'tk-dv', text: `${value}${unit && unit.length <= 3 ? unit : ''}` })));
   });
+  if (rows.length > 8) box.append(h('div', { class: 'tk-dunit', text: `+${rows.length - 8}` }));
   if (unit && unit.length > 3) box.append(h('div', { class: 'tk-dunit', text: unit }));
   return box;
 }
@@ -1199,12 +1217,14 @@ function thinkSeedRow() {
 
 function thinkRoom() {
   const rail = THINK.rail;
-  const left = rail.offsetLeft + rail.offsetWidth + THINK_GRID.margin;
+  const flat = rail.offsetWidth > rail.offsetHeight;
+  const left = flat ? THINK_GRID.margin : rail.offsetLeft + rail.offsetWidth + THINK_GRID.margin;
+  const top = flat ? rail.offsetTop + rail.offsetHeight + THINK_GRID.margin : THINK_GRID.top;
   return {
     left,
-    top: THINK_GRID.top,
+    top,
     width: THINK.canvas.offsetWidth - left - THINK_GRID.margin,
-    height: THINK.canvas.offsetHeight - THINK_GRID.top - THINK_GRID.dock,
+    height: THINK.canvas.offsetHeight - top - THINK_GRID.dock,
   };
 }
 
@@ -1749,6 +1769,21 @@ function thinkReveal(id) {
   thinkCameraTo(THINK.zoom, width / 2 - (box.x + box.w / 2) * THINK.zoom, height / 2 - (box.y + box.h / 2) * THINK.zoom, () => thinkPulse(id));
 }
 
+function thinkFindItems() {
+  return thinkPlacedNodes()
+    .filter((node) => node.text)
+    .map((node) => {
+      const label = inlinePlain(node.text);
+      const { icon: iconName, label: hint } = THINK_KINDS[node.kind];
+      const run = () => {
+        thinkPick([node.id], node.id);
+        thinkShow([node.id]);
+        thinkPulse(node.id);
+      };
+      return { label, group: 'Go to', words: label.toLowerCase(), icon: iconName, hint, run };
+    });
+}
+
 function thinkBounds() {
   const boxes = thinkPlacedNodes().map((node) => thinkBox(node.id)).filter(Boolean);
   if (!boxes.length) return null;
@@ -1819,6 +1854,39 @@ function thinkShow(ids) {
   if (dx || dy) thinkCameraTo(THINK.zoom, THINK.x + dx, THINK.y + dy);
 }
 
+function thinkCaretBox() {
+  const { editing } = THINK;
+  if (!editing || !editing.el.contains(document.activeElement)) return null;
+  if (editing.data) return document.activeElement.getBoundingClientRect();
+  const { focusNode, focusOffset } = window.getSelection();
+  if (!focusNode || !editing.el.contains(focusNode)) return null;
+  const range = document.createRange();
+  range.setStart(focusNode, focusOffset);
+  return range.getClientRects()[0] || null;
+}
+
+function thinkFollow() {
+  const box = thinkCaretBox();
+  if (!box) return;
+  const room = thinkRoom();
+  const top = thinkLocal({ clientX: box.left, clientY: box.top }).y;
+  const bottom = thinkLocal({ clientX: box.left, clientY: box.bottom }).y;
+  const shift = Math.min(0, room.top + room.height - bottom) || Math.max(0, room.top - top);
+  if (shift) thinkCameraTo(THINK.zoom, THINK.x, THINK.y + shift, null, true);
+}
+
+function thinkScrolled() {
+  const { scrollLeft, scrollTop } = THINK.canvas;
+  if (!scrollLeft && !scrollTop) return;
+  cancelAnimationFrame(THINK.camera || 0);
+  THINK.canvas.scrollTo(0, 0);
+  THINK.touched = true;
+  THINK.x -= scrollLeft;
+  THINK.y -= scrollTop;
+  thinkPaintView();
+  thinkFollow();
+}
+
 function thinkKeepIn(before) {
   const bounds = thinkBounds();
   if (!bounds) return;
@@ -1887,11 +1955,24 @@ function thinkSave() {
   THINK.pending = { path: THINK.path, board: { version: 1, layout: THINK.board.layout, nodes: THINK.board.nodes, inbox: THINK.board.inbox } };
   clearTimeout(THINK.timer);
   THINK.timer = setTimeout(thinkFlush, 400);
+  saveShown();
+}
+
+function thinkTyped(editing) {
+  return editing.el.innerText.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function thinkLive(nodes) {
+  const { editing } = THINK;
+  const text = editing && !editing.data ? thinkTyped(editing) : '';
+  return text ? nodes.map((node) => (node.id === editing.id ? { ...node, text } : node)) : nodes;
 }
 
 function thinkFlush(leaving = null) {
+  if (leaving && ['pagehide', 'home', 'leave', 'switch', 'mode'].includes(leaving.type)) thinkEndEdit();
   clearTimeout(THINK.timer);
   const pending = THINK.pending;
+  if (pending) pending.board.nodes = thinkLive(pending.board.nodes);
   THINK.pending = null;
   const settle = Boolean(leaving && leaving.type);
   if (!pending && !(settle && THINK.unsettled)) return Promise.resolve();
@@ -1899,18 +1980,33 @@ function thinkFlush(leaving = null) {
   THINK.unsettled = settle ? null : pending.path;
   const closing = Boolean(leaving && (leaving.type === 'pagehide' || leaving.type === 'visibilitychange'));
   if (closing && navigator.sendBeacon && new TextEncoder().encode(body).length < 60000 && navigator.sendBeacon('/api/board_save', new Blob([body], { type: 'application/json' }))) return Promise.resolve(true);
-  return fetch('/api/board_save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: closing && body.length < 60000 })
-    .then((response) => response.json())
-    .then((reply) => {
-      if (!reply || !(reply.ok || reply.stale)) throw new Error('not saved');
-      THINK.failed = 0;
-      return true;
-    })
-    .catch(() => thinkRetry(pending));
+  return thinkSend(pending, body, closing && body.length < 60000);
 }
 
-function thinkRetry(pending) {
-  if (THINK.pending || pending.path !== THINK.path) return false;
+function thinkSend(pending, body, keepalive = false, tries = 0) {
+  THINK.sending = (THINK.sending || 0) + 1;
+  return fetch('/api/board_save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive })
+    .then((response) => response.json())
+    .then((reply) => {
+      if (!reply || !reply.ok) throw new Error('not saved');
+      if (!pending || pending.path === THINK.path) THINK.failed = 0;
+      return true;
+    })
+    .catch(() => thinkRetry(pending, body, tries))
+    .finally(() => {
+      THINK.sending -= 1;
+      saveShown();
+    });
+}
+
+function thinkRetry(pending, body, tries) {
+  if (!pending) return false;
+  if (pending.path !== THINK.path) {
+    if (tries < 5) setTimeout(() => thinkSend(pending, body, false, tries + 1), 2000);
+    else toast('The board could not be saved', true);
+    return false;
+  }
+  if (THINK.pending) return false;
   THINK.pending = { path: pending.path, board: { ...pending.board, nodes: THINK.board.nodes, inbox: THINK.board.inbox, layout: THINK.board.layout } };
   THINK.failed = (THINK.failed || 0) + 1;
   if (THINK.failed === 2 && typeof toast === 'function') toast('The board could not be saved', true);
@@ -1931,7 +2027,10 @@ async function thinkLoad() {
   }
   if (S.path !== essay || THINK.loading !== essay) return;
   THINK.loading = null;
-  if (!reply || !reply.board) return;
+  if (!reply || !reply.board) {
+    setTimeout(() => S.path === essay && thinkOn() && thinkLoad(), 1500);
+    return;
+  }
   THINK.path = essay;
   THINK.board = reply.board;
   thinkClearWires();
@@ -1951,6 +2050,7 @@ function thinkOpened(state) {
     thinkFlush({ type: 'switch' });
     thinkHistoryClose();
     THINK.board = null;
+    THINK.failed = 0;
     THINK.path = null;
     THINK.sel = null;
     THINK.editing = null;
@@ -2049,6 +2149,7 @@ function thinkEdit(id, made = false, keep = null) {
   THINK.editing = keep ? { ...keep, el: text } : { id, text: node.text, made, el: text };
   text.textContent = keep ? keep.typed : node.text;
   text.classList.remove('has-math');
+  text.oninput = thinkSave;
   text.focus({ preventScroll: true });
   thinkPlaceCaret(text, keep && keep.caret);
 }
@@ -2060,7 +2161,7 @@ function thinkEndEdit() {
   const node = thinkNode(editing.id);
   if (!node) return;
   const kept = editing.data ? thinkDataSave(editing, node) : true;
-  const text = editing.data ? (kept ? 'kept' : '') : editing.el.innerText.replace(/\u00a0/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  const text = editing.data ? (kept ? 'kept' : '') : thinkTyped(editing);
   if (editing.data && kept) {
     thinkRender();
     if (node.parent && thinkMakeRoom(node.id)) {
@@ -2276,6 +2377,34 @@ function thinkMarkTarget(card) {
   if (card) card.classList.add('tk-target');
 }
 
+function thinkPinchAt() {
+  const [a, b] = [...THINK.fingers.values()].map(thinkLocal);
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, apart: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+}
+
+function thinkFingers(event) {
+  if (event.pointerType !== 'touch' || !THINK.board) return;
+  if (event.isPrimary) THINK.fingers.clear();
+  THINK.fingers.set(event.pointerId, { clientX: event.clientX, clientY: event.clientY });
+  if (THINK.fingers.size < 2) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (THINK.fingers.size === 2) {
+    cancelAnimationFrame(THINK.camera || 0);
+    thinkCancelDrag(true);
+    THINK.drag = { kind: 'pinch', ...thinkPinchAt() };
+  }
+}
+
+function thinkPinch(drag) {
+  const now = thinkPinchAt();
+  const ratio = 'ongesturestart' in window ? 1 : now.apart / drag.apart;
+  THINK.x += now.x - drag.x;
+  THINK.y += now.y - drag.y;
+  Object.assign(drag, now);
+  thinkZoomTo(THINK.zoom * ratio, now);
+}
+
 function thinkDown(event) {
   if ((event.button !== 0 && event.button !== 1) || !THINK.board) return;
   const target = event.target;
@@ -2338,6 +2467,11 @@ function thinkDown(event) {
   event.preventDefault();
   const add = event.shiftKey || event.ctrlKey || event.metaKey;
   if (!add && thinkPickedIds().length) thinkPick([]);
+  if (event.pointerType === 'touch') {
+    cancelAnimationFrame(THINK.camera || 0);
+    THINK.drag = { kind: 'pan', start: local, x: THINK.x, y: THINK.y };
+    return;
+  }
   THINK.drag = { kind: 'marquee', start: local, base: add ? thinkPickedIds() : [], box: null };
 }
 
@@ -2507,9 +2641,15 @@ function thinkFreeSpot(moved) {
 
 function thinkMove(event) {
   THINK.pointer = { clientX: event.clientX, clientY: event.clientY };
+  const finger = THINK.fingers.has(event.pointerId);
+  if (finger) THINK.fingers.set(event.pointerId, THINK.pointer);
   const drag = THINK.drag;
   if (!drag) return;
   if (!event.buttons) return thinkCancelDrag();
+  if (drag.kind === 'pinch') {
+    if (finger) thinkPinch(drag);
+    return;
+  }
   if (drag.kind === 'marquee') {
     const local = thinkLocal(event);
     if (!drag.box && Math.hypot(local.x - drag.start.x, local.y - drag.start.y) < 4) return;
@@ -2619,6 +2759,7 @@ function thinkMove(event) {
 }
 
 function thinkUp(event) {
+  THINK.fingers.delete(event.pointerId);
   const drag = THINK.drag;
   if (!drag) return;
   THINK.drag = null;
@@ -2692,6 +2833,10 @@ function thinkKeys(event) {
   const key = event.key.toLowerCase();
   if (THINK.editing) {
     if (!THINK.editing.el.contains(event.target)) return;
+    if (event.isComposing) {
+      event.stopImmediatePropagation();
+      return;
+    }
     if (mod && key.length === 1 && !THINK_TYPING.has(key)) {
       thinkEndEdit();
       return;
@@ -2700,7 +2845,7 @@ function thinkKeys(event) {
       if (event.key === 'Escape') {
         event.preventDefault();
         thinkEndEdit();
-      } else if (event.key === 'Enter' && !event.isComposing) {
+      } else if (event.key === 'Enter') {
         event.preventDefault();
         THINK.editing.enter(event.target, event.shiftKey || event.ctrlKey);
       }
@@ -2797,9 +2942,9 @@ function thinkKeys(event) {
   } else if (event.key === 'Enter' && THINK.sel && THINK.board.inbox.includes(THINK.sel)) {
     stop();
     thinkPlaceKeyed(THINK.sel);
-  } else if (!mod && !event.altKey && event.key.length === 1) {
+  } else if (!mod && !event.altKey && keyLatin(event).length === 1) {
     event.stopImmediatePropagation();
-    const tool = Object.keys(THINK_KEYS).find((name) => THINK_KEYS[name] === event.key.toUpperCase());
+    const tool = Object.keys(THINK_KEYS).find((name) => THINK_KEYS[name] === keyLatin(event).toUpperCase());
     if (!tool || event.repeat) return;
     event.preventDefault();
     thinkArm(tool !== 'select' && THINK.tool === tool ? 'select' : tool);
@@ -2808,11 +2953,15 @@ function thinkKeys(event) {
 
 function thinkEvents() {
   const { canvas, root, inbox } = THINK;
+  canvas.addEventListener('pointerdown', thinkFingers, true);
   canvas.addEventListener('pointerdown', thinkDown);
   liftPress(inbox, thinkInboxDown, true);
   window.addEventListener('pointermove', thinkMove);
   window.addEventListener('pointerup', thinkUp);
-  window.addEventListener('pointercancel', () => thinkCancelDrag(true));
+  window.addEventListener('pointercancel', (event) => {
+    THINK.fingers.delete(event.pointerId);
+    thinkCancelDrag(true);
+  });
   window.addEventListener('blur', () => {
     thinkCancelDrag();
     THINK.space = false;
@@ -2823,7 +2972,12 @@ function thinkEvents() {
     const card = event.target.closest('.tk-card');
     if (card && THINK.tool === 'select') thinkEdit(card.dataset.id);
   });
-  canvas.addEventListener('input', () => thinkWires());
+  canvas.addEventListener('input', () => {
+    thinkWires();
+    thinkFollow();
+  });
+  canvas.addEventListener('keyup', thinkFollow);
+  canvas.addEventListener('scroll', thinkScrolled);
   inbox.addEventListener('focusin', (event) => {
     const item = event.target.closest && event.target.closest('.tk-item');
     if (item && inbox.menuMove) inbox.menuMove(item);
@@ -2887,9 +3041,7 @@ async function thinkWriteFrom() {
   if (!THINK.board || typeof FLOW === 'undefined') return;
   thinkEndEdit();
   thinkFlush();
-  const claims = thinkClaims()
-    .map((node) => node.text.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
+  const claims = thinkClaims().filter((node) => node.text.trim());
   if (!claims.length) return;
   if (typeof modeSet === 'function') await modeSet('write');
   else thinkSetMode('write');
@@ -2900,27 +3052,27 @@ async function thinkWriteFrom() {
     const main = tabs.find((tab) => tab.print) || tabs[0];
     if (TABS.index !== main.index) tabsOpen(main.index);
   }
-  const plain = (text) => inlinePlain(text).toLowerCase();
   const have = new Set();
   (S.source || '').split('\n').forEach((line) => {
-    const found = line.match(/^#\s+(.+?)\s*$/);
-    if (found) have.add(plain(found[1]));
+    const found = line.match(/^#{1,4}\s+(.+?)\s*(\{[^}]*\})?\s*$/);
+    if (found) have.add(thinkPlain(found[1]));
   });
   const wanted = [];
-  claims.forEach((text) => {
-    if (have.has(plain(text))) return;
-    have.add(plain(text));
-    wanted.push(text);
+  claims.forEach((claim) => {
+    const name = thinkName(claim);
+    if (have.has(name)) return;
+    have.add(name);
+    wanted.push(claim);
   });
   const editor = FLOW.editor;
   if (!editor) return;
-  const placed = thinkWriteData(wanted.map(plain));
+  const placed = thinkWriteData(wanted.map(thinkName));
   if (!wanted.length && placed !== null) return thinkScrollTo(placed);
   if (!wanted.length) {
-    const first = claims[0] && plain(claims[0]);
+    const first = thinkName(claims[0]);
     let at = null;
     editor.state.doc.forEach((node, offset) => {
-      if (at === null && first && node.type.name === 'heading' && plain(node.textContent) === first) at = offset;
+      if (at === null && node.type.name === 'heading' && thinkPlain(flowInlineMd(node)) === first) at = offset;
     });
     if (at !== null) thinkScrollTo(at + 1);
     return;
@@ -2936,10 +3088,9 @@ async function thinkWriteFrom() {
   });
   if (at === null) at = state.doc.content.size;
   const nodes = [];
-  wanted.forEach((text) => {
-    nodes.push(schema.nodes.heading.create({ level: 1 }, schema.text(text)), schema.nodes.paragraph.create());
-    const claim = thinkClaims().find((node) => node.text.replace(/\s+/g, ' ').trim() === text);
-    const tables = (claim ? thinkDescendants(claim.id) : []).filter((node) => node.kind === 'data' && thinkDataRows(node).length).map(thinkDataTable);
+  wanted.forEach((claim) => {
+    nodes.push(schema.nodes.heading.create({ level: 1 }, thinkInline(schema, claim.text.replace(/\s+/g, ' ').trim())), schema.nodes.paragraph.create());
+    const tables = thinkDescendants(claim.id).filter((node) => node.kind === 'data' && thinkDataRows(node).length).map(thinkDataTable);
     tables.forEach((lines) => {
       try {
         flowDocFrom(flowBlocks(lines, 0)).content.forEach((made) => nodes.push(made));
@@ -2961,6 +3112,10 @@ async function thinkWriteFrom() {
     pos += node.nodeSize;
   });
   thinkMarkNew(heads);
+}
+
+function thinkInline(schema, text) {
+  return mathRuns(text).map((run) => (run.tex ? schema.nodes.chip.create({ kind: 'math', src: `$${run.tex}$`, label: run.tex }) : schema.text(run.text.replace(/\\\$/g, '$'))));
 }
 
 function thinkMarkNew(spots) {
@@ -2985,7 +3140,7 @@ function thinkWriteData(skip) {
   const source = String(S.source || '');
   const jobs = [];
   thinkClaims().forEach((claim) => {
-    const name = inlinePlain(claim.text).toLowerCase();
+    const name = thinkName(claim);
     if (!name || skip.includes(name)) return;
     const tables = thinkDescendants(claim.id).filter((node) => node.kind === 'data' && thinkDataRows(node).length && !source.includes(`Table: ${String(node.text || 'Data').replace(/\|/g, '/').trim()}`));
     if (tables.length) jobs.push({ name, tables });
@@ -2993,13 +3148,14 @@ function thinkWriteData(skip) {
   if (!jobs.length) return null;
   const heads = [];
   editor.state.doc.forEach((node, offset) => {
-    if (node.type.name === 'heading' && node.attrs.level === 1) heads.push({ name: inlinePlain(node.textContent).toLowerCase(), offset });
+    if (node.type.name === 'heading') heads.push({ name: thinkPlain(flowInlineMd(node)), offset, level: node.attrs.level });
   });
   const spots = [];
   jobs.forEach((job) => {
     const index = heads.findIndex((head) => head.name === job.name);
     if (index < 0) return;
-    const end = index + 1 < heads.length ? heads[index + 1].offset : editor.state.doc.content.size;
+    const next = heads.slice(index + 1).find((head) => head.level <= heads[index].level);
+    const end = next ? next.offset : editor.state.doc.content.size;
     const made = [];
     job.tables.forEach((node) => {
       try {

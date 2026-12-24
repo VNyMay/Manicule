@@ -57,6 +57,8 @@ function stackSettle() {
   });
 }
 
+const STACK_AGAIN = 'Press Ctrl+N again for a new document';
+
 function stackWatch() {
   STACK.sides.forEach((side) => {
     const node = document.querySelector(side.sel);
@@ -104,7 +106,24 @@ async function stackNew(event) {
     if (typeof openGallery === 'function' && !(typeof galleryOpen === 'function' && galleryOpen())) openGallery();
     return;
   }
+  if (stackWriting() && !stackAsked()) {
+    toast(STACK_AGAIN, false, [], 4000);
+    return;
+  }
   stackBlank();
+}
+
+function stackWriting() {
+  if (!S.name || document.documentElement.classList.contains('home')) return false;
+  return !(typeof galleryOpen === 'function' && galleryOpen());
+}
+
+function stackAsked() {
+  const node = document.getElementById('toast');
+  const said = node && !node.hidden && !node.classList.contains('leaving') && node.querySelector('.toast-text');
+  if (!said || said.textContent !== keyLabel(STACK_AGAIN)) return false;
+  conceal(node);
+  return true;
 }
 
 async function stackBlank() {

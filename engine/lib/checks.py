@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from . import citations
@@ -10,9 +11,17 @@ from .util import Report, caption_state, caption_text
 STARTER_DIR = Path(__file__).resolve().parents[2] / "studio" / "starters"
 LONG_PARAGRAPH = 300
 REPEAT = re.compile(r"(?<![\w'’-])([A-Za-z]+)\s+\1(?![\w'’-])", re.I)
-FINE_REPEATS = {"had", "that", "bye", "ha", "no", "very", "far", "so", "many", "knock", "tut", "boo"}
+FINE_REPEATS = {"had", "that", "bye", "ha", "no", "very", "far", "so", "many", "knock", "tut", "boo", "her", "blah", "nous", "vous"}
+SMALL_WORDS = {"a", "an", "and", "as", "at", "but", "by", "for", "from", "he", "i", "if", "in", "is", "it", "of", "on", "or", "she", "so", "the", "then", "there", "they", "this", "to", "we", "when", "with"}
+MENTION_ITEM = r"[A-Z]?\d+(?![\d])"
+MENTION_JOIN = r"\s*(?:(?:[,;&-]|and|or|to|et|ou|à|و|أو|إلى)\s*)+"
+MENTIONS = {
+    kind: re.compile(rf"(?:(?<!\w)(?:{latin})\.?|{arabic})\s*({MENTION_ITEM}[a-z]?(?:{MENTION_JOIN}{MENTION_ITEM}[a-z]?)*)", re.I)
+    for kind, latin, arabic in (("fig", "fig(?:ure)?s?", "شكلين|شكل|أشكال"), ("tbl", "tables?|tabs?|tableaux?", "جدولين|جدول|جداول"))
+}
 WORD = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|[^\W_][\w\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed’'.\-]*")
 WHERE = re.compile(r"^(.*?):(\d+):\s*([\s\S]*)$")
+UNTITLED = re.compile(r"^(?:title|name) of (?:your|the)\b", re.I)
 HINT_MARK = re.compile(r"\byour\b|\bhere\b|\.\.\.|\babc123\b|^title of\b|^name of\b|\bname of the\b", re.I)
 PLACEHOLDER_HEADING = re.compile(r"\b(name of|your|first|second|third)\b", re.I)
 OPTION_LINE = re.compile(r"^[a-z][\w-]*\s*:\s")
@@ -846,11 +855,24 @@ class Inspector(Compiler):
 def normal(text):
     text = re.sub(r"\[-?@[^\]]*\]", " ", text)
     text = re.sub(r"\\\\", " ", text)
-    return " ".join(re.sub(r"[^a-z0-9?]+", " ", text.lower()).split())
+    return " ".join(re.sub(r"[^\w?]+|_", " ", text.lower()).split())
 
 
 def sentences(text):
     return [piece for piece in re.split(r"(?<=[.!?])\s+|\\\\|\s·\s|\s\|\s", text) if piece.strip()]
+
+
+def mentioned(text, kind):
+    text = "".join(str(unicodedata.digit(char)) if char.isdigit() else "-" if unicodedata.category(char) == "Pd" else char for char in text)
+    found = set()
+    for run in MENTIONS[kind].findall(text):
+        items = re.split(rf"({MENTION_JOIN})(?={MENTION_ITEM})", run.upper(), flags=re.I)
+        for place in range(0, len(items), 2):
+            found.add(re.match(MENTION_ITEM, items[place]).group(0))
+            if place and re.search(r"-|TO|À|إلى", items[place - 1]):
+                (lead, first), (_, last) = (re.match(r"([A-Z]?)(\d+)", item).groups() for item in (items[place - 2], items[place]))
+                found.update(f"{lead}{number}" for number in range(int(first), min(int(last), int(first) + 200)))
+    return found
 
 
 def starter_parts(text):
@@ -1079,8 +1101,9 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
 
     def hint_in(text):
         flat = f" {normal(text)} "
+        pieces = {normal(piece) for piece in [text, *sentences(text)]}
         for unit in units:
-            if f" {unit} " in flat:
+            if unit and (unit in pieces if len(unit.split()) < 6 else f" {unit} " in flat):
                 return unit
         return None
 
@@ -1152,7 +1175,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
 
     title_value = str(cfg.get("title", "")).strip()
     default_title = known[chosen]["header"].get("title", "") if chosen in known else ""
-    has_title = bool(title_value) and normal(title_value) != normal(default_title) and not HINT_MARK.search(title_value)
+    has_title = bool(title_value) and normal(title_value) != normal(default_title) and not UNTITLED.search(title_value)
     title_word = spec.get("title", "title")
     if spec and not (has_title or lead_ok()):
         still_default = bool(title_value) and normal(title_value) == normal(default_title)
@@ -1164,7 +1187,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
         add("ok", f"{title_word.capitalize()} set")
     if spec.get("question"):
         question = str(cfg.get("question", "")).strip()
-        found = bool(question) and not hint_in(question) and not HINT_MARK.search(question)
+        found = bool(question) and not hint_in(question) and "write your" not in normal(question)
         if not found:
             found = any("?" in " ".join(body) and not hint_in(" ".join(body)) for _, body in lead_texts)
         if not found:
@@ -1215,13 +1238,12 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
             add("warn", f"{name} has the sample caption", item["line"].no)
             missing_caption += 1
     mentions = str(compiler.cfg.get("figure-mentions", "yes")).strip().lower() not in {"no", "off", "false", "0"}
+    spoken = {kind: mentioned(text_all, kind) for kind in MENTIONS}
     for item in mains:
         if not mentions or item["kind"] not in {"fig", "tbl"} or roles.get(item["line"].no, "body") == "end" and not item["id"]:
             continue
-        mentioned = bool(item["id"]) and (item["kind"], item["id"]) in compiler.cited
-        if not mentioned and item["label"]:
-            mentioned = re.search(rf"\b{re.escape(item['label'])}(?!\d)", text_all) is not None
-        if not mentioned:
+        number = "".join(str(unicodedata.digit(char, char)) for char in item["label"].split()[-1]) if item["label"] else ""
+        if not (item["id"] and (item["kind"], item["id"]) in compiler.cited or number in spoken[item["kind"]]):
             add("warn", f"{item['label']} is never mentioned", item["line"].no)
             unused += 1
     floats = [item for item in mains if item["kind"] in {"fig", "tbl", "img"}]
@@ -1250,6 +1272,9 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
             elif not narrative:
                 add("error", f"No source for [@{key}]", where_line(where, path.name))
                 bad += 1
+            elif entries and re.search(r"[A-Za-z]\d{4}[a-z]?$", key):
+                add("warn", f"No source for [@{key}]", where_line(where, path.name))
+                bad += 1
     if cites and not bad:
         add("ok", "Every citation has a source")
     thin = 0
@@ -1263,7 +1288,7 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
         for key in spare:
             add(
                 "warn",
-                f"Source never cited: {key}",
+                f"Source never cited: {citations.short_label(entries[key])}",
                 find_line(lines, rf"^\s*@{re.escape(key)}\s*:?\s*$") or find_line(lines, rf"\b{re.escape(key)}\b"),
             )
         if not spare:
@@ -1313,9 +1338,10 @@ def run(path, source, pages=None, task=None, extra=None, ib=True):
                 add("warn", f"Long paragraph ({size} words)", start)
                 long_ones += 1
         for number in range(start, end + 1):
-            text = re.sub(r"\$[^$]*\$|https?://\S+|`[^`]*`|\[[^\]]*\]\([^)]*\)", " ", lines[number - 1])
+            text = re.sub(r"\$[^$]*\$|https?://\S+|`[^`]*`|\[[^\]]*\]\([^)]*\)", " | ", lines[number - 1])
             for match in REPEAT.finditer(text):
-                if match.group(1).lower() in FINE_REPEATS or match.group(1).isupper() and len(match.group(1)) > 1:
+                word = match.group(1).lower()
+                if word in FINE_REPEATS or match.group(1).isupper() and len(word) > 1 or match.group(0).istitle() and word not in SMALL_WORDS:
                     continue
                 add("warn", f"Repeated word: “{match.group(0)}”", number)
                 repeats += 1
@@ -1411,7 +1437,9 @@ def save(file, essay, task=None, ticks=None, own=None):
         ][:100]
     saved[str(essay)] = entry
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(saved, indent=1), encoding="utf-8")
+    temp = file.with_name(f".{file.name}.saving")
+    temp.write_text(json.dumps(saved, indent=1), encoding="utf-8")
+    temp.replace(file)
     return entry
 
 

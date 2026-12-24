@@ -1,23 +1,37 @@
 import json
 import os
+import re
 import shutil
-import string
 import sys
 from pathlib import Path
 
+import cloudsync
+
 FOLDER = "Manicule"
 OLD_FOLDER = "Essay Builder"
+MY_DRIVE = {
+    "My Drive",
+    "Meine Ablage",
+    "Mi unidad",
+    "Mon Drive",
+    "Il mio Drive",
+    "Meu Drive",
+    "Mijn Drive",
+    "M\u00f3j dysk",
+    "\u041c\u043e\u0439 \u0434\u0438\u0441\u043a",
+    "\u041c\u0456\u0439 \u0434\u0438\u0441\u043a",
+    "\u30de\u30a4\u30c9\u30e9\u30a4\u30d6",
+    "\ub0b4 \ub4dc\ub77c\uc774\ube0c",
+    "\u6211\u7684\u4e91\u7aef\u786c\u76d8",
+    "\u6211\u7684\u96f2\u7aef\u786c\u789f",
+    "\u0645\u0644\u0641\u0627\u062a\u064a",
+}
+NOT_MY_DRIVE = {"Shared drives", "Other computers", "Shared with me"}
 
 
 def home():
     given = os.environ.get("MANICULE_HOME")
     return Path(given) if given else Path.home()
-
-
-def drives():
-    if os.environ.get("MANICULE_HOME") or sys.platform != "win32":
-        return []
-    return [Path(f"{letter}:\\") for letter in string.ascii_uppercase]
 
 
 def documents():
@@ -53,81 +67,200 @@ def migrate(old, new):
     return new, f"Moved {old} to {new}"
 
 
+def my_drive(volume):
+    volume = Path(volume)
+    try:
+        inside = [item for item in volume.iterdir() if item.name[:1] not in ".$" and item.is_dir()]
+    except OSError:
+        return None
+    named = [item for item in inside if item.name in MY_DRIVE]
+    left = named or [item for item in inside if item.name not in NOT_MY_DRIVE and item.name != "System Volume Information"]
+    return left[0] if len(left) == 1 or named else None
+
+
+def rows(file, table):
+    import sqlite3
+    from contextlib import closing
+
+    try:
+        with closing(sqlite3.connect(f"{Path(file).as_uri()}?mode=ro", uri=True, timeout=0.5)) as base:
+            base.row_factory = sqlite3.Row
+            return [dict(row) for row in base.execute(f"SELECT * FROM {table}")]
+    except sqlite3.Error:
+        return []
+
+
+def local_data():
+    base = home()
+    if os.environ.get("MANICULE_HOME"):
+        return base / "AppData" / "Local", base / "AppData" / "Roaming"
+    return Path(os.environ.get("LOCALAPPDATA") or base / "AppData" / "Local"), Path(os.environ.get("APPDATA") or base / "AppData" / "Roaming")
+
+
+def dropboxes():
+    local, roaming = local_data()
+    files = [local / "Dropbox" / "info.json", roaming / "Dropbox" / "info.json", home() / ".dropbox" / "info.json"]
+    files += sorted((local / "Packages").glob("DropboxInc.Dropbox_*/LocalCache/Local/Dropbox/info.json"))
+    found = []
+    for file in files:
+        try:
+            data = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for kind, name in (("personal", "Dropbox"), ("business", "Dropbox (work)")):
+            if isinstance(data, dict) and isinstance(data.get(kind), dict) and data[kind].get("path"):
+                found.append((name, data[kind]["path"]))
+    return found
+
+
+def google_folders():
+    base = home()
+    found = []
+    for folder in (local_data()[0], base / "Library" / "Application Support"):
+        file = folder / "Google" / "DriveFS" / "root_preference_sqlite.db"
+        if not file.is_file():
+            continue
+        for row in rows(file, "roots"):
+            place = str(row.get("last_seen_absolute_path") or "").removeprefix("\\\\?\\")
+            if place:
+                own = row["is_my_drive"] if row.get("is_my_drive") is not None else Path(place).name.split(" (")[0] in MY_DRIVE
+                found.append((place, not own))
+        found += [(drive, None) for drive in (str(row.get("last_mount_point") or "") for row in rows(file, "media") if row.get("fs_type") == 10) if drive]
+    found += [(mount, None) for kind, mount in cloudsync.look("mounts") or [] if kind == "gdrive"]
+    found += [(root, None) for root, label in cloudsync.look("volumes") or [] if label == "Google Drive"]
+    out = []
+    for place, shared in found:
+        if shared is None:
+            place = f"{place[0]}:\\" if re.fullmatch(r"[A-Za-z]:?", place) else place
+            place = place if Path(place).name in MY_DRIVE else my_drive(place)
+        if place:
+            out.append((place, bool(shared)))
+    return out
+
+
+def sync_folders():
+    local, roaming = local_data()
+    base = home()
+    found = []
+    try:
+        found.append(("box", (local / "Box" / "Box" / "data" / "shell" / "sync_root_folder.txt").read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError):
+        pass
+    for file in (
+        roaming / "Nextcloud" / "nextcloud.cfg",
+        base / "Library" / "Preferences" / "Nextcloud" / "nextcloud.cfg",
+        base / ".config" / "Nextcloud" / "nextcloud.cfg",
+    ):
+        try:
+            text = file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        found += [
+            ("nextcloud", place.strip())
+            for place in re.findall(r"^\d+\\(?:Folders|Multifolders|FoldersWithPlaceholders)\\[^\\\n]+\\localPath=(.+)$", text, re.M)
+        ]
+    file = local / "SynologyDrive" / "data" / "db" / "sys.sqlite"
+    if file.is_file():
+        syncs = {row.get("id") for row in rows(file, "connection_table") if row.get("conn_type") == 1}
+        found += [("synology", str(row.get("sync_folder") or "")) for row in rows(file, "session_table") if row.get("conn_id") in syncs]
+    return [(kind, place) for kind, place in found if place]
+
+
+def work(root):
+    label = Path(root).name
+    return label if label.lower().startswith("onedrive - ") else "OneDrive (school or work)"
+
+
 def clouds():
     found = []
     seen = set()
+    base = home()
 
-    def add(kind, name, root):
+    def add(kind, name, root, signed=None, shared=False):
         try:
-            root = Path(root)
+            root = Path(root).resolve()
             if not root.is_dir():
                 return
-            key = os.path.normcase(str(root.resolve()))
         except OSError:
             return
-        if key in seen:
-            return
-        nested = [
-            item
-            for item in found
-            if item["kind"] == kind and (os.path.normcase(item["root"]).startswith(key + os.sep) or key.startswith(os.path.normcase(item["root"]) + os.sep))
-        ]
-        if nested:
+        key = os.path.normcase(str(root))
+        if key in seen or any(item["kind"] == kind and (holds(root, item["root"]) or holds(item["root"], root)) for item in found):
             return
         seen.add(key)
-        found.append({"kind": kind, "name": name, "root": str(root.resolve()), "path": str(root.resolve() / FOLDER)})
+        item = {"kind": kind, "name": name, "root": str(root), "path": str(root / FOLDER)}
+        found.append({**item, **({"signed": signed} if signed is not None else {}), **({"shared": True} if shared else {})})
 
-    def work(root):
-        label = Path(root).name
-        return label if label.lower().startswith("onedrive - ") else "OneDrive (school or work)"
-
+    accounts = cloudsync.look("accounts")
+    for account, folder in sorted(accounts or [], key=lambda item: (item[0] != "Personal", item[0])):
+        add("onedrive", "OneDrive" if account == "Personal" else work(folder), folder, True)
+    for ident, folder in cloudsync.look("registered") or []:
+        kind = cloudsync.kind_of(ident)
+        if kind == "onedrive":
+            add(kind, Path(folder).name, folder, shared=True)
+        elif kind:
+            add(kind, cloudsync.NAMES[kind], folder)
+    left = {"signed": False if accounts is not None else None, "shared": bool(accounts)}
     if os.environ.get("OneDriveCommercial"):
-        add("onedrive", work(os.environ["OneDriveCommercial"]), os.environ["OneDriveCommercial"])
-    for key in ("OneDriveConsumer", "OneDrive"):
-        if os.environ.get(key):
-            add("onedrive", "OneDrive", os.environ[key])
-    base = home()
-    add("onedrive", "OneDrive", base / "OneDrive")
+        add("onedrive", work(os.environ["OneDriveCommercial"]), os.environ["OneDriveCommercial"], **left)
+    for name in ("OneDriveConsumer", "OneDrive"):
+        if os.environ.get(name):
+            add("onedrive", "OneDrive", os.environ[name], **left)
+    add("onedrive", "OneDrive", base / "OneDrive", **left)
     try:
         named = sorted(item for item in base.iterdir() if item.name.lower().startswith("onedrive - "))
     except OSError:
         named = []
     for item in named:
-        add("onedrive", item.name, item)
-    for drive in drives():
-        try:
-            if (drive / "My Drive").is_dir():
-                add("gdrive", "Google Drive", drive / "My Drive")
-        except OSError:
-            pass
+        add("onedrive", item.name, item, **left)
+    for folder, shared in google_folders():
+        add("gdrive", "Google Drive", folder, shared=shared)
     for candidate in (base / "Google Drive" / "My Drive", base / "My Drive", base / "Google Drive"):
         add("gdrive", "Google Drive", candidate)
-    given = os.environ.get("MANICULE_HOME")
-    for folder in (
-        (str(base / "AppData" / "Local"), str(base / "AppData" / "Roaming")) if given else (os.environ.get("LOCALAPPDATA"), os.environ.get("APPDATA"))
-    ):
-        info = Path(folder or "") / "Dropbox" / "info.json"
-        try:
-            data = json.loads(info.read_text(encoding="utf-8")) if folder and info.is_file() else {}
-        except (OSError, ValueError):
-            data = {}
-        for kind, name in (("personal", "Dropbox"), ("business", "Dropbox (work)")):
-            if isinstance(data, dict) and isinstance(data.get(kind), dict) and data[kind].get("path"):
-                add("dropbox", name, data[kind]["path"])
-    add("dropbox", "Dropbox", base / "Dropbox")
+    boxes = dropboxes()
+    for name, folder in boxes:
+        add("dropbox", name, folder)
+    if not boxes:
+        add("dropbox", "Dropbox", base / "Dropbox", left["signed"])
     add("icloud", "iCloud Drive", base / "iCloudDrive")
-    cloud = base / "Library" / "CloudStorage"
-    if cloud.is_dir():
-        for item in sorted(cloud.iterdir()):
-            name = item.name.lower()
-            if name.startswith("onedrive"):
-                add("onedrive", "OneDrive", item)
-            elif name.startswith("googledrive"):
-                add("gdrive", "Google Drive", item / "My Drive" if (item / "My Drive").is_dir() else item)
-            elif name.startswith("dropbox"):
-                add("dropbox", "Dropbox", item)
+    for kind, folder in sync_folders():
+        add(kind, cloudsync.NAMES[kind], folder)
+    for kind, mount in cloudsync.look("mounts") or []:
+        if kind == "pcloud":
+            add(kind, cloudsync.NAMES[kind], f"{mount[0]}:\\" if re.fullmatch(r"[A-Za-z]:?", mount) else mount)
+    for kind, name in (
+        ("box", "Box"),
+        ("nextcloud", "Nextcloud"),
+        ("mega", "MEGA"),
+        ("mega", "MEGAsync"),
+        ("synology", "SynologyDrive"),
+        ("pcloud", "pCloudDrive"),
+        ("pcloud", "pCloud Drive"),
+    ):
+        add(kind, cloudsync.NAMES[kind], base / name)
+    try:
+        provided = sorted((base / "Library" / "CloudStorage").iterdir())
+    except OSError:
+        provided = []
+    for item in provided:
+        kind = cloudsync.kind_of(item.name) or ("gdrive" if item.name.startswith("GoogleDrive") else None)
+        account = item.name.partition("-")[2]
+        if kind == "onedrive":
+            add(kind, "OneDrive" if account in ("", "Personal") else f"OneDrive - {account}", item)
+        elif kind == "gdrive":
+            add(kind, "Google Drive", my_drive(item) or item)
+        elif kind:
+            add(kind, cloudsync.NAMES[kind], item)
     add("icloud", "iCloud Drive", base / "Library" / "Mobile Documents" / "com~apple~CloudDocs")
     return found
+
+
+def holds(root, path):
+    root, path = (os.path.normcase(str(item)).rstrip(os.sep) + os.sep for item in (root, path))
+    return path.startswith(root)
+
+
+def documents_in(folder):
+    return sum(1 for path, _ in cloudsync.entries(folder) if path.lower().endswith(".txt"))
 
 
 def landing(root):
@@ -136,26 +269,20 @@ def landing(root):
     while True:
         target = root / (FOLDER if number == 1 else f"{FOLDER} {number}")
         try:
-            if not target.exists() or (target.is_dir() and not any(target.iterdir())):
+            if not target.exists() or (target.is_dir() and (not any(target.iterdir()) or documents_in(target))):
                 return target
         except OSError:
             pass
         number += 1
 
 
-def cloud_of(path):
+def cloud_of(path, found=None):
     try:
         target = Path(path).resolve()
     except OSError:
         return None
-    for item in clouds():
-        try:
-            root = Path(item["root"]).resolve()
-        except OSError:
-            continue
-        if target == root or root in target.parents:
-            return item
-    return None
+    around = [item for item in (clouds() if found is None else found) if holds(item["root"], target)]
+    return max(around, key=lambda item: len(item["root"]), default=None)
 
 
 class Storage:
@@ -205,31 +332,27 @@ class Storage:
             return legacy
         return self.settle(documents())
 
-    def describe(self, current):
+    def describe(self, current, open_path=None):
         current = Path(current)
-        cloud = cloud_of(current)
+        everywhere = clouds()
+        cloud = cloud_of(current, everywhere)
         local = documents() / FOLDER
-        found = clouds()
-        home_cloud = cloud_of(local)
+        home_cloud = cloud_of(local, everywhere)
+        found = [item for item in everywhere if not item.get("shared") or item is cloud]
         options = []
         for item in found:
             if home_cloud and home_cloud["root"] == item["root"]:
                 item = dict(item, path=str(local))
             options.append(dict(item, exists=Path(item["path"]).is_dir()))
         plain = local if not home_cloud else home() / "Documents" / FOLDER
-        if not cloud_of(plain):
+        if not cloud_of(plain, everywhere):
             options.append({"kind": "local", "name": "This computer", "root": str(plain.parent), "path": str(plain), "exists": plain.is_dir()})
         count = sum(1 for _ in current.rglob("*.txt")) if current.is_dir() else 0
-        services = [
-            {
-                "kind": item["kind"],
-                "name": item["name"],
-                "root": item["root"],
-                "used": bool(cloud and same(cloud["root"], item["root"])),
-                "target": str(current if cloud and same(cloud["root"], item["root"]) else landing(item["root"])),
-            }
-            for item in found
-        ]
+        services = []
+        for item in found:
+            target = current if item is cloud else landing(item["root"])
+            service = {"kind": item["kind"], "name": item["name"], "root": item["root"], "used": item is cloud, "target": str(target)}
+            services.append({**service, "signed": item.get("signed"), "there": 0 if item is cloud else documents_in(target)})
         return {
             "current": str(current),
             "cloud": cloud["kind"] if cloud else None,
@@ -238,6 +361,8 @@ class Storage:
             "count": count,
             "options": options,
             "services": services,
+            "offers": cloudsync.offers(found),
+            "sync": cloudsync.state(cloud, current, open_path),
         }
 
     def move(self, old, new, skip=()):
