@@ -322,26 +322,6 @@ function tableCsvRows(text, sep) {
   return rows.map((items) => items.map((item) => item.replace(/\|/g, '/').replace(/\s+/g, ' ')));
 }
 
-async function tableEditData(model, range) {
-  const src = rowGet(model, 'src');
-  let text = '';
-  try {
-    const answer = await fetch(fileUrl(src));
-    if (!answer.ok) throw new Error(String(answer.status));
-    text = await answer.text();
-  } catch (error) {
-    toast('Could not open the data', true);
-    return;
-  }
-  const rows = tableCsvRows(text.replace(/^\uFEFF/, ''), /\.tsv$/i.test(src) || (!text.includes(',') && text.includes('\t')) ? '\t' : ',');
-  if (!rows.length || !S.panel || S.panel.model !== model) return;
-  model.body = serializeGrid({ rows, sep: null, csv: false });
-  rowSet(model, 'src', '', range);
-  commitPanel(150);
-  renderPanel();
-  if (typeof openSheet === 'function') openSheet(S.panel.range);
-}
-
 function panelGrid(model, range) {
   const grid = parseGrid(model.body);
   const save = () => {
@@ -366,7 +346,7 @@ function dataFileChooser(model, range) {
       renderPanel();
     },
   });
-  const edit = fileUrl(src) && /\.(csv|tsv|txt)$/i.test(src)
+  const edit = fileUrl(src) && (range.kind !== 'chart' || /\.(csv|tsv|txt)$/i.test(src))
     ? h('button', { type: 'button', class: 'pill ghost small table-edit-data', html: `${icon('table', 15)}<span>Edit data</span>`, onclick: () => tableEditData(model, range) })
     : null;
   const tools = chooser.querySelector('.chooser-text');
@@ -393,6 +373,7 @@ function tablePanel(model, body, range) {
       commitPanel(150);
     }, 4),
     yesNoLine('Header row', model, 'header', { defaultOn: true }),
+    src ? null : line('Data', h('button', { type: 'button', class: 'pill ghost small table-from-file', html: `${icon('upload', 15)}<span>From a file</span>`, onclick: () => tableFill(range) })),
   ), 'content'));
   const decimals = rowGet(model, 'decimals');
   const numeric = decimals === '' || /^\d+$/.test(decimals);
@@ -442,24 +423,35 @@ function tablePanel(model, body, range) {
 function bodyHeader(model) {
   const first = model.body.find((item) => item.trim());
   if (!first) return [];
-  return parseGrid([first]).rows[0].filter(Boolean);
+  return parseGrid([first]).rows[0];
 }
 
-function yPicker(model, header, xcol) {
+function columnsOf(header) {
+  return header.map((name, at) => ({ value: name || String(at + 1), label: name || `Column ${colLetter(at)}` }));
+}
+
+function columnValue(columns, name) {
+  if (columns.some((column) => column.value === name)) return name;
+  const column = /^\d+$/.test(name) && columns[Number(name) - 1];
+  return column ? column.value : name;
+}
+
+function yPicker(model, columns, xcol) {
   const current = rowGet(model, 'y');
-  const names = header.filter((name) => name !== xcol);
+  const shown = columns.filter((column) => column.value !== xcol);
+  const names = shown.map((column) => column.value);
   if (/=/.test(current) || !names.length) return plainInput(current, (value) => {
     rowSet(model, 'y', value);
     commitPanel(500);
   });
-  const picked = current ? current.split(',').map((part) => part.trim()).filter(Boolean) : [];
+  const picked = current ? current.split(',').map((part) => columnValue(columns, part.trim())).filter(Boolean) : [];
   const box = h('div', { class: 'chips wide' });
-  names.forEach((name) => {
+  shown.forEach(({ value: name, label }) => {
     const on = picked.length ? picked.includes(name) : true;
     box.append(h('button', {
       type: 'button',
       class: `pill soft small chip${on ? ' on' : ''}`,
-      text: name,
+      text: label,
       onclick: () => {
         let next = picked.length ? picked.slice() : names.slice();
         next = next.includes(name) ? next.filter((item) => item !== name) : [...next, name];
@@ -513,7 +505,7 @@ function errorBarLine(label, model, key, src) {
     headerOf(src).then((header) => {
       if (header.length) paint(header);
     });
-  } else paint(bodyHeader(model));
+  } else paint(bodyHeader(model).filter(Boolean));
   return line(label, field);
 }
 
@@ -584,10 +576,11 @@ function chartPanel(model, body, range) {
     body.append(typeSection, holder);
     xAxis.push(across);
     const paint = (header) => {
-      const xcol = rowGet(model, 'x');
+      const columns = columnsOf(header);
+      const xcol = columnValue(columns, rowGet(model, 'x').trim());
       const xField = header.length
         ? dropdown({
-          choices: [{ value: '', label: 'First column' }, ...header.map((name) => ({ value: name, label: name }))],
+          choices: [{ value: '', label: 'First column' }, ...columns],
           value: xcol,
           onPick: (value) => {
             rowSet(model, 'x', value);
@@ -600,11 +593,11 @@ function chartPanel(model, body, range) {
           commitPanel(500);
         });
       across.replaceChildren(line('X axis', h('div', { class: 'field' }, xField)));
-      holder.replaceChildren(...(header.length === 2 && !rowGet(model, 'y') ? [] : [stackLine('Values', yPicker(model, header, xcol || header[0]))]));
+      holder.replaceChildren(...(header.length === 2 && !rowGet(model, 'y') ? [] : [stackLine('Values', yPicker(model, columns, xcol || (columns[0] || {}).value))]));
     };
     if (src) {
       paint([]);
-      headerOf(src).then((header) => {
+      headerOf(src, true).then((header) => {
         if (header.length) paint(header);
       });
     } else paint(bodyHeader(model));
@@ -1439,7 +1432,7 @@ function loadMathlive() {
 
 function mathStartTex(lines) {
   const text = lines.map((line) => line.trim()).filter(Boolean).join(' ');
-  if (!text || /\\[A-Za-z\\{}[\],;:!|]|[\^_]\{/.test(text) || typeof window.AsciiMath !== 'function') return text;
+  if (!text || /\\[A-Za-z\\{}[\],;:!|$&#_]|[\^_]\{/.test(text) || typeof window.AsciiMath !== 'function') return text;
   try {
     return new window.AsciiMath().parse(text);
   } catch (error) {
@@ -1453,7 +1446,7 @@ function mathField(value, onInput, label) {
   field.setAttribute('math-virtual-keyboard-policy', 'manual');
   field.setAttribute('aria-label', label);
   field.value = value;
-  field.addEventListener('input', () => onInput(field.value.replace(/\\placeholder(?:\[[^\]]*\])?\{[^{}]*\}/g, '')));
+  field.addEventListener('input', () => onInput(mathKeep(field.value)));
   return field;
 }
 

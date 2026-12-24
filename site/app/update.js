@@ -59,7 +59,11 @@ async function updatePoll() {
 async function updateInstall() {
   if (UPDATE.installing) return;
   UPDATE.installing = true;
-  if (typeof saveNow === 'function') await saveNow();
+  if (!(await savePart())) {
+    UPDATE.installing = false;
+    saveSay();
+    return;
+  }
   const answer = await api('/api/update_install').catch(() => ({ error: 'Could not install the update' }));
   if (answer.error) {
     UPDATE.installing = false;
@@ -114,6 +118,15 @@ function newsRest(rest) {
   return [more, list];
 }
 
+function newsLater() {
+  if (UPDATE.later) return;
+  UPDATE.later = new MutationObserver(() => {
+    clearTimeout(UPDATE.soon);
+    UPDATE.soon = setTimeout(whatsNew, 900);
+  });
+  UPDATE.later.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+}
+
 function whatsNew(force = false) {
   const info = UPDATE.info;
   if (!info || !info.news || !info.news.items) return;
@@ -126,7 +139,12 @@ function whatsNew(force = false) {
   if (!force && typeof LEARN !== 'undefined' && (LEARN.run || LEARN.opening)) return;
   if (!force && (seen === info.current || info.news.version !== info.current)) return;
   if (document.querySelector('#newsSheet:not(.leaving)')) return;
-  if (!force && document.querySelector('.keys-back:not(.leaving), .tour, #gallery:not([hidden])')) return;
+  const home = document.documentElement.classList.contains('home');
+  if (!force && (!home || document.querySelector(`${HOME_COVERS}, .fp-back`))) {
+    newsLater();
+    return;
+  }
+  if (UPDATE.later) UPDATE.later.disconnect();
   localStorage.setItem('studio.seen-version', info.current);
   const back = h('div', { id: 'newsSheet', class: 'keys-back' });
   const close = (then) => {

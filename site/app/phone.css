@@ -622,6 +622,10 @@ html.phone #think .tk-rail .spill.vert hr {
   margin: 0 4px;
 }
 
+html.phone #think :is(.tk-zoom-btn, .tk-health span) {
+  display: none;
+}
+
 html.phone #think .tk-rail .mode-thumb {
   display: none;
 }
@@ -880,6 +884,17 @@ html.phone .fp-back .fp-main .fp-search {
   min-height: 44px;
 }
 
+html.phone .fp-back .fp-sheet .fp-main .fp-path {
+  order: -1;
+  flex: 1 1 100%;
+  height: 44px;
+  margin: 0;
+}
+
+html.phone .fp-back:not(.fv-back) .fp-sheet.fp-typing .fp-bar > .fp-nav {
+  display: none;
+}
+
 html.phone .fp-back .fp-main .fp-crumbs {
   flex: 1 1 0;
   min-width: 0;
@@ -985,6 +1000,7 @@ html.phone.flow-mode body #flow .flow-zoom {
 
 html.phone.flow-mode body #flow .flow-zoomer {
   width: 100%;
+  zoom: 1 !important;
   transform: none !important;
 }
 
@@ -995,6 +1011,10 @@ html.phone.flow-mode body #flow .flow-sheet {
   padding: 22px max(22px, calc((100% - 640px) / 2)) 48px !important;
   border-radius: 0;
   box-shadow: none;
+}
+
+html.phone.flow-mode body #flow .flow-sheet:has(> .page-switches) {
+  padding-top: 64px !important;
 }
 
 html.phone.flow-mode body #flow .flow-doc {

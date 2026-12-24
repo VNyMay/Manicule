@@ -241,21 +241,46 @@ function outbox() {
   }
 }
 
-async function deliver(api) {
-  const items = outbox();
-  if (!items.length) return;
-  try {
-    marks.replayed = (await api.replay(items)).length;
-    const left = outbox().filter((item) => !items.some((done) => done.at === item.at && done.route === item.route));
-    if (left.length) localStorage.setItem('manicule.outbox', JSON.stringify(left));
-    else localStorage.removeItem('manicule.outbox');
-  } catch (error) {}
+function outboxDrop(gone) {
+  const left = outbox().filter((item) => !gone.some((done) => done.at === item.at && done.route === item.route));
+  if (left.length) localStorage.setItem('manicule.outbox', JSON.stringify(left));
+  else localStorage.removeItem('manicule.outbox');
+}
+
+function keepAsk(api) {
+  const KEY = 'manicule.asked-keep';
+  const month = 30 * 86400000;
+  let asked = false;
+  return () => {
+    if (asked) return;
+    asked = true;
+    if (/Firefox\//.test(navigator.userAgent)) {
+      if (Date.now() - Number(localStorage.getItem(KEY)) < month) return;
+      localStorage.setItem(KEY, String(Date.now()));
+    }
+    api.persist();
+  };
+}
+
+function failed(error) {
+  const text = String((error && error.message) || error);
+  const box = document.createElement('div');
+  const again = document.createElement('button');
+  box.style.cssText = 'position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;text-align:center';
+  again.type = 'button';
+  again.className = 'pill solid';
+  again.textContent = 'Try again';
+  again.addEventListener('click', () => location.reload());
+  box.append(/ did not (?:load|run)/.test(text) ? 'Manicule could not open. Check your connection.' : text, again);
+  document.documentElement.classList.remove('booting', 'reopening');
+  document.body.replaceChildren(box);
 }
 
 const IN_USE = '.learn-offer, .learn-card.on, .fp-back, .fv-back, .keys-back, .src-back, .sview-back, .cmd-back, .an-back, .menu, .fmenu, .fpop, #welcomeSheet, :is(.xp-sheet, #helpSheet, #gallery, #palette, #appearance, #updatingSheet):not([hidden], .leaving)';
 
-function renew(registration) {
+function renew() {
   const worker = navigator.serviceWorker;
+  if (!worker) return;
   let had = Boolean(worker.controller);
   let asked = performance.now();
   let touched = asked;
@@ -280,7 +305,7 @@ function renew(registration) {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || performance.now() - asked < 60000) return;
     asked = performance.now();
-    registration.update().catch(() => null);
+    worker.ready.then((registration) => registration.update()).catch(() => null);
   });
 }
 
@@ -293,21 +318,25 @@ async function main() {
   engine.start().then(() => mark('engine'), (error) => {
     marks.engineError = String((error && error.message) || error);
   });
-  const api = await boot({ assets, base: BASE, autoShare: false, engine: { route: engine.route, importFile: engine.importFile } });
+  const api = await boot({ assets, base: BASE, autoShare: false, engine: { route: engine.route, importFile: engine.importFile, asPng: engine.asPng }, outbox: { read: outbox, drop: outboxDrop } });
   const device = installDevice(api);
   engine.attach(api);
   mark('backend');
   progress(0.18);
-  await deliver(api);
+  marks.replayed = (await api.deliver().catch(() => [])).length;
   answerWorker(api);
   patchImages(api);
   let ready = Promise.resolve(null);
   window.MANICULE_IPAD = { api, engine, marks, worker: null, exports: exported, device };
+  api.saved = keepAsk(api);
+  api.arriving = device.arriving;
+  api.restoring = () => window.toast('Restoring', false, [], 600000);
   forgetDeadPages();
   const first = firstVisit();
   await startStudio();
   mark('studio');
   progress(1);
+  renew();
   ready = serviceWorker();
   window.MANICULE_IPAD.worker = ready;
   installReady();
@@ -318,18 +347,16 @@ async function main() {
   }
   straightIn(first);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && typeof window.saveOnLeave === 'function') window.saveOnLeave();
+    if (document.visibilityState !== 'hidden') return;
+    if (typeof window.saveOnLeave === 'function') window.saveOnLeave();
+    api.backupNow();
   });
   ready.then((registration) => {
     const warm = () => navigator.serviceWorker.controller && navigator.serviceWorker.controller.postMessage({ type: 'warm' });
     if (!registration) return;
-    renew(registration);
     if (navigator.serviceWorker.controller) setTimeout(warm, 4000);
     navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(warm, 4000));
   });
 }
 
-main().catch((error) => {
-  document.documentElement.classList.remove('booting', 'reopening');
-  document.body.textContent = String((error && error.message) || error);
-});
+main().catch(failed);

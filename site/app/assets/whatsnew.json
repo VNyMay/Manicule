@@ -1,13 +1,14 @@
 {
-  "version": "5.1.2",
+  "version": "5.1.3",
   "name": "Caret",
   "items": [
     ["Meet Mani", "Points at numbers and quotes with no source.", { "go": "mani", "pose": "wave" }],
     ["Learn Manicule", "Hands-on lessons, on a real page.", { "go": "learn", "pose": "up" }],
     ["One Export sheet", "PDF, Word or your idea board, previewed live.", { "go": "export", "pose": "thumbs" }],
     ["Think, sharper", "See which claims still need evidence.", { "go": "think", "pose": "think" }],
-    ["Steady pages", "Text below a table stays put while you edit it."],
-    ["Menus close again", "Press a button a second time and its menu goes away."],
+    ["Back up anywhere", "To OneDrive, a USB drive or any folder. Turn it on from Home."],
+    ["Tables from files", "Drop a .csv or Excel file on the page and it becomes a table."],
+    ["Equations in tables", "Press Ctrl+M inside a cell."],
     ["New tabs print", "Each one starts on its own page. Change that in the tab's menu."],
     ["Typed words stay", "Captions, footnotes and equations are kept when you click away."],
     ["Less on screen", "Each feature lives in one place, and the rest sits behind More."],

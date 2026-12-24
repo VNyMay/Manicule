@@ -137,7 +137,7 @@ function proofMixRow(data) {
 function proofLedger(data) {
   const sessions = data.sessions || [];
   const cited = proofSources();
-  const days = new Set(sessions.map((item) => new Date(item.start).toDateString())).size;
+  const days = new Set(sessions.flatMap((item) => [item.start, item.start + Math.max(0, item.minutes - 0.1) * 60000]).map((t) => new Date(t).toDateString())).size;
   return h(
     'div',
     { class: 'pf-ledger' },
@@ -300,11 +300,16 @@ function proofChart(data, width, height = PROOF_LOW) {
     const sameDay = new Set(parts.map((part) => new Date(part.start).toDateString())).size === 1;
     const first = parts[0];
     const end = parts[parts.length - 1];
+    const off = (part) => Math.abs(x(part.start) - (left + W - right) / 2);
+    const middle = parts
+      .slice(1, -1)
+      .filter((part) => off(part) < plotW / 2 - 76 && ![first, end].some((edge) => proofShort(edge.start) === proofShort(part.start)))
+      .sort((a, b) => off(a) - off(b))[0];
     const ticks = lone
       ? [[first.start, proofTime(first.start), 'start']]
       : sameDay
       ? [[first.start, proofTime(first.start), 'start'], [end.end, proofTime(end.end), 'end']]
-      : [[first.start, proofShort(first.start), 'start'], ...(parts.length > 2 ? [[parts[Math.floor(parts.length / 2)].start, proofShort(parts[Math.floor(parts.length / 2)].start), 'middle']] : []), [end.start, proofShort(end.start), 'end']];
+      : [[first.start, proofShort(first.start), 'start'], ...(middle ? [[middle.start, proofShort(middle.start), 'middle']] : []), [end.start, proofShort(end.start), 'end']];
     ticks.filter((tick, index) => !index || tick[1] !== ticks[index - 1][1]).forEach(([t, text, anchor]) => svg.push(`<text class="pf-tick" x="${(anchor === 'end' ? W - right : anchor === 'start' ? left : x(t)).toFixed(1)}" y="${H - 10}" text-anchor="${anchor}">${text}</text>`));
   }
   svg.push(`<path class="pf-cross" d="M0 ${top} V${top + plotH}" visibility="hidden"/><circle class="pf-hover" r="4.5" visibility="hidden"/>`);
@@ -584,7 +589,7 @@ async function proofLoad() {
 }
 
 function proofKeys(event) {
-  if (!PROOF.root || PD.node) return;
+  if (!PROOF.root || PD.node || event.defaultPrevented || coverTop() || document.querySelector('.menu:not(.leaving), .fmenu:not(.leaving)')) return;
   if (typeof HIST !== 'undefined' && HIST.root) return;
   if (typeof CMD !== 'undefined' && CMD.open) return;
   if (typeof FP !== 'undefined' && FP.node) return;

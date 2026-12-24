@@ -206,10 +206,26 @@ function flowRemember() {
   }, 400);
 }
 
-function flowResume() {
-  const saved = S.path && flowWhereAll()[S.path];
+function flowReading() {
+  const { view, state } = FLOW.editor;
+  const scroll = $('#scroll');
+  const box = scroll.getBoundingClientRect();
+  const y = (pos) => view.coordsAtPos(pos).top - box.top;
+  try {
+    const caret = state.selection.from;
+    if (y(caret) > 0 && y(caret) < box.height) return { pos: caret, y: y(caret) };
+    const sheet = view.dom.getBoundingClientRect();
+    const seen = view.posAtCoords({ left: sheet.left + sheet.width / 2, top: flowViewLine(scroll) });
+    return seen && { pos: seen.pos, y: y(seen.pos) };
+  } catch (error) {
+    return null;
+  }
+}
+
+function flowResume(held = null) {
+  const saved = held || (S.path && flowWhereAll()[S.path]);
   const size = FLOW.editor.state.doc.content.size;
-  if (!saved || !(saved.pos > 0 && saved.pos < size)) return flowFocusStart();
+  if (!saved || !(saved.pos > 0 && saved.pos < size)) return held ? null : flowFocusStart();
   FLOW.resuming = true;
   const essay = S.path;
   const place = () => {
@@ -224,12 +240,13 @@ function flowResume() {
     }
     if (shape.d !== 1) setTimeout(() => FLOW.resuming && place(), 120);
     try {
-      FLOW.editor.chain().setTextSelection(Math.min(saved.pos, FLOW.editor.state.doc.content.size - 1)).focus(null, { scrollIntoView: false }).run();
+      if (!held) FLOW.editor.chain().setTextSelection(Math.min(saved.pos, FLOW.editor.state.doc.content.size - 1)).focus(null, { scrollIntoView: false }).run();
       const scroll = $('#scroll');
+      const at = held ? Math.min(held.pos, FLOW.editor.state.doc.content.size) : FLOW.editor.state.selection.from;
       if (saved.y === null || saved.y === undefined) scroll.scrollTop = saved.top || 0;
-      else scroll.scrollTop += (FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from).top - scroll.getBoundingClientRect().top) / shape.d - saved.y;
+      else scroll.scrollTop += (FLOW.editor.view.coordsAtPos(at).top - scroll.getBoundingClientRect().top) / shape.d - saved.y;
     } catch (error) {
-      flowFocusStart();
+      if (!held) flowFocusStart();
     }
   };
   const stop = () => {
@@ -240,7 +257,7 @@ function flowResume() {
   ['wheel', 'mousedown', 'keydown', 'touchstart', 'beforeinput', 'paste', 'compositionstart'].forEach((name) => window.addEventListener(name, stop, true));
   FLOW.replace = place;
   place();
-  window.dispatchEvent(new Event('flow-placed'));
+  if (!held) window.dispatchEvent(new Event('flow-placed'));
   [300, 1200, 2600].forEach((wait) => setTimeout(() => FLOW.resuming && place(), wait));
   setTimeout(stop, 2800);
 }
@@ -442,6 +459,21 @@ function flowWanted() {
   return localStorage.getItem('studio.view') !== 'pages';
 }
 
+function findPressed(replace) {
+  const cover = coverTop();
+  if (cover) {
+    const field = cover.querySelector('input[type="search"], .cmd-input');
+    if (field) field.select();
+  } else if (document.documentElement.classList.contains('home')) {
+    if (S.startState && !$('#start').classList.contains('home-first')) {
+      S.showAll = true;
+      homeFind('');
+    }
+  } else if (!S.name || (typeof HIST !== 'undefined' && HIST.root)) return;
+  else if (typeof thinkOn === 'function' && thinkOn()) cmdOpen();
+  else flowFindHere(replace);
+}
+
 function flowHook() {
   flowPaletteActions();
   document.addEventListener('selectionchange', () => FLOW.on && flowRemember());
@@ -505,11 +537,11 @@ function flowHook() {
   };
   const baseApply = applyResult;
   applyResult = async function (result, sent) {
-    await baseApply(result, sent);
-    if (!result.fatal && result.pages && result.pages.length) S.lastSent = sent;
+    const late = (await baseApply(result, sent)) === false;
+    if (!late && !result.fatal && result.pages && result.pages.length) S.lastSent = sent;
     if (FLOW.on) {
       flowPull();
-      flowAfterRender(sent);
+      if (!late) flowAfterRender(sent);
       if (FLOW.openFit && FLOW.pageInfo) flowOpenFit();
     }
     if (FLOW.holding) flowHoldSettle(result);
@@ -809,12 +841,19 @@ function flowHook() {
       event.preventDefault();
       event.stopPropagation();
       flowShow(!FLOW.on);
-    } else if (mod && !event.shiftKey && !event.altKey && ['s', 'p', 'e'].includes(event.key.toLowerCase())) {
+    } else if (mod && !event.shiftKey && !event.altKey && ['p', 'e'].includes(event.key.toLowerCase())) {
       event.preventDefault();
       if (!open || event.repeat) return;
       event.stopPropagation();
-      if (event.key.toLowerCase() === 's') saveNow();
-      else exportPdf();
+      exportPdf();
+    } else if (mod && !event.shiftKey && !event.altKey && ['f', 'h'].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) findPressed(event.key.toLowerCase() === 'h');
+    } else if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'w' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && !coverTop()) goHome();
     } else if (mod && event.shiftKey && event.key.toLowerCase() === 'f' && open) {
       event.preventDefault();
       event.stopPropagation();
@@ -851,7 +890,7 @@ function flowHook() {
     if (typeof helpOpen === 'function') add('Help', 'Help', helpOpen, 'questions faq how support guide f1', 'info');
     if (open && typeof saveAsTemplate === 'function') add('Save as template', 'Document', saveAsTemplate, 'reuse my own starter layout', 'copy');
     if (open) {
-      add('Find and replace', 'Edit', () => flowFindOpen(true), 'search replace swap ctrl h', 'search');
+      add('Find and replace', 'Edit', () => flowFindHere(true), 'search replace swap ctrl h', 'search');
       add('Focus mode', 'View', () => flowFocusMode(), 'zen distraction free typewriter', 'eye');
       if (typeof quizCanConvert === 'function' && quizCanConvert()) add('Turn selection into questions', 'Edit', () => quizFromSelection(), 'quiz worksheet convert mcq multiple choice exam answers', 'quiz');
       if (typeof spellOn === 'function' && spellOn() && spellLang() === 'en') fold('Spelling', 'Edit', 'spell check english dictionary language', 'check', spellMode, [['Automatic', 'auto'], ['British', 'en-GB', 'uk'], ['American', 'en-US', 'us']].map(([name, value, more]) => [name, value, () => spellPick(value), more]));
@@ -1107,4 +1146,22 @@ function flowQuiet(on) {
   if (!FLOW.root) return;
   if (on && FLOW.editor && FLOW.editor.view.dom.contains(document.activeElement)) document.activeElement.blur();
   FLOW.root.inert = Boolean(on);
+}
+
+function flowWriting() {
+  return Boolean(typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor);
+}
+
+function flowPasteLost(event) {
+  event.preventDefault();
+  if ([...document.querySelectorAll('[aria-modal="true"]')].some((box) => box.getClientRects().length)) return;
+  const find = FLOW.find && !FLOW.find.box.hidden && !FLOW.find.box.classList.contains('leaving') ? FLOW.find.input : null;
+  if (find) {
+    find.focus();
+    find.setRangeText(event.clipboardData.getData('text/plain').replace(/\s*\n\s*/g, ' ').trim(), 0, find.value.length, 'end');
+    find.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
+  FLOW.editor.view.focus();
+  FLOW.editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: event.clipboardData, bubbles: true, cancelable: true }));
 }

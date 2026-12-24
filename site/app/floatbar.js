@@ -27,15 +27,15 @@ const FLOATBAR = {
 };
 
 const FLOATBAR_FOLDS = [
-  { fold: 7, label: 'Text style', icon: 'heading', run: (anchor) => floatbarStyleMenu(anchor) },
+  { fold: 7, text: true, label: 'Text style', icon: 'heading', run: (anchor) => floatbarStyleMenu(anchor) },
   { fold: 2, label: 'Font', icon: 'textIcon', run: (anchor) => flowFontMenu(anchor) },
   { fold: 3, label: 'Size', icon: 'hash', run: (anchor) => floatbarSizeMenu(anchor) },
   { fold: 1, label: 'Text colour', icon: 'textColor', run: (anchor) => floatbarPalette(anchor, 'color') },
-  { fold: 5, label: 'Bulleted list', icon: 'list', hint: 'Ctrl+Shift+8', on: () => FLOW.editor.isActive('bulletList'), now: () => FLOW.editor.chain().focus().toggleBulletList().run() },
-  { fold: 5, label: 'Numbered list', icon: 'listOrdered', hint: 'Ctrl+Shift+7', on: () => FLOW.editor.isActive('orderedList'), now: () => FLOW.editor.chain().focus().toggleOrderedList().run() },
+  { fold: 5, text: true, label: 'Bulleted list', icon: 'list', hint: 'Ctrl+Shift+8', on: () => FLOW.editor.isActive('bulletList'), now: () => FLOW.editor.chain().focus().toggleBulletList().run() },
+  { fold: 5, text: true, label: 'Numbered list', icon: 'listOrdered', hint: 'Ctrl+Shift+7', on: () => FLOW.editor.isActive('orderedList'), now: () => FLOW.editor.chain().focus().toggleOrderedList().run() },
   { fold: 6, label: 'Link', icon: 'link', hint: 'Ctrl+K', run: (anchor) => flowLinkPop(anchor) },
   { fold: 6, label: 'Equation', icon: 'equation', hint: 'Ctrl+M', run: () => flowNewChip('math') },
-  { fold: 4, label: 'Comment', icon: 'note', hint: 'Ctrl+Alt+M', now: () => flowNoteAdd() },
+  { fold: 4, text: true, label: 'Comment', icon: 'note', hint: 'Ctrl+Alt+M', now: () => flowNoteAdd() },
 ];
 
 Object.assign(ICON_SET, {
@@ -176,6 +176,7 @@ function floatbarBuild(bar) {
 }
 
 function floatbarText(key) {
+  if (sheetHere()) return targets().map((at) => ((sheetMarks(at).find((item) => item.key === key) || {}).value || '').toLowerCase());
   const { state } = FLOW.editor;
   const type = state.schema.marks.fmt;
   const read = (marks) => {
@@ -200,6 +201,7 @@ function floatbarText(key) {
 function floatbarSet(key, value, quiet = false) {
   const editor = FLOW.editor;
   if (!editor || !editor.isEditable) return;
+  if (sheetHere()) return restyle({ key, value });
   const { state } = editor;
   const type = state.schema.marks.fmt;
   const drop = (item) => item.key === key || item.flag === key || (key === 'bg' && (item.key === 'highlight' || item.flag === 'highlight'));
@@ -301,8 +303,9 @@ function floatbarAlignMenu(anchor) {
 function floatbarMore(anchor) {
   if (!FLOW.editor) return;
   const editor = FLOW.editor;
+  const cell = sheetHere();
   const later = (run) => () => setTimeout(run, 0);
-  const folded = FLOATBAR_FOLDS.filter((item) => floatbarRank(item.fold) <= FLOATBAR.level).map((item, index) => ({
+  const folded = FLOATBAR_FOLDS.filter((item) => floatbarRank(item.fold) <= FLOATBAR.level && !(cell && item.text)).map((item, index) => ({
     label: item.label,
     icon: item.icon,
     hint: item.hint,
@@ -312,10 +315,10 @@ function floatbarMore(anchor) {
   }));
   const align = { left: 'alignLeft', center: 'alignCenter', centre: 'alignCenter', right: 'alignRight', justify: 'alignJustify' }[flowCurrentAlign()] || 'alignLeft';
   flowMenu(anchor, [
-    { label: 'Undo', icon: 'undo', hint: 'Ctrl+Z', run: () => editor.chain().focus().undo().run() },
-    { label: 'Redo', icon: 'redo', hint: 'Ctrl+Y', run: () => editor.chain().focus().redo().run() },
+    { label: 'Undo', icon: 'undo', hint: 'Ctrl+Z', run: () => (cell ? sheetUndo(true) : flowUndo('undo')) },
+    { label: 'Redo', icon: 'redo', hint: 'Ctrl+Y', run: () => (cell ? sheetUndo(false) : flowUndo('redo')) },
     ...folded,
-    { label: 'Align', icon: align, cls: 'sep-top', run: later(() => floatbarAlignMenu(anchor)) },
+    { label: 'Align', icon: align, cls: 'sep-top', run: later(() => (cell ? sheetAlignMenu(anchor) : floatbarAlignMenu(anchor))) },
     { label: 'Text effects', icon: 'strike', run: later(() => flowFxMenu(anchor)) },
     { label: 'Find in document', icon: 'search', hint: 'Ctrl+F', cls: 'sep-top', run: () => flowFindOpen(false) },
     ...(floatbarDesignShown()

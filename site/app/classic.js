@@ -100,11 +100,7 @@ function classicCard(state, path, index = 0) {
     }
     homeOpenCard(card, path);
   });
-  card.addEventListener('keydown', (event) => {
-    if (event.key !== 'Delete' || S.recentPick || event.target.closest('input')) return;
-    event.preventDefault();
-    essayCardActions(card, path, state, true).find((item) => item.danger).run();
-  });
+  card.addEventListener('keydown', (event) => essayCardKeys(event, card, path, state));
   more.addEventListener('click', (event) => {
     event.stopPropagation();
     const items = essayCardActions(card, path, state, true);
@@ -206,12 +202,12 @@ async function classicNew(state) {
   lines.splice(end, 0, 'look: classic');
   const source = lines.join('\n');
   try {
-    const answer = await api('/api/save', { source, keep: keepVersions(), stamp: saveStamp(), path: state.path });
-    if (!answer || answer.error || answer.conflict) return state;
+    const answer = await api('/api/save', { source, keep: keepVersions(), stamp: saveStamp(), path: state.path, page: PING_ID, rev: state.rev });
+    if (!answer || answer.error || answer.conflict || answer.ok === false) return state;
+    return { ...state, source, rev: answer.rev };
   } catch (error) {
     return state;
   }
-  return { ...state, source };
 }
 
 function classicLook() {

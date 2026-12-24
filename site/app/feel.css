@@ -382,18 +382,18 @@ html.view-in:not(.think-mode):not(.proof-open) #scroll:not(.mode-ghost) > :not([
   }
 
   #think .tk-card.tk-lifted,
-  .flow-doc.flow-ghost.up {
+  .flow-ghost.up {
     scale: 1;
     rotate: 0deg;
     translate: 0 0;
   }
 }
 
-.flow-doc.flow-ghost {
+.flow-ghost {
   position: absolute;
   z-index: 6;
+  top: 0;
   box-sizing: content-box;
-  min-height: 0;
   margin: -6px 0 0 -14px;
   padding: 6px 14px;
   border-radius: 10px;
@@ -402,22 +402,56 @@ html.view-in:not(.think-mode):not(.proof-open) #scroll:not(.mode-ghost) > :not([
   pointer-events: none;
   transition:
     scale 280ms var(--ease-spring),
-    rotate 340ms var(--ease-spring),
     box-shadow 240ms var(--ease-out);
 }
 
-.flow-doc.flow-ghost.up {
-  scale: 1.025;
-  rotate: -0.5deg;
+.flow-ghost.up {
+  scale: 1.012;
   box-shadow:
-    0 0 0 1px rgb(12 31 24 / 0.05),
+    0 0 0 1px rgb(12 31 24 / 0.07),
     0 12px 24px -10px rgb(12 31 24 / 0.22),
     0 36px 60px -30px rgb(12 31 24 / 0.42);
 }
 
-.flow-doc.flow-ghost > * {
+.flow-ghost.lift-stack {
+  padding-right: 28px;
+  box-shadow:
+    0 0 0 1px rgb(12 31 24 / 0.07),
+    4px 5px 0 -1px #fff,
+    4px 5px 0 0 rgb(12 31 24 / 0.14);
+}
+
+.flow-ghost.lift-stack.up {
+  box-shadow:
+    0 0 0 1px rgb(12 31 24 / 0.07),
+    5px 6px 0 -1px #fff,
+    5px 6px 0 0 rgb(12 31 24 / 0.14),
+    0 12px 24px -10px rgb(12 31 24 / 0.22),
+    0 36px 60px -30px rgb(12 31 24 / 0.42);
+}
+
+.flow-doc.flow-ghost-page {
+  min-height: 0;
+}
+
+.flow-ghost-page.cut {
+  max-height: 104px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+.flow-ghost-page > * {
+  float: none !important;
   margin-top: 0 !important;
   margin-bottom: 0 !important;
+}
+
+.iv-drop.flow-drop {
+  z-index: 7;
+}
+
+body.feel-dragging #flow * {
+  pointer-events: none !important;
 }
 
 .flow-doc.flow-moving,
@@ -470,8 +504,7 @@ body.feel-dragging * {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  html:is(.medium, .lite) .flow-doc.flow-ghost.up {
-    scale: 1.018;
-    rotate: -0.35deg;
+  html:is(.medium, .lite) .flow-ghost.up {
+    scale: 1.01;
   }
 }

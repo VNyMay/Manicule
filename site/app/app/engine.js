@@ -2,12 +2,19 @@ import { EngineClient } from '../worker/engine-client.js';
 import { pageRunners } from '../runners/runners.js';
 import { internals } from './api.js';
 import { layoutPages, keptFrame, keepShots } from './pages.js';
+import { fixFirst } from './exports.js';
 
 const HERE = new URL('./', import.meta.url);
 const PAGINATOR = new URL('paginator.js', HERE).href;
 const HELPER = new URL('ipad.py', HERE).href;
 const HUB = new URL('aihub.py', HERE).href;
-const STUDIO_PY = ['record.py', 'maphistory.py', 'process.py', 'annotate.py'].map((name) => [name, new URL(name, HERE).href]);
+const STUDIO_PY = ['saving.py', 'record.py', 'maphistory.py', 'process.py', 'annotate.py'].map((name) => [name, new URL(name, HERE).href]);
+const LOOKUP_PY = ['lookups.py', 'capture.py', 'ebfile.py', 'anchor.py', 'tsa.py', 'kit_media.py'];
+const LOOKUPS = /^\/api\/(?:reference|source_paste|source_view|kit\/media\/[a-z]+)$/;
+const KEEPS_PICTURE = /^\/api\/kit\/media\/(?:picture|page|video|book)$/;
+const COMMONS = 'https://commons.wikimedia.org/w/api.php?';
+const WEB_WAIT = 15000;
+const VERSIONS_KEPT = 12;
 const PROCESS = ' - How I wrote this';
 const PROCESS_OLD = ' - How this developed';
 const FONT_CDN = 'https://cdn.jsdelivr.net/npm/@fontsource/';
@@ -31,6 +38,9 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
   const synced = new Map();
   const last = { path: null, pages: [], frame: null, version: 0, thumbPath: null, thumbTimer: 0 };
   const routes = new Map();
+  const drawn = new Map();
+  let lookups = null;
+  let turns = 0;
   const timings = { boot: null, renders: [] };
   const began = performance.now();
 
@@ -135,6 +145,8 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
       sectionWords: made.sectionWords || [],
       cites: made.cites || {},
       sources: made.sources || {},
+      citeForms: made.citeForms || {},
+      citeHtml: made.citeHtml || {},
       sourceGaps: made.sourceGaps || {},
       settings: made.settings || {},
       words: made.words || 0,
@@ -225,7 +237,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     await start();
     await sync(ctx.store, essay, source);
     const made = await client.compile(essay, source, false);
-    if (made.errors && made.errors.length) return { error: made.errors[0], problems: true };
+    if (made.errors && made.errors.length) return { error: fixFirst(made.errors.length), problems: made.errors.length };
     return printMade(made, internals.displayTitle(source, String(made.title || 'Document')), options.pages || '');
   }
 
@@ -320,15 +332,20 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
   }
 
   async function importFile({ path, kind, bytes, root = ROOT, api: handle }) {
-    if (!['docx', 'pdf'].includes(kind) || !bytes || !handle) return { error: 'Choose a .txt, .manicule, .docx or Manicule PDF' };
+    if (!['docx', 'docm', 'dotx', 'dotm', 'pdf'].includes(kind) || !bytes || !handle) return { error: 'Choose a .txt, .manicule, .docx or Manicule PDF' };
     await start();
     const work = `/import/${Math.random().toString(36).slice(2, 10)}`;
     const source = `${work}/source/${path.split('/').pop()}`;
     const taken = ((await handle.store.list(root).catch(() => null)) || []).map((item) => item.name);
     await client.files([{ path: source, data: bytes.slice().buffer }]);
     try {
-      const made = JSON.parse(await client.python(`import ipad, json\nipad.import_file(${JSON.stringify(kind)}, ${JSON.stringify(source)}, ${JSON.stringify(`${work}/out`)}, json.loads(${JSON.stringify(JSON.stringify(taken))}))`));
-      if (made.error) return { error: made.error };
+      const call = `import ipad, json\nipad.import_file(${JSON.stringify(kind === 'pdf' ? kind : 'docx')}, ${JSON.stringify(source)}, ${JSON.stringify(`${work}/out`)}, json.loads(${JSON.stringify(JSON.stringify(taken))}))`;
+      let made = JSON.parse(await client.python(call));
+      for (let pass = 0; made.packages && pass < 3; pass += 1) {
+        await client.packages(made.packages);
+        made = JSON.parse(await client.python(call));
+      }
+      if (made.error || !made.files) return { error: made.error || 'Could not open that file' };
       const folder = `${root}/${made.folder}`;
       for (const file of made.files) await handle.store.write(`${folder}/${file}`, await client.bytes(`${work}/out/${made.folder}/${file}`));
       return { path: `${folder}/${made.text}`, notice: made.notice || null };
@@ -337,8 +354,145 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     }
   }
 
+  const quoted = (value) => `json.loads(${JSON.stringify(JSON.stringify(value))})`;
+
+  async function asPng(bytes) {
+    await start();
+    const folder = `/picture/${(turns += 1)}`;
+    await client.files([{ path: `${folder}/in`, data: bytes.slice().buffer }]);
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const made = JSON.parse(await client.python(`import ipad\nipad.as_png(${JSON.stringify(folder)})`));
+        if (made.packages) await client.packages(made.packages);
+        else return made.error ? null : await client.bytes(`${folder}/out.png`);
+      }
+      return null;
+    } finally {
+      await client.python(`import shutil\nshutil.rmtree(${JSON.stringify(folder)}, ignore_errors=True)\n1`).catch(() => null);
+    }
+  }
+
+  async function lookupsReady() {
+    await start();
+    if (!lookups || lookups.client !== client) {
+      const made = {
+        client,
+        ready: Promise.all(LOOKUP_PY.map(async (name) => {
+          const reply = await fetch(new URL(name, HERE));
+          if (!reply.ok) throw new Error('No connection');
+          return { path: `/bridge/${name}`, data: await reply.text() };
+        })).then((files) => client.files(files)),
+      };
+      made.ready.catch(() => {
+        if (lookups === made) lookups = null;
+      });
+      lookups = made;
+    }
+    return lookups.ready;
+  }
+
+  async function webAsk([url, accept]) {
+    try {
+      const reply = await fetch(url.startsWith(COMMONS) ? `${url}&origin=*` : url, { headers: { Accept: accept }, credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(WEB_WAIT) });
+      const kind = reply.headers.get('content-type') || '';
+      return { status: reply.status, final: reply.url || url, type: kind.split(';')[0].trim().toLowerCase(), charset: (kind.match(/charset=["']?([\w-]+)/i) || ['', ''])[1], data: await reply.arrayBuffer() };
+    } catch (error) {
+      return { status: 0, late: ['TimeoutError', 'AbortError'].includes(error?.name), offline: navigator.onLine === false };
+    }
+  }
+
+  async function keepPicture(store, folder, rel) {
+    const bytes = await client.bytes(`${folder}/${rel}`);
+    const [, stem, suffix] = rel.match(/^(.*?)(\.[^./]*)?$/);
+    let name = rel;
+    for (let number = 2; await store.stat(`${folder}/${name}`); number += 1) name = `${stem}-${number}${suffix || ''}`;
+    await store.mkdir(parent(`${folder}/${name}`));
+    await store.write(`${folder}/${name}`, bytes);
+    return name;
+  }
+
+  async function lookUp(name, body, ctx) {
+    if (KEEPS_PICTURE.test(name) && !ctx.path) return { error: 'Open a document first' };
+    try {
+      await lookupsReady();
+    } catch (error) {
+      return { error: 'No connection' };
+    }
+    const essay = ctx.path || '';
+    const folder = parent(essay || '/');
+    if (KEEPS_PICTURE.test(name)) await sync(ctx.store, essay, await textOf(ctx.store, essay));
+    if (name === '/api/source_view') {
+      const views = `${essay.replace(/\.[^./]*$/, '')}.evidence/views`;
+      const files = (await ctx.store.list(views).catch(() => null)) || [];
+      if (files.length) await client.files(await Promise.all(files.filter((item) => !item.dir).map(async (item) => ({ path: `${views}/${item.name}`, data: (await ctx.store.read(`${views}/${item.name}`)).slice().buffer }))));
+    }
+    const turn = (turns += 1);
+    let got = {};
+    try {
+      for (let pass = 0; pass < 24; pass += 1) {
+        const reply = JSON.parse(await client.python(`import lookups, json\nlookups.answer(${turn}, ${JSON.stringify(name.slice(5))}, ${quoted(body)}, ${JSON.stringify(essay)}, ${quoted(got)})`));
+        got = {};
+        if (reply.packages) {
+          await client.packages(reply.packages);
+          continue;
+        }
+        if (reply.web) {
+          const answers = await Promise.all(reply.web.map(webAsk));
+          const files = [];
+          answers.forEach(({ data, ...meta }, index) => {
+            const file = data ? `/web/${turn}/${pass}-${index}` : '';
+            if (file) files.push({ path: file, data });
+            got[reply.web[index][0]] = { ...meta, file };
+          });
+          if (files.length) await client.files(files);
+          continue;
+        }
+        const { made } = reply;
+        for (const key of ['path', 'image', 'cover']) if (made && typeof made[key] === 'string' && made[key].startsWith('assets/')) made[key] = await keepPicture(ctx.store, folder, made[key]);
+        if (reply.file && made && !made.error && !made.cached) {
+          await ctx.store.mkdir(parent(reply.file));
+          await ctx.store.write(reply.file, await client.bytes(reply.file));
+        }
+        return made;
+      }
+      return { error: 'Timed out' };
+    } finally {
+      await client.python(`import shutil\nshutil.rmtree('/web/${turn}', ignore_errors=True)\n1`).catch(() => null);
+    }
+  }
+
+  async function versionPages(body, ctx) {
+    if (!ctx.path) return { error: 'No document is open' };
+    const key = `${ctx.path}\n${stampOf(body.source)}\n${body.source.length}`;
+    const known = drawn.get(key);
+    if (known) {
+      drawn.delete(key);
+      drawn.set(key, known);
+      return known;
+    }
+    await start();
+    await sync(ctx.store, ctx.path, await textOf(ctx.store, ctx.path));
+    const built = await client.compile(ctx.path, body.source, true);
+    if (!built.html) return { error: 'This version could not be drawn' };
+    const laid = await layoutPages(built.html, { paginator: PAGINATOR, reuse: false });
+    laid.frame.remove();
+    keepShots(last.pages.map((page) => page.url));
+    const pages = await Promise.all(laid.pages.map(async ({ url, w, h }) => ({ url: URL.createObjectURL(await (await fetch(url)).blob()), w, h })));
+    const made = { pages, regions: laid.regions, ranges: built.ranges || [], source: body.source };
+    drawn.set(key, made);
+    while (drawn.size > VERSIONS_KEPT) {
+      const [first, old] = drawn.entries().next().value;
+      drawn.delete(first);
+      old.pages.forEach((page) => URL.revokeObjectURL(page.url));
+      if (typeof HIST !== 'undefined' && HIST.pages) for (const name of Object.keys(HIST.pages)) if (HIST.pages[name].source === old.source) delete HIST.pages[name];
+    }
+    return made;
+  }
+
   async function route(name, body, ctx) {
     if (name === '/api/render') return render(body, ctx);
+    if (LOOKUPS.test(name)) return lookUp(name, body, ctx);
+    if (name === '/api/version_pages') return versionPages(body, ctx);
     if (routes.has(name)) return routes.get(name)(body, ctx);
     if (name === '/api/sharpen') return { pages: [] };
     if (name === '/api/peek_page') {
@@ -385,6 +539,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     register: (name, handler) => routes.set(name, handler),
     route,
     importFile,
+    asPng,
     print: (ctx, options) => print(ctx, options),
     compile,
     attach(handle) {

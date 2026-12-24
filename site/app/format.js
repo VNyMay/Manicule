@@ -90,6 +90,15 @@ function wrapMarks(ta, mark) {
   commitField(ta, `${text.slice(0, start)}${mark}${text.slice(start, end)}${mark}${text.slice(end)}`, 0, 0, start + size, end + size);
 }
 
+const MATH_TYPED = /(?:^|[^\\$\w])\$([^$\s](?:[^$]*[^$\s])?)\$$/;
+
+function mathTyped(text) {
+  const match = text.match(MATH_TYPED);
+  if (!match) return '';
+  const open = text.slice(0, -1);
+  return /[-\u2013\u2014/]$/.test(match[1]) && !mathOpenAt(open, open.length) ? '' : match[1];
+}
+
 function mathOpenAt(text, at) {
   const lineStart = text.lastIndexOf('\n', at - 1) + 1;
   const lineEnd = text.indexOf('\n', at);

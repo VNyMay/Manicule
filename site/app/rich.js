@@ -18,11 +18,30 @@ function plainToTex(source) {
   return new window.AsciiMath().parse(text);
 }
 
-function mathHtml(source) {
+const MATH_TEX = /\\[A-Za-z\\{}[\],;:!|$&#_]|[\^_]\{/;
+
+function mathKeep(value) {
+  const tex = value.replace(/\\placeholder(?:\[[^\]]*\])?\{[^{}]*\}/g, '');
+  if (!tex.trim() || MATH_TEX.test(tex) || typeof window.AsciiMath !== 'function') return tex;
+  const read = (text) => {
+    try {
+      return plainToTex(text).replace(/\\left|\\right|[\s{}]/g, '');
+    } catch (error) {
+      return '';
+    }
+  };
+  const same = read(tex) === tex.replace(/[\s{}]/g, '');
+  if (same && !/[\^_]\d[\d.]/.test(tex)) return tex;
+  if (/[\^_][A-Za-z0-9]/.test(tex)) return tex.replace(/([\^_])([A-Za-z0-9])/g, '$1{$2}');
+  const apart = tex.replace(/[A-Za-z]{2,}/g, (word) => word.split('').join(' '));
+  return read(apart) === read(tex) ? tex : apart;
+}
+
+function mathHtml(source, displayMode = false) {
   const clean = source.trim();
-  const plain = !/\\[A-Za-z\\{}[\],;:!|]|[\^_]\{/.test(clean);
+  const plain = !MATH_TEX.test(clean);
   try {
-    return window.katex.renderToString(plain ? plainToTex(clean) : clean, { throwOnError: false, output: 'html' });
+    return window.katex.renderToString(plain ? plainToTex(clean) : clean, { displayMode, throwOnError: false, output: 'html' });
   } catch (error) {
     return null;
   }
@@ -79,6 +98,7 @@ function wrappedAt(text, start) {
   for (let at = start; at < text.length; at += 1) {
     const char = text[at];
     if (char === '\\') at += 1;
+    else if (char === '$') at += (text.slice(at).match(/^\$(?!\s)[^$\n]+?(?<!\s)\$(?!\d)/) || [char])[0].length - 1;
     else if (char === '\n') return null;
     else if (char === '[') depth += 1;
     else if (char === ']') {
@@ -155,7 +175,7 @@ function inlineNodes(text) {
       span.append(inlineNodes(m.inner));
       frag.append(span);
       i += m.length;
-    } else if ((m = rest.match(/^\*\*\*(.+?)\*\*\*/))) {
+    } else if ((m = rest.match(/^\*\*\*((?:\\.|[^\\\n])+?)\*\*\*/))) {
       flush();
       const strong = document.createElement('b');
       const em = document.createElement('i');
@@ -163,13 +183,13 @@ function inlineNodes(text) {
       strong.append(em);
       frag.append(strong);
       i += m[0].length;
-    } else if ((m = rest.match(/^\*\*(.+?)\*\*/))) {
+    } else if ((m = rest.match(/^\*\*((?:\\.|[^\\\n])+?)\*\*/))) {
       flush();
       const strong = document.createElement('b');
       strong.append(inlineNodes(m[1]));
       frag.append(strong);
       i += m[0].length;
-    } else if ((m = rest.match(/^\*(?!\s)(.+?)(?<!\s)\*/))) {
+    } else if ((m = rest.match(/^\*(?!\s)((?:\\.|[^\\\n])+?)(?<!\s)\*/))) {
       flush();
       const em = document.createElement('i');
       em.append(inlineNodes(m[1]));
@@ -219,6 +239,8 @@ function nodesToMd(parent) {
   let out = '';
   parent.childNodes.forEach((node) => {
     if (node.nodeType === 3) {
+      const before = node.previousSibling;
+      if (/^\d/.test(node.nodeValue) && before && before.nodeType === 1 && before.classList.contains('math')) out += '\\';
       out += escapeText(node.nodeValue).replace(/\r?\n/g, '\\\\\n');
       return;
     }
@@ -245,7 +267,7 @@ function nodesToMd(parent) {
     else if (tag === 'SUB') out += inner.trim() ? `[${inner}]{sub}` : inner;
     else if (tag === 'CODE') out += `\`${node.textContent}\``;
     else if (node.classList.contains('fmt')) out += inner.trim() && node.dataset.attrs ? `[${inner}]{${node.dataset.attrs}}` : inner;
-    else if (node.classList.contains('rlink')) out += `[${inner}](${node.dataset.url})`;
+    else if (node.classList.contains('rlink')) out += inner.trim() ? `[${inner}](${node.dataset.url})` : inner;
     else if (tag === 'DIV' || tag === 'P') out += inner + (node.nextSibling ? '\\\\\n' : '');
     else out += inner;
   });
@@ -269,7 +291,7 @@ function restoreSelection() {
 }
 
 function bodyMd(el) {
-  return nodesToMd(el).replace(/(?:\\\\\n)+$/, '').replace(/\n$/, '');
+  return nodesToMd(el).replace(/(?:\\\\\n[ \t]*)+$/, '').replace(/\n$/, '');
 }
 
 function commitRich() {
@@ -766,9 +788,9 @@ function mountRichBar() {
     tool('<b>B</b>', 'Bold (Ctrl+B)', () => execFormat('bold'), 'is-bold'),
     tool('<i>I</i>', 'Italic (Ctrl+I)', () => execFormat('italic'), 'is-italic'),
     tool('<u>U</u>', 'Underline (Ctrl+U)', () => execFormat('underline'), 'is-underline'),
-    tool('<s>S</s>', 'Strikethrough (Ctrl+Shift+X)', () => execFormat('strikeThrough')),
-    tool('x<sup>2</sup>', 'Superscript (Ctrl+Shift+=)', () => execFormat('superscript')),
-    tool('x<sub>2</sub>', 'Subscript (Ctrl+=)', () => execFormat('subscript')),
+    tool('<s>S</s>', 'Strikethrough (Ctrl+Shift+S)', () => execFormat('strikeThrough')),
+    tool('x<sup>2</sup>', 'Superscript (Ctrl+.)', () => execFormat('superscript')),
+    tool('x<sub>2</sub>', 'Subscript (Ctrl+,)', () => execFormat('subscript')),
     h('span', { class: 'fmt-sep' }),
     size,
     font,
@@ -783,10 +805,10 @@ function mountRichBar() {
       applyFmt(() => []);
     }),
     h('span', { class: 'fmt-sep para-only' }),
-    tool(icon('alignLeft', 16), 'Align left (Ctrl+L)', () => setAlign('left'), 'para-only'),
-    tool(icon('alignCenter', 16), 'Centre (Ctrl+E)', () => setAlign('center'), 'para-only'),
-    tool(icon('alignRight', 16), 'Align right (Ctrl+R)', () => setAlign('right'), 'para-only'),
-    tool(icon('alignJustify', 16), 'Justify (Ctrl+J)', () => setAlign('justify'), 'para-only'),
+    tool(icon('alignLeft', 16), 'Align left (Ctrl+Shift+L)', () => setAlign('left'), 'para-only'),
+    tool(icon('alignCenter', 16), 'Centre (Ctrl+Shift+E)', () => setAlign('center'), 'para-only'),
+    tool(icon('alignRight', 16), 'Align right (Ctrl+Shift+R)', () => setAlign('right'), 'para-only'),
+    tool(icon('alignJustify', 16), 'Justify (Ctrl+Shift+J)', () => setAlign('justify'), 'para-only'),
     h('span', { class: 'fmt-sep para-only' }),
     tool(icon('list', 16), 'Bulleted list (- then space)', () => toggleList(false), 'is-bullets para-only'),
     tool('<span class="num-glyph">1.</span>', 'Numbered list (1. then space)', () => toggleList(true), 'is-numbers para-only'),
@@ -911,13 +933,13 @@ function richKeys(event) {
   } else if (mod && !event.shiftKey && lower === 'u') {
     event.preventDefault();
     execFormat('underline');
-  } else if (mod && event.shiftKey && lower === 'x') {
+  } else if (mod && event.shiftKey && lower === 's') {
     event.preventDefault();
     execFormat('strikeThrough');
-  } else if (mod && event.shiftKey && (key === '+' || key === '=')) {
+  } else if (mod && !event.shiftKey && key === '.') {
     event.preventDefault();
     execFormat('superscript');
-  } else if (mod && !event.shiftKey && key === '=') {
+  } else if (mod && !event.shiftKey && key === ',') {
     event.preventDefault();
     execFormat('subscript');
   } else if (mod && (((key === '>' || key === '.' || event.code === 'Period') && event.shiftKey) || key === ']')) {
@@ -929,7 +951,7 @@ function richKeys(event) {
   } else if (!mod && event.shiftKey && (key === '>' || key === '<') && window.getSelection().toString()) {
     event.preventDefault();
     stepSize(key === '>' ? 1 : -1);
-  } else if (mod && !event.shiftKey && ['l', 'e', 'r', 'j'].includes(lower)) {
+  } else if (mod && event.shiftKey && ['l', 'e', 'r', 'j'].includes(lower)) {
     event.preventDefault();
     setAlign({ l: 'left', e: 'center', r: 'right', j: 'justify' }[lower]);
   } else if (mod && lower === 'm') {

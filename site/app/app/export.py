@@ -1,9 +1,11 @@
 import hashlib
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
+import traceback
 import types
 from pathlib import Path
 
@@ -11,6 +13,8 @@ import bridge
 
 ANSWERS = Path("/export/bridge")
 WANT = {}
+WIDTHS = {}
+BLANK = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360606060000000050001a5f645400000000049454e44ae426082")
 NEEDS = {"docx": ["lxml", "pillow", "docx"], "slides": ["lxml", "pillow"]}
 
 
@@ -25,6 +29,24 @@ def asked(kind, payload):
         return found.read_bytes() if kind == "pix" else json.loads(found.read_text(encoding="utf-8"))
     WANT[key] = {"key": key, "kind": kind, **payload}
     return None
+
+
+def drawn(payload):
+    key = key_of("svg", payload)
+    found = ANSWERS / f"{key}.png"
+    if not found.is_file():
+        WANT[key] = {"key": key, "kind": "svg", **payload}
+        return None
+    return found.read_bytes()
+
+
+def width_of(text):
+    if not WIDTHS and (ANSWERS / "widths.json").is_file():
+        WIDTHS.update(json.loads((ANSWERS / "widths.json").read_text(encoding="utf-8")))
+    if text not in WIDTHS:
+        WANT.setdefault("widths", {"key": "widths", "kind": "widths", "texts": []})["texts"].append(text)
+        WIDTHS[text] = len(text) / 2
+    return WIDTHS[text]
 
 
 class Rect:
@@ -60,6 +82,56 @@ class Pixmap:
         return buffer.getvalue()
 
 
+class Matrix:
+    def __init__(self, across, down):
+        self.across, self.down = across, down
+
+
+class Font:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def text_length(self, text, fontsize=11, **kwargs):
+        return width_of(text) * fontsize
+
+
+class Drawing:
+    def __init__(self, data):
+        self.data = data
+
+    def tobytes(self, kind="png"):
+        return self.data
+
+
+class Picture:
+    def __init__(self, path):
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        head = re.search(r"<svg\b[^>]*>", text)
+        if head is None:
+            raise ValueError("not a drawing")
+        box = re.search(r"\bviewBox\s*=\s*[\"']\s*[-\d.eE]+[\s,]+[-\d.eE]+[\s,]+([\d.eE]+)[\s,]+([\d.eE]+)", head[0])
+        sides = [re.search(rf"\s{name}\s*=\s*[\"']\s*([\d.]+)(?:px|pt)?\s*[\"']", head[0]) for name in ("width", "height")]
+        size = [float(side[1]) for side in sides] if all(sides) else [float(box[1]), float(box[2])] if box else [300, 150]
+        self.path = str(path)
+        self.rect = Rect(0, 0, *size)
+
+    def __getitem__(self, index):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def get_pixmap(self, matrix=None, alpha=True):
+        zoom = matrix.across if matrix else 1
+        data = drawn({"path": self.path, "w": max(1, round(self.rect.width * zoom)), "h": max(1, round(self.rect.height * zoom))})
+        if data == b"":
+            raise ValueError("the drawing could not be drawn")
+        return Drawing(data) if data else Drawing(BLANK)
+
+
 class Page:
     def __init__(self, index, width, height):
         self.number = index
@@ -68,6 +140,9 @@ class Page:
     def search_for(self, text, clip=None):
         found = asked("find", {"page": self.number, "text": str(text), "clip": [round(v, 2) for v in clip] if clip else None})
         return [Rect(*box) for box in found or []]
+
+    def get_text(self, kind="words", clip=None):
+        return [tuple(word) for word in asked("words", {"page": self.number, "clip": [round(v, 2) for v in clip or self.rect]}) or []]
 
     def get_pixmap(self, dpi=72, clip=None, alpha=False):
         from PIL import Image
@@ -112,7 +187,9 @@ def missing(kind):
 def fake_pymupdf(sizes):
     module = types.ModuleType("pymupdf")
     module.Rect = Rect
-    module.open = lambda *args, **kwargs: Doc(sizes)
+    module.Matrix = Matrix
+    module.Font = Font
+    module.open = lambda path=None, *args, **kwargs: Picture(path) if str(path).lower().endswith(".svg") else Doc(sizes)
     sys.modules["pymupdf"] = module
     sys.modules["fitz"] = module
 
@@ -122,6 +199,7 @@ def docx(essay, output, result_path, comments=True):
     if want:
         return json.dumps({"packages": want})
     WANT.clear()
+    WIDTHS.clear()
     result = json.loads(Path(result_path).read_text(encoding="utf-8"))
     fake_pymupdf(result.pop("sizes"))
     target = Path(output)
@@ -140,7 +218,8 @@ def docx(essay, output, result_path, comments=True):
     except (SystemExit, ValueError) as error:
         return json.dumps({"error": str(error)})
     except Exception as error:
-        return json.dumps({"error": f"{type(error).__name__}: {error}"})
+        traceback.print_exc()
+        return json.dumps({"error": "Could not export. Try again"})
     finally:
         build.studio_build = original
     if WANT:
@@ -189,7 +268,8 @@ def slides(essay, theme, density, output):
     except (SystemExit, ValueError) as error:
         return json.dumps({"error": str(error)})
     except Exception as error:
-        return json.dumps({"error": f"{type(error).__name__}: {error}"})
+        traceback.print_exc()
+        return json.dumps({"error": "Could not export. Try again"})
     if bridge.PENDING:
         return pending()
     return json.dumps(

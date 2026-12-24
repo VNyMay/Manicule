@@ -1,4 +1,5 @@
 import { zipSync, unzipSync } from './vendor/fflate.js';
+import * as kit from './backup.js';
 import { createAuth, provider, CloudStore, CloudGone, CloudDown, CLOUD_AT, CLOUD_NAMES } from './cloud.js';
 
 const ROOT = '/Manicule';
@@ -14,9 +15,11 @@ const CHECKS = `${DATA}/checks.json`;
 const PICKS = `${DATA}/picks.json`;
 const OWN_TEMPLATES = `${DATA}/templates`;
 const DELETED = `${DATA}/deleted`;
+const UNSAVED = `${DATA}/unsaved`;
+const ORIGINALS = `${DATA}/originals`;
 const KEEP_DAYS = 30;
 const TEMP = `${DATA}/temp`;
-const STARTER = 'title: Untitled document\nsubject:\ncover: no\ncontents: no\n---\n\n# Introduction\n\n';
+const STARTER = 'title: Untitled document\nsubject:\ncover: no\ncontents: no\nsection-breaks: no\n---\n\n';
 const STARTERS = [
   ['extended-essay', 'Extended Essay', 'Core', ''],
   ['tok-essay', 'TOK Essay', 'Core', ''],
@@ -84,9 +87,11 @@ const GENERIC_TITLES = new Set([
   'title of your extended essay', 'title of your historical investigation', 'title of your report', 'tok essay', 'tok exhibition', 'untitled document', 'untitled essay',
 ]);
 const CLIENT_EVENTS = new Set(['open', 'close', 'type', 'paste', 'cite']);
-const PINNED = new Set(['/api/render', '/api/save', '/api/record_event', '/api/words', '/api/capture_clipboard', '/api/capture_pdf']);
+const PINNED = new Set(['/api/words', '/api/capture_clipboard', '/api/capture_pdf']);
 const EVIDENCE = new Set(['/api/capture_clipboard', '/api/capture_url', '/api/capture_pdf', '/api/capture_snapshot', '/api/source_view', '/api/source_quote', '/api/evidence', '/api/evidence_match']);
 const ENGINE_ROUTES = new Set(['/api/sharpen', '/api/peek_page', '/api/version_pages', '/api/export', '/api/export_docx', '/api/fonts', '/api/reference', '/api/lookup', '/api/source_paste', '/api/check', '/api/process_preview', '/api/process_export', '/api/annotate_load', '/api/annotate_save']);
+const UPLOADS = new Set(['/api/upload', '/api/upload_url']);
+const BACKUP_ROUTES = new Set(['/api/backup_info', '/api/backup_zip', '/api/backup_now']);
 const ENGINE_EVIDENCE = new Set(['/api/capture_clipboard', '/api/capture_url', '/api/capture_pdf', '/api/capture_snapshot', '/api/source_view']);
 const BOARD_KINDS = new Set(['thesis', 'claim', 'source', 'quote', 'data', 'note', 'counter', 'image']);
 const BOARD_BARE = new Set(['pagebreak', 'blank', 'numbering', 'spacer', 'wc-start', 'wc-end', 'list-of-figures', 'list-of-tables', 'contents']);
@@ -97,6 +102,7 @@ const SLIGHT = 3;
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const FOREVER = 9999;
 const WINDOW = 60;
+const WORTH = 60;
 const HOUR = 3600;
 const DAY = 86400;
 const FOLDERS = ['images', 'data', 'assets'];
@@ -105,7 +111,10 @@ const REQUIRED = ['manifest.json', 'essay.txt', 'board.json', 'record.jsonl', 's
 const SPECIAL = new Set(['essay.txt', 'record.jsonl']);
 const EXTENSION = '.manicule';
 const EXTENSIONS = ['.manicule', '.eb'];
+const WORD_FILES = new Set(['.docx', '.docm', '.dotx', '.dotm']);
+const OTHER_FILES = new Set(['.doc', '.dot', '.rtf', '.odt', '.pages', '.wps', '.wpd', '.htm', '.html']);
 const NOT_OURS = 'This is not a Manicule file';
+const DAMAGED = 'This file is damaged';
 const TOO_LARGE = 'This file would be too large to open';
 const LIMIT = 2000000000;
 const SIDECARS = ['.board.json', '.record.jsonl', '.maps.jsonl', '.evidence', '.linked'];
@@ -198,6 +207,70 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 const utf8 = (text) => encoder.encode(text);
 const fromUtf8 = (bytes) => decoder.decode(bytes);
 const universal = (text) => text.replace(/\r\n?/g, '\n');
+const strict = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true });
+const CODE_PAGES = { ar: 1256, fa: 1256, ur: 1256, ru: 1251, uk: 1251, be: 1251, bg: 1251, sr: 1251, mk: 1251, el: 1253, tr: 1254, az: 1254, he: 1255, lt: 1257, lv: 1257, et: 1257, vi: 1258, pl: 1250, cs: 1250, sk: 1250, hu: 1250, sl: 1250, hr: 1250, ro: 1250, th: 874 };
+const CODE_SETS = { ja: 'shift_jis', ko: 'euc-kr', zh: 'gb18030' };
+const isBlank = (text) => !/[^\0 \t\r\n\ufeff]/.test(text);
+
+const HIGH = new Set([0, 3, 4, 5, 6]);
+
+function paired(data) {
+  const high = [0, 0];
+  for (let at = 0; at < data.length; at += 1) if (HIGH.has(data[at])) high[at % 2] += 1;
+  return high[1] > data.length * 0.4 && high[0] < data.length * 0.05;
+}
+
+const marked = (data) => (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff);
+
+function modern(data) {
+  if (paired(data)) return false;
+  try {
+    strict.decode(data);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function noise(data, text) {
+  return !modern(data) && (text.match(/[\x01-\x08\x0e-\x1f]/g) || []).length > text.length / 50;
+}
+
+function worn(data) {
+  const loose = fromUtf8(data);
+  const lost = (loose.match(/\ufffd/g) || []).length;
+  return (loose.match(/[\u0080-\uffff]/g) || []).length - lost > lost * 3 ? loose : null;
+}
+
+function script(data) {
+  const lang = String(globalThis.navigator?.language || '').slice(0, 2).toLowerCase();
+  if (CODE_SETS[lang] || CODE_PAGES[lang]) return CODE_SETS[lang] || `windows-${CODE_PAGES[lang]}`;
+  const found = [];
+  let high = 0;
+  for (let at = 0, from = 0; at <= data.length; at += 1) {
+    if (data[at] >= 0x80) {
+      high += 1;
+      continue;
+    }
+    if (at - from >= 3) for (let one = from; one < at; one += 1) found.push(data[one]);
+    from = at + 1;
+  }
+  if (found.length * 2 <= high) return 'windows-1252';
+  const share = (test) => found.filter(test).length / found.length;
+  const signs = (...list) => share((sign) => list.includes(sign));
+  if (signs(0xc7) > 0.05 && signs(0xe1) > 0.05) return 'windows-1256';
+  if (signs(0xee, 0xe5, 0xe0, 0xe8, 0xed, 0xf2) > 0.3 && signs(0xfb, 0xfc, 0xff) > 0.02) return 'windows-1251';
+  return share((sign) => sign >= 0xe0 && sign < 0xfb) === 1 && signs(0xe5, 0xe9) > 0.1 ? 'windows-1255' : '';
+}
+
+const sure = (data) => marked(data) || paired(data) || Boolean(worn(data)) || Boolean(script(data));
+
+function letters(data) {
+  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data);
+  if (marked(data) || paired(data)) return new TextDecoder('utf-16le').decode(data);
+  if (modern(data)) return strict.decode(data);
+  return worn(data) || new TextDecoder(script(data) || 'windows-1252').decode(data);
+}
 const toBytes = (data) => (typeof data === 'string' ? utf8(data) : data instanceof Uint8Array ? data : new Uint8Array(data));
 
 function cpCompare(a, b) {
@@ -640,14 +713,18 @@ class KeyedStore {
     this.kind = table.kind;
     this.index = null;
     this.loading = null;
+    this.turn = 0;
     this.blobs = new Map();
     this.channel = typeof BroadcastChannel !== 'undefined' && table.kind !== 'memory' ? new BroadcastChannel(`manicule-${table.kind}`) : null;
     if (this.channel) {
-      this.channel.onmessage = () => {
-        this.index = null;
-        this.blobs.clear();
-      };
+      this.channel.onmessage = () => this.again();
     }
+  }
+  again() {
+    this.turn += 1;
+    this.index = null;
+    this.loading = null;
+    this.blobs.clear();
   }
   keepBlob(path, bytes) {
     this.blobs.delete(path);
@@ -655,10 +732,11 @@ class KeyedStore {
     this.blobs.set(path, bytes);
     while (this.blobs.size > 24) this.blobs.delete(this.blobs.keys().next().value);
   }
-  async blob(path) {
-    if (this.blobs.has(path)) return this.blobs.get(path);
-    const data = (await this.table.data(path)) || new Uint8Array();
-    this.keepBlob(path, data);
+  async blob(node) {
+    if (this.blobs.has(node.path)) return this.blobs.get(node.path);
+    const turn = this.turn;
+    const data = (await this.table.data(node.path)) || (node.size ? null : new Uint8Array());
+    if (data && data.length === node.size && this.turn === turn) this.keepBlob(node.path, data);
     return data;
   }
   now() {
@@ -668,7 +746,8 @@ class KeyedStore {
   async ready() {
     if (this.index) return this.index;
     if (!this.loading) {
-      this.loading = this.table.load().then((nodes) => {
+      const turn = this.turn;
+      const loading = this.table.load().then((nodes) => {
         const meta = new Map([['/', { path: '/', dir: true, size: 0, mtime: 0 }]]);
         const kids = new Map([['/', new Set()]]);
         for (const node of nodes) meta.set(node.path, node);
@@ -678,10 +757,15 @@ class KeyedStore {
           if (!kids.has(parent)) kids.set(parent, new Set());
           kids.get(parent).add(node.path);
         }
-        this.index = { meta, kids };
-        this.loading = null;
-        return this.index;
+        const index = { meta, kids };
+        if (this.turn === turn) this.index = index;
+        return index;
       });
+      this.loading = loading;
+      const over = () => {
+        if (this.loading === loading) this.loading = null;
+      };
+      loading.then(over, over);
     }
     return this.loading;
   }
@@ -709,7 +793,12 @@ class KeyedStore {
     visit(path);
     return out;
   }
-  changed() {
+  landed(index, nodes, gone = []) {
+    if (this.index !== index) this.again();
+    else {
+      gone.forEach((path) => this.forget(index, path));
+      nodes.forEach((node) => this.remember(index, node));
+    }
     if (this.channel) this.channel.postMessage(1);
   }
   async node(path) {
@@ -720,9 +809,13 @@ class KeyedStore {
     return node ? { dir: Boolean(node.dir), size: node.dir ? 0 : node.size, mtime: node.mtime } : null;
   }
   async read(path) {
-    const node = await this.node(path);
-    if (!node || node.dir) return null;
-    return (await this.blob(node.path)).slice();
+    for (let attempt = 0; ; attempt += 1) {
+      const node = await this.node(path);
+      if (!node || node.dir) return null;
+      const data = await this.blob(node);
+      if (attempt > 1 || (data && data.length === node.size)) return data && data.slice();
+      this.again();
+    }
   }
   async slice(path, start, end) {
     const data = await this.read(path);
@@ -744,21 +837,19 @@ class KeyedStore {
     const made = await this.folders(index, norm(path));
     if (!made.length) return;
     await this.table.commit(made, [], []);
-    made.forEach((node) => this.remember(index, node));
-    this.changed();
+    this.landed(index, made);
   }
-  async write(path, data) {
+  async write(path, data, when = 0) {
     const clean = norm(path);
     const index = await this.ready();
     const existing = index.meta.get(clean);
     if (existing && existing.dir) fail('IsADirectoryError', `Is a directory: ${clean}`);
     const bytes = toBytes(data).slice();
-    const node = { path: clean, dir: false, size: bytes.length, mtime: this.now() };
+    const node = { path: clean, dir: false, size: bytes.length, mtime: when || this.now() };
     const made = await this.folders(index, dirname(clean));
     await this.table.commit([...made, node], [[clean, bytes]], []);
+    this.landed(index, [...made, node]);
     this.keepBlob(clean, bytes);
-    [...made, node].forEach((item) => this.remember(index, item));
-    this.changed();
   }
   async append(path, data) {
     const old = (await this.read(path)) || new Uint8Array();
@@ -787,8 +878,7 @@ class KeyedStore {
     if (!nodes.length) return;
     await this.table.commit([], [], nodes.map((node) => node.path));
     nodes.forEach((node) => this.blobs.delete(node.path));
-    nodes.reverse().forEach((node) => this.forget(index, node.path));
-    this.changed();
+    this.landed(index, [], nodes.map((node) => node.path).reverse());
   }
   async transfer(from, to, keep, keepTime) {
     const source = norm(from);
@@ -801,12 +891,11 @@ class KeyedStore {
     const made = await this.folders(index, dirname(target));
     const fresh = nodes.map((node) => ({ ...node, path: target + node.path.slice(source.length), mtime: keepTime ? node.mtime : this.now() }));
     const blobs = [];
-    for (const node of nodes) if (!node.dir) blobs.push([target + node.path.slice(source.length), await this.blob(node.path)]);
+    for (const node of nodes) if (!node.dir) blobs.push([target + node.path.slice(source.length), await this.read(node.path)]);
+    if (blobs.some(([, bytes]) => !bytes)) fail('FileNotFoundError', `No such file or directory: ${source}`);
     await this.table.commit([...made, ...fresh], blobs, keep ? [] : nodes.map((node) => node.path));
     if (!keep) nodes.forEach((node) => this.blobs.delete(node.path));
-    if (!keep) [...nodes].reverse().forEach((node) => this.forget(index, node.path));
-    [...made, ...fresh].forEach((node) => this.remember(index, node));
-    this.changed();
+    this.landed(index, [...made, ...fresh], keep ? [] : nodes.map((node) => node.path).reverse());
   }
   move(from, to) {
     return this.transfer(from, to, false, true);
@@ -834,26 +923,58 @@ function memoryTable() {
   };
 }
 
-function idbTable(name = 'manicule-files') {
-  const opened = new Promise((resolve, reject) => {
-    const request = indexedDB.open(name, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('meta', { keyPath: 'path' });
-      request.result.createObjectStore('data');
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  const run = async (mode, action) => {
-    const db = await opened;
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(['meta', 'data'], mode, { durability: 'strict' });
-      const request = action(tx.objectStore('meta'), tx.objectStore('data'));
-      tx.oncomplete = () => resolve(request ? request.result ?? null : null);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+const LOST_LINK = /connection|closing|closed|lost|not open/i;
+
+function dataLink(name, build) {
+  let opened = null;
+  const open = () => {
+    if (opened) return opened;
+    const trying = new Promise((resolve, reject) => {
+      const request = indexedDB.open(name, 1);
+      request.onupgradeneeded = () => build(request.result);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
     });
+    const over = () => {
+      if (opened === trying) opened = null;
+    };
+    trying.then((db) => {
+      db.onclose = over;
+      db.onversionchange = () => {
+        db.close();
+        over();
+      };
+    }, over);
+    opened = trying;
+    return trying;
   };
+  const once = (db, stores, mode, action, options) => new Promise((resolve, reject) => {
+    const tx = db.transaction(stores, mode, options);
+    const request = action(...[].concat(stores).map((store) => tx.objectStore(store)));
+    tx.oncomplete = () => resolve(request ? request.result ?? null : null);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  return async (stores, mode, action, options) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const trying = open();
+      try {
+        return await once(await trying, stores, mode, action, options);
+      } catch (error) {
+        if (attempt > 1 || !(['InvalidStateError', 'UnknownError'].includes(error?.name) || LOST_LINK.test(error?.message || ''))) throw error;
+        if (opened === trying) opened = null;
+        trying.then((db) => db.close()).catch(() => null);
+      }
+    }
+  };
+}
+
+function idbTable(name = 'manicule-files') {
+  const link = dataLink(name, (db) => {
+    db.createObjectStore('meta', { keyPath: 'path' });
+    db.createObjectStore('data');
+  });
+  const run = (mode, action) => link(['meta', 'data'], mode, action, { durability: 'strict' });
   return {
     kind: 'indexeddb',
     load: () => run('readonly', (meta) => meta.getAll()),
@@ -871,12 +992,26 @@ function idbTable(name = 'manicule-files') {
   };
 }
 
+const shut = (error) => ['NotAllowedError', 'SecurityError'].includes(error?.name);
+
+async function bytesOf(handle, ...cut) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const file = await handle.getFile();
+      return new Uint8Array(await (cut.length ? file.slice(...cut) : file).arrayBuffer());
+    } catch (error) {
+      if (error?.name !== 'NotReadableError' || attempt > 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 40 * 2 ** attempt));
+    }
+  }
+}
+
 class OpfsStore {
-  constructor(root) {
+  constructor(root, alone = false) {
     this.root = root;
     this.kind = 'opfs';
     this.cache = new Map();
-    this.channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('manicule-opfs') : null;
+    this.channel = !alone && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('manicule-opfs') : null;
     if (this.channel) {
       this.channel.onmessage = () => this.cache.clear();
     }
@@ -899,6 +1034,7 @@ class OpfsStore {
         here = await here.getDirectoryHandle(part, { create });
       } catch (error) {
         if (error.name === 'TypeMismatchError') fail('FileExistsError', `File exists: ${path}`);
+        if (create || shut(error)) throw error;
         return null;
       }
       this.cache.set(at, here);
@@ -914,9 +1050,11 @@ class OpfsStore {
     try {
       return { kind: 'file', handle: await parent.getFileHandle(name) };
     } catch (error) {
+      if (shut(error)) throw error;
       try {
         return { kind: 'directory', handle: await parent.getDirectoryHandle(name) };
       } catch (inner) {
+        if (shut(inner)) throw inner;
         return null;
       }
     }
@@ -931,53 +1069,67 @@ class OpfsStore {
   async read(path) {
     const found = await this.entry(path);
     if (!found || found.kind !== 'file') return null;
-    return new Uint8Array(await (await found.handle.getFile()).arrayBuffer());
+    return bytesOf(found.handle);
   }
   async slice(path, start, end) {
     const found = await this.entry(path);
     if (!found || found.kind !== 'file') return null;
-    return new Uint8Array(await (await found.handle.getFile()).slice(start, end).arrayBuffer());
+    return bytesOf(found.handle, start, end);
   }
   async mkdir(path) {
     await this.folder(path, true);
   }
-  async fileHandle(path) {
-    const parent = await this.folder(dirname(path), true);
+  async change(path, options, act) {
+    const clean = norm(path);
+    const name = basename(clean);
+    const parent = await this.folder(dirname(clean), true);
+    let fresh = false;
+    let handle = null;
     try {
-      return await parent.getFileHandle(basename(path), { create: true });
+      handle = await parent.getFileHandle(name).catch((error) => {
+        if (error?.name !== 'NotFoundError') throw error;
+        fresh = true;
+        return parent.getFileHandle(name, { create: true });
+      });
     } catch (error) {
-      if (error.name === 'TypeMismatchError') fail('IsADirectoryError', `Is a directory: ${path}`);
+      if (error.name === 'TypeMismatchError') fail('IsADirectoryError', `Is a directory: ${clean}`);
+      throw error;
+    }
+    let writer = null;
+    try {
+      writer = await handle.createWritable(options);
+      await act(writer, handle);
+      await writer.close();
+    } catch (error) {
+      if (writer) await writer.abort().catch(() => null);
+      if (fresh) await parent.removeEntry(name).catch(() => null);
       throw error;
     }
   }
-  async write(path, data) {
-    const handle = await this.fileHandle(norm(path));
-    const writer = await handle.createWritable();
-    await writer.write(toBytes(data));
-    await writer.close();
+  write(path, data) {
+    return this.change(path, undefined, (writer) => writer.write(toBytes(data)));
   }
-  async append(path, data) {
-    const handle = await this.fileHandle(norm(path));
-    const size = (await handle.getFile()).size;
-    const writer = await handle.createWritable({ keepExistingData: true });
-    await writer.write({ type: 'write', position: size, data: toBytes(data) });
-    await writer.close();
+  append(path, data) {
+    return this.change(path, { keepExistingData: true }, async (writer, handle) => writer.write({ type: 'write', position: (await handle.getFile()).size, data: toBytes(data) }));
   }
-  async truncate(path, size) {
-    const handle = await this.fileHandle(norm(path));
-    const writer = await handle.createWritable({ keepExistingData: true });
-    await writer.truncate(size);
-    await writer.close();
+  truncate(path, size) {
+    return this.change(path, { keepExistingData: true }, (writer) => writer.truncate(size));
   }
   async list(path) {
     const found = await this.entry(path);
     if (!found || found.kind !== 'directory') return null;
     const out = [];
     for await (const [name, handle] of found.handle.entries()) {
-      if (handle.kind === 'file') {
+      if (handle.kind !== 'file') {
+        out.push({ name, dir: true, size: 0, mtime: 0 });
+        continue;
+      }
+      try {
         const file = await handle.getFile();
         out.push({ name, dir: false, size: file.size, mtime: file.lastModified });
-      } else out.push({ name, dir: true, size: 0, mtime: 0 });
+      } catch (error) {
+        if (error?.name !== 'NotFoundError') throw error;
+      }
     }
     return out;
   }
@@ -1074,42 +1226,45 @@ class LinkedStore {
     }
     return [link.store, clean === at ? '/' : clean.slice(at.length)];
   }
-  async stat(path) {
-    const [store, rel] = await this.route(path, true);
-    return store ? store.stat(rel) : null;
+  async use(path, quiet, run) {
+    const [store, rel] = await this.route(path, quiet);
+    if (!store) return null;
+    try {
+      return await run(store, rel);
+    } catch (error) {
+      const link = this.links.get(this.top(path));
+      if (!link || link.cloud || !shut(error)) throw error;
+      link.ok = false;
+      const [again, same] = await this.route(path, quiet);
+      return again ? run(again, same) : null;
+    }
   }
-  async read(path) {
-    const [store, rel] = await this.route(path, true);
-    return store ? store.read(rel) : null;
+  stat(path) {
+    return this.use(path, true, (store, rel) => store.stat(rel));
   }
-  async slice(path, start, end) {
-    const [store, rel] = await this.route(path, true);
-    return store ? store.slice(rel, start, end) : null;
+  read(path) {
+    return this.use(path, true, (store, rel) => store.read(rel));
   }
-  async list(path) {
-    const [store, rel] = await this.route(path, true);
-    return store ? store.list(rel) : null;
+  slice(path, start, end) {
+    return this.use(path, true, (store, rel) => store.slice(rel, start, end));
   }
-  async mkdir(path) {
-    const [store, rel] = await this.route(path);
-    return store.mkdir(rel);
+  list(path) {
+    return this.use(path, true, (store, rel) => store.list(rel));
   }
-  async write(path, data) {
-    const [store, rel] = await this.route(path);
-    return store.write(rel, data);
+  mkdir(path) {
+    return this.use(path, false, (store, rel) => store.mkdir(rel));
   }
-  async append(path, data) {
-    const [store, rel] = await this.route(path);
-    return store.append(rel, data);
+  write(path, data, when) {
+    return this.use(path, false, (store, rel) => store.write(rel, data, when));
   }
-  async truncate(path, size) {
-    const [store, rel] = await this.route(path);
-    return store.truncate(rel, size);
+  append(path, data) {
+    return this.use(path, false, (store, rel) => store.append(rel, data));
   }
-  async remove(path) {
-    const [store, rel] = await this.route(path);
-    if (store !== this.base && rel === '/') return;
-    return store.remove(rel);
+  truncate(path, size) {
+    return this.use(path, false, (store, rel) => store.truncate(rel, size));
+  }
+  remove(path) {
+    return this.use(path, false, (store, rel) => (store !== this.base && rel === '/' ? undefined : store.remove(rel)));
   }
   async cross(source, from, target, to) {
     const found = await source.stat(from);
@@ -1160,22 +1315,8 @@ function cloudGuard(cloud) {
 
 function linksTable() {
   if (typeof indexedDB === 'undefined') return null;
-  const opened = new Promise((resolve, reject) => {
-    const request = indexedDB.open('manicule-links', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('links', { keyPath: 'at' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  const run = async (mode, action) => {
-    const db = await opened;
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('links', mode);
-      const request = action(tx.objectStore('links'));
-      tx.oncomplete = () => resolve(request ? request.result ?? null : null);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-  };
+  const link = dataLink('manicule-links', (db) => db.createObjectStore('links', { keyPath: 'at' }));
+  const run = (mode, action) => link('links', mode, action);
   return {
     all: () => run('readonly', (links) => links.getAll()),
     put: (row) => run('readwrite', (links) => links.put(row)),
@@ -1183,25 +1324,86 @@ function linksTable() {
   };
 }
 
+const KEPT_IN = 'manicule.store';
+
+function keptIn(kind) {
+  try {
+    if (kind) localStorage.setItem(KEPT_IN, kind);
+    return localStorage.getItem(KEPT_IN) || '';
+  } catch (error) {
+    return '';
+  }
+}
+
+async function ownFolder() {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await (await navigator.storage.getDirectory()).getDirectoryHandle('manicule', { create: true });
+    } catch (error) {
+      if (attempt > 1 || shut(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+
+async function takesWriting(root) {
+  const probe = await root.getFileHandle('.probe', { create: true });
+  if (typeof probe.createWritable !== 'function') return false;
+  const writer = await probe.createWritable();
+  await writer.write(new Uint8Array([1]));
+  await writer.close();
+  return true;
+}
+
+async function holdsWork(root) {
+  try {
+    for await (const name of (await root.getDirectoryHandle(ROOT.slice(1))).keys()) if (name) return true;
+  } catch (error) {}
+  return false;
+}
+
+async function olderTable() {
+  if (typeof indexedDB === 'undefined') return null;
+  try {
+    if (typeof indexedDB.databases === 'function' && !(await indexedDB.databases()).some((item) => item.name === 'manicule-files')) return null;
+    const table = idbTable();
+    return (await table.load()).some((node) => !node.dir && under(ROOT, node.path)) ? table : null;
+  } catch (error) {
+    return null;
+  }
+}
+
 export async function openStore(prefer) {
   const nav = globalThis.navigator;
   if (prefer === 'memory' || (!nav?.storage?.getDirectory && typeof indexedDB === 'undefined')) return new KeyedStore(memoryTable());
+  let closed = false;
   if (prefer !== 'indexeddb' && nav?.storage?.getDirectory) {
+    let root = null;
     try {
-      const top = await nav.storage.getDirectory();
-      const root = await top.getDirectoryHandle('manicule', { create: true });
-      const probe = await root.getFileHandle('.probe', { create: true });
-      if (typeof probe.createWritable === 'function') {
-        const writer = await probe.createWritable();
-        await writer.write(new Uint8Array([1]));
-        await writer.close();
-        await root.removeEntry('.probe');
-        return new OpfsStore(root);
+      root = await ownFolder();
+    } catch (error) {
+      if (keptIn() === 'opfs') throw new Error('Your documents could not be opened. Close other Manicule tabs and try again.');
+      closed = true;
+    }
+    if (root) {
+      const works = await takesWriting(root).catch(() => null);
+      root.removeEntry('.probe').catch(() => null);
+      const used = works !== false && (await holdsWork(root));
+      const older = await olderTable();
+      if (used || (works && !older)) {
+        const store = new OpfsStore(root);
+        if (older) store.older = older;
+        keptIn('opfs');
+        return store;
       }
-      await root.removeEntry('.probe');
-    } catch (error) {}
+    }
   }
-  if (typeof indexedDB !== 'undefined') return new KeyedStore(idbTable());
+  if (typeof indexedDB !== 'undefined') {
+    const store = new KeyedStore(idbTable());
+    store.closed = closed;
+    keptIn('indexeddb');
+    return store;
+  }
   return new KeyedStore(memoryTable());
 }
 
@@ -1284,7 +1486,7 @@ class Matcher {
   }
 }
 
-const ESCAPED = py(String.raw`\\([\\` + '`' + String.raw`*_$#\[\]{}()|~@<>!+.\-])`, 'g');
+const ESCAPED = py(String.raw`\\([\\` + '`' + String.raw`*_$#\[\]{}()|~@<>!+.\p{Nd}\-])`, 'g');
 const CODE = /(`+)([\s\S]+?)(?<!`)\1(?!`)/gu;
 const DISPLAY_MATH = /\$\$([\s\S]+?)\$\$/gu;
 const INLINE_MATH = py(String.raw`\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)`, 'g');
@@ -1303,6 +1505,7 @@ const NOTE_REF = py(String.raw`(?<!\\)\[\^([\w-]+)\]`, 'g');
 const NOT_KIND = '(?!(?:fig|tbl|eq|code|sec|def|thm|lem|prop|cor|ex|rem):)';
 const CITE_SOURCE = String.raw`\[((?:-?@` + NOT_KIND + String.raw`[A-Za-z][\w:.-]*)(?:\s*,\s*[^\];@]+?)?(?:\s*;\s*-?@[A-Za-z][\w:.-]*(?:\s*,\s*[^\];@]+?)?)*)\]`;
 const CITE_GAP = py(String.raw`\s*` + CITE_SOURCE, 'g');
+const FORM_CITE = py(String.raw`(\s*)` + CITE_SOURCE + String.raw`\{((?:\s*(?:sentence|full|title|link|by|adapted|data|courtesy|photo|unlisted|prefix="[^"{}\n\x00]*"))+\s*)\}`, 'g');
 const REF = py(String.raw`@(code|cor|def|eq|ex|fig|lem|prop|rem|sec|tbl|thm)[:]([A-Za-z][\w-]*)`, 'g');
 const NARRATIVE = py(String.raw`(?<![\w@/.])(@` + NOT_KIND + String.raw`[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*)(?: ?\[([^\]@;\x00]+)\](?![({]))?`, 'g');
 const PLACEHOLDER_TITLE = /\b(copy your|your|here|titre de votre)\b|^title of the\b/i;
@@ -1346,20 +1549,39 @@ function citeName(key, names) {
   return found ? `${found[1][0].toUpperCase()}${found[1].slice(1).toLowerCase()} (${found[2]})` : key;
 }
 
+function proseCite(gap, inside, form, names) {
+  const words = new Set(form.replace(/"[^"]*"/g, '').match(/[a-z]+/g) || []);
+  const kind = ['full', 'title', 'by', 'adapted', 'data', 'courtesy', 'photo', 'sentence'].find((name) => words.has(name));
+  const keys = [...inside.matchAll(py(String.raw`-?@([A-Za-z][\w:.-]*)`, 'g'))].map((found) => found[1]);
+  if (kind === 'sentence') return gap + keys.map((key) => citeName(key, names)).join(' and ');
+  if (kind === 'title' && keys.every((key) => `title:${key}` in names)) return gap + keys.map((key) => names[`title:${key}`]).join('; ');
+  return '';
+}
+
 function unref(text, names) {
   return text
+    .replace(FORM_CITE, (match, gap, inside, form) => proseCite(gap, inside, form, names))
     .replace(CITE_GAP, '')
     .replace(REF, (match, kind, name) => names[`${kind}:${name}`] ?? '')
     .replace(NARRATIVE, (match, key, note) => citeName(key.slice(1), names) + (note ? `, ${pyStrip(note)}` : ''));
 }
 
-export function plain(text, names = {}) {
+const texText = (tex) => (typeof globalThis.mathTex === 'function' ? globalThis.mathTex(tex) : tex);
+
+export function plain(text, names = {}, math = '') {
   const held = [];
   const hold = (value) => {
     held.push(value);
     return `\x00${held.length - 1}\x00`;
   };
   let out = withoutNotes(truthy(text) ? String(text) : '');
+  if (math) {
+    const shown = (tex) => (math === 'keep' ? `$${tex}$` : texText(tex));
+    if (out.includes('\\$')) out = out.split('\\$').join(hold(math === 'keep' ? '\\$' : '$'));
+    out = out.replace(CODE, (match, tick, body) => hold(pyStrip(body)));
+    out = out.replace(DISPLAY_MATH, (match, body) => hold(shown(pyStrip(body))));
+    out = out.replace(INLINE_MATH, (match, body) => hold(shown(body)));
+  }
   out = out.replace(ESCAPED, (match, ch) => hold(ch));
   out = out.replace(CODE, (match, tick, body) => hold(pyStrip(body)));
   out = out.replace(DISPLAY_MATH, (match, body) => hold(pyStrip(body)));
@@ -1384,15 +1606,16 @@ export function plain(text, names = {}) {
 
 function displayTitle(text, title = null) {
   const [head, , body] = partition(text, '\n---');
+  const found = py(String.raw`^title[ \t]*:[ \t]*(\S.*?)[ \t]*$`, 'm').exec(head);
+  const kept = found ? plain(found[1], {}, 'keep') : '';
   if (title === null) {
-    const found = py(String.raw`^title\s*:\s*(.+?)\s*$`, 'm').exec(head);
-    title = found ? plain(found[1]) : '';
-  }
+    title = kept;
+  } else if (found && plain(found[1]) === title) title = kept;
   if (GENERIC_TITLES.has(title.toLowerCase())) {
     const lead = body.split('\n# ')[0];
     const block = py(String.raw`^:::text\s*\n(?:[\w-]+\s*:.*\n)*---\s*\n(.+?)\s*\n:::`, 'm').exec(lead);
     if (block) {
-      const line = plain(block[1]);
+      const line = plain(block[1], {}, 'keep');
       if (line && !PLACEHOLDER_TITLE.test(line)) return cp(line, 120);
     }
   }
@@ -1401,8 +1624,8 @@ function displayTitle(text, title = null) {
 
 function titleStem(text) {
   const head = partition(text.replaceAll('\r\n', '\n'), '\n---')[0];
-  const found = /^title[ \t]*:[ \t]*(.+?)[ \t]*$/m.exec(head);
-  const title = found ? plain(found[1]) : '';
+  const found = py(String.raw`^title[ \t]*:[ \t]*(\S.*?)[ \t]*$`, 'm').exec(head);
+  const title = found ? plain(found[1], {}, 'text') : '';
   const clean = pyStrip(cp(stripChars(pyStrip(title.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '').replace(SPACES, ' ')), '. ', false, true), 80));
   if (!clean || UNTITLED.test(clean) || RESERVED_TITLE.test(clean) || PLACEHOLDER_TITLE.test(clean)) return '';
   return clean;
@@ -1438,11 +1661,17 @@ function whole(value) {
   if (typeof value === 'boolean' || !isNumber(value)) return 0;
   if (typeof value === 'bigint') return value;
   const number = Number(value);
-  if (!Number.isFinite(number)) fail(Number.isNaN(number) ? 'ValueError' : 'OverflowError', 'cannot convert float to integer');
-  return Math.trunc(number) || 0;
+  return Number.isFinite(number) ? Math.trunc(number) || 0 : 0;
 }
 
 const num = (value) => Number(whole(value));
+
+const LATEST = 32503680000000;
+
+function momentOf(event) {
+  const moment = num(event.t);
+  return moment > 0 && moment < LATEST ? moment : 0;
+}
 
 function digest(event) {
   const body = {};
@@ -1727,8 +1956,8 @@ export function recordSummary(text) {
   let earlier = null;
   let before = null;
   replayed(items).forEach(({ event, detail, ops, text: written }, index) => {
-    if (stamped(event)) return;
-    const moment = num(event.t);
+    const moment = momentOf(event);
+    if (stamped(event) || !moment) return;
     const words = num(event.words);
     const delta = num(event.delta);
     const kind = event.kind;
@@ -1780,7 +2009,7 @@ export function recordSummary(text) {
     minutes: pyRound(pySum(busy.map((item) => (item.end - item.start) / 60000)), 1),
     sessions: busy.map((item) => ({ start: item.start, minutes: pyRound((item.end - item.start) / 60000, 1), words: item.words - item.base, known: item.known })),
     spans: sessions.filter((item) => item.busy || item.moved).map((item) => item.start),
-    started: items.length ? num(items[0].t) : null,
+    started: items.map(momentOf).find(Boolean) ?? null,
     words: items.length ? num(items[items.length - 1].words) : 0,
     earlier: earlier || 0,
     changed,
@@ -1805,7 +2034,7 @@ export function recordStory(text) {
   let known = false;
   let began = null;
   replayed(items).forEach(({ event, detail, ops, text: state }, index) => {
-    const moment = num(event.t);
+    const moment = momentOf(event) || began || 0;
     const made = [];
     if (typeof detail.base === 'string') made.push([moment, 0, 0, 0, detail.base, 'b']);
     if (state === null) {
@@ -1980,13 +2209,17 @@ function linkKey(text) {
 
 function readZip(bytes) {
   const infos = [];
-  const files = unzipSync(bytes, {
-    filter(file) {
-      infos.push({ name: file.name, size: file.originalSize, dir: file.name.endsWith('/') });
-      return true;
-    },
-  });
-  return { infos, files };
+  try {
+    unzipSync(bytes, {
+      filter(file) {
+        infos.push({ name: file.name, size: file.originalSize, dir: file.name.endsWith('/') });
+        return false;
+      },
+    });
+    return { infos, take: kit.openZip(bytes).take };
+  } catch (error) {
+    fail('ValueError', NOT_OURS);
+  }
 }
 
 function loadJson(data) {
@@ -2012,7 +2245,11 @@ export function verifyBundle(bytes, tsa = null) {
   const names = new Set(zip.infos.filter((info) => !info.dir).map((info) => info.name));
   if (zip.infos.some((info) => !safeName(info.name))) reasons.push('The file contains unsafe paths');
   REQUIRED.filter((name) => !names.has(name)).forEach((name) => reasons.push(`${name} is missing`));
-  const read = (name) => (names.has(name) ? zip.files[name] : null);
+  const read = (name) => {
+    const data = names.has(name) ? zip.take(name) : null;
+    if (names.has(name) && data === null && !reasons.includes(`${name} is damaged`)) reasons.push(`${name} is damaged`);
+    return data;
+  };
   const manifest = loadJson(read('manifest.json'));
   if (manifest !== null && manifest.format !== 'eb') reasons.push(NOT_OURS);
   const seal = loadJson(read('seal.json')) || {};
@@ -2023,6 +2260,7 @@ export function verifyBundle(bytes, tsa = null) {
   const state = text !== null ? checkRecord(text) : null;
   if (state && !state.ok) reasons.push(`The writing record is broken at line ${state.bad}`);
   if (state && hasSeal && (state.head !== seal.head || state.count !== seal.events)) reasons.push('The writing record does not match this copy');
+  if (!hasSeal && names.has('seal.json')) reasons.push('The verification code is missing');
   if (hasSeal && !codes(seal.head).has(seal.code)) reasons.push('The verification code does not match this copy');
   if (essay !== null && hasSeal) {
     const essaySha = sha256(essay);
@@ -2039,7 +2277,8 @@ export function verifyBundle(bytes, tsa = null) {
         if (!REQUIRED.includes(name)) reasons.push(`${name} is missing`);
         continue;
       }
-      if (sha256(zip.files[name]) !== value) reasons.push(`${name} was changed after it was shared`);
+      const data = read(name);
+      if (data !== null && sha256(data) !== value) reasons.push(`${name} was changed after it was shared`);
     }
     sortedStrings([...names].filter((name) => !(name in sealedFiles) && name !== 'seal.json')).forEach((name) => reasons.push(`${name} was added after it was shared`));
   } else if (hasSeal) reasons.push('The list of files is missing');
@@ -2221,8 +2460,8 @@ function outline(text) {
   let cutAt = lines.findIndex((line) => pyStrip(line) === '---');
   if (cutAt >= 0 && py(String.raw`^[A-Za-z][\w-]*\s*:`).test(first)) {
     for (const line of lines.slice(0, cutAt)) {
-      const found = py(String.raw`^question\s*:\s*(.*?)\s*$`, 'i').exec(line);
-      if (found) question = plain(found[1]);
+      const found = py(String.raw`^question[ \t]*:[ \t]*(.*?)[ \t]*$`, 'i').exec(line);
+      if (found) question = plain(found[1], {}, 'keep');
     }
   } else cutAt = -1;
   let block = null;
@@ -2245,7 +2484,7 @@ function outline(text) {
       }
       const heading = py(String.raw`^#\s+(.+?)\s*$`).exec(line);
       if (heading && printed) {
-        const title = plain(heading[1]);
+        const title = plain(heading[1], {}, 'keep');
         if (title && !/^(introduction|conclusion|references|bibliography|works cited)\b/i.test(title)) headings.push(title);
       }
       continue;
@@ -2263,11 +2502,13 @@ function outline(text) {
         continue;
       }
       const field = py(String.raw`^(title|author)\s*:\s*(.*?)\s*$`, 'i').exec(stripped);
-      if (field && ref !== null) ref[field[1].toLowerCase()] = field[1].toLowerCase() === 'title' ? plain(field[2]) : field[2];
+      if (field && ref !== null) ref[field[1].toLowerCase()] = field[1].toLowerCase() === 'title' ? plain(field[2], {}, 'keep') : field[2];
     }
   }
   return [question, headings, refs];
 }
+
+const BOARD_MARKUP = py(String.raw`\]\{[^{}]*\}|\]\([^()\s]+\)|\s\{[#.\w][^{}]*\}\s*$|\^\[`);
 
 function boardSeed(text) {
   const [question, headings, refs] = outline(text);
@@ -2318,6 +2559,14 @@ function pyInt(value) {
 
 const IDENT = /^[A-Za-z0-9_-]{1,40}$/;
 
+function boardSpot(value) {
+  let spot = 0;
+  try {
+    spot = pyFloat(truthy(value) ? value : 0);
+  } catch (error) {}
+  return new PyFloat(Number.isFinite(spot) ? pyRound(spot, 1) : 0);
+}
+
 function boardClean(board) {
   if (!isDict(board) || !Array.isArray(board.nodes)) fail('ValueError', 'Not a board');
   const nodes = [];
@@ -2330,19 +2579,18 @@ function boardClean(board) {
       kind: item.kind,
       text: pyStr(truthy(item.text) ? item.text : ''),
       ref: pyStr(truthy(item.ref) ? item.ref : ''),
-      x: new PyFloat(pyRound(pyFloat(truthy(item.x) ? item.x : 0), 1)),
-      y: new PyFloat(pyRound(pyFloat(truthy(item.y) ? item.y : 0), 1)),
+      x: boardSpot(item.x),
+      y: boardSpot(item.y),
       parent: truthy(item.parent) ? pyStr(item.parent) : null,
     };
     if (item.kind === 'quote' && truthy(item.evidence)) node.evidence = pyStr(item.evidence);
     if (item.kind === 'data' && Array.isArray(item.rows)) {
       const rows = item.rows
-        .slice(0, 40)
         .filter((row) => Array.isArray(row) && row.length >= 2 && (pyStrip(pyStr(row[0])) || pyStrip(pyStr(row[1]))))
-        .map((row) => [cp(pyStr(row[0]), 80), cp(pyStr(row[1]), 40)]);
+        .map((row) => [pyStr(row[0]), pyStr(row[1])]);
       if (rows.length) node.rows = rows;
     }
-    if (item.kind === 'data' && pyStrip(pyStr(truthy(item.unit) ? item.unit : ''))) node.unit = cp(pyStrip(pyStr(item.unit)), 24);
+    if (item.kind === 'data' && pyStrip(pyStr(truthy(item.unit) ? item.unit : ''))) node.unit = pyStrip(pyStr(item.unit));
     if (['quote', 'image', 'source'].includes(item.kind) && IDENT.test(pyStr(truthy(item.capture) ? item.capture : ''))) node.capture = pyStr(item.capture);
     if (item.kind === 'source' && isDict(item.fields)) {
       const fields = {};
@@ -2464,12 +2712,16 @@ function plainError(error) {
 }
 
 function apiError(error) {
+  if (error?.name === 'QuotaExceededError') return 'There is no room left on this device';
+  if (!(error instanceof PyErr) && shut(error)) return 'No access to that';
   const type = error instanceof PyErr ? error.type : '';
   const text = String((error && error.message) || '');
   if ((type === 'ValueError' || isOSError(error)) && error.errno == null && /^[A-Z][^\\/:\n]*$/.test(text)) return text;
   if (isOSError(error)) return plainError(error);
   return 'Could not do that';
 }
+
+const saveError = (error) => (error instanceof PyErr || error?.name === 'QuotaExceededError' || shut(error) ? apiError(error) : 'This device did not answer');
 
 const isOSError = (error) => error instanceof PyErr && ['OSError', 'FileNotFoundError', 'FileExistsError', 'PermissionError', 'IsADirectoryError', 'NotADirectoryError'].includes(error.type);
 
@@ -2488,6 +2740,49 @@ function unseenName(name) {
   return ['.', '~$', '$'].some((lead) => lower.startsWith(lead)) || SKIP_NAMES.has(lower) || ['.tmp', '.lnk', '.url', '.sys'].some((end) => lower.endsWith(end));
 }
 
+function deviceName() {
+  const nav = globalThis.navigator;
+  const agent = String(nav?.userAgent || '');
+  if (/iPhone|iPod/.test(agent)) return 'this iPhone';
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && (nav?.maxTouchPoints || 0) > 1)) return 'this iPad';
+  if (/Android|Mobile/.test(agent)) return 'this device';
+  return 'this computer';
+}
+
+function deviceTitle() {
+  const agent = String(globalThis.navigator?.userAgent || '');
+  const kind = deviceName().slice(5);
+  if (kind !== 'computer') return kind === 'device' ? 'Android' : kind;
+  return ([['Edg', 'Edge'], ['OPR', 'Opera'], ['Firefox', 'Firefox'], ['Chrome', 'Chrome'], ['Safari', 'Safari']].find(([mark]) => agent.includes(`${mark}/`)) || [])[1] || 'Browser';
+}
+
+const travelling = (path) => under(ROOT, path) || under(BACKUPS, path) || under(OWN_TEMPLATES, path) || path === PREFS || path === CHECKS;
+
+const ORDERS = { modified: (item) => -item.modified, size: (item) => -(item.size || 0), kind: (item) => item.ext || '' };
+
+function naturally(a, b) {
+  for (let at = 0; at < Math.min(a.length, b.length); at += 1) {
+    if (a[at] === b[at]) continue;
+    if (at % 2) {
+      const one = a[at].replace(/^0+/, '');
+      const two = b[at].replace(/^0+/, '');
+      if (one === two) continue;
+      return one.length - two.length || (one < two ? -1 : 1);
+    }
+    return a[at] < b[at] ? -1 : 1;
+  }
+  return a.length - b.length;
+}
+
+function ordered(items, by = '', rev = false) {
+  const keys = new Map(items.map((item) => [item, item.name.toLowerCase().split(/([0-9]+)/)]));
+  const out = [...items].sort((a, b) => naturally(keys.get(a), keys.get(b)));
+  const order = Object.hasOwn(ORDERS, by) ? ORDERS[by] : null;
+  if (order) out.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0));
+  if (rev) out.reverse();
+  return [...out.filter((item) => item.dir), ...out.filter((item) => !item.dir)];
+}
+
 const nameKey = (a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0);
 
 export async function createApi(options = {}) {
@@ -2496,8 +2791,20 @@ export async function createApi(options = {}) {
   const store = space ? new LinkedStore(plainStore) : plainStore;
   const links = space ? options.links || linksTable() : null;
   let backupHandle = null;
+  let backupHome = null;
   let backupTimer = null;
   let backupRunning = null;
+  const unsent = { all: true, paths: new Set() };
+  if (links) {
+    for (const [name, spots] of [['write', 1], ['append', 1], ['truncate', 1], ['remove', 1], ['copy', 2], ['move', 2]]) {
+      const run = plainStore[name];
+      plainStore[name] = async (...args) => {
+        const out = await run.apply(plainStore, args);
+        args.slice(0, spots).map(norm).filter(travelling).forEach((path) => unsent.paths.add(path));
+        return out;
+      };
+    }
+  }
   if (links) {
     try {
       for (const row of (await links.all()) || []) {
@@ -2520,7 +2827,7 @@ export async function createApi(options = {}) {
   let pinnedAt = null;
   const clock = () => (pinnedAt === null ? baseClock() : pinnedAt);
   const random = options.random || ((bytes) => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join(''));
-  const device = options.device || 'this iPad';
+  const device = options.device || deviceName();
   const assets = options.assets || (async () => null);
   const engine = options.engine || null;
   const tsa = options.tsa || null;
@@ -2528,7 +2835,7 @@ export async function createApi(options = {}) {
   const LOCAL = /^\/(api|file|thumb|mytemplates|export)\//;
   const routeOf = (path) => (base !== '/' && path.startsWith(base) && LOCAL.test(path.slice(base.length - 1)) ? path.slice(base.length - 1) : path);
   const exports = new Map();
-  const S = { path: null, mine: [], stamp: 0, known: undefined, keep: FOREVER, notice: null, retitled: [], version: 0, starterCache: new Map() };
+  const S = { path: null, mine: [], stamp: 0, known: undefined, failed: false, books: new Map(), moves: new Map(), keep: FOREVER, notice: null, retitled: [], version: 0, starterCache: new Map() };
   let queue = Promise.resolve();
   let version = options.version || '';
 
@@ -2550,7 +2857,7 @@ export async function createApi(options = {}) {
   const exclusive = (task) => {
     const run = queue.then(() => shared(task));
     queue = run.catch(() => null);
-    run.then(() => backupSoon(), () => null);
+    run.then(backupSoon, () => null);
     return run;
   };
 
@@ -2575,7 +2882,7 @@ export async function createApi(options = {}) {
   const readText = async (path, sig = false) => {
     const raw = await readBytes(path);
     if (raw === null) return null;
-    let text = fromUtf8(raw);
+    let text = isEssayPath(path) ? letters(raw) : fromUtf8(raw);
     if (sig && text.startsWith('\ufeff')) text = text.slice(1);
     return universal(text);
   };
@@ -2642,7 +2949,7 @@ export async function createApi(options = {}) {
   async function thumbUrl(path) {
     const found = await stat(join(THUMBS, thumbName(path)));
     if (!found || found.dir) return '';
-    return `${base}thumb/${thumbName(path)}?t=${Math.trunc(found.mtime / 1000)}`;
+    return `${base}thumb/${thumbName(path)}?t=${Math.trunc(found.mtime)}`;
   }
 
   async function freshVersions(path) {
@@ -2660,8 +2967,29 @@ export async function createApi(options = {}) {
     }
   }
 
+  async function follow(moved) {
+    for (const [old, fresh] of Object.entries(moved)) {
+      S.moves.delete(fresh);
+      S.moves.set(old, fresh);
+      for (const [path, book] of [...S.books]) {
+        if (path !== old && !path.startsWith(`${old}/`)) continue;
+        S.books.delete(path);
+        S.books.set(fresh + path.slice(old.length), { ...book, path: fresh + path.slice(old.length) });
+      }
+    }
+    for (const item of await shelf.all()) {
+      const target = await settled(item.path);
+      if (target !== item.path) await shelf.move(item.path, target).catch(() => null);
+    }
+  }
+
+  function unfollow(path) {
+    for (const [old, fresh] of [...S.moves]) if (fresh === path || under(path, fresh)) S.moves.delete(old);
+  }
+
   async function shiftPaths(moved) {
     if (!Object.keys(moved).length) return;
+    await follow(moved);
     const shift = (item) => {
       for (const [old, fresh] of Object.entries(moved)) {
         if (item === old || item.startsWith(`${old}/`) || item.startsWith(`${old}#`)) return fresh + item.slice(old.length);
@@ -2731,7 +3059,9 @@ export async function createApi(options = {}) {
   }
 
   async function essayFiles(folder) {
-    const all = (await walk(folder)).filter((item) => !item.dir);
+    const found = (await walk(folder)).filter((item) => !item.dir);
+    const copies = found.filter((item) => item.name === kit.NOTE).map((item) => dirname(item.path));
+    const all = copies.length ? found.filter((item) => !copies.some((at) => under(at, item.path))) : found;
     const out = all.filter((item) => item.name.toLowerCase().endsWith('.txt'));
     for (const extension of EXTENSIONS) {
       for (const item of all) if (suffixOf(item.name).toLowerCase() === extension && (await waiting(item.path, folder))) out.push(item);
@@ -2792,7 +3122,9 @@ export async function createApi(options = {}) {
     }
     if (!isEssayPath(path)) return '';
     const text = await readText(path, true);
-    return text === null ? '' : displayTitle(cp(text, 8192));
+    if (text === null) return '';
+    const title = displayTitle(cp(text, 8192));
+    return !title || GENERIC_TITLES.has(title.toLowerCase()) || PLACEHOLDER_TITLE.test(title) ? stemOf(path) : title;
   }
 
   async function details(paths) {
@@ -2836,37 +3168,107 @@ export async function createApi(options = {}) {
 
   const sameText = (text) => universal(text).replace(/^\ufeff+/, '').replace(new RegExp(`[${SP}]+$`, 'u'), '');
 
+  const rev = (text) => sha1(sameText(text)).slice(0, 16);
+
   async function disk() {
     if (!S.path) return null;
     return readText(S.path, true);
   }
 
-  function wrote(text) {
-    S.known = text;
-    S.mine = [...S.mine, sameText(text)].slice(-30);
+  function wrote(text, book = S) {
+    book.known = text;
+    book.mine = [...book.mine, sameText(text)].slice(-30);
   }
 
-  function changedElsewhere(found) {
-    if (found === null || S.known === undefined || S.known === null) return false;
+  function bookOf(path) {
+    if (S.path && sameFile(path, S.path)) return S;
+    const at = norm(path);
+    if (!S.books.has(at)) S.books.set(at, { path: at, known: '', mine: [], stamp: 0, failed: false });
+    while (S.books.size > 40) S.books.delete(S.books.keys().next().value);
+    return S.books.get(at);
+  }
+
+  function changedElsewhere(found, { known, mine } = S, base = null) {
+    if (found === null || known === undefined || known === null || (base && rev(found) === base)) return false;
     const clean = sameText(found);
-    return clean !== sameText(S.known) && !S.mine.includes(clean);
+    return clean !== sameText(known) && !mine.includes(clean);
+  }
+
+  async function settled(raw) {
+    let path = norm(raw);
+    if (await exists(path)) {
+      S.moves.delete(path);
+      return path;
+    }
+    for (let turns = 0; turns < 20; turns += 1) {
+      const from = [...S.moves.keys()].find((old) => path === old || path.startsWith(`${old}/`));
+      if (!from) break;
+      path = S.moves.get(from) + path.slice(from.length);
+    }
+    return path;
   }
 
   async function writeEssay(path, text) {
     await store.write(norm(path), utf8(text));
   }
 
-  async function keepCopy(text, label) {
-    const stem = stemOf(S.path);
-    let target = withName(S.path, `${stem} (${label}).txt`);
-    let number = 2;
-    while (await exists(target)) {
-      target = withName(S.path, `${stem} (${label} ${number}).txt`);
-      number += 1;
+  async function keepCopy(text, label, path = S.path) {
+    for (let number = 1; ; number += 1) {
+      const target = withName(path, `${stemOf(path)} (${label}${number > 1 ? ` ${number}` : ''}).txt`);
+      if (!(await exists(target))) await writeText(target, text);
+      else if (sameText((await readText(target)) || '') !== sameText(text)) continue;
+      return target;
     }
-    await writeText(target, text);
-    return target;
   }
+
+  function lost(before, after) {
+    const short = Math.min(before.length, after.length);
+    let head = 0;
+    while (head < short && before[head] === after[head]) head += 1;
+    let tail = 0;
+    while (tail < short - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
+    return before.length - head - tail;
+  }
+
+  const shelf = {
+    file: (path) => join(UNSAVED, `${sha1(norm(path)).slice(0, 16)}.json`),
+    async load(file) {
+      const item = await readJsonOr(file, null);
+      return isDict(item) && typeof item.path === 'string' ? item : null;
+    },
+    async get(path) {
+      const item = await shelf.load(shelf.file(path));
+      return item && typeof item.text === 'string' ? item : null;
+    },
+    put: (path, text, at = 0) => store.write(shelf.file(path), utf8(JSON.stringify({ path: norm(path), text, at: Math.trunc(Number(at) || clock()) }))),
+    async suggest(path, text, at) {
+      const held = await shelf.load(shelf.file(path));
+      if (held && (held.answered === rev(text) || (typeof held.text === 'string' && held.at >= at))) return;
+      await shelf.put(path, text, at);
+    },
+    async drop(path, answered = null) {
+      try {
+        if (answered === null) await store.remove(shelf.file(path));
+        else await store.write(shelf.file(path), utf8(JSON.stringify({ path: norm(path), answered: rev(answered) })));
+      } catch (error) {}
+    },
+    async move(old, fresh) {
+      const item = await shelf.get(old);
+      if (!item) return;
+      await shelf.put(fresh, item.text, item.at);
+      await shelf.drop(old);
+    },
+    async all() {
+      const out = [];
+      for (const file of (await store.list(UNSAVED)) || []) {
+        const item = file.name.endsWith('.json') ? await shelf.load(join(UNSAVED, file.name)) : null;
+        if (item && typeof item.text === 'string') out.push(item);
+      }
+      return out.sort((a, b) => b.at - a.at);
+    },
+  };
+
+  const openings = new Map();
 
   const history = {
     moment: (name, mtime) => {
@@ -2875,9 +3277,22 @@ export async function createApi(options = {}) {
       const [, y, mo, d, h, mi, s] = found.map(Number);
       return new Date(y, mo - 1, d, h, mi, s).getTime() / 1000;
     },
+    shown: (file) => (Math.abs(file.mtime / 1000 - file.when) < 2 * WINDOW ? file.mtime / 1000 : file.when),
     async snapshots(folder) {
       const items = ((await store.list(folder)) || []).filter((item) => !item.dir && item.name.toLowerCase().endsWith('.txt')).map((item) => ({ ...item, path: join(folder, item.name), when: history.moment(item.name, item.mtime) }));
       return items.sort((a, b) => a.when - b.when || cpCompare(stemOf(a.name), stemOf(b.name)));
+    },
+    async time(folder, name) {
+      const file = basename(String(name));
+      const { mtime } = await stat(join(folder, file));
+      return history.shown({ mtime, when: history.moment(file, mtime) });
+    },
+    async latest(folder) {
+      for (const file of (await history.snapshots(folder)).reverse()) {
+        const text = (await readText(file.path)) || '';
+        if (!isBlank(text)) return [text, file.mtime];
+      }
+      return null;
     },
     async load(folder) {
       let data;
@@ -2913,17 +3328,20 @@ export async function createApi(options = {}) {
       const data = await history.load(folder);
       const files = await history.snapshots(folder);
       const now = seconds();
-      const last = files.length ? files[files.length - 1] : null;
-      if (last && (await readText(last.path)) === source) {
+      const began = openings.get(folder);
+      const last = files.find((item) => item.name === began?.name) || files[files.length - 1] || null;
+      const before = last ? (await readText(last.path)) || '' : '';
+      if (last && before === source) {
         if (seal && !data.sealed.includes(last.name)) {
           data.sealed.push(last.name);
           await history.store(folder, data);
         }
         return last.name;
       }
-      const open = last !== null && !force && !seal && note === null && now - last.when < WINDOW && !(last.name in data.names) && !(last.name in data.notes) && !data.sealed.includes(last.name);
+      const open = last !== null && !force && !seal && note === null && last.name === began?.name && Math.abs(now - began.at) < WINDOW && lost(before, source) < WORTH && !(last.name in data.names) && !(last.name in data.notes) && !data.sealed.includes(last.name);
       const target = open ? last.path : await history.freshName(folder, now);
       await writeText(target, source);
+      if (!open) openings.set(folder, { name: basename(target), at: now });
       if (seal || force) data.sealed.push(basename(target));
       if (note !== null) data.notes[basename(target)] = note;
       if ((await history.prune(folder, data, keep, now)) || !open) await history.store(folder, data);
@@ -2967,7 +3385,7 @@ export async function createApi(options = {}) {
           texts.set(file.name, text);
           dirty = true;
         }
-        out.push({ name: file.name, time: file.mtime / 1000, words: cached.words, added: cached.added, removed: cached.removed, label: data.names[file.name] ?? '', note: data.notes[file.name] ?? null, first: previous === null });
+        out.push({ name: file.name, time: history.shown(file), words: cached.words, added: cached.added, removed: cached.removed, label: data.names[file.name] ?? '', note: data.notes[file.name] ?? null, first: previous === null });
         previous = [file.name, file.mtime];
       }
       if (dirty) {
@@ -2976,6 +3394,19 @@ export async function createApi(options = {}) {
         } catch (error) {}
       }
       return out.reverse();
+    },
+    async merge(source, target) {
+      const mine = await history.load(source);
+      const data = await history.load(target);
+      for (const file of await history.snapshots(source)) {
+        let name = file.name;
+        for (let number = 2; await exists(join(target, name)); number += 1) name = `${stemOf(file.name)}~${number}.txt`;
+        await store.move(file.path, join(target, name));
+        for (const key of ['names', 'notes']) if (file.name in mine[key]) data[key][name] = mine[key][file.name];
+        if (mine.sealed.includes(file.name)) data.sealed.push(name);
+      }
+      await history.store(target, data);
+      await store.remove(source);
     },
     async read(folder, name) {
       const file = join(folder, basename(String(name)));
@@ -2992,7 +3423,7 @@ export async function createApi(options = {}) {
     },
     async restore(folder, name, current, keep = FOREVER) {
       const text = await history.read(folder, name);
-      const when = (await stat(join(folder, basename(String(name))))).mtime / 1000;
+      const when = await history.time(folder, name);
       if (pyStrip(current)) await history.snapshot(folder, current, keep, { note: { kind: 'before' } });
       await history.snapshot(folder, text, keep, { note: { kind: 'restored', from: new PyFloat(when) } });
       return text;
@@ -3008,34 +3439,188 @@ export async function createApi(options = {}) {
     return findAll(PROSE_WORD, prose(text)).length;
   }
 
-  async function backupFolder() {
-    const folder = versionsFolder(S.path);
+  async function historyFolder(path = S.path) {
+    const folder = versionsFolder(path);
     await store.mkdir(folder);
     return folder;
   }
 
-  async function backup(source, force = false) {
-    if (!S.path || !pyStrip(source) || S.keep <= 0) return;
+  async function backup(source, force = false, path = S.path) {
+    if (!path || !pyStrip(source) || S.keep <= 0) return false;
     try {
-      await history.snapshot(await backupFolder(), source, S.keep, { force });
+      await history.snapshot(await historyFolder(path), source, S.keep, { force });
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  async function keepAside(path, text) {
+    const book = bookOf(path);
+    try {
+      const held = await shelf.get(path);
+      if (held && !book.failed) await backup(held.text, true, path);
+      if (!held || held.text !== text) await shelf.put(path, text);
+      book.failed = true;
     } catch (error) {}
   }
 
-  async function save(source, leaving = false, stamp = 0, owner = null) {
-    if (!S.path) return null;
-    if (truthy(owner) && !sameFile(owner, S.path)) return null;
-    stamp = pyFloat(truthy(stamp) ? stamp : 0);
-    if (stamp && S.stamp - 60000 < stamp && stamp < S.stamp) return null;
-    const found = await disk();
-    if (changedElsewhere(found) && sameText(found) !== sameText(source)) {
-      if (leaving) await keepCopy(source, device);
-      return found;
+  async function put(path, source) {
+    try {
+      await writeEssay(path, source);
+    } catch (error) {
+      await keepAside(path, source);
+      throw error;
     }
-    if (stamp) S.stamp = stamp;
-    if (found === null || sameText(found) !== sameText(source)) await writeEssay(S.path, source);
-    wrote(source);
-    await backup(source);
-    return null;
+  }
+
+  async function landed(path, source) {
+    const book = bookOf(path);
+    wrote(source, book);
+    if (book.failed) await shelf.drop(path);
+    book.failed = false;
+  }
+
+  async function save(source, leaving = false, stamp = 0, owner = null, base = null) {
+    const path = truthy(owner) ? await settled(owner) : S.path;
+    if (!path) return { ok: false, stale: true };
+    if (!(S.path && sameFile(path, S.path)) && (!isEssayPath(path) || !(await isFile(path)))) return { ok: false, stale: true };
+    const book = bookOf(path);
+    stamp = pyFloat(truthy(stamp) ? stamp : 0);
+    if (stamp && book.stamp - 60000 < stamp && stamp < book.stamp) return { ok: true, late: true };
+    const found = await readText(path, true);
+    if (changedElsewhere(found, book, base) && sameText(found) !== sameText(source)) return leaving ? { ok: true, copy: stemOf(await keepCopy(source, device, path)) } : { ok: false, conflict: true };
+    if (found === null || sameText(found) !== sameText(source)) await put(path, source);
+    if (stamp) book.stamp = stamp;
+    await landed(path, source);
+    await backup(source, false, path);
+    return { ok: true, rev: rev(source) };
+  }
+
+  async function resolve(mode, source, owner = null) {
+    const path = truthy(owner) ? await settled(owner) : S.path;
+    if (!path) fail('ValueError', 'The document is not there any more');
+    const found = await readText(path, true);
+    if (found !== null && mode === 'theirs') {
+      if (!(await backup(source, true, path))) await keepCopy(source, device, path);
+      wrote(found, bookOf(path));
+      return { ok: true, source: found, rev: rev(found) };
+    }
+    const copy = found === null ? '' : stemOf(await keepCopy(found, 'other version', path));
+    await put(path, source);
+    await landed(path, source);
+    await backup(source, false, path);
+    return { ok: true, rev: rev(source), ...(copy ? { copy } : {}) };
+  }
+
+  async function freshFile(stem, text, came = '') {
+    const gone = Boolean(came) && !(await exists(came));
+    let target = join(ROOT, `${stem}.txt`);
+    for (let number = 2; await exists(target); number += 1) target = join(ROOT, `${stem} ${number}.txt`);
+    await writeText(target, text);
+    if (!gone || came !== target) await freshVersions(target);
+    if (gone) await moveVersions(came, target);
+    return target;
+  }
+
+  async function saveAside(source, owner) {
+    const path = truthy(owner) ? await settled(owner) : S.path || '/Document.txt';
+    const made = await freshFile(`${stemOf(path)} copy`, source);
+    await shelf.drop(path);
+    await open(made);
+  }
+
+  async function unsaved(body) {
+    const path = await settled(body.path ?? '');
+    if (!isEssayPath(path)) return { ok: false };
+    if (typeof body.source === 'string') {
+      if (isBlank(body.source)) return { ok: true };
+      if (!(await reachable(path))) return { ok: false };
+      const text = sameText(body.source);
+      const beside = withName(path, `${stemOf(path)} (${device}).txt`);
+      const known = sameText((await readText(path, true)) || '') === text || (await wasHere(path, text, utf8(body.source).length)) || sameText((await readText(beside)) || '') === text || (await wasDeleted(path, text));
+      if (known) return { ok: true };
+      const before = await shelf.get(path);
+      if (before && sameText(before.text) !== text) await backup(before.text, true, path);
+      await shelf.suggest(path, body.source, Number(body.at) || clock());
+      return { ok: true };
+    }
+    const held = await shelf.get(path);
+    if (truthy(body.restore)) {
+      if (!held) return { error: 'Nothing to restore' };
+      await open(await freshFile(stemOf(path), held.text, path));
+      await shelf.drop(path);
+      return snapshot();
+    }
+    if (held && (await isFile(path)) && !(await wasHere(path, sameText(held.text), utf8(held.text).length))) {
+      await backup(held.text, true, path);
+      await backup((await readText(path, true)) || '', true, path);
+    }
+    await shelf.drop(path, held ? held.text : null);
+    return { ok: true };
+  }
+
+  async function offer(path, text) {
+    const held = await shelf.get(path);
+    if (!held) return null;
+    if (sameText(held.text) === sameText(text)) {
+      await shelf.drop(path);
+      return null;
+    }
+    const found = await stat(path);
+    return { source: held.text, at: held.at, newer: !isBlank(text) && Boolean(found) && found.mtime > held.at + 1000 };
+  }
+
+  async function offers() {
+    const out = [];
+    for (const held of await shelf.all()) {
+      const text = await readText(held.path, true).catch(() => '');
+      if (text !== null && !(await offer(held.path, text))) continue;
+      out.push({ path: held.path, name: (await essayTitle(held.path).catch(() => null)) || stemOf(held.path), at: held.at, gone: text === null && (await reachable(held.path)) });
+    }
+    return out;
+  }
+
+  async function keepOriginal(path, data) {
+    for (const item of (await store.list(ORIGINALS)) || []) {
+      if (item.size !== data.length) continue;
+      const kept = await store.read(join(ORIGINALS, item.name));
+      if (kept && kept.every((sign, at) => sign === data[at])) return;
+    }
+    const [y, mo, d, h, mi, s] = localParts(seconds());
+    await store.write(join(ORIGINALS, `${stemOf(path).slice(0, 80)} ${y}-${pad(mo)}-${pad(d)} ${pad(h)}.${pad(mi)}.${pad(s)}.txt`), data);
+  }
+
+  async function arrive(path) {
+    const data = await readBytes(path);
+    if (data === null) fail('FileNotFoundError', `File not found: ${path}`);
+    const text = universal(letters(data)).replace(/^\ufeff/, '');
+    if (noise(data, text)) fail('ValueError', 'This file is not a document Manicule can open');
+    try {
+      if (isBlank(text)) {
+        const last = await history.latest(versionsFolder(path));
+        if (last) await shelf.suggest(path, ...last);
+      } else if (!modern(data)) {
+        await keepOriginal(path, data);
+        if (sure(data)) await writeEssay(path, text);
+        else S.notice = 'This file uses an old text format. The original is kept';
+      }
+    } catch (error) {}
+  }
+
+  async function wasDeleted(path, text) {
+    for (const token of await heldTokens()) {
+      if ((await readJsonOr(join(DELETED, token, 'origin.json'), {})).path === path && sameText((await readText(join(DELETED, token, basename(path)))) || '') === text) return true;
+    }
+    return false;
+  }
+
+  async function claim(raw) {
+    const path = await settled(raw);
+    if ((S.path && sameFile(path, S.path)) || !isEssayPath(path) || !(await isFile(path))) return;
+    const book = bookOf(path);
+    if (S.path) leave();
+    Object.assign(S, book);
   }
 
   async function freeStem(source, name) {
@@ -3108,13 +3693,9 @@ export async function createApi(options = {}) {
     if (zip.infos.some((info) => !safeName(info.name))) fail('ValueError', 'This file is not safe to open');
     const names = new Set(zip.infos.map((info) => info.name));
     if (!names.has('essay.txt') || !names.has('manifest.json')) fail('ValueError', NOT_OURS);
-    let manifest;
-    try {
-      manifest = JSON.parse(fromUtf8(zip.files['manifest.json']).replace(/^\ufeff/, ''));
-    } catch (error) {
-      manifest = {};
-    }
-    if (!isDict(manifest) || manifest.format !== 'eb') fail('ValueError', NOT_OURS);
+    const whole = (name) => zip.take(name) ?? fail('ValueError', DAMAGED);
+    const manifest = loadJson(whole('manifest.json')) || {};
+    if (manifest.format !== 'eb') fail('ValueError', NOT_OURS);
     if (zip.infos.reduce((sum, info) => sum + info.size, 0) > LIMIT) fail('ValueError', 'This file is too large to open');
     await store.mkdir(parent);
     const temp = join(parent, `.opening-${random(4)}`);
@@ -3124,7 +3705,8 @@ export async function createApi(options = {}) {
         if (relative === null) continue;
         const target = join(temp, relative);
         if (!under(temp, target)) fail('ValueError', 'This file is not safe to open');
-        await store.write(target, zip.files[info.name]);
+        const data = info.name === 'essay.txt' ? whole(info.name) : zip.take(info.name);
+        if (data !== null) await store.write(target, data);
       }
       const links = carried(manifest.links, names, stem);
       if (links.size) await store.write(join(temp, `${stem}.linked`, 'map.json'), dumps(Object.fromEntries(links)));
@@ -3311,17 +3893,37 @@ export async function createApi(options = {}) {
     return target;
   }
 
+  function leave() {
+    S.books.delete(S.path);
+    S.books.set(S.path, { path: S.path, known: S.known, mine: S.mine, stamp: S.stamp, failed: S.failed });
+  }
+
+  async function deliver(path = '') {
+    const box = options.outbox;
+    const items = box ? box.read().filter((item) => !path || norm(pyStr(item?.body?.path ?? '')) === path) : [];
+    if (!items.length) return [];
+    const { done, left } = await replay(items);
+    box.drop(items.filter((item) => !left.includes(item)));
+    return done;
+  }
+
   async function open(path, keep = true) {
-    let target = norm(path);
+    let target = await settled(path);
+    if (await isFile(target)) await deliver(target);
+    await handle.arriving?.(target);
     if (!(await isFile(target))) fail('FileNotFoundError', `File not found: ${target}`);
     const suffix = suffixOf(target).toLowerCase();
-    if (suffix === '.pdf' || suffix === '.docx') target = await engineImport(target, suffix);
+    if (suffix === '.pdf' || WORD_FILES.has(suffix)) target = await engineImport(target, suffix);
     else if (isBundle(target)) target = (await openBundle(target))[0];
+    else if (OTHER_FILES.has(suffix)) fail('ValueError', 'Save this as a Word document (.docx) first, then open it');
+    await arrive(target);
     if (S.path && !sameFile(S.path, target)) await retitle(S.path);
     target = (await retitle(target)) || target;
+    if (S.path && !sameFile(S.path, target)) leave();
     S.path = target;
     S.mine = [];
     S.stamp = 0;
+    S.failed = false;
     S.known = await disk();
     if (keep) await remember(target);
     const text = await readText(target, true);
@@ -3345,8 +3947,9 @@ export async function createApi(options = {}) {
     await store.mkdir(ROOT);
     const clean = pyStrip(basename(String(name)).replace(py(String.raw`[^\w. -]+`, 'g'), '')) || 'Document.txt';
     const suffix = suffixOf(clean).toLowerCase();
-    if (!['.txt', '.pdf', '.docx', ...EXTENSIONS].includes(suffix)) fail('ValueError', 'Choose a document (.txt or .manicule), a Word file (.docx) or a PDF made by Manicule');
-    if (suffix === '.docx' || EXTENSIONS.includes(suffix)) {
+    const away = WORD_FILES.has(suffix) || OTHER_FILES.has(suffix) || EXTENSIONS.includes(suffix);
+    if (!away && !['.txt', '.pdf'].includes(suffix)) fail('ValueError', 'Choose a .txt, .manicule, .docx or Manicule PDF');
+    if (away) {
       const folder = join(TEMP, random(6));
       try {
         await store.write(join(folder, clean), data);
@@ -3362,8 +3965,13 @@ export async function createApi(options = {}) {
       target = join(ROOT, `${stemOf(clean)} ${number}${suffixOf(clean)}`);
       number += 1;
     }
-    await store.write(target, data);
-    await open(target);
+    try {
+      await store.write(target, data);
+      await open(target);
+    } catch (error) {
+      await store.remove(target).catch(() => null);
+      throw error;
+    }
   }
 
   async function loadLinks() {
@@ -3385,18 +3993,23 @@ export async function createApi(options = {}) {
     const extra = moved.length ? { retitled: moved } : {};
     if (!S.path) {
       const recent = (await everything()).slice(0, 8);
-      return { open: false, recent, details: await details(recent), ...extra };
+      const kept = await offers();
+      return { open: false, recent, details: await details(recent), ...extra, ...(kept.length ? { unsaved: kept } : {}) };
     }
     const notice = S.notice;
     S.notice = null;
+    const source = await mustText(S.path, true);
+    const kept = await offer(S.path, source);
     return {
       ...extra,
+      ...(kept ? { unsaved: kept } : {}),
+      rev: rev(source),
       open: true,
       sample: under(TRYOUT, S.path),
       notice,
       path: S.path,
       name: basename(S.path),
-      source: await mustText(S.path, true),
+      source,
       recent: (await everything()).slice(0, 8),
       pdf: (await loadLinks()).links[S.path] ?? '',
     };
@@ -3425,7 +4038,7 @@ export async function createApi(options = {}) {
         name: stemOf(item.name),
         group: 'Mine',
         note: limit ? `${thousands(Number(limit[1]))} words` : '',
-        thumb: thumb && !thumb.dir ? `${base}mytemplates/${pyQuote(`${stemOf(item.name)}.png`)}?t=${Math.trunc(thumb.mtime / 1000)}` : '',
+        thumb: thumb && !thumb.dir ? `${base}mytemplates/${pyQuote(`${stemOf(item.name)}.png`)}?t=${Math.trunc(thumb.mtime)}` : '',
         mine: true,
       });
     }
@@ -3478,11 +4091,17 @@ export async function createApi(options = {}) {
     const token = `${Math.trunc(clock())}-${(await heldTokens()).length}`;
     const hold = join(DELETED, token);
     await store.mkdir(hold);
-    await store.move(target, join(hold, basename(target)));
+    await writeJson(join(hold, 'origin.json'), { path: target });
+    try {
+      await store.move(target, join(hold, basename(target)));
+    } catch (error) {
+      if (!(await exists(join(hold, basename(target))))) await store.remove(hold);
+      throw error;
+    }
+    unfollow(target);
     const versions = versionsFolder(target);
     if (await isDir(versions)) await store.move(versions, join(hold, 'versions'));
     await carry(target, join(hold, 'sidecars', basename(target)), true);
-    await writeJson(join(hold, 'origin.json'), { path: target });
     await forget(target);
     return token;
   }
@@ -3628,6 +4247,7 @@ export async function createApi(options = {}) {
       await writeJson(HIDDEN, sortedStrings(hidden));
     }
     if (S.path && sameFile(S.path, source)) S.path = target;
+    await follow({ [source]: target });
     return target;
   }
 
@@ -3663,9 +4283,9 @@ export async function createApi(options = {}) {
   }
 
   async function copyVersion(name) {
-    const folder = await backupFolder();
+    const folder = await historyFolder();
     const text = await history.read(folder, name);
-    const when = new Date((await stat(join(folder, basename(String(name))))).mtime);
+    const when = new Date((await history.time(folder, name)) * 1000);
     const stem = stemOf(S.path).replace(/ \(\d+ [\p{L}\p{N}_]+ \d{4} \d+\.\d+\)$/u, '');
     const label = `${stem} (${`${pad(when.getDate())} ${MONTHS[when.getMonth()]} ${when.getFullYear()} ${pad(when.getHours())}.${pad(when.getMinutes())}`.replace(/^0+/, '')})`;
     let target = withName(S.path, `${label}.txt`);
@@ -3679,10 +4299,10 @@ export async function createApi(options = {}) {
     await open(target);
   }
 
-  async function upload(name, data) {
-    if (!S.path) fail('AttributeError', "'NoneType' object has no attribute 'parent'");
+  async function upload(name, data, essay = S.path) {
+    if (!essay) fail('AttributeError', "'NoneType' object has no attribute 'parent'");
     const bytes = data instanceof Uint8Array ? data : fromBase64(data);
-    const folder = join(dirname(S.path), 'assets');
+    const folder = join(dirname(essay), 'assets');
     await store.mkdir(folder);
     const stem = stripChars(stemOf(basename(String(name))).replace(py(String.raw`[^\w.-]+`, 'g'), '-'), '-') || 'file';
     const suffix = suffixOf(basename(String(name))).toLowerCase();
@@ -3693,7 +4313,7 @@ export async function createApi(options = {}) {
       number += 1;
     }
     await store.write(target, bytes);
-    return target.slice(dirname(S.path).length + 1);
+    return target.slice(dirname(essay).length + 1);
   }
 
   async function saveTemplate(name, page) {
@@ -3731,18 +4351,51 @@ export async function createApi(options = {}) {
     return { ok: true };
   }
 
+  const boardText = (board) => `${pyDumps(board, { indent: 1 })}\n`;
+
+  async function saveBoard(essay, board) {
+    await mapObserve(essay, board);
+    await writeText(boardFile(essay), boardText(board));
+  }
+
   async function loadBoard(essay) {
     const target = boardFile(essay);
-    if (await isFile(target)) {
+    const data = (await isFile(target)) ? await readBytes(target) : null;
+    if (data !== null) {
+      let board = null;
       try {
-        const board = boardClean(JSON.parse(await mustText(target, true)));
+        board = boardClean(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)));
+      } catch (error) {
+        board = await boardLast(essay, target, data);
+      }
+      if (board) {
         for (const node of board.nodes) {
-          if (['thesis', 'claim', 'source'].includes(node.kind) && py(String.raw`\]\{[^{}]*\}|\]\([^()\s]+\)|\s\{[#.\w][^{}]*\}\s*$|\^\[`).test(node.text)) node.text = plain(node.text);
+          if (['thesis', 'claim', 'source'].includes(node.kind) && BOARD_MARKUP.test(node.text)) node.text = plain(node.text, {}, 'keep');
         }
-        return board;
-      } catch (error) {}
+        return boardMath(board, essay);
+      }
     }
     return boardSeed(await mustText(essay, true));
+  }
+
+  async function boardLast(essay, target, data) {
+    if (data.some((byte) => ![0, 9, 10, 13, 32].includes(byte))) await store.write(`${target}.old`, data);
+    await mapSettle(essay);
+    for (const item of (await mapVersions(essay)).versions.reverse()) {
+      try {
+        return boardClean(item.board);
+      } catch (error) {}
+    }
+    return null;
+  }
+
+  async function boardMath(board, essay) {
+    const lost = board.nodes.filter((node) => ['thesis', 'claim'].includes(node.kind) && !node.text.includes('$') && /\\[A-Za-z]{2,}|[_^]\{/.test(node.text));
+    if (!lost.length) return board;
+    const [question, headings] = outline((await readText(essay, true)) || '');
+    const kept = new Map([question, ...headings].filter((line) => line.includes('$')).map((line) => [plain(line), line]));
+    for (const node of lost) node.text = kept.get(node.text) ?? node.text;
+    return board;
   }
 
   const MAP_IDLE = 45000;
@@ -3938,7 +4591,7 @@ export async function createApi(options = {}) {
     return target;
   }
 
-  async function uploadUrl(url) {
+  async function pictureFrom(url) {
     const kinds = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg', 'image/bmp': '.bmp', 'image/tiff': '.tif' };
     let parsed;
     try {
@@ -3962,7 +4615,15 @@ export async function createApi(options = {}) {
     } catch (error) {
       name = parsed.pathname.split('/').pop();
     }
-    return upload(`${stemOf(name || 'image') || 'image'}${kinds[kind]}`, data);
+    return { name: `${stemOf(name || 'image') || 'image'}${kinds[kind]}`, data };
+  }
+
+  async function shownPicture({ name, data }) {
+    if (!/\.tiff?$/i.test(pyStr(name))) return { name, data };
+    if (!engine || !engine.asPng) return { name, data };
+    const made = await engine.asPng(data instanceof Uint8Array ? data : fromBase64(data)).catch(() => null);
+    if (!made) fail('ValueError', 'This picture could not be read');
+    return { name: pyStr(name).replace(/\.tiff?$/i, '.png'), data: made };
   }
 
   async function peek(item) {
@@ -3986,10 +4647,10 @@ export async function createApi(options = {}) {
       }
       if (fence || !bare || ['%%', '|', '!', '<', '[^', '---'].some((lead) => bare.startsWith(lead))) continue;
       if (bare.startsWith('#')) {
-        if (!heading && !paras.length) heading = cp(pyStrip(plain(pyStrip(bare.replace(/^#+/, '')))), 120);
+        if (!heading && !paras.length) heading = cp(pyStrip(plain(pyStrip(bare.replace(/^#+/, '')), {}, 'keep')), 120);
         continue;
       }
-      const words = pyStrip(plain(bare.replace(/^(?:[-*+]|\d+[.)])\s+/, '')).replace(/\s*\(\s*\)/g, '').replace(/\(,\s*/g, '(').replace(/\s+([.,;:])/g, '$1'));
+      const words = pyStrip(plain(bare.replace(/^(?:[-*+]|\d+[.)])\s+/, ''), {}, 'keep').replace(/\s*\(\s*\)/g, '').replace(/\(,\s*/g, '(').replace(/\s+([.,;:])/g, '$1'));
       if (words) paras.push(cp(words, 400));
       if (paras.length >= 4) break;
     }
@@ -4417,26 +5078,29 @@ export async function createApi(options = {}) {
     return item;
   }
 
-  async function browseListing(raw) {
+  async function browseListing(raw, asked = {}) {
     const folder = await cleanPath(raw, 'dir');
-    const found = ((await store.list(folder)) || [])
+    const term = pyStr(asked.term ?? '').trim().toLowerCase();
+    const only = Array.isArray(asked.only) ? new Set(asked.only.map(pyStr)) : null;
+    const listed = ((await store.list(folder)) || [])
       .filter((item) => !unseenName(item.name))
       .map((item) => {
         const out = { name: item.name, path: join(folder, item.name), dir: item.dir, modified: Math.trunc(item.mtime / 1000) };
         if (!item.dir) Object.assign(out, { size: item.size, kind: kindOf(item.name), ext: suffixOf(item.name).toLowerCase().replace(/^\./, '') });
         return out;
       })
-      .sort((a, b) => Number(a.dir === false) - Number(b.dir === false) || nameKey(a.name, b.name));
+      .filter((item) => (!term || item.name.toLowerCase().includes(term)) && (!only || item.dir || only.has(item.ext)));
+    const found = ordered(listed, pyStr(asked.by ?? ''), truthy(asked.rev));
     const crumbs = [folder, ...ancestors(folder)].reverse().map((step) => ({ name: basename(step) || step, path: step }));
     return { path: folder, name: basename(folder) || folder, parent: folder === '/' ? '' : dirname(folder), crumbs, items: found.slice(0, LISTING_LIMIT), more: found.length > LISTING_LIMIT, total: found.length };
   }
 
-  async function filesListing(raw) {
-    const answer = await browseListing(raw);
+  async function filesListing(raw, asked = {}) {
+    const answer = await browseListing(raw, asked);
     await store.mkdir(ROOT);
     const here = answer.path;
     const mine = Boolean(topOf(here));
-    const names = new Set(answer.items.map((item) => item.name.toLowerCase()));
+    const names = new Set(((await store.list(here)) || []).map((item) => item.name.toLowerCase()));
     const items = [];
     for (const item of answer.items) {
       const lower = item.name.toLowerCase();
@@ -4488,11 +5152,11 @@ export async function createApi(options = {}) {
   async function moveVersions(old, fresh) {
     const source = versionsFolder(old);
     const target = versionsFolder(fresh);
-    if ((await isDir(source)) && !(await exists(target))) {
-      try {
-        await store.move(source, target);
-      } catch (error) {}
-    }
+    if (source === target || !(await isDir(source))) return;
+    try {
+      if (await exists(target)) await history.merge(source, target);
+      else await store.move(source, target);
+    } catch (error) {}
   }
 
   async function carryAssets(source, target) {
@@ -4638,9 +5302,10 @@ export async function createApi(options = {}) {
     try {
       await store.move(path, join(place, basename(path)));
     } catch (error) {
-      await store.remove(place);
+      if (!(await exists(join(place, basename(path))))) await store.remove(place);
       throw error;
     }
+    unfollow(path);
     if (lone && isEssayPath(path)) {
       const versions = versionsFolder(path);
       if (await isDir(versions)) await store.move(versions, join(place, 'versions'));
@@ -4679,8 +5344,11 @@ export async function createApi(options = {}) {
       if (route === '/api/files_list') {
         if (body.virtual === 'recent') return [await filesRecent(), 200];
         if (body.virtual === 'deleted') return [await filesDeleted(), 200];
-        return [await filesListing(space ? await spaceStart(body.path) : truthy(body.path) ? body.path : ROOT), 200];
+        if (truthy(body.peek) && !(await reachable(body.path))) return [{ error: 'No access to that' }, 200];
+        return [await filesListing(space ? await spaceStart(body.path) : truthy(body.path) ? body.path : ROOT, body), 200];
       }
+      if (route === '/api/files_copies') return [{}, 200];
+      if (route === '/api/files_choose') return [{ error: 'This works in the app for computers' }, 200];
       if (route === '/api/files_take') return [await filesTake(body.parent, body.name, body.data), 200];
       if (route === '/api/files_unlink') return [await unlinkFolder(body.path), 200];
       if (route === '/api/files_save_copy') return [await saveCopy(body.path), 200];
@@ -4737,28 +5405,91 @@ export async function createApi(options = {}) {
   }
 
   const backupState = () => readJsonOr(BACKUP, {});
+  const relOf = (path) => norm(path).slice(ROOT.length + 1);
+  const stampOf = (item) => `${item.size}:${Math.trunc(item.mtime)}`;
+  const historyOf = new Map();
 
   async function backupFiles() {
     if (!(await isDir(ROOT))) return [];
-    return (await walk(ROOT)).filter((item) => !item.dir && !unseenName(item.name));
+    return (await walk(ROOT)).filter((item) => !item.dir && !relOf(item.path).split('/').some(unseenName));
   }
 
-  async function backupZip() {
-    const entries = {};
-    const files = await backupFiles();
-    for (const item of files) {
-      const bytes = await readBytes(item.path);
-      if (bytes) entries[`Manicule/${item.path.slice(ROOT.length + 1)}`] = [bytes, { mtime: new Date(Math.max(item.mtime, 315532800000)) }];
+  async function backupSettings() {
+    const prefs = Object.fromEntries(Object.entries(await loadPrefs()).filter(([key]) => kit.travels(key)));
+    const checks = Object.fromEntries(Object.entries(await readJsonOr(CHECKS, {})).filter(([key]) => under(ROOT, key)));
+    return [[kit.PREFS_AT, prefs], [kit.CHECKS_AT, checks]].filter(([, data]) => Object.keys(data).length).map(([name, data]) => {
+      const bytes = utf8(pyDumps(data, { indent: 1 }));
+      return { name, bytes, size: bytes.length, mtime: 0, mark: sha1(bytes) };
+    });
+  }
+
+  function backupName(path) {
+    if (under(ROOT, path)) return relOf(path).split('/').some(unseenName) ? '' : kit.DOCUMENTS + relOf(path);
+    if (under(OWN_TEMPLATES, path)) return kit.TEMPLATES + path.slice(OWN_TEMPLATES.length + 1);
+    if (!under(BACKUPS, path)) return '';
+    const [folder, file] = path.slice(BACKUPS.length + 1).split('/');
+    return historyOf.has(folder) ? kit.past(historyOf.get(folder)) + (file || '') : '';
+  }
+
+  async function backupAll() {
+    const own = await backupFiles();
+    historyOf.clear();
+    for (const item of own) if (isEssayPath(item.path)) historyOf.set(basename(versionsFolder(item.path)), relOf(item.path));
+    const rest = [...(await walk(BACKUPS)), ...(await walk(OWN_TEMPLATES))].filter((item) => !item.dir);
+    return [...[...own, ...rest].map((item) => ({ ...item, name: backupName(item.path) })).filter((item) => item.name), ...(await backupSettings())];
+  }
+
+  async function backupSome(paths, seen) {
+    const out = [];
+    const gone = [];
+    const inside = async (path) => (await walk(path)).filter((item) => !item.dir).map((item) => ({ ...item, name: backupName(item.path) })).filter((item) => item.name);
+    for (const path of paths) if (under(ROOT, path) && isEssayPath(path)) historyOf.set(basename(versionsFolder(path)), relOf(path));
+    for (const path of paths) {
+      const name = backupName(path);
+      if (!name) continue;
+      const found = await stat(path);
+      const past = under(ROOT, path) && isEssayPath(path) ? kit.past(relOf(path)) : '';
+      if (!found) gone.push(name, ...(past ? [past.slice(0, -1)] : []));
+      else if (!found.dir) out.push({ path, name, size: found.size, mtime: found.mtime });
+      else out.push(...(await inside(path)));
+      if (found && past && !Object.keys(seen).some((item) => item.startsWith(past))) out.push(...(await inside(versionsFolder(path))));
     }
-    const bytes = zipSync(entries, { level: 6 });
+    if (paths.includes(PREFS) || paths.includes(CHECKS)) out.push(...(await backupSettings()));
+    return { out, gone };
+  }
+
+  const backupNote = (state, count) => utf8(pyDumps({ app: 'Manicule', kind: 'backup', format: 1, from: 'web', version, computer: deviceTitle(), id: state.device, documents: ROOT, places: {}, updated: Math.trunc(clock()), count }, { indent: 1 }));
+
+  async function backupOwn() {
+    const state = await backupState();
+    if (!state.device) {
+      state.device = random(8);
+      await writeJson(BACKUP, state);
+    }
+    return state;
+  }
+
+  async function backupZip(body = {}) {
+    const state = await backupOwn();
+    state.made = clock();
+    await writeJson(BACKUP, state);
+    const here = await disk();
+    if (here && pyStrip(here) && S.keep > 0) await history.snapshot(await historyFolder(), here, S.keep, { seal: true });
+    const items = await backupAll();
+    const documents = items.filter((item) => item.name.startsWith(kit.DOCUMENTS) && isEssayPath(item.name)).length;
+    const packed = items.map((item) => (item.name.startsWith(kit.DOCUMENTS) ? { ...item, name: kit.ZIPPED + item.name.slice(kit.DOCUMENTS.length) } : item));
+    const { bytes } = await kit.packZip([{ name: kit.NOTE, bytes: backupNote(state, documents) }, ...packed], async (item) => item.bytes || readBytes(item.path));
     const day = new Date(clock());
-    const name = `Manicule backup ${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}.zip`;
-    return { name, data: toBase64(bytes), count: files.length, size: bytes.length };
+    const name = `Manicule backup ${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}.zip`;
+    const answer = { name, count: documents, size: bytes.length };
+    if (truthy(body.hold)) exports.set(name, { bytes, type: 'application/zip', once: true });
+    else answer.data = toBase64(bytes);
+    return answer;
   }
 
   async function backupDone() {
     const state = await backupState();
-    state.last = clock();
+    state.last = state.made || clock();
     state.kind = 'file';
     await writeJson(BACKUP, state);
     return backupInfo();
@@ -4779,101 +5510,401 @@ export async function createApi(options = {}) {
 
   async function backupInfo() {
     const state = await backupState();
-    return { last: state.last || 0, folder: backupHandle ? backupHandle.name : '', ready: await backupAllowed(), canFolder: canLink(), count: (await backupFiles()).filter((item) => isEssayPath(item.path)).length };
+    const allowed = await backupAllowed();
+    const documents = (await backupFiles()).filter((item) => isEssayPath(item.path));
+    if (documents.length && !state.since) {
+      state.since = clock();
+      await writeJson(BACKUP, { ...(await backupState()), since: state.since });
+    }
+    const last = state.last || 0;
+    const problem = !backupHandle ? '' : allowed ? state.problem || '' : 'access';
+    return { last, folder: backupHandle ? backupHandle.name : '', ready: allowed && !problem, problem, canFolder: canLink(), count: documents.length, changed: documents.filter((item) => item.mtime > last).length, since: last || state.since || 0 };
   }
 
   async function backupFolder(handle) {
+    const state = await backupOwn();
     await links.put({ at: BACKUP_AT, name: handle.name, handle });
     backupHandle = handle;
-    const state = await backupState();
+    backupHome = null;
     state.seen = {};
+    state.layout = 2;
     state.folder = handle.name;
+    delete state.problem;
     await writeJson(BACKUP, state);
-    await backupMirror(true);
-    return backupInfo();
+    const others = (await backupsIn(handle)).filter((item) => item.id !== state.device && item.count);
+    const done = await backupMirror(true);
+    return { ...done, ...(await backupInfo()), found: others.map((item) => ({ name: String(item.computer || ''), path: item.id, last: item.updated, count: item.count })) };
   }
 
   async function backupStop() {
     if (links) await links.drop(BACKUP_AT);
     backupHandle = null;
+    backupHome = null;
     const state = await backupState();
-    delete state.seen;
-    delete state.folder;
+    for (const key of ['seen', 'folder', 'problem', 'layout', 'removed']) delete state[key];
     await writeJson(BACKUP, state);
     return backupInfo();
   }
 
   function backupSoon() {
-    if (!backupHandle || backupTimer) return;
+    if (!backupHandle || backupTimer || backupRunning || !(unsent.all || unsent.paths.size)) return;
     backupTimer = setTimeout(() => {
       backupTimer = null;
       backupMirror().catch(() => null);
     }, options.backupWait ?? 8000);
   }
 
+  async function noteIn(folder) {
+    try {
+      const found = loadJson(await bytesOf(await folder.getFileHandle(kit.NOTE)));
+      return found && found.app === 'Manicule' ? found : null;
+    } catch (error) {
+      if (error?.name === 'NotFoundError' || error?.name === 'TypeMismatchError') return null;
+      throw error;
+    }
+  }
+
+  async function backupsIn(handle, deep = true) {
+    const own = await noteIn(handle);
+    if (own) return [{ ...own, handle }];
+    const out = [];
+    let plain = false;
+    for await (const [name, item] of handle.entries()) {
+      if ((item.kind === 'directory' && name === ROOT.slice(1)) || /\.record\.jsonl$/i.test(name)) plain = true;
+      if (item.kind !== 'directory') continue;
+      const note = await noteIn(item);
+      if (note) out.push({ ...note, handle: item });
+      else if (deep && name === kit.HOME) out.push(...(await backupsIn(item, false)));
+    }
+    if (!out.length && plain && deep) out.push({ handle, updated: 0, count: 0, plain });
+    return out.sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+  }
+
+  async function backupPlace(state) {
+    if (backupHome) return backupHome;
+    const own = (await backupsIn(backupHandle)).find((item) => item.id === state.device);
+    if (own) {
+      backupHome = new OpfsStore(own.handle, true);
+      return backupHome;
+    }
+    const shelf = backupHandle.name === kit.HOME ? backupHandle : await backupHandle.getDirectoryHandle(kit.HOME, { create: true });
+    const title = deviceTitle();
+    for (let number = 1; ; number += 1) {
+      const name = number === 1 ? title : `${title} ${number}`;
+      try {
+        await shelf.getDirectoryHandle(name);
+        continue;
+      } catch (error) {
+        if (error?.name === 'TypeMismatchError') continue;
+        if (error?.name !== 'NotFoundError') throw error;
+      }
+      const home = new OpfsStore(await shelf.getDirectoryHandle(name, { create: true }), true);
+      state.seen = {};
+      await home.write(`/${kit.NOTE}`, backupNote(state, 0));
+      backupHome = home;
+      return home;
+    }
+  }
+
+  const sameBytes = (a, b) => Boolean(a && b && a.length === b.length && a.every((value, index) => value === b[index]));
+
+  async function backupTidy(root, rel) {
+    const parts = rel.split('/').slice(0, -1);
+    while (parts.length) {
+      try {
+        let folder = root;
+        for (const part of parts.slice(0, -1)) folder = await folder.getDirectoryHandle(part);
+        await folder.removeEntry(parts[parts.length - 1]);
+      } catch (error) {
+        return;
+      }
+      parts.pop();
+    }
+  }
+
+  async function backupElsewhere(name, bytes) {
+    if (name.startsWith(kit.VERSIONS)) {
+      for (const item of await walk(BACKUPS)) {
+        const rel = item.name === basename(name) && item.size === bytes.length && historyOf.get(basename(dirname(item.path)));
+        if (rel && (await isFile(join(ROOT, rel)))) return true;
+      }
+      return false;
+    }
+    for (const item of await backupFiles()) if (item.size === bytes.length && sameBytes(await readBytes(item.path), bytes)) return true;
+    return false;
+  }
+
+  async function backupRetire(target, state, name) {
+    delete state.seen[name];
+    const bytes = await target.read(`/${name}`);
+    if (!bytes) return;
+    const kept = name.startsWith(kit.DOCUMENTS) || (name.startsWith(kit.VERSIONS) && !(await isFile(`${dirname(join(ROOT, name.slice(kit.VERSIONS.length)))}.txt`)));
+    if (kept && !(await backupElsewhere(name, bytes))) {
+      const day = new Date(clock());
+      const rel = `${kit.REMOVED}${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}/${name.startsWith(kit.DOCUMENTS) ? name.slice(kit.DOCUMENTS.length) : name}`;
+      let spot = rel;
+      for (let number = 2; await target.stat(`/${spot}`); number += 1) spot = withName(`/${rel}`, `${stemOf(rel)} ${number}${suffixOf(rel)}`).slice(1);
+      await target.write(`/${spot}`, bytes);
+      state.removed = { ...(isDict(state.removed) ? state.removed : {}), [spot]: clock() };
+    }
+    await target.remove(`/${name}`);
+    await backupTidy(target.root, name);
+  }
+
+  async function backupMove(target, old) {
+    const before = new OpfsStore(backupHandle, true);
+    for (const rel of Object.keys(old)) {
+      const spare = await before.read(`/${rel}`);
+      if (!spare || !sameBytes(spare, await target.read(`/${kit.DOCUMENTS}${rel}`))) continue;
+      await before.remove(`/${rel}`);
+      await backupTidy(backupHandle, rel);
+    }
+  }
+
+  const backupTrouble = (error) => (shut(error) ? 'access' : error?.name === 'NotFoundError' ? 'gone' : error?.name === 'QuotaExceededError' ? 'full' : 'busy');
+
+  async function backupCopy(state, all, paths, old) {
+    const target = await backupPlace(state);
+    if (all && !(await target.stat(`/${kit.NOTE}`))) state.seen = {};
+    const { out, gone } = all ? { out: await backupAll(), gone: null } : await backupSome(paths, state.seen);
+    const names = new Set(out.map((item) => item.name));
+    const left = Object.keys(state.seen).filter((name) => (gone ? gone.some((item) => name === item || name.startsWith(`${item}/`)) : !names.has(name)));
+    let wrote = 0;
+    let missed = '';
+    for (const item of out) {
+      const stamp = item.mark || stampOf(item);
+      if (state.seen[item.name] === stamp) continue;
+      try {
+        const bytes = item.bytes || (await readBytes(item.path));
+        if (!bytes) continue;
+        await target.write(`/${item.name}`, bytes);
+        state.seen[item.name] = stamp;
+        wrote += 1;
+      } catch (error) {
+        missed = backupTrouble(error);
+        if (missed !== 'busy') throw error;
+      }
+    }
+    for (const name of left) await backupRetire(target, state, name);
+    for (const [name, when] of Object.entries(isDict(state.removed) ? state.removed : {})) {
+      if (clock() - when < KEEP_DAYS * DAY * 1000) continue;
+      await target.remove(`/${name}`);
+      await backupTidy(target.root, name);
+      delete state.removed[name];
+    }
+    if (old && !missed) await backupMove(target, old);
+    if (wrote || left.length) {
+      const documents = Object.keys(state.seen).filter((name) => name.startsWith(kit.DOCUMENTS) && isEssayPath(name)).length;
+      await target.write(`/${kit.NOTE}`, backupNote(state, documents));
+    }
+    return { wrote, problem: missed };
+  }
+
   async function backupMirror(ask = false) {
-    if (backupRunning) return backupRunning;
+    while (backupRunning) await backupRunning;
     backupRunning = (async () => {
       if (!(await backupAllowed(ask))) return { ok: false, reconnect: Boolean(backupHandle) };
-      const target = new OpfsStore(backupHandle);
-      const state = await backupState();
-      const seen = isDict(state.seen) ? state.seen : {};
-      let wrote = 0;
-      for (const item of await backupFiles()) {
-        const rel = item.path.slice(ROOT.length + 1);
-        const stamp = `${item.size}:${Math.trunc(item.mtime)}`;
-        if (seen[rel] === stamp) continue;
-        const bytes = await readBytes(item.path);
-        if (!bytes) continue;
-        await target.write(`/${rel}`, bytes);
-        seen[rel] = stamp;
-        wrote += 1;
+      const began = clock();
+      const all = unsent.all || ask;
+      const paths = [...unsent.paths];
+      unsent.all = false;
+      unsent.paths.clear();
+      const state = await backupOwn();
+      const old = state.layout !== 2 && isDict(state.seen) ? state.seen : null;
+      if (state.layout !== 2) state.seen = {};
+      let done = null;
+      while (!done) {
+        const known = Boolean(backupHome);
+        try {
+          done = await backupCopy(state, all, paths, old);
+        } catch (error) {
+          const problem = backupTrouble(error);
+          backupHome = null;
+          if (problem !== 'gone' || !known) done = { wrote: 0, problem };
+        }
       }
+      if (done.problem) unsent.all = true;
       const fresh = await backupState();
-      fresh.seen = seen;
-      fresh.last = clock();
-      fresh.kind = 'folder';
-      await writeJson(BACKUP, fresh);
-      return { ok: true, wrote };
+      Object.assign(fresh, { device: state.device, seen: state.seen, removed: state.removed || {}, layout: 2, kind: 'folder' });
+      if (done.problem) fresh.problem = done.problem;
+      else {
+        delete fresh.problem;
+        fresh.last = began;
+      }
+      if (backupHandle) await writeJson(BACKUP, fresh);
+      return { ok: !done.problem, ...done };
     })().finally(() => {
       backupRunning = null;
+      if (unsent.paths.size) backupSoon();
     });
     return backupRunning;
   }
 
-  async function backupRestore(bytes) {
-    let files;
+  async function restoreHistory(source, lead, versions, target) {
+    if (!versions.length) return;
+    const folder = versionsFolder(target);
+    const own = await history.load(folder);
+    let told = null;
+    for (const file of versions) {
+      const bytes = await source.read(lead + file);
+      if (!bytes) continue;
+      if (file === 'history.json') told = loadJson(bytes);
+      else if (/\.txt$/i.test(file) && !(await exists(join(folder, file)))) await store.write(join(folder, file), bytes, source.when(lead + file));
+    }
+    if (!told) return;
+    for (const key of ['names', 'notes', 'stats']) own[key] = { ...(isDict(told[key]) ? told[key] : {}), ...own[key] };
+    own.sealed = [...new Set([...own.sealed, ...(Array.isArray(told.sealed) ? told.sealed : [])])];
+    await history.store(folder, own);
+  }
+
+  async function wasHere(target, text, size) {
+    for (const item of await history.snapshots(versionsFolder(target))) {
+      if (Math.abs(item.size - size) < 5 && sameText((await readText(item.path)) || '') === text) return true;
+    }
+    return false;
+  }
+
+  async function restoreFrom(source) {
+    const found = kit.plan(source.names, unseenName);
+    if (!found || (!found.noted && !found.documents.length)) fail('ValueError', 'That is not a Manicule backup');
+    const at = (name) => found.start + name;
+    const told = found.noted ? loadJson(await source.read(at(kit.NOTE))) || {} : {};
+    const places = [[told.documents, ROOT], ...Object.entries(isDict(told.places) ? told.places : {}).map(([label, folder]) => [folder, `${ROOT}/${label}`])].filter(([old, now]) => typeof old === 'string' && old && old !== now);
+    const answer = { added: 0, kept: 0, copies: 0, documents: 0, failed: 0, deleted: 0, settings: false, name: String(told.computer || '') };
+    const empty = !(await backupFiles()).some((item) => isEssayPath(item.path));
+    const settle = async (target, same) => {
+      let spot = target;
+      for (let number = 1; await exists(spot); number += 1) {
+        if (await same(spot)) return { target: spot, fresh: false, number };
+        spot = withName(target, `${stemOf(target)} (backup${number === 1 ? '' : ` ${number}`})${suffixOf(target)}`);
+      }
+      return { target: spot, fresh: true };
+    };
+    const documents = [...found.documents].sort((a, b) => source.when(at(a.name)) - source.when(at(b.name)));
+    for (const { rel, name, history: lead, family, versions } of documents) {
+      const clean = kit.safePath(rel);
+      const bytes = clean ? await source.read(at(name)) : null;
+      if (!bytes) {
+        answer.failed += 1;
+        continue;
+      }
+      const home = join(ROOT, clean);
+      const text = sameText(fromUtf8(bytes));
+      if ((await isFile(home)) && sameText((await readText(home)) || '') !== text && (await wasHere(home, text, bytes.length))) {
+        answer.kept += 1;
+        continue;
+      }
+      const { target, fresh } = await settle(home, async (spot) => (await isFile(spot)) && sameText((await readText(spot)) || '') === text);
+      for (const item of family) {
+        const side = kit.safePath(item.rel);
+        const spot = side ? withName(target, stemOf(target)) + side.slice(clean.length - suffixOf(clean).length) : '';
+        if (!spot || (await exists(spot))) continue;
+        const data = await source.read(at(item.name));
+        if (data) await store.write(spot, data, source.when(at(item.name)));
+        else answer.failed += 1;
+      }
+      await restoreHistory(source, at(lead), versions, target);
+      if (fresh) await store.write(target, bytes, source.when(at(name)));
+      answer[fresh ? 'added' : 'kept'] += 1;
+      answer.documents += Number(fresh);
+      answer.copies += Number(fresh && target !== home);
+    }
+    for (const [items, folder] of [[found.loose, ROOT], [found.templates, OWN_TEMPLATES]]) {
+      for (const { rel, name } of items) {
+        const clean = kit.safePath(rel);
+        let bytes = clean ? await source.read(at(name)) : null;
+        if (!bytes) {
+          answer.failed += 1;
+          continue;
+        }
+        if (folder === OWN_TEMPLATES && places.length && /\.txt$/i.test(rel)) bytes = utf8(kit.rehome(fromUtf8(bytes), places));
+        const { target, fresh } = await settle(join(folder, clean), async (spot) => sameBytes(await readBytes(spot), bytes));
+        if (fresh) await store.write(target, bytes, source.when(at(name)));
+        answer[fresh ? 'added' : 'kept'] += 1;
+      }
+    }
+    if (found.checks) {
+      const own = await readJsonOr(CHECKS, {});
+      const theirs = kit.shifted(loadJson(await source.read(at(kit.CHECKS_AT))) || {}, places);
+      const fresh = Object.entries(theirs).filter(([key]) => under(ROOT, key) && !(key in own));
+      if (fresh.length) await writeJson(CHECKS, { ...own, ...Object.fromEntries(fresh) }, 1);
+    }
+    if (found.settings) answer.settings = await restoreSettings(kit.shifted(loadJson(await source.read(at(kit.PREFS_AT))) || {}, places), empty);
+    return answer;
+  }
+
+  async function restoreSettings(theirs, empty) {
+    const own = await loadPrefs();
+    const fresh = Object.entries(theirs).filter(([key, value]) => kit.travels(key) && typeof value === 'string' && value !== own[key] && (empty || !(key in own)));
+    if (!fresh.length) return false;
+    await writeJson(PREFS, { ...own, ...Object.fromEntries(fresh), 'studio.prefs-changed': String(Math.max(Math.trunc(clock()), prefsStamp(own) + 1)) }, 1);
     try {
-      files = unzipSync(bytes);
+      fresh.forEach(([key, value]) => globalThis.localStorage?.setItem(key, value));
+    } catch (error) {}
+    return true;
+  }
+
+  async function backupRestore(bytes) {
+    let source;
+    try {
+      source = kit.openZip(bytes);
     } catch (error) {
       fail('ValueError', 'That is not a Manicule backup');
     }
-    const names = Object.keys(files).filter((name) => name.startsWith('Manicule/') && !name.endsWith('/'));
-    if (!names.length) fail('ValueError', 'That is not a Manicule backup');
-    let added = 0;
-    let kept = 0;
-    for (const name of names) {
-      const rel = name.slice('Manicule/'.length);
-      if (parts(rel).some((part) => part === '..')) continue;
-      let target = join(ROOT, rel);
-      const now = await readBytes(target);
-      if (now) {
-        if (now.length === files[name].length && now.every((value, index) => value === files[name][index])) {
-          kept += 1;
-          continue;
-        }
-        const stem = stemOf(target);
-        const suffix = suffixOf(target);
-        let number = 1;
-        do {
-          target = withName(join(ROOT, rel), `${stem} (backup${number === 1 ? '' : ` ${number}`})${suffix}`);
-          number += 1;
-        } while (await exists(target));
+    return restoreFrom(source);
+  }
+
+  async function folderSource(handle, lead = '') {
+    const from = new OpfsStore(handle, true);
+    const times = new Map();
+    const visit = async (dir) => {
+      for (const item of (await from.list(dir)) || []) {
+        const path = join(dir, item.name);
+        if (item.dir) await visit(path);
+        else times.set(lead + path.slice(1), item.mtime);
       }
-      await store.write(target, files[name]);
-      added += 1;
+    };
+    await visit('/');
+    return { names: [...times.keys()], when: (name) => times.get(name) || 0, read: (name) => from.read(`/${name.slice(lead.length)}`).catch(() => null) };
+  }
+
+  async function backupRestoreFolder(handle, wanted = '') {
+    const [newest] = (await backupsIn(handle)).filter((item) => !wanted || item.id === wanted);
+    if (!newest) fail('ValueError', 'There is no Manicule backup in that folder');
+    let plainRoot = false;
+    if (newest.plain) {
+      try {
+        await handle.getDirectoryHandle(ROOT.slice(1));
+      } catch (error) {
+        plainRoot = true;
+      }
     }
-    return { added, kept };
+    return restoreFrom(await folderSource(newest.handle, plainRoot ? kit.ZIPPED : ''));
+  }
+
+  async function bringOlder() {
+    const table = plainStore.older;
+    if (!table) return 0;
+    delete plainStore.older;
+    const nodes = (await table.load()).filter((node) => !node.dir);
+    const times = new Map();
+    const spots = new Map();
+    const homes = new Map(nodes.filter((node) => under(ROOT, node.path) && isEssayPath(node.path)).map((node) => [basename(versionsFolder(node.path)), relOf(node.path)]));
+    for (const node of nodes) {
+      let name = '';
+      if (under(ROOT, node.path)) name = kit.ZIPPED + relOf(node.path);
+      else if (under(OWN_TEMPLATES, node.path)) name = kit.TEMPLATES + node.path.slice(OWN_TEMPLATES.length + 1);
+      else if (under(BACKUPS, node.path)) {
+        const [folder, file] = node.path.slice(BACKUPS.length + 1).split('/');
+        if (homes.has(folder) && file) name = kit.past(homes.get(folder)) + file;
+      }
+      if (!name) continue;
+      times.set(name, node.mtime);
+      spots.set(name, node.path);
+    }
+    const answer = await restoreFrom({ names: [...times.keys()], when: (name) => times.get(name) || 0, read: async (name) => (await table.data(spots.get(name))) || null });
+    if (!answer.failed) await table.commit([], [], nodes.map((node) => node.path));
+    return answer.added;
   }
 
   async function storageInfo() {
@@ -4890,7 +5921,11 @@ export async function createApi(options = {}) {
     const count = (await isDir(ROOT)) ? (await walk(ROOT)).filter((item) => !item.dir && item.name.toLowerCase().endsWith('.txt')).length : 0;
     const screen = globalThis.screen;
     const small = screen ? Math.min(screen.width, screen.height) < 600 : false;
-    return { current: ROOT, cloud: null, service: null, chosen: false, count, options: [], backend: store.kind, persisted, usage, quota, label: 'Saved on this device', icon: small ? 'phone' : 'tablet', folders: false };
+    const app = typeof matchMedia === 'function' && (matchMedia('(display-mode: standalone)').matches || nav?.standalone === true);
+    const kept = !plainStore.closed && store.kind !== 'memory';
+    const agent = String(nav?.userAgent || '');
+    const fades = kept && !app && !persisted && /AppleWebKit/.test(agent) && !/Chrom|Edg\/|Android/.test(agent);
+    return { current: ROOT, cloud: null, service: null, chosen: false, count, options: [], backend: store.kind, persisted, usage, quota, kept, fades, label: !kept ? 'Not kept after this window closes' : app ? 'Saved on this device' : fades ? 'Saved in this browser, cleared after 7 days away' : 'Saved in this browser', icon: computer() ? 'laptop' : small ? 'phone' : 'tablet', folders: false };
   }
 
   const aiText = (bytes) => decoder.decode(bytes).replace(/\r\n?/g, '\n');
@@ -5016,20 +6051,22 @@ export async function createApi(options = {}) {
     return fallback;
   }
 
-  const engineStub = () => ({ error: 'engine', engine: true });
+  const engineStub = () => ({ error: 'This works in the app for computers', engine: true });
 
   async function render(body) {
     const prepared = await exclusive(async () => {
-      if (truthy(body.path) && S.path && !sameFile(body.path, S.path)) return { done: { ok: true, stale: true } };
+      if (truthy(body.path) && !(S.path && sameFile(await settled(body.path), S.path))) return { done: { ok: true, stale: true } };
       if (!('source' in body)) fail('KeyError', "'source'");
-      const conflict = await save(body.source, false, body.stamp || 0, body.path);
+      const saved = await save(body.source, false, body.stamp || 0, body.path, body.rev).catch((error) => ({ unsaved: saveError(error) }));
       S.version += 1;
-      return { conflict: conflict !== null, version: S.version, path: S.path };
+      return { ...saved, version: S.version, path: S.path };
     });
     if (prepared.done) return prepared.done;
     const result = await callEngine('/api/render', { ...body, version: prepared.version, essay: prepared.path }, { fatal: 'engine', engine: true });
     const out = { ...result, version: prepared.version };
     if (prepared.conflict) out.conflict = true;
+    if (prepared.unsaved) out.unsaved = prepared.unsaved;
+    if (prepared.rev) out.rev = prepared.rev;
     return out;
   }
 
@@ -5058,7 +6095,7 @@ export async function createApi(options = {}) {
     return { ok: false, headless: true };
   }
 
-  async function pickFile(accept = '.txt,.manicule,.eb,.docx,.pdf') {
+  async function pickFile(accept = '.txt,.manicule,.eb,.docx,.docm,.dotx,.dotm,.pdf') {
     if (typeof document === 'undefined') return undefined;
     return new Promise((resolve) => {
       const input = document.createElement('input');
@@ -5098,11 +6135,12 @@ export async function createApi(options = {}) {
       return snapshot();
     }
     if (route === '/api/record_event') {
-      if (!S.path) return { ok: false };
+      const essay = truthy(body.path) ? await settled(body.path) : S.path;
+      if (!essay || !isEssayPath(essay) || !(await isFile(essay))) return { ok: false };
       const items = Array.isArray(body.list) ? body.list : [body];
       if (!items.every((item) => isDict(item) && CLIENT_EVENTS.has(item.kind))) return { ok: false, error: 'Not a writing event' };
-      if (await isFile(sidecars(S.path)['received.json'])) return { ok: true, received: true };
-      for (const item of items) await append(S.path, { kind: item.kind, words: item.words ?? null, delta: item.delta ?? null, detail: item.detail ?? null });
+      if (await isFile(sidecars(essay)['received.json'])) return { ok: true, received: true };
+      for (const item of items) await append(essay, { kind: item.kind, words: item.words ?? null, delta: item.delta ?? null, detail: item.detail ?? null });
       return { ok: true };
     }
     if (route === '/api/record') {
@@ -5165,37 +6203,40 @@ export async function createApi(options = {}) {
     if (route === '/api/save') {
       if ('keep' in body) S.keep = Math.max(0, Math.min(FOREVER, pyInt(body.keep)));
       if (!('source' in body)) fail('KeyError', "'source'");
-      const theirs = await save(body.source, truthy(body.leaving), body.stamp || 0, body.path ?? null);
-      return { ok: theirs === null, conflict: theirs !== null };
+      try {
+        const answer = await save(body.source, truthy(body.leaving), body.stamp || 0, body.path ?? null, body.rev);
+        if (answer.ok && !truthy(body.leaving)) handle.saved?.();
+        return { conflict: false, ...answer };
+      } catch (error) {
+        return { ok: false, error: saveError(error) };
+      }
     }
-    if (route === '/api/disk') return { changed: changedElsewhere(await disk()) };
+    if (route === '/api/save_copy') {
+      await saveAside(pyStr(body.source ?? ''), body.path);
+      return snapshot();
+    }
+    if (route === '/api/unsaved') return unsaved(body);
+    if (route === '/api/disk') {
+      if (truthy(body.claim)) await claim(body.path);
+      const path = truthy(body.path) ? await settled(body.path) : S.path;
+      const found = path && isEssayPath(path) ? await readText(path, true) : null;
+      if (found === null) return { changed: false };
+      return { changed: (truthy(body.path) && !sameFile(body.path, path)) || changedElsewhere(found, bookOf(path), body.rev) };
+    }
     if (route === '/api/resolve') {
-      const mode = pyStr(body.mode ?? 'both');
-      const source = body.source ?? '';
-      const found = await disk();
-      if (found === null) {
-        wrote(source);
-        await writeEssay(S.path, source);
-        return { ok: true };
+      try {
+        return await resolve(pyStr(body.mode ?? 'both'), pyStr(body.source ?? ''), body.path ?? null);
+      } catch (error) {
+        return { ok: false, error: saveError(error) };
       }
-      if (mode === 'theirs') {
-        await backup(source, true);
-        wrote(found);
-        return { ok: true, source: found };
-      }
-      const copy = await keepCopy(found, 'other version');
-      await writeEssay(S.path, source);
-      wrote(source);
-      await backup(source);
-      return { ok: true, copy: stemOf(copy) };
     }
-    if (route === '/api/versions') return { versions: S.path ? await history.listing(await backupFolder()) : [] };
+    if (route === '/api/versions') return { versions: S.path ? await history.listing(await historyFolder()) : [] };
     if (route === '/api/version') {
       if (!('name' in body)) fail('KeyError', "'name'");
-      return { source: await history.read(await backupFolder(), body.name) };
+      return { source: await history.read(await historyFolder(), body.name) };
     }
     if (route === '/api/version_name') {
-      const folder = await backupFolder();
+      const folder = await historyFolder();
       if (truthy(body.name)) await history.rename(folder, body.name, body.label ?? '');
       else {
         const target = await history.snapshot(folder, body.current ?? '', S.keep, { seal: true });
@@ -5205,10 +6246,10 @@ export async function createApi(options = {}) {
     }
     if (route === '/api/version_restore') {
       if (!('name' in body)) fail('KeyError', "'name'");
-      const text = await history.restore(await backupFolder(), body.name, body.current ?? '', S.keep);
-      await writeEssay(S.path, text);
-      wrote(text);
-      return { source: text, versions: await history.listing(await backupFolder()) };
+      const text = await history.restore(await historyFolder(), body.name, body.current ?? '', S.keep);
+      await put(S.path, text);
+      await landed(S.path, text);
+      return { source: text, rev: rev(text), versions: await history.listing(await historyFolder()) };
     }
     if (route === '/api/version_copy') {
       if (!('name' in body)) fail('KeyError', "'name'");
@@ -5217,6 +6258,7 @@ export async function createApi(options = {}) {
     }
     if (route === '/api/close') {
       await retitle(S.path);
+      if (S.path) leave();
       S.path = null;
       return snapshot();
     }
@@ -5254,8 +6296,9 @@ export async function createApi(options = {}) {
     if (route === '/api/remove_template') return removeTemplate(body.id);
     if (route.startsWith('/api/files_')) return filesAnswer(route, body);
     if (route === '/api/browse') {
+      if (truthy(body.taken)) return { taken: await isFile(pyStr(body.path ?? '')) };
       try {
-        return space ? spaceView(await browseListing(await spaceStart(body.path))) : await browseListing(body.path);
+        return space ? spaceView(await browseListing(await spaceStart(body.path), body)) : await browseListing(body.path, body);
       } catch (error) {
         if (error instanceof PyErr && error.type === 'ValueError') return { error: error.message };
         if (isOSError(error)) return { error: plainError(error) };
@@ -5272,7 +6315,7 @@ export async function createApi(options = {}) {
     if (route === '/api/update_progress') return { stage: 'idle', done: 0, total: 0 };
     if (route === '/api/storage') return storageInfo();
     if (route === '/api/backup_info') return backupInfo();
-    if (route === '/api/backup_zip') return backupZip();
+    if (route === '/api/backup_zip') return backupZip(body);
     if (route === '/api/backup_done') return backupDone();
     if (route === '/api/backup_stop') return backupStop();
     if (route === '/api/backup_now') return { ...(await backupMirror(true)), ...(await backupInfo()) };
@@ -5356,19 +6399,17 @@ export async function createApi(options = {}) {
       return { folder: saved.folder };
     }
     if (route === '/api/board') {
-      if (!S.path || !sameFile(pyStr(truthy(body.path) ? body.path : ''), S.path)) return { stale: true };
+      if (!S.path || !sameFile(await settled(pyStr(truthy(body.path) ? body.path : '')), S.path)) return { stale: true };
       return { board: await loadBoard(S.path) };
     }
     if (route === '/api/board_save') {
-      const essay = norm(pyStr(truthy(body.path) ? body.path : ''));
+      const essay = await settled(pyStr(truthy(body.path) ? body.path : ''));
       if (suffixOf(essay).toLowerCase() !== '.txt' || !(await isFile(essay))) return { stale: true };
       if (body.board === null || body.board === undefined) {
         if (truthy(body.settle)) await mapSettle(essay);
         return { ok: true };
       }
-      const board = boardClean(body.board);
-      await mapObserve(essay, board);
-      await writeText(boardFile(essay), `${pyDumps(board, { indent: 1 })}\n`);
+      await saveBoard(essay, boardClean(body.board));
       if (truthy(body.settle)) await mapSettle(essay);
       return { ok: true };
     }
@@ -5381,7 +6422,9 @@ export async function createApi(options = {}) {
     if (route === '/api/map_export') return mapExport(body);
     if (route === '/api/upload_url') {
       try {
-        return { path: await uploadUrl(body.url) };
+        const essay = S.path;
+        const picture = await shownPicture(await pictureFrom(body.url));
+        return { path: await exclusive(() => upload(picture.name, picture.data, essay)) };
       } catch (error) {
         return { error: (error instanceof PyErr && error.message) || 'Not an image' };
       }
@@ -5419,7 +6462,9 @@ export async function createApi(options = {}) {
     if (route === '/api/upload') {
       if (!('name' in body)) fail('KeyError', "'name'");
       if (!('data' in body)) fail('KeyError', "'data'");
-      return { path: await upload(body.name, body.data) };
+      const essay = S.path;
+      const picture = await shownPicture(body);
+      return { path: await exclusive(() => upload(picture.name, picture.data, essay)) };
     }
     if (/^\/api\/kit\/[a-z]+\/[a-z]+$/.test(route)) return callEngine(route, body, engineStub());
     if (route === '/api/check' && !S.path) return { findings: [], tasks: TASKS.map(([id, name, ib]) => ({ id, name, ib })), criteria: [], ticks: [] };
@@ -5428,7 +6473,15 @@ export async function createApi(options = {}) {
       await checksSave(S.path, body.task ?? null, isDict(body.ticks) ? body.ticks : null, Array.isArray(body.own) ? body.own : null);
       return { ok: true };
     }
+    if (route === '/api/version_pages') {
+      if (!S.path) return { error: 'No document is open' };
+      if (!('name' in body)) fail('KeyError', "'name'");
+      const source = await exclusive(async () => history.read(await historyFolder(), body.name));
+      return callEngine(route, { ...body, source }, engineStub());
+    }
     if (ENGINE_ROUTES.has(route)) return callEngine(route, body, engineStub());
+    if (route === '/api/cloud_getting') return { name: '' };
+    if (route === '/api/cloud_start') return { error: 'This works in the app for computers' };
     if (route === '/api/open_path') return { error: 'File not found' };
     if (route === '/api/reveal') return { ok: true };
     return undefined;
@@ -5475,6 +6528,7 @@ export async function createApi(options = {}) {
     }
     if (route.startsWith('/export/')) {
       const made = exports.get(basename(route));
+      if (made?.once) exports.delete(basename(route));
       if (made) return { status: 200, type: made.type, body: made.bytes };
     }
     return { status: 404, type: 'text/plain', body: utf8('not found') };
@@ -5513,12 +6567,25 @@ export async function createApi(options = {}) {
         } catch (error) {
           return json({ cancelled: true });
         }
-        return json(await exclusive(() => backupFolder(picked)));
+        return json(await backupFolder(picked));
+      }
+      if (route === '/api/backup_restore' && body.path && backupHandle) return json(await exclusive(async () => ({ ...(await backupRestoreFolder(backupHandle, pyStr(body.path))), ...(await snapshot()) })));
+      if (route === '/api/backup_restore' && body.folder === true) {
+        if (!canLink()) return json({ error: 'Not available here' });
+        let picked;
+        try {
+          picked = await globalThis.showDirectoryPicker({ id: 'manicule-backup', mode: 'read' });
+        } catch (error) {
+          return json({ cancelled: true });
+        }
+        handle.restoring?.();
+        return json(await exclusive(async () => ({ ...(await backupRestoreFolder(picked)), ...(await snapshot()) })));
       }
       if (route === '/api/backup_restore') {
         const file = body.data ? null : await pickFile('.zip,application/zip');
         if (file === undefined) return json({ headless: true });
         if (file === null && !body.data) return json({ cancelled: true });
+        handle.restoring?.();
         const bytes = body.data ? fromBase64(body.data) : new Uint8Array(await file.arrayBuffer());
         return json(await exclusive(async () => ({ ...(await backupRestore(bytes)), ...(await snapshot()) })));
       }
@@ -5531,7 +6598,7 @@ export async function createApi(options = {}) {
         }));
       }
       if (route === '/api/starters') await Promise.all(STARTERS.map(([ident]) => starterText(ident).catch(() => null)));
-      const outside = ENGINE_ROUTES.has(route) || ENGINE_EVIDENCE.has(route) || route.startsWith('/api/kit/') || route === '/api/words' || route === '/api/ai_check' || route.startsWith('/api/cloud');
+      const outside = UPLOADS.has(route) || ENGINE_ROUTES.has(route) || ENGINE_EVIDENCE.has(route) || route.startsWith('/api/kit/') || route === '/api/words' || route === '/api/ai_check' || route.startsWith('/api/cloud') || BACKUP_ROUTES.has(route);
       const answer = await (outside ? post(route, body) : exclusive(() => post(route, body)));
       if (answer === undefined) return { status: 404, type: 'text/plain', body: utf8('not found') };
       if (Array.isArray(answer)) return json(answer[0], answer[1]);
@@ -5576,12 +6643,15 @@ export async function createApi(options = {}) {
     return handle;
   }
 
-  async function persist() {
-    const nav = globalThis.navigator;
+  async function persist(ask = true) {
+    const storage = globalThis.navigator?.storage;
     try {
-      if (nav?.storage?.persist) return await nav.storage.persist();
-    } catch (error) {}
-    return false;
+      if (!storage?.persisted) return false;
+      if ((await storage.persisted()) || !ask || !storage.persist) return await storage.persisted();
+      return await storage.persist();
+    } catch (error) {
+      return false;
+    }
   }
 
   async function fileUrl(path) {
@@ -5596,6 +6666,19 @@ export async function createApi(options = {}) {
     return { ...reply, bytes: await readBytes(reply.path) };
   }
 
+  async function reachable(path) {
+    if (!space || typeof path !== 'string') return true;
+    const at = store.top(path);
+    const link = at ? store.links.get(at) : null;
+    if (link && link.cloud) return link.ready();
+    if (!link || link.ok || typeof link.handle.queryPermission !== 'function') return true;
+    try {
+      return (await link.handle.queryPermission({ mode: 'readwrite' })) === 'granted';
+    } catch (error) {
+      return false;
+    }
+  }
+
   const handle = {
     ROOT,
     DATA,
@@ -5604,6 +6687,7 @@ export async function createApi(options = {}) {
     call,
     install,
     persist,
+    device,
     savedPrefs: () => exclusive(loadPrefs),
     share: shareBytes,
     shareFile: async (path) => shareBytes(await readBytes(path), basename(path)),
@@ -5619,18 +6703,7 @@ export async function createApi(options = {}) {
     exportBundle,
     fileUrl,
     setThumb: (path, png) => store.write(join(THUMBS, thumbName(path)), png),
-    reachable: async (path) => {
-      if (!space || typeof path !== 'string') return true;
-      const at = store.top(path);
-      const link = at ? store.links.get(at) : null;
-      if (link && link.cloud) return link.ready();
-      if (!link || link.ok || typeof link.handle.queryPermission !== 'function') return true;
-      try {
-        return (await link.handle.queryPermission({ mode: 'readwrite' })) === 'granted';
-      } catch (error) {
-        return false;
-      }
-    },
+    reachable,
     setPeek: async (path, png) => {
       const name = thumbName(path).replace('.png', '-at.png');
       await store.write(join(THUMBS, name), png);
@@ -5643,10 +6716,11 @@ export async function createApi(options = {}) {
     setVersion: (value) => {
       version = value;
     },
-    replay: (items) => exclusive(() => replay(items)),
+    deliver: () => exclusive(() => deliver()),
+    backupNow: () => (backupHandle && (unsent.all || unsent.paths.size) ? backupMirror() : null),
   };
 
-  async function replayed(path, item) {
+  async function alreadyIn(path, item) {
     const text = (await readText(recordPath(path))) || '';
     const recent = recordEvents(text).slice(-40);
     const kind = item.body.kind;
@@ -5660,21 +6734,42 @@ export async function createApi(options = {}) {
   async function replay(items) {
     const keep = S.path;
     const done = [];
+    const left = [];
     for (const item of Array.isArray(items) ? items : []) {
       if (!isDict(item) || !isDict(item.body)) continue;
       const at = Number(item.at) || 0;
       try {
         const path = norm(pyStr(item.body.path || ''));
+        if (!(await reachable(path))) {
+          left.push(item);
+          continue;
+        }
+        if (item.route === '/api/save' && isEssayPath(path) && typeof item.body.source === 'string' && !(await isFile(path))) {
+          await unsaved({ path, source: item.body.source, at });
+          continue;
+        }
         if (!path || !(await isFile(path)) || (await isFile(sidecars(path)['received.json']))) continue;
+        const book = keep && sameFile(path, keep) ? S : bookOf(path);
         S.path = path;
         if (item.route === '/api/save' && typeof item.body.source === 'string') {
           const found = await stat(path);
           const text = await readText(path, true);
-          if (text !== null && sameText(text) !== sameText(item.body.source) && !(found && at && found.mtime > at)) {
+          const beside = await readText(withName(path, `${stemOf(path)} (${device}).txt`));
+          if (text !== null && sameText(text) !== sameText(item.body.source) && sameText(beside || '') !== sameText(item.body.source) && !(found && at && found.mtime > at)) {
+            if (S.keep > 0 && pyStrip(text)) await history.snapshot(await historyFolder(path), text, S.keep, { seal: true });
             await writeEssay(path, item.body.source);
+            wrote(item.body.source, book);
+            await backup(item.body.source, false, path);
             done.push({ route: item.route, path });
           }
-        } else if (item.route === '/api/record_event' && CLIENT_EVENTS.has(item.body.kind) && !(await replayed(path, item))) {
+        } else if (item.route === '/api/board_save' && isDict(item.body.board)) {
+          const board = boardClean(item.body.board);
+          const found = await stat(boardFile(path));
+          if ((found && at && found.mtime > at) || (await readText(boardFile(path), true)) === boardText(board)) continue;
+          await saveBoard(path, board);
+          await mapSettle(path);
+          done.push({ route: item.route, path });
+        } else if (item.route === '/api/record_event' && CLIENT_EVENTS.has(item.body.kind) && !(await alreadyIn(path, item))) {
           const last = recordEvents((await readText(recordPath(path))) || '').slice(-1)[0];
           pinnedAt = at && !(last && Number(last.t) > at) ? at : null;
           try {
@@ -5684,10 +6779,12 @@ export async function createApi(options = {}) {
           }
           done.push({ route: item.route, path, kind: item.body.kind });
         }
-      } catch (error) {}
+      } catch (error) {
+        left.push(item);
+      }
     }
     S.path = keep;
-    return done;
+    return { done, left };
   }
 
   if (!version) {
@@ -5696,6 +6793,9 @@ export async function createApi(options = {}) {
   }
   try {
     await purgeHeld();
+  } catch (error) {}
+  try {
+    await exclusive(bringOlder);
   } catch (error) {}
   return handle;
 }
@@ -5735,7 +6835,7 @@ export async function boot(options = {}) {
   const api = await createApi({ autoShare: true, space: true, cloudAuth, ...options });
   if (typeof window !== 'undefined') window.MANICULE_CLOUD = back && !back.away ? { kind: back.kind, ok: back.ok, quiet: back.quiet, name: CLOUD_NAMES[back.kind] } : null;
   api.install();
-  const persisted = await api.persist();
+  const persisted = await api.persist(false);
   if (typeof window !== 'undefined') {
     window.SAVED_PREFS = await api.savedPrefs();
     window.MANICULE_STORAGE = { backend: api.store.kind, persisted };
@@ -5743,4 +6843,4 @@ export async function boot(options = {}) {
   return api;
 }
 
-export const internals = { sha256, sha1, crcUnits, canonical, pyParse, pyDumps, floatRepr, pyRound, pySum, plain, displayTitle, titleStem, recordCode, cut, settle, PyFloat, Matcher, matchQuote, boardSeed, boardClean, verifyBundle, norm, changes, fallbackWords: (text) => findAll(PROSE_WORD, prose(text)).length };
+export const internals = { KeyedStore, OpfsStore, idbTable, sha256, sha1, crcUnits, canonical, pyParse, pyDumps, floatRepr, pyRound, pySum, plain, displayTitle, titleStem, recordCode, cut, settle, PyFloat, Matcher, matchQuote, boardSeed, boardClean, verifyBundle, norm, changes, fallbackWords: (text) => findAll(PROSE_WORD, prose(text)).length };

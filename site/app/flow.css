@@ -470,6 +470,8 @@ textarea.fpop-input {
   max-width: none;
   padding: var(--pad);
   padding-bottom: max(var(--pad), 160px);
+  padding-left: round(var(--pad), 1px);
+  padding-right: calc(var(--sheet-w) - round(var(--pad), 1px) - round(up, var(--sheet-w) - 2 * var(--pad) - 0.02px, 1px));
   background: #fff;
   color: #141414;
   border-radius: 2px;
@@ -760,8 +762,17 @@ textarea.fpop-input {
 }
 
 .fb-math {
-  font-size: calc(13 * var(--u));
-  padding: calc(4 * var(--u)) 0;
+  position: relative;
+  font-size: inherit;
+  padding: calc(3.2 * var(--u)) 0;
+}
+
+.fb-math-mark {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  line-height: 1.4;
+  transform: translateY(-50%);
 }
 
 .fb-break {
@@ -1191,6 +1202,11 @@ html.flow-mode #outline {
   float: none;
 }
 
+.katex {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .flow-doc .fchip.math {
   border: 0;
   background: transparent;
@@ -1201,7 +1217,7 @@ html.flow-mode #outline {
 }
 
 .flow-doc .fchip.math .katex {
-  font-size: 1.21em;
+  font-size: 1.06em;
 }
 
 .flow-doc .fchip.math:hover,
@@ -1211,7 +1227,15 @@ html.flow-mode #outline {
 }
 
 .fb-math .katex {
-  font-size: 1.21em;
+  font-size: 1.06em;
+}
+
+.fb-math .katex-display {
+  margin: 0;
+}
+
+.fb-math .katex-display > .katex {
+  white-space: normal;
 }
 
 .flow-doc .fchip {
@@ -1360,9 +1384,13 @@ html.focus-mode #focusExit {
 }
 
 .keys-cols {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 28px;
+  columns: 3 250px;
+  column-gap: 28px;
+}
+
+.keys-col {
+  break-inside: avoid;
+  padding-bottom: 20px;
 }
 
 .keys-title {
@@ -1383,10 +1411,17 @@ html.focus-mode #focusExit {
   font-size: var(--type-body);
 }
 
+.keys-what {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+
 .keys-k {
-  flex: none;
+  flex: 0 1 auto;
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 3px;
 }
 
@@ -2424,7 +2459,7 @@ html.flow-holding .flow-zoomer {
   box-shadow: 0 0 0 1px rgb(var(--shadow) / 0.05), 5px 6px 0 -1px var(--surface), 5px 6px 0 0 rgb(var(--shadow) / 0.12), 0 10px 18px -8px rgb(var(--shadow) / 0.3), 0 26px 44px -20px rgb(var(--shadow) / 0.45);
 }
 
-.lift-ghost.lift-stack::after {
+:is(.lift-ghost, .flow-ghost).lift-stack::after {
   content: attr(data-more);
   position: absolute;
   top: 50%;
@@ -2522,6 +2557,10 @@ body.lift-dragging * {
 .flow-doc .fb:is([data-kind='notedef'], [data-kind='raw'], [data-kind='numbering'], [data-kind='wc-start'], [data-kind='wc-end']):is(:hover, .ProseMirror-selectednode) > .fb-view {
   background: rgb(var(--accent-rgb) / 0.14);
   color: rgb(var(--accent-rgb));
+}
+
+.flow-doc [data-printed='-']::after {
+  content: '\2060';
 }
 
 .flow-doc p {

@@ -22,7 +22,7 @@ SETTING_KEYS = (
     "font", "font-size", "paper", "margins", "accent", "cover", "contents",
     "line-spacing", "paragraph-indent", "paragraph-spacing", "justify",
     "heading-style", "heading-size", "heading-color", "heading-align",
-    "heading-case", "heading-font", "h2-size", "h3-size", "heading-numbers", "section-breaks", "citations", "contents-words", "heading-words", "language",
+    "heading-case", "heading-font", "h2-size", "h3-size", "heading-numbers", "section-breaks", "citations", "contents-words", "heading-words", "language", "table-size",
 )
 BUNDLED = ["Caladea", "Carlito", "Arimo", "Tinos", "Cousine", "Gelasio", "Noto Naskh Arabic"]
 
@@ -84,6 +84,8 @@ def print_html(essay, source=None, studio=False, mode="final"):
         "sectionWords": [[item["level"], item["title"], item["words"], item["counted"]] for item in build.section_words(page)],
         "cites": dict(getattr(compiler, "cite_map", {})),
         "sources": build.source_labels(compiler),
+        "citeForms": build.cite_forms(compiler),
+        "citeHtml": dict(getattr(compiler, "cite_html", {})),
         "sourceGaps": build.source_gaps(compiler),
         "settings": {key: cfg.get(key, "") for key in SETTING_KEYS},
         "fontCss": font_css,
@@ -170,9 +172,40 @@ def embedded_zip(data):
     return None
 
 
+def shared_pictures(data, folder):
+    import hashlib
+
+    listed = folder / "manicule-shared.json"
+    if not listed.is_file():
+        return
+    try:
+        wanted = json.loads(listed.read_text(encoding="utf-8"))
+    except ValueError:
+        wanted = {}
+    listed.unlink()
+    pictures = {}
+    for found in re.finditer(rb"/DCTDecode", data):
+        head, start = data.rfind(b"obj", 0, found.start()), data.find(b"stream", found.end())
+        if head < 0 or start < 0 or data.find(b"endobj", head, start) >= 0:
+            continue
+        size = re.search(rb"/Length\s+(\d+)(?!\s+\d+\s+R)", data[head:start])
+        start += 8 if data[start + 6 : start + 8] == b"\r\n" else 7
+        end = start + int(size.group(1)) if size else data.find(b"endstream", start)
+        raw = data[start:end]
+        for picture in [raw] if size else [raw, raw.removesuffix(b"\n"), raw.removesuffix(b"\r\n")]:
+            pictures[hashlib.sha1(picture).hexdigest()] = picture
+    for name, digest in wanted.items():
+        target = (folder / name).resolve()
+        if folder.resolve() in target.parents and digest in pictures:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(pictures[digest])
+
+
 def import_file(kind, source, work, taken):
     import io
     import zipfile
+
+    import bridge
 
     source = Path(source)
     taken = {str(name).lower() for name in taken}
@@ -189,14 +222,24 @@ def import_file(kind, source, work, taken):
 
         try:
             target, warnings = import_docx(source, folder)
+        except bridge.NeedPackages as need:
+            return json.dumps({"packages": list(need.args[0])})
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
-            return json.dumps({"error": "This Word file could not be read"})
-        notice = "Imported from Word. " + "; ".join(warnings).capitalize() if warnings else "Imported from Word"
+            locked = "EncryptedPackage".encode("utf-16-le") in source.read_bytes()
+            return json.dumps({"error": "This Word file has a password, so it could not be opened" if locked else "This Word file could not be read"})
+        told = "; ".join(warnings)
+        notice = f"Imported from Word. {told[:1].upper()}{told[1:]}" if told else "Imported from Word"
     elif kind == "pdf":
-        data = embedded_zip(source.read_bytes())
+        whole = source.read_bytes()
+        data = embedded_zip(whole)
         if data is None:
-            return json.dumps({"error": "Only PDFs made by Manicule can be opened"})
+            why = "Only PDFs made by Manicule can be opened"
+            if b"%PDF-" not in whole[:1024]:
+                why = "This PDF is damaged and could not be opened"
+            elif b"/Encrypt" in whole:
+                why = "This PDF has a password, so it could not be opened"
+            return json.dumps({"error": why})
         folder.mkdir(parents=True)
         with zipfile.ZipFile(io.BytesIO(data)) as bundle:
             for member in bundle.namelist():
@@ -204,6 +247,7 @@ def import_file(kind, source, work, taken):
                     shutil.rmtree(folder, ignore_errors=True)
                     return json.dumps({"error": "The project inside this PDF is not safe to open"})
             bundle.extractall(folder)
+        shared_pictures(whole, folder)
         texts = sorted(folder.glob("*.txt"))
         if not texts:
             shutil.rmtree(folder, ignore_errors=True)
@@ -254,6 +298,19 @@ def annotate_save(essay, src, marks, name):
     import annotate
 
     return annotate_call(lambda: annotate.save(essay, src, marks, name))
+
+
+def as_png(folder):
+    def made():
+        from lib import util
+
+        (Path(folder) / "out.png").write_bytes(util.as_png((Path(folder) / "in").read_bytes()))
+        return {"ok": True}
+
+    try:
+        return annotate_call(made)
+    except SyntaxError:
+        return json.dumps({"error": "This picture could not be read"})
 
 
 def font_lists():

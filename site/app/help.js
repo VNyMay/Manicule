@@ -5,7 +5,7 @@ const HELP = {
   paragraph: ['Normal writing.', 'Click it and type. Ctrl+B / I / U style the text, @ adds equations, links, blocks and more.'],
   list: ['Bullet points or a numbered list, with sub-points.', 'Type 1. or - and a space to start one. Enter adds an item, Tab indents it, Shift+Tab moves it back.'],
   image: ['An image or screenshot with a caption.', 'Choose an image from your computer. Caption and size are beside the page.'],
-  table: ['Data in rows and columns with a numbered caption.', 'Click a cell and type. Tab goes to the next cell.'],
+  table: ['Data in rows and columns with a numbered caption.', 'Click a cell and type. Tab goes to the next cell. You can drop a .csv or Excel file on the page too.'],
   chart: ['A line, bar, pie or scatter chart drawn from your numbers, with optional error bars and a line of best fit.', 'Type or paste your numbers beside the page, then pick the chart type.'],
   map: ['A real map of a country, region or the world, with points and shaded areas.', 'Pick a country, then press + Marker and search for a place or click the map.'],
   equation: ['A displayed, numbered equation on its own line.', 'Click it and type, like x^2 or sqrt(y). It turns into maths as you type.'],

@@ -250,10 +250,12 @@ function flowSpill(range = null) {
   const nodes = [];
   view.state.doc.forEach((node, offset) => nodes.push([node, offset]));
   nodes.forEach(([node, offset], index) => {
+    const mine = spills.filter((spill) => spill.from >= offset && spill.from < offset + node.nodeSize);
+    const aside = stopped || (span && index < span.first);
+    if (aside && !mine.length) return;
     let el = view.nodeDOM(offset);
     if (!el || el.nodeType !== 1 || flowLifted(el)) return;
-    const mine = spills.filter((spill) => spill.from >= offset && spill.from < offset + node.nodeSize);
-    if (stopped || (span && index < span.first)) {
+    if (aside) {
       keep(mine);
       return;
     }
@@ -342,7 +344,7 @@ function flowSpill(range = null) {
 
 function flowSpillFollow() {
   const view = FLOW.editor.view;
-  if (FLOW.resuming || !view.hasFocus() || !view.state.selection.empty) return;
+  if (FLOW.resuming || FLOW.pin || !view.hasFocus() || !view.state.selection.empty) return;
   const scroll = $('#scroll');
   if (!scroll) return;
   let caret = null;

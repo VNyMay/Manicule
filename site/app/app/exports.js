@@ -223,7 +223,7 @@ async function paint(doc, pageEl, size, item) {
   return blob.arrayBuffer();
 }
 
-function pageReader(laid) {
+function pageReader(laid, fileBytes) {
   const doc = laid.frame.contentDocument;
   const pageEls = [...doc.querySelectorAll('.mp-page')];
 
@@ -270,8 +270,71 @@ function pageReader(laid) {
     return { path: `${BRIDGE}/${item.key}.json`, data: JSON.stringify(hits) };
   }
 
+  function words(item) {
+    const found = [];
+    const pageEl = pageEls[item.page];
+    if (pageEl) {
+      const box = pageEl.getBoundingClientRect();
+      const scale = laid.sizes[item.page][1] / box.height;
+      const blocks = new Map();
+      const range = doc.createRange();
+      const walker = doc.createTreeWalker(pageEl, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const parent = node.parentElement;
+        if (!parent || parent.closest('.mk, script, style')) continue;
+        let block = parent;
+        while (block !== pageEl && doc.defaultView.getComputedStyle(block).display.startsWith('inline')) block = block.parentElement;
+        if (!blocks.has(block)) blocks.set(block, blocks.size);
+        for (const part of node.nodeValue.matchAll(/\S+/g)) {
+          range.setStart(node, part.index);
+          range.setEnd(node, part.index + part[0].length);
+          for (const rect of range.getClientRects()) {
+            const at = [(rect.left - box.left) * scale, (rect.top - box.top) * scale, (rect.right - box.left) * scale, (rect.bottom - box.top) * scale];
+            if (at[2] - at[0] < 0.1 || at[2] < item.clip[0] || at[0] > item.clip[2] || at[3] < item.clip[1] || at[1] > item.clip[3]) continue;
+            found.push([...at, part[0], blocks.get(block), 0, found.length]);
+          }
+        }
+      }
+    }
+    return { path: `${BRIDGE}/${item.key}.json`, data: JSON.stringify(found) };
+  }
+
+  const wide = {};
+  function widths(item) {
+    const ctx = doc.createElement('canvas').getContext('2d');
+    const body = doc.querySelector('.mp-page p, .mp-page td') || pageEls[0] || doc.body;
+    ctx.font = `100px ${doc.defaultView.getComputedStyle(body).fontFamily}`;
+    for (const text of item.texts) wide[text] = ctx.measureText(text).width / 100;
+    return { path: `${BRIDGE}/widths.json`, data: JSON.stringify(wide) };
+  }
+
+  async function svg(item) {
+    const answer = (data) => ({ path: `${BRIDGE}/${item.key}.png`, data });
+    try {
+      const root = new DOMParser().parseFromString(new TextDecoder().decode(await fileBytes(item.path)), 'image/svg+xml').documentElement;
+      if (!root.hasAttribute('viewBox') && parseFloat(root.getAttribute('width')) && parseFloat(root.getAttribute('height'))) root.setAttribute('viewBox', `0 0 ${parseFloat(root.getAttribute('width'))} ${parseFloat(root.getAttribute('height'))}`);
+      root.setAttribute('width', String(item.w));
+      root.setAttribute('height', String(item.h));
+      const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' }));
+      try {
+        const image = await loadImage(url);
+        const canvas = document.createElement('canvas');
+        canvas.width = item.w;
+        canvas.height = item.h;
+        canvas.getContext('2d').drawImage(image, 0, 0, item.w, item.h);
+        return answer(await (await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))).arrayBuffer());
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      return answer(new ArrayBuffer(0));
+    }
+  }
+
+  const answers = { pix, find, words, widths, svg };
   return {
-    answer: (item) => (item.kind === 'pix' ? pix(item) : find(item)),
+    answer: (item) => answers[item.kind](item),
     close() {},
   };
 }
@@ -293,6 +356,8 @@ function deckFrame(html) {
     document.body.append(frame);
   });
 }
+
+export const fixFirst = (count) => `Fix ${count === 1 ? 'this problem' : `these ${count} problems`} first`;
 
 export function installExports(engine) {
   let helper = null;
@@ -335,9 +400,9 @@ export function installExports(engine) {
     const essay = ctx.path;
     const source = await prepare(ctx);
     const made = await engine.client.compile(essay, source.replace(/^watermark\s*:.*$/gim, '%%'), true);
-    if (made.errors && made.errors.length) return { error: `${made.errors.length} error(s) in ${essay.split('/').pop()}: ${made.errors[0]}` };
+    if (made.errors && made.errors.length) return { error: fixFirst(made.errors.length), problems: made.errors.length };
     const laid = await layoutPages(made.html, { paginator: PAGINATOR });
-    const reader = pageReader(laid);
+    const reader = pageReader(laid, (path) => engine.client.bytes(path));
     const name = `${stemOf(essay)}.docx`;
     const out = `/export/${name}`;
     try {
@@ -358,9 +423,9 @@ export function installExports(engine) {
         const bytes = await engine.client.bytes(out);
         ctx.api.setExport(name, bytes, DOCX);
         await engine.client.files([], [out]);
-        return { name, pages: laid.pages.length, words: made.words };
+        return { name, essay, pages: laid.pages.length, words: made.words };
       }
-      return { error: 'The Word file kept asking for more page pictures.' };
+      return { error: 'No Word document was made. Try again' };
     } finally {
       reader.close();
       laid.frame.remove();
@@ -405,7 +470,7 @@ export function installExports(engine) {
       const frame = await deckFrame(page.html);
       return { ...reply, frame, key: hashOf(`${essay}|${source}|${reply.theme}|${reply.density}`) };
     }
-    return { error: 'The slides kept asking for more packages.' };
+    return { error: 'No slides were made. Try again' };
   }
 
   const outlineOf = (made) => made.outline.map((line, index) => String(line).slice(0, 120) || `Slide ${index + 1}`);
@@ -452,7 +517,8 @@ export function installExports(engine) {
     try {
       return await handler(body || {}, ctx);
     } catch (error) {
-      return { error: `${(error && error.name) || 'Error'}: ${(error && error.message) || error}` };
+      console.error(error);
+      return { error: 'Could not export. Try again' };
     }
   };
 

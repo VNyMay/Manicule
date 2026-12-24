@@ -410,10 +410,17 @@ function cvRichText(index) {
     return out;
   };
   let timer = null;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = null;
+    cvSave();
+    saveShown();
+  };
   const commit = () => {
     box.text = read();
     clearTimeout(timer);
-    timer = setTimeout(cvSave, 350);
+    timer = setTimeout(flush, 350);
+    saveShown();
   };
   S.edit = {
     rich: true,
@@ -423,6 +430,8 @@ function cvRichText(index) {
     tail: '',
     cover: {
       commit,
+      flush,
+      waiting: () => Boolean(timer),
       align: (value) => {
         el.style.textAlign = value;
         box.p.align = value === 'left' ? '' : value;

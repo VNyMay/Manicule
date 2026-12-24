@@ -1,6 +1,7 @@
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -16,6 +17,7 @@ PREFIX = "RC"
 OLD_PREFIX = "EB"
 LOCK = threading.Lock()
 HUNKS = 200
+LATEST = 32503680000000
 LINE = re.compile(r"[^\n]*\n|[^\n]+")
 CLOCK = time.time
 
@@ -31,13 +33,18 @@ def canonical(event):
 
 def digest(event):
     body = {key: value for key, value in event.items() if key != "hash"}
-    return hashlib.sha256((str(body.get("prev", "")) + canonical(body)).encode("utf-8")).hexdigest()
+    return hashlib.sha256((str(body.get("prev", "")) + canonical(body)).encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def whole(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return 0
     return int(value)
+
+
+def moment_of(event):
+    moment = whole(event.get("t"))
+    return moment if 0 < moment < LATEST else 0
 
 
 def last(target):
@@ -246,7 +253,7 @@ def story(essay_path):
     items = events(read(path_for(essay_path)))
     steps, known, began = [], False, None
     for index, (event, detail, ops, state) in enumerate(replay(items)):
-        moment = whole(event.get("t"))
+        moment = moment_of(event) or began or 0
         made = []
         if isinstance(detail.get("base"), str):
             made.append([moment, 0, 0, 0, detail["base"], "b"])
@@ -287,7 +294,7 @@ def check(text):
 
 def read(record_path):
     try:
-        return Path(record_path).read_text(encoding="utf-8")
+        return Path(record_path).read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return ""
 
@@ -383,9 +390,9 @@ def summary(essay_path):
     shape = None
     earlier = before = None
     for index, (event, detail, ops, text) in enumerate(replay(items)):
-        if stamped(event):
+        if stamped(event) or not moment_of(event):
             continue
-        moment, words, delta, kind = whole(event.get("t")), whole(event.get("words")), whole(event.get("delta")), event.get("kind")
+        moment, words, delta, kind = moment_of(event), whole(event.get("words")), whole(event.get("delta")), event.get("kind")
         moved = inserted(detail, ops)
         if earlier is None:
             earlier = words
@@ -436,7 +443,7 @@ def summary(essay_path):
         "minutes": round(sum((item["end"] - item["start"]) / 60000 for item in busy), 1),
         "sessions": listed,
         "spans": [item["start"] for item in sessions if item["busy"] or item["moved"]],
-        "started": whole(items[0].get("t")) if items else None,
+        "started": next((moment_of(item) for item in items if moment_of(item)), None),
         "words": whole(items[-1].get("words")) if items else 0,
         "earlier": earlier or 0,
         "changed": changed,

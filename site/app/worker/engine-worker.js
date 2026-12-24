@@ -136,6 +136,10 @@ function asciimath() {
   library.asciimath ??= umd(scripts.asciimath);
   return library.asciimath;
 }
+function ascii() {
+  library.ascii ??= umd(decoder.decode(pyodide.FS.readFile('/engine/ascii.js')), { asciimath2tex: asciimath() });
+  return library.ascii;
+}
 
 function readCached(path) {
   if (!path.startsWith('/engine/node_modules/')) return null;
@@ -187,6 +191,7 @@ function commonjs(file, stdin, argv, out) {
     get katex() { return katex(); },
     'katex/dist/contrib/mhchem.js': {},
     get asciimath2tex() { return asciimath(); },
+    get './ascii.js'() { return ascii(); },
   };
   const module = { exports: {} };
   const require = (name) => {

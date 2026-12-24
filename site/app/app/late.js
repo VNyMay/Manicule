@@ -7,7 +7,7 @@
     if (S.busyExport) return;
     const blocking = !S.dirty && S.issues.filter((item) => item.level === 'error').length;
     if (blocking) {
-      toast(`Fix ${blocking === 1 ? 'this problem' : `these ${blocking} problems`} first, then export again.`, true, [{ label: 'Show me', run: () => checkOpen() }]);
+      toast(`Fix ${blocking === 1 ? 'this problem' : `these ${blocking} problems`} first`, true, [{ label: 'Show me', run: () => checkOpen() }]);
       return;
     }
     const { api, engine, device } = window.MANICULE_IPAD;
@@ -20,7 +20,11 @@
       exportBusy(true);
       setStatus('busy');
       if (kind !== 'pdf') toast(MAKING[kind]);
-      await settle();
+      if ((await settle()) === false) {
+        setStatus('ok');
+        saveSay();
+        return;
+      }
       let answer;
       if (kind === 'pdf') answer = await engine.print({ path: api.state().path, store: api.store }, { pages: extra && extra.pages ? String(extra.pages) : '' }).catch((error) => ({ error: String(error) }));
       else answer = (await api.call('/api/export_docx', { comments: !(extra && extra.comments === false) }).catch((error) => ({ error: String(error) }))) || { error: 'Could not export' };
@@ -98,7 +102,10 @@
       PD.busy = true;
       if (button) button.classList.add('busy');
       try {
-        if (typeof settle === 'function') await settle();
+        if ((await settle()) === false) {
+          saveSay();
+          return;
+        }
         const answer = await window.MANICULE_IPAD.api.call('/api/process_export', { parts }).catch((error) => ({ error: String(error) }));
         if (!answer || answer.error) {
           toast(String((answer && answer.error) || 'Could not export').replace(/^\w+: /, ''), true);
@@ -149,6 +156,24 @@
       }
     };
   }
+  const away = new Set(['Show in folder', 'Show backup', 'Copy path', 'Copy paths']);
+  const here = (items) => (device() ? items.filter((item) => !item || !away.has(item.label)) : items);
+  if (typeof ctxOpen === 'function') {
+    const baseMenu = ctxOpen;
+    ctxOpen = (event, items) => baseMenu(event, here(items));
+  }
+  if (typeof toast === 'function') {
+    const baseToast = toast;
+    toast = (text, bad = false, actions = [], stay = 0) => baseToast(text, bad, here(actions), stay);
+  }
+  if (typeof cmdItems === 'function') {
+    const baseItems = cmdItems;
+    cmdItems = () => here(baseItems());
+  }
+  if (typeof blockMore === 'function') {
+    const baseMore = blockMore;
+    blockMore = (kind, rare) => (kind === 'xp-pdf' && device() ? '' : baseMore(kind, rare));
+  }
   if (typeof evShotTools === 'function') {
     const baseTools = evShotTools;
     evShotTools = function () {
@@ -157,6 +182,14 @@
       [...row.children].filter((button) => button.textContent === 'Snapshot').forEach((button) => button.remove());
       return row.children.length ? row : null;
     };
+  }
+  if (typeof HELP_QUESTIONS !== 'undefined' && typeof window.showDirectoryPicker !== 'function') {
+    const told = HELP_QUESTIONS.find(([question]) => question === 'How do I make a backup?');
+    if (told) told[1] = 'On Home, find the line that says where your documents are kept. Press Back up and save the backup file somewhere safe, such as Files or a cloud folder.';
+  }
+  if (typeof evPdfOf === 'function') {
+    const basePdf = evPdfOf;
+    evPdfOf = (node) => (device() ? '' : basePdf(node));
   }
   if (typeof fvSaveCopy === 'function') {
     const baseCopy = fvSaveCopy;
@@ -213,6 +246,19 @@
       });
     };
   }
+  if (typeof fpBuild === 'function') {
+    const baseBuild = fpBuild;
+    fpBuild = function () {
+      baseBuild.apply(this, arguments);
+      if (!device()) return;
+      const { system } = FP.ui;
+      const words = window.MANICULE_IPAD.api.device.replace(/^t/, 'T');
+      system.className = 'pill ghost fp-system';
+      system.textContent = words;
+      system.title = '';
+      system.setAttribute('aria-label', words);
+    };
+  }
   if (typeof fpInput === 'function' && device() && device().apple()) {
     const baseInput = fpInput;
     const fits = (file, wanted) => {
@@ -255,6 +301,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 (() => {
   const KEY = 'manicule.outbox';
+  const EVENT = '/api/record_event';
   const read = () => {
     try {
       const items = JSON.parse(localStorage.getItem(KEY) || '[]');
@@ -265,9 +312,13 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   const stash = (route, body) => {
     try {
-      const items = read().filter((item) => !(route === '/api/save' && item.route === route && item.body && item.body.path === body.path));
+      const items = read().filter((item) => !(route !== EVENT && item.route === route && item.body && item.body.path === body.path));
       items.push({ route, body, at: Date.now() });
-      localStorage.setItem(KEY, JSON.stringify(items.slice(-120)));
+      try {
+        localStorage.setItem(KEY, JSON.stringify(items.slice(-120)));
+      } catch (error) {
+        localStorage.setItem(KEY, JSON.stringify(items.filter((item) => item.route !== EVENT)));
+      }
     } catch (error) {}
   };
   const remember = () => {
@@ -281,6 +332,8 @@ document.addEventListener('DOMContentLoaded', () => {
     saveOnLeave = function () {
       remember();
       try {
+        if (typeof gatherEdits === 'function') gatherEdits(true);
+        else if (typeof sheetFlush === 'function') sheetFlush();
         if (typeof S !== 'undefined' && S.name && S.path && typeof S.source === 'string' && S.source !== savedSource) stash('/api/save', { source: S.source, leaving: true, stamp: saveStamp(), path: S.path });
       } catch (error) {}
       return baseLeave.apply(this, arguments);
@@ -290,19 +343,29 @@ document.addEventListener('DOMContentLoaded', () => {
     const basePost = proofPost;
     proofPost = function (kind, delta, detail, path) {
       try {
-        stash('/api/record_event', { kind, words: proofWords(), delta, detail, path });
+        stash(EVENT, { kind, words: proofWords(), delta, detail, path });
       } catch (error) {}
       return basePost.apply(this, arguments);
     };
   }
   addEventListener('pagehide', remember);
+  if (typeof thinkFlush === 'function') {
+    const boardLeave = (event) => {
+      if (event.type === 'pagehide') thinkEndEdit();
+      else if (document.visibilityState !== 'hidden') return;
+      const { pending } = THINK;
+      if (pending) stash('/api/board_save', { path: pending.path, board: { ...pending.board, nodes: typeof thinkLive === 'function' ? thinkLive(pending.board.nodes) : pending.board.nodes } });
+    };
+    addEventListener('pagehide', boardLeave, true);
+    document.addEventListener('visibilitychange', boardLeave, true);
+  }
   if (typeof settle === 'function') {
     const baseSettle = settle;
     settle = async function () {
       const engine = window.MANICULE_IPAD && window.MANICULE_IPAD.engine;
       if (!engine || typeof engine.isReady !== 'function' || engine.isReady()) return baseSettle.apply(this, arguments);
       await Promise.race([baseSettle.apply(this, arguments), new Promise((resolve) => setTimeout(resolve, 600))]);
-      if (typeof saveNow === 'function') await saveNow();
+      return typeof saveNow === 'function' ? saveNow() : true;
     };
   }
 })();

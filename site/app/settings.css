@@ -1027,7 +1027,6 @@ html.phone #panel:has(> .panel-body > .set-wrap) > .panel-head {
     background-color: color-mix(in srgb, var(--calm-field) 72%, var(--calm-line));
   }
 
-  html:not([data-hover-still]) .set-wrap .segments button.on:hover,
   html:not([data-hover-still]) .set-wrap .theme.on:hover {
     color: var(--calm-accent);
   }

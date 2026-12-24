@@ -157,13 +157,18 @@ function menuFit(node, limit = Infinity) {
   return fit;
 }
 
+function writeBack() {
+  if (sheetHere()) sheetBack();
+  else if (FLOW.on && FLOW.editor) FLOW.editor.view.dom.focus({ preventScroll: true });
+}
+
 function menuKeys(event) {
   const palette = document.getElementById('palette');
   if (event.key === 'Escape' && palette && !palette.hidden && !palette.classList.contains('leaving') && !document.querySelector('.help-view:not(.leaving)')) {
     event.preventDefault();
     event.stopImmediatePropagation();
     conceal(palette);
-    if (FLOW.on && FLOW.editor) FLOW.editor.view.dom.focus({ preventScroll: true });
+    writeBack();
     return;
   }
   const pop = typeof FLOW !== 'undefined' ? FLOW.pop : null;
@@ -174,7 +179,7 @@ function menuKeys(event) {
     if (pop.popEscape) pop.popEscape();
     else flowPopClose();
     if (pop.popBack) pop.popBack();
-    else if (FLOW.on && FLOW.editor) FLOW.editor.view.dom.focus({ preventScroll: true });
+    else writeBack();
     return;
   }
   if (pop.querySelector('input, textarea') || pop.classList.contains('fslash')) return;
@@ -273,7 +278,7 @@ function shellDock() {
       else closePanel();
       return;
     }
-    if (!FLOW.on) {
+    if (!FLOW.on && !LAYERS.some((item) => item.open())) {
       event.preventDefault();
       flowShow(true);
     }
@@ -493,6 +498,7 @@ function shellRefit() {
       again(false);
       return;
     }
+    if (!flowSeen()) return;
     watch.unobserve(dom);
     flowFitPages();
     requestAnimationFrame(() => {
@@ -694,10 +700,14 @@ function shellSizeKeys() {
       event.preventDefault();
       event.stopPropagation();
       const sizes = FLOW_SIZES.map(Number);
-      const now = parseFloat(flowSizeNow()) || flowBaseSize();
-      const next = event.code === 'Period' ? sizes.find((size) => size > now) : [...sizes].reverse().find((size) => size < now);
-      if (!next) return;
-      flowSetFmt('size', String(next));
+      const step = (now) => (event.code === 'Period' ? sizes.find((size) => size > now) : [...sizes].reverse().find((size) => size < now));
+      const now = parseFloat(flowSizeNow());
+      if (!now) {
+        flowSetFmt('size', (list, block, at) => {
+          const size = parseFloat((list.find((item) => item.key === 'size') || {}).value) || parseFloat(flowBlockSize(block, at));
+          return String(step(size) || size);
+        });
+      } else if (step(now)) flowSetFmt('size', String(step(now)));
     },
     true,
   );

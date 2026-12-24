@@ -133,6 +133,18 @@ function showCard() {
   node.querySelector('.ah-close').addEventListener('click', () => leave(node));
   document.body.append(node);
   refresh();
+  offerCopy(node);
+}
+
+async function offerCopy(node) {
+  const back = await window.MANICULE_IPAD.api.call('/api/backup_info');
+  if (!back.changed || !node.isConnected) return;
+  const button = element('button', { type: 'button', class: 'ah-copy pill quiet small' }, 'Save a backup first');
+  button.addEventListener('click', () => {
+    hideCard();
+    window.backupFile();
+  });
+  node.querySelector('.ah-steps').after(button);
 }
 
 function hideCard() {
@@ -190,33 +202,24 @@ function act() {
   }
 }
 
-function row() {
-  return element('button', { type: 'button', class: 'ah-row' }, `${glyph('add', 20)}<span>Add to Home Screen</span>`);
-}
-
-function settingsRow(box) {
-  box.querySelectorAll('.ah-group, .ah-row').forEach((node) => node.remove());
-  const body = box.querySelector('.panel-body');
-  if (!body || !canAdd()) return;
-  const button = row();
-  button.addEventListener('click', () => {
-    leave(box);
-    setTimeout(act, 160);
-  });
-  body.append(element('div', { class: 'group-title ah-group' }, 'App'), button);
-}
-
 function hookSettings() {
-  const box = document.getElementById('appearance');
-  if (box && box.render && !box.addHomeHooked) {
-    box.addHomeHooked = true;
-    const render = box.render;
-    box.render = function () {
-      const result = render.apply(this, arguments);
-      settingsRow(box);
-      return result;
+  if (typeof window.backupRow === 'function' && !window.backupRow.addHome) {
+    const base = window.backupRow;
+    window.backupRow = function () {
+      const made = base.apply(this, arguments);
+      if (!canAdd()) return made;
+      const button = element('button', { type: 'button', class: 'pill ghost small' }, 'Add');
+      button.addEventListener('click', () => {
+        window.closeSettings();
+        setTimeout(act, 180);
+      });
+      const row = window.settingRow('Home Screen', button);
+      row.classList.add('ah-row');
+      const both = document.createDocumentFragment();
+      both.append(made, row);
+      return both;
     };
-    settingsRow(box);
+    window.backupRow.addHome = true;
   }
   if (typeof window.phoneRows === 'function' && !window.phoneRows.addHome) {
     const base = window.phoneRows;
@@ -234,9 +237,8 @@ function hookSettings() {
 
 function refresh() {
   if (!state.ready) return;
-  const box = document.getElementById('appearance');
-  if (box && box.addHomeHooked) settingsRow(box);
   if (!canAdd()) {
+    document.querySelectorAll('.ah-row').forEach((node) => node.remove());
     hideOffer();
     if (!iosTab()) hideCard();
   }

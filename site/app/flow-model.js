@@ -216,7 +216,7 @@ function flowJoin(lines) {
     if (piece.endsWith('\\\\')) text += piece.slice(0, -2).trimEnd() + BREAK;
     else text += `${piece} `;
   });
-  return text.trim();
+  return text.replace(/^[ \t]+|[ \t]+$/g, '');
 }
 
 function flowTextOptions(lines) {
@@ -300,10 +300,10 @@ function flowItems(lines) {
       while (widths.length && indent < widths[widths.length - 1]) widths.pop();
       if (!widths.length || indent > widths[widths.length - 1]) widths.push(indent);
       const marker = match[2];
-      items.push({ depth: widths.length - 1, ordered: /\d/.test(marker[0]), number: /\d/.test(marker[0]) ? parseInt(marker, 10) : 1, text: match[3].trim() });
-    } else if (raw.trim() && items.length) items[items.length - 1].text += ` ${raw.trim()}`;
+      items.push({ depth: widths.length - 1, ordered: /\d/.test(marker[0]), number: /\d/.test(marker[0]) ? parseInt(marker, 10) : 1, lines: [match[3]] });
+    } else if (raw.trim() && items.length) items[items.length - 1].lines.push(raw);
   });
-  return items;
+  return items.map(({ lines: words, ...item }) => ({ ...item, text: flowJoin(words) }));
 }
 
 function flowListDom(items) {
@@ -395,11 +395,11 @@ function flowBlockDom(block) {
       const piece = line.trim().slice(1).trim();
       if (piece) current.push(piece);
       else if (current.length) {
-        paragraphs.push(current.join(' '));
+        paragraphs.push(flowJoin(current));
         current = [];
       }
     });
-    if (current.length) paragraphs.push(current.join(' '));
+    if (current.length) paragraphs.push(flowJoin(current));
     (paragraphs.length ? paragraphs : ['']).forEach((text) => {
       const p = document.createElement('p');
       p.append(inlineNodes(text));
@@ -429,19 +429,20 @@ function flowDocFrom(blocks) {
 function flowInlineMd(node) {
   const box = document.createElement('div');
   box.append(TT.DOMSerializer.fromSchema(FLOW.editor.schema).serializeFragment(node.content));
-  return bodyMd(box);
+  return bodyMd(box).replace(/\\\\$/, '[\\\\]{}');
 }
 
-function flowGuard(md) {
-  if (/^(#{1,3}\s|[-*+]\s|\d+[.)]\s|>|\||:::|```|\$\$|%%|\/\/(\s|$)|!\[|\[\^[\w-]+\]:|Table:\s)/.test(md)) return `\\${md}`;
-  return md;
+function flowGuard(text) {
+  const md = text.trimStart();
+  if (/^(#{1,3}\s|[-*+]\s|\d+[.)]\s|>|\||:::|```|\$\$|%%|\/\/(\s|$)|!\[|\[\^[\w-]+\]:|Table:\s)/.test(md)) return `${text.slice(0, text.length - md.length)}\\${md}`;
+  return text;
 }
 
 function flowOneLine(md) {
   return md.replace(/\\\\\n/g, ' ').replace(/\n/g, ' ');
 }
 
-function flowListLines(list, depth, out) {
+function flowListLines(list, depth, out, flat = false) {
   const ordered = list.type.name === 'orderedList';
   let number = ordered ? list.attrs.start || 1 : 1;
   list.forEach((item) => {
@@ -450,11 +451,13 @@ function flowListLines(list, depth, out) {
     const texts = [];
     const nested = [];
     item.forEach((child) => {
-      if (child.type.name === 'paragraph') texts.push(flowOneLine(flowInlineMd(child)));
+      if (child.type.name === 'paragraph') texts.push(flowInlineMd(child));
       else if (child.type.name === 'bulletList' || child.type.name === 'orderedList') nested.push(child);
     });
-    out.push(`${'   '.repeat(depth)}${marker} ${texts.join(' ').trim()}`);
-    nested.forEach((child) => flowListLines(child, depth + 1, out));
+    const indent = '   '.repeat(depth);
+    const [first, ...more] = flowLines(flat ? flowOneLine(texts.join(' ')).trim() : texts.filter((text) => text.trim()).join('\\\\\n'));
+    out.push(`${indent}${marker} ${first.trim()}`, ...more.map((line) => `${indent}  ${flowGuard(line.trim()).replace(/^(\d+[.)]|[-*+])$/, '\\$1')}`));
+    nested.forEach((child) => flowListLines(child, depth + 1, out, flat));
   });
   return out;
 }
@@ -488,10 +491,10 @@ function flowNodeLinesFresh(node) {
   if (name === 'blockquote') {
     const out = [];
     node.forEach((child) => {
-      const md = flowOneLine(flowInlineMd(child)).trim();
+      const md = flowInlineMd(child).trim();
       if (!md) return;
       if (out.length) out.push('>');
-      out.push(`> ${md}`);
+      out.push(...flowLines(md).map((line) => `> ${line}`));
     });
     return out;
   }
@@ -500,7 +503,7 @@ function flowNodeLinesFresh(node) {
     let first = true;
     node.forEach((child) => {
       const list = child.type.name === 'bulletList' || child.type.name === 'orderedList';
-      const piece = list ? flowListLines(child, 0, []).filter((item) => !/^\s*(?:\d+[.)]|[-*+])\s*$/.test(item)) : flowLines(flowInlineMd(child)).map(flowGuard);
+      const piece = list ? flowListLines(child, 0, [], node.attrs.kind === 'steps').filter((item) => !/^\s*(?:\d+[.)]|[-*+])\s*$/.test(item)) : flowLines(flowInlineMd(child)).map(flowGuard);
       if (!piece.join('').trim()) return;
       if (!first) out.push('');
       first = false;
@@ -644,6 +647,8 @@ function flowLoad() {
   }
   FLOW.editor.view.updateState(fresh);
   FLOW.pageSign = null;
+  FLOW.moved = null;
+  FLOW.pin = null;
   FLOW.pulling = false;
   FLOW.map = flowAlignedMap(S.source);
   FLOW.lastSource = S.source;
@@ -653,7 +658,44 @@ function flowLoad() {
   flowStyle();
 }
 
-function flowPull() {
+function flowWeave(nodes, fresh) {
+  const { state, view } = FLOW.editor;
+  const key = (node) => `${node.type.name}\n${flowNodeLines(node).join('\n')}`;
+  const ends = (item) => (item ? item.offset + item.node.nodeSize : 0);
+  const hunks = [];
+  let old = 0;
+  let next = 0;
+  let open = null;
+  histMyers(nodes.map((item) => key(item.node)), fresh.map(key), 400).forEach((op) => {
+    if (op.t === '=') open = null;
+    else if (!open) hunks.push((open = { old, next, cut: 0, put: 0 }));
+    if (op.t !== '+') old += 1;
+    if (op.t !== '-') next += 1;
+    if (op.t === '-') open.cut += 1;
+    if (op.t === '+') open.put += 1;
+  });
+  const tr = state.tr.setMeta('addToHistory', false);
+  hunks.reverse().forEach((hunk) => {
+    hunk.from = hunk.cut ? nodes[hunk.old].offset : ends(nodes[hunk.old - 1]);
+    hunk.to = hunk.cut ? ends(nodes[hunk.old + hunk.cut - 1]) : hunk.from;
+    tr.replaceWith(hunk.from, hunk.to, fresh.slice(hunk.next, hunk.next + hunk.put));
+  });
+  const follow = (pos) => {
+    const hunk = hunks.find((item) => pos > item.from && pos < item.to);
+    if (!hunk || !hunk.put) return tr.mapping.map(pos, -1);
+    const at = nodes.slice(hunk.old, hunk.old + hunk.cut).filter((item) => item.offset <= pos).length - 1;
+    const row = Math.max(0, Math.min(at, hunk.put - 1));
+    const start = fresh.slice(hunk.next, hunk.next + row).reduce((sum, node) => sum + node.nodeSize, tr.mapping.map(hunk.from, -1));
+    return start + Math.max(1, Math.min(pos - nodes[hunk.old + Math.max(0, at)].offset, fresh[hunk.next + row].nodeSize - 1));
+  };
+  const { selection } = state;
+  if (selection.empty && hunks.some((hunk) => selection.from > hunk.from && selection.from < hunk.to)) tr.setSelection(TT.TextSelection.near(tr.doc.resolve(Math.min(follow(selection.from), tr.doc.content.size))));
+  if (FLOW.keep) FLOW.keep = { from: follow(FLOW.keep.from), to: follow(FLOW.keep.to) };
+  if (tr.docChanged) view.dispatch(tr);
+  return follow;
+}
+
+function flowPull(outside = false) {
   if (!FLOW.editor || S.source === FLOW.lastSource) return;
   const { header, before, after, blocks } = flowSplit(S.source);
   FLOW.header = header;
@@ -668,7 +710,9 @@ function flowPull() {
   const freshNodes = [];
   fresh.forEach((node) => freshNodes.push(node));
   FLOW.pulling = true;
-  if (nodes.length === freshNodes.length) {
+  let follow = null;
+  if (outside && nodes.length && freshNodes.length) follow = flowWeave(nodes, freshNodes);
+  else if (nodes.length === freshNodes.length) {
     let tr = FLOW.editor.state.tr;
     const replaced = [];
     for (let i = nodes.length - 1; i >= 0; i -= 1) {
@@ -726,4 +770,5 @@ function flowPull() {
   FLOW.map = flowAlignedMap(S.source);
   FLOW.lastSource = S.source;
   flowRenumber();
+  return follow;
 }

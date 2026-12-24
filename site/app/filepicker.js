@@ -61,6 +61,8 @@ const FP_MIME = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 
+const FP_NEW_FOLDER = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.5.7l1.2 1.3h6.7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5.5M9.25 13.75h5.5"/></svg>';
+
 const FP_SIDECARS = ['.board.json', '.record.jsonl', '.evidence', '.linked'];
 
 const FP_ICONS = {
@@ -188,6 +190,10 @@ function fpJoin(folder, name) {
   return String(folder).endsWith(sep) ? `${folder}${name}` : `${folder}${sep}${name}`;
 }
 
+function fpNameOf(path) {
+  return String(path).split(/[\\/]/).pop();
+}
+
 function fpParentOf(path) {
   const parts = String(path).split(/[\\/]/);
   parts.pop();
@@ -302,6 +308,7 @@ function fpSortBy(state, key, apply, value, flip = true) {
   const fresh = fpSortControl(state, key, apply);
   state.ui.sort.replaceWith(fresh);
   state.ui.sort = fresh;
+  fpWiden(state);
   apply();
 }
 
@@ -381,10 +388,8 @@ function fpBuild(origin) {
   const ui = {};
   ui.title = h('div', { class: 'fp-title', text: o.title });
   ui.places = h('nav', { class: 'fp-places', 'aria-label': 'Places' });
-  ui.drives = h('div', { class: 'fp-places fp-drives' });
   ui.recent = h('div', { class: 'fp-places fp-recents' });
-  ui.drivesHead = h('div', { class: 'fp-side-head fp-drives-head', text: 'This PC' });
-  ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places, ui.drivesHead, ui.drives, h('div', { class: 'fp-side-head fp-recent-head', text: 'Recent', hidden: true }), ui.recent);
+  ui.side = h('aside', { class: 'fp-side' }, ui.title, ui.places, h('div', { class: 'fp-side-head fp-recent-head', text: 'Recent', hidden: true }), ui.recent);
   ui.backBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Back (Alt+Left)', 'aria-label': 'Back', html: fpIcon('back', 17), onclick: () => fpHistory(-1) });
   ui.aheadBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Forward (Alt+Right)', 'aria-label': 'Forward', html: fpIcon('forward', 17), onclick: () => fpHistory(1) });
   ui.upBtn = h('button', { type: 'button', class: 'round small fp-nav', title: 'Up (Backspace)', 'aria-label': 'Up', html: fpIcon('parent', 17), onclick: () => fpUp() });
@@ -392,6 +397,7 @@ function fpBuild(origin) {
   ui.search = h('input', { type: 'search', class: 'fp-search', placeholder: 'Search', spellcheck: 'false', 'aria-label': 'Search this folder' });
   ui.search.addEventListener('input', () => {
     FP.term = ui.search.value.trim().toLowerCase();
+    fpWiden(FP);
     fpApply(true);
   });
   ui.sort = fpSortControl(FP, 'pick', () => fpApply(true));
@@ -409,7 +415,9 @@ function fpBuild(origin) {
     button.title = index ? 'List' : 'Grid';
     button.setAttribute('aria-label', index ? 'List' : 'Grid');
   });
-  ui.bar = h('div', { class: 'fp-bar' }, ui.backBtn, ui.aheadBtn, ui.upBtn, ui.crumbs, ui.search);
+  fpPathBuild(FP, ui, fpPathHost());
+  ui.make = o.mode === 'open' ? '' : h('button', { type: 'button', class: 'round small fp-nav', title: 'New folder (Ctrl+Shift+N)', 'aria-label': 'New folder', html: FP_NEW_FOLDER, onclick: () => fpNewFolder() });
+  ui.bar = h('div', { class: 'fp-bar' }, ui.backBtn, ui.aheadBtn, ui.upBtn, ui.crumbs, ui.path, ui.suggest, ui.make, ui.search);
   ui.tools = h('div', { class: 'fp-tools' });
   if (o.mode === 'open') {
     const options = [...(o.groups.length > 1 ? [{ value: 'any', label: 'All' }] : []), ...o.groups.map((group) => ({ value: o.groups.length > 1 ? group.label : 'any', label: group.label }))];
@@ -471,6 +479,15 @@ function fpBuild(origin) {
   ui.root.addEventListener('mousedown', (event) => {
     if (event.target === ui.root) fpDone(null);
   });
+  ui.root.addEventListener('paste', (event) => {
+    if (event.target.matches && event.target.matches('input, textarea')) return;
+    const text = event.clipboardData ? event.clipboardData.getData('text/plain').trim() : '';
+    if (!fpPathLike(text) || text.includes('\n')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    fpPathOpen(FP, text);
+  });
+  ui.root.addEventListener('contextmenu', fpContext);
   fpDropZone(ui);
   FP.ui = ui;
   FP.node = ui.root;
@@ -537,6 +554,7 @@ function fpDone(result, quick = false) {
   const origin = FP.origin;
   const sheet = FP.ui.sheet;
   FP.node = null;
+  FP.typing = null;
   FP.resolve = null;
   FP.seq += 1;
   FP.queue = [];
@@ -600,11 +618,11 @@ function fpPlaceButton(item, iconName) {
 function fpSide(info) {
   const ui = FP.ui;
   const icons = { desktop: 'desktop', documents: 'documents', downloads: 'downloads', pictures: 'pictures', cloud: 'cloud', essays: 'essays' };
-  ui.places.replaceChildren(...(info.places || []).map((item) => fpPlaceButton(item, icons[item.icon] || 'folder')), h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
+  const places = (info.places || []).map((item) => fpPlaceButton(item, icons[item.icon] || 'folder'));
   const clouds = (info.clouds || []).filter((item) => item.connected && item.ready && item.path);
-  ui.drives.replaceChildren(...(info.drives || []).map((item) => fpPlaceButton(item, item.icon === 'usb' ? 'usb' : item.icon === 'folder' ? 'folder' : 'drive')), ...clouds.map((item) => fpPlaceButton(item, 'cloud')));
-  ui.drivesHead.textContent = info.side || 'This PC';
-  ui.drivesHead.hidden = !(info.drives || []).length && !clouds.length;
+  const drives = [...(info.drives || []).map((item) => fpPlaceButton(item, item.icon === 'usb' ? 'usb' : item.icon === 'folder' ? 'folder' : 'drive')), ...clouds.map((item) => fpPlaceButton(item, 'cloud'))];
+  const head = drives.length ? [h('div', { class: 'fp-side-head fp-drives-head', text: info.side || 'This PC' })] : [];
+  ui.places.replaceChildren(...places, ...head, ...drives, h('span', { class: 'fp-place-glow', 'aria-hidden': 'true' }));
   fpRecent(info.recent || []);
 }
 
@@ -642,27 +660,33 @@ async function fpReveal(item) {
   if (index >= 0) fpFocus(index, { select: true, scroll: true });
 }
 
-function fpSidePaint() {
-  const ui = FP.ui;
-  let best = null;
-  ui.side.querySelectorAll('.fp-place:not(.fp-recent)').forEach((button) => {
-    button.classList.remove('on');
-    button.removeAttribute('aria-current');
-    if (fpInside(FP.here, button.dataset.path) && (!best || button.dataset.path.length > best.dataset.path.length)) best = button;
+function fpSidePaint(where = FP.here) {
+  const reach = (button) => button.dataset.path.length;
+  const best = [...FP.ui.places.querySelectorAll('.fp-place')].filter((button) => fpInside(where, button.dataset.path)).reduce((top, button) => (top && reach(top) >= reach(button) ? top : button), null);
+  fpSideGlide(FP.ui.places, best);
+}
+
+function fpSideGlide(places, best) {
+  const was = places.querySelector('.fp-place.on');
+  if (was && best && was !== best) places.style.setProperty('--late', `${Math.round(Math.min(70, Math.max(0, Math.abs(best.offsetTop - was.offsetTop) / best.offsetHeight - 1.3) * 45))}ms`);
+  places.querySelectorAll('.fp-place').forEach((button) => {
+    button.classList.toggle('on', button === best);
+    if (button === best) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
   });
-  const glow = ui.places.querySelector('.fp-place-glow');
+  const glow = places.querySelector('.fp-place-glow');
+  if (!glow) return;
+  const jump = best && !glow.classList.contains('shown');
+  glow.classList.toggle('jump', Boolean(jump));
   if (best) {
-    best.classList.add('on');
-    best.setAttribute('aria-current', 'page');
+    glow.style.transform = `translateY(${best.offsetTop}px)`;
+    glow.style.height = `${best.offsetHeight}px`;
   }
-  if (glow) {
-    const inside = best && best.parentNode === ui.places;
-    glow.classList.toggle('shown', Boolean(inside));
-    if (inside) {
-      glow.style.transform = `translateY(${best.offsetTop}px)`;
-      glow.style.height = `${best.offsetHeight}px`;
-    }
+  if (jump) {
+    void glow.offsetWidth;
+    glow.classList.remove('jump');
   }
+  glow.classList.toggle('shown', Boolean(best));
 }
 
 function fpNote(ui, text) {
@@ -692,19 +716,209 @@ function fpRefuseAt(el) {
   el.animate([{ translate: '0 0' }, { translate: '-4px 0' }, { translate: '4px 0' }, { translate: '-2px 0' }, { translate: '0 0' }], { duration: 300, easing: 'ease-out' });
 }
 
+function fpNewFolder() {
+  const ui = FP.ui;
+  if (FP.opts.mode === 'open' || !FP.here || !FP.listing || ui.grid.querySelector('.fv-rename')) return;
+  const taken = new Set(FP.items.map((item) => item.name.toLowerCase()));
+  let name = 'New folder';
+  for (let number = 2; taken.has(name.toLowerCase()); number += 1) name = `New folder ${number}`;
+  const item = { name, path: fpJoin(FP.here, name), dir: true, modified: Math.floor(Date.now() / 1000), pending: true };
+  FP.items = [...FP.items, item];
+  FP.term = '';
+  ui.search.value = '';
+  fpApply(true);
+  fpFocus(FP.shown.indexOf(item), { instant: true });
+  const card = FP.cards[FP.focus];
+  const input = h('input', { type: 'text', class: 'fv-rename', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Name' });
+  const field = h('span', { class: 'fv-rename-wrap' }, input);
+  card.querySelector('.fp-name').replaceChildren(field);
+  card.classList.add('renaming');
+  ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach((kind) => field.addEventListener(kind, (event) => event.stopPropagation()));
+  const drop = (focus) => {
+    if (!FP.node || !FP.items.includes(item)) return;
+    FP.items = FP.items.filter((entry) => entry !== item);
+    fpApply(true);
+    if (focus) FP.ui.grid.focus({ preventScroll: true });
+  };
+  let busy = false;
+  const make = async (enter) => {
+    const typed = input.value.trim();
+    if (busy || !FP.items.includes(item)) return;
+    if (!typed) {
+      drop(true);
+      return;
+    }
+    busy = true;
+    const where = FP.here;
+    const seen = await api('/api/files_list', { path: where, peek: false }).catch(() => ({ error: 'Could not reach your files' }));
+    const answer = seen.error ? seen : await api('/api/files_folder', { parent: where, name: typed }).catch(() => ({ error: 'Could not reach your files' }));
+    busy = false;
+    if (!FP.node || !fpSame(FP.here, where) || !FP.items.includes(item)) return;
+    if (answer.error) {
+      fpNote(FP.ui, answer.error);
+      fpRefuseAt(field);
+      if (!enter) {
+        drop(false);
+        return;
+      }
+      input.focus();
+      input.select();
+      return;
+    }
+    if (enter) fpGo(answer.made, null, false, card);
+    else fpReload(true);
+  };
+  input.addEventListener('keydown', (event) => {
+    event.stopPropagation();
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      make(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      drop(true);
+    } else if (event.key === 'Tab') event.preventDefault();
+  });
+  input.addEventListener('blur', () => setTimeout(() => document.hasFocus() && document.activeElement !== input && make(false), 0));
+  input.focus({ preventScroll: true });
+  input.select();
+}
+
+function fpCopyPath(paths, ui) {
+  navigator.clipboard.writeText(paths.join('\n')).then(() => fpNote(ui, paths.length === 1 ? 'Path copied' : `${paths.length} paths copied`), () => fpNote(ui, 'Could not copy'));
+}
+
+function fpContext(event) {
+  if (event.target.closest('input')) return;
+  const el = event.target.closest('.fp-card');
+  const card = el && FP.ui.grid.contains(el) ? el : null;
+  if (card && card.classList.contains('renaming')) return;
+  if (!card && !event.target.closest('.fp-pane, .fp-empty')) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+  const view = { label: FP.view === 'grid' ? 'View as list' : 'View as grid', run: () => FP.ui.views.querySelectorAll('button')[FP.view === 'grid' ? 1 : 0].click() };
+  if (!card) {
+    ctxOpen(event, [FP.opts.mode === 'open' ? null : { label: 'New folder', run: () => fpNewFolder() }, view]);
+    return;
+  }
+  const item = card.item;
+  if (fpReachable(item)) fpFocus(Number(card.dataset.i), { select: !FP.picked.has(item) });
+  ctxOpen(event, [
+    item.dir ? { label: 'Open', run: () => fpOpenItem(item) } : fpUsable(item) ? { label: FP.opts.mode === 'save' ? 'Replace' : FP.opts.verb, run: () => fpOpenItem(item) } : null,
+    { label: 'Show in folder', run: () => api('/api/reveal', { path: item.path }) },
+    { label: 'Copy path', run: () => fpCopyPath([item.path], FP.ui) },
+  ]);
+}
+
+function fpBody(state, path) {
+  return { path, by: state.sort, rev: Boolean(state.rev), term: state.term };
+}
+
+function fpWiden(state) {
+  if (!state.wide) return;
+  state.ui.stage.classList.add('fp-busy');
+  clearTimeout(state.widening);
+  state.widening = setTimeout(() => {
+    state.widening = 0;
+    if (state.node) state.reload();
+  }, 160);
+}
+
+function fpKeepSame(was, items) {
+  const known = new Map(was.map((item) => [item.path, item]));
+  return items.map((item) => {
+    const old = known.get(item.path);
+    return old && old.modified === item.modified && old.size === item.size ? old : item;
+  });
+}
+
+function fpUnchanged(was, items) {
+  return was.length === items.length && was.every((item, index) => item.path === items[index].path && item.modified === items[index].modified && item.size === items[index].size);
+}
+
+async function fpReload(told = false) {
+  if (!FP.node || !FP.here) return;
+  const token = ++FP.seq;
+  let answer;
+  try {
+    answer = await api('/api/browse', fpBody(FP, FP.here));
+  } catch (error) {
+    answer = { error: 'Could not reach your files' };
+  }
+  if (token !== FP.seq || !FP.node) return;
+  FP.ui.stage.classList.remove('fp-busy');
+  if (answer.error) {
+    fpNote(FP.ui, answer.error);
+    const place = ((FP.places && FP.places.places) || []).find((item) => !fpInside(item.path, FP.here));
+    if (/not there/.test(answer.error) && place) fpGo(fpParentOf(FP.here), null, true).then((went) => went || fpGo(place.path, null, true));
+    return;
+  }
+  if (!told && fpUnchanged(FP.listing.items || [], answer.items || [])) return;
+  const paths = new Set([...FP.picked].map((item) => item.path));
+  const focused = FP.shown[FP.focus];
+  FP.listing = answer;
+  FP.items = fpKeepSame(FP.items, answer.items || []);
+  FP.picked = new Set(FP.items.filter((item) => paths.has(item.path)));
+  if (focused) {
+    FP.shown = [FP.items.find((item) => item.path === focused.path)];
+    FP.focus = 0;
+  }
+  fpApply(true);
+  fpPaintGo();
+}
+
+FP.reload = fpReload;
+
+async function fpPlacesAgain() {
+  const info = await api('/api/browse_places').catch(() => null);
+  if (!info || info.error || !FP.node || JSON.stringify(info) === JSON.stringify(FP.places)) return;
+  FP.places = info;
+  fpSide(info);
+  fpSidePaint();
+}
+
+function fpRefresh(told = false) {
+  if (!FP.node || !FP.listing || FP.loading || FP.typing || FP.ui.grid.querySelector('.fv-rename')) return;
+  fpReload(told);
+  fpPlacesAgain();
+}
+
+function fpRefreshKey(event) {
+  return event.key === 'F5' || ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'r');
+}
+
+function fpSearchKey(event) {
+  return event.key === 'F3' || ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && ['f', 'e'].includes(event.key.toLowerCase()));
+}
+
+function fpSideButtons(event) {
+  if (event.button !== 3 && event.button !== 4) return;
+  const picker = Boolean(FP.node);
+  const files = !picker && typeof FV !== 'undefined' && Boolean(FV.node);
+  if (!picker && !files) return;
+  event.preventDefault();
+  if (event.type !== 'mouseup') return;
+  if (picker) fpHistory(event.button === 3 ? -1 : 1);
+  else fvHistory(event.button === 3 ? -1 : 1);
+}
+
 async function fpGo(path, direction = null, quiet = false, origin = null) {
   if (!path) return false;
   const token = ++FP.seq;
   fpWait(FP, token);
+  if (!quiet) fpSidePaint(path);
   let answer;
   try {
-    answer = await api('/api/browse', { path });
+    answer = await api('/api/browse', { ...fpBody(FP, path), term: '' });
   } catch (error) {
     answer = { error: 'Could not reach your files' };
   }
   fpWaited(FP, token);
   if (token !== FP.seq || !FP.node) return false;
   if (answer.error) {
+    FP.refused = answer.error;
+    fpSidePaint();
     if (!quiet) {
       fpNote(FP.ui, answer.error);
       fpRefuseAt(origin);
@@ -721,6 +935,7 @@ async function fpGo(path, direction = null, quiet = false, origin = null) {
   const from = previous && fpInside(previous, answer.path) && !fpSame(previous, answer.path) ? previous : '';
   FP.here = answer.path;
   FP.listing = answer;
+  FP.wide = Boolean(answer.more);
   FP.items = answer.items || [];
   FP.picked = new Set();
   FP.term = '';
@@ -858,6 +1073,349 @@ function fpSqueezeWatch(ui) {
 function fpCrumbs(answer) {
   const go = (path, button) => fpGo(path, null, false, button);
   fpCrumbRow(FP.ui, answer.crumbs || [], (crumb, last) => fpCrumb(crumb, last, go), go);
+}
+
+const FP_PATH_KEYS = new Set(['/', '\\', '~']);
+const FP_SHUT = new Set(['No access to this folder', 'That place is a link', 'Could not read this folder']);
+
+function fpPathPlain(raw) {
+  let text = String(raw || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  if (/^file:/i.test(text)) {
+    text = text.slice(5).replace(/^\/\/localhost(?=\/)/i, '//').replace(/^\/\/(?=\/)/, '').replace(/^\/(?=[a-z]:)/i, '');
+    try {
+      text = decodeURIComponent(text);
+    } catch (error) {
+      return text;
+    }
+  }
+  return text.replace(/^\\\\\?\\(?=[a-z]:)/i, '');
+}
+
+function fpPathLike(text) {
+  return /^["']?(?:[a-z]:[\\/]|~[\\/]|[\\/][^\\/]|\\\\[^\\]|%[^%\\/]+%(?:[\\/]|$))/i.test(fpPathPlain(text));
+}
+
+function fpPathFar(state, text) {
+  return fpPathSep(state) === '\\' && /^[\\/]{2}[^\\/]/.test(fpPathPlain(text).replace(/^"/, ''));
+}
+
+function fpPathBase(state) {
+  return state.pathHost.here() || state.pathHost.root();
+}
+
+function fpPathSep(state) {
+  return fpSep(fpPathBase(state) || '/');
+}
+
+function fpPathAbs(state, raw) {
+  let text = fpPathPlain(raw);
+  if (!text || /^%[^%\\/]+%(?:[\\/]|$)/.test(text)) return text;
+  const base = fpPathBase(state);
+  const sep = fpPathSep(state);
+  if (text === '~' || /^~[\\/]/.test(text)) text = `${state.pathHost.home() || base}${sep}${text.slice(1)}`;
+  else if (/^[a-z]:$/i.test(text)) text = `${text}\\`;
+  else if (/^[a-z]:[\\/]/i.test(text)) text = String(text);
+  else if (/^[\\/]/.test(text)) text = sep === '\\' ? `${(base.match(/^[a-z]:/i) || ['C:'])[0]}${text}` : text;
+  else text = `${base}${sep}${text}`;
+  const drive = (text.match(/^[a-z]:/i) || [''])[0];
+  const parts = [];
+  text
+    .slice(drive.length)
+    .split(/[\\/]+/)
+    .forEach((part) => {
+      if (!part || part === '.') return;
+      if (part === '..') parts.pop();
+      else parts.push(part);
+    });
+  return drive ? `${drive.toUpperCase()}\\${parts.join('\\')}` : `/${parts.join('/')}`;
+}
+
+function fpPathSplit(state, text) {
+  const raw = String(text || '').replace(/^"/, '');
+  if (!raw.trim() || /^[a-z]:$/i.test(raw.trim()) || raw.trim() === '~' || fpPathFar(state, raw)) return null;
+  const cut = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+  const head = cut >= 0 ? raw.slice(0, cut + 1) : '';
+  const part = raw.slice(cut + 1);
+  if (part === '.' || part === '..') return null;
+  const folder = head ? fpPathAbs(state, head) : fpPathBase(state);
+  return folder ? { folder, head, part } : null;
+}
+
+function fpPathAsk(folder) {
+  return api('/api/files_list', { path: folder, peek: true }).then((answer) => (answer.error ? [] : answer.items || []), () => []);
+}
+
+function fpPathList(state, folder) {
+  const typing = state.typing;
+  const key = String(folder).toLowerCase();
+  if (typing && typing.cache.has(key)) return typing.cache.get(key);
+  const asked = fpPathAsk(folder);
+  if (typing) typing.cache.set(key, asked);
+  return asked;
+}
+
+function fpPathBuild(state, ui, host) {
+  state.typing = null;
+  state.pathHost = host;
+  ui.path = h('input', { type: 'text', class: 'fp-path', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Path', tabindex: '-1' });
+  ui.suggest = h('div', { class: 'fp-suggest', role: 'listbox', 'aria-label': 'Suggestions' });
+  ui.crumbs.addEventListener('click', (event) => {
+    if (event.target.closest('.fp-crumb:not(.here), .fp-crumb-more')) return;
+    fpPathOpen(state);
+  });
+  ui.path.addEventListener('input', (event) => {
+    if (!state.typing) return;
+    state.typing.edited = true;
+    fpPathSuggest(state, Boolean(event.inputType && event.inputType.startsWith('insert')));
+  });
+  ui.path.addEventListener('keydown', (event) => fpPathKey(state, event));
+  ui.path.addEventListener('blur', () => setTimeout(() => state.typing && state.node && document.activeElement !== state.ui.path && fpPathClose(state, false), 0));
+  ui.suggest.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const row = event.target.closest('.fp-suggest-row');
+    if (row && state.typing) fpPathTake(state, Number(row.dataset.i), true);
+  });
+}
+
+function fpPathOpen(state, seed = null) {
+  if (!state.node) return;
+  const ui = state.ui;
+  state.pathHost.ready();
+  if (!state.typing) {
+    state.typing = { edited: false, cache: new Map(), list: [], at: -1, token: 0 };
+    ui.sheet.classList.add('fp-typing');
+    ui.path.tabIndex = 0;
+    if (!fpCalm() && ui.path.animate) ui.path.animate([{ opacity: 0, transform: 'translateY(2px) scale(0.99)' }, { opacity: 1, transform: 'none' }], { duration: tierPace(220, 160), easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  }
+  ui.path.value = seed === null ? state.pathHost.here() : seed;
+  ui.path.focus({ preventScroll: true });
+  if (seed === null) {
+    ui.path.select();
+    ui.path.scrollLeft = ui.path.scrollWidth;
+    return;
+  }
+  state.typing.edited = true;
+  ui.path.setSelectionRange(ui.path.value.length, ui.path.value.length);
+  fpPathSuggest(state, false);
+}
+
+function fpPathClose(state, focus = true) {
+  if (!state.typing) return;
+  const ui = state.ui;
+  state.typing = null;
+  ui.sheet.classList.remove('fp-typing');
+  ui.path.tabIndex = -1;
+  fpSuggestPaint(state, []);
+  state.pathHost.paint();
+  if (focus) ui.grid.focus({ preventScroll: true });
+  if (!fpCalm() && ui.crumbs.animate) ui.crumbs.animate([{ opacity: 0 }, { opacity: 1 }], { duration: tierPace(200, 150), easing: 'ease-out' });
+}
+
+async function fpPathSuggest(state, grow) {
+  const typing = state.typing;
+  if (!typing) return;
+  const input = state.ui.path;
+  const text = input.value;
+  const end = input.selectionStart === text.length && input.selectionEnd === text.length;
+  const token = ++typing.token;
+  const split = fpPathSplit(state, text);
+  if (!split) {
+    typing.list = [];
+    fpSuggestPaint(state, []);
+    return;
+  }
+  const items = await fpPathList(state, split.folder);
+  if (state.typing !== typing || token !== typing.token || input.value !== text) return;
+  const part = split.part.toLowerCase();
+  const found = items.filter((item) => (item.dir || state.pathHost.fits(item)) && item.name.toLowerCase().startsWith(part));
+  found.sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }) : a.dir ? -1 : 1));
+  typing.list = found.slice(0, 8).map((item) => ({ item, text: `${split.head}${item.name}` }));
+  typing.at = -1;
+  fpSuggestPaint(state, typing.list);
+  const first = typing.list[0];
+  if (grow && end && part && first && first.text.length > text.length && first.text.toLowerCase().startsWith(text.toLowerCase())) {
+    input.value = `${text}${first.text.slice(text.length)}`;
+    input.setSelectionRange(text.length, input.value.length);
+  }
+}
+
+function fpSuggestPaint(state, list) {
+  const ui = state.ui;
+  const box = ui.suggest;
+  const typing = state.typing;
+  if (!list.length || !typing) {
+    box.classList.remove('shown');
+    box.replaceChildren();
+    return;
+  }
+  box.replaceChildren(
+    ...list.map((entry, index) => {
+      const row = h('div', { class: `fp-suggest-row${index === typing.at ? ' on' : ''}`, role: 'option', 'data-i': String(index), 'aria-selected': index === typing.at ? 'true' : 'false', html: `<span class="fp-suggest-icon">${entry.item.dir ? fpIcon('folder', 15) : state.pathHost.art(entry.item)}</span><span class="fp-suggest-name"></span>` });
+      row.querySelector('.fp-suggest-name').textContent = state.pathHost.label(entry.item);
+      return row;
+    }),
+  );
+  const bar = ui.bar.getBoundingClientRect();
+  const field = ui.path.getBoundingClientRect();
+  const k = bar.width / Math.max(1, ui.bar.offsetWidth) || 1;
+  box.style.left = `${(field.left - bar.left) / k}px`;
+  box.style.top = `${(field.bottom - bar.top) / k + 4}px`;
+  box.style.width = `${Math.max(220, field.width / k)}px`;
+  const fresh = !box.classList.contains('shown');
+  box.classList.add('shown');
+  if (fresh && !fpCalm() && box.animate) box.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: tierPace(200, 150), easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+}
+
+function fpPathTake(state, index, go = false) {
+  const typing = state.typing;
+  const entry = typing && typing.list[index];
+  if (!entry) return;
+  if (go) {
+    fpPathGo(state, entry.text);
+    return;
+  }
+  const input = state.ui.path;
+  typing.at = index;
+  input.value = entry.text;
+  input.setSelectionRange(input.value.length, input.value.length);
+  fpSuggestPaint(state, typing.list);
+}
+
+function fpPathKey(state, event) {
+  const typing = state.typing;
+  if (!typing) return;
+  event.stopPropagation();
+  const input = state.ui.path;
+  const key = event.key;
+  if (key === 'Escape') {
+    event.preventDefault();
+    fpPathClose(state);
+    return;
+  }
+  if (key === 'Enter') {
+    event.preventDefault();
+    fpPathGo(state, input.value);
+    return;
+  }
+  if (key === 'Tab') {
+    event.preventDefault();
+    const inline = input.selectionStart < input.selectionEnd && input.selectionEnd === input.value.length;
+    const entry = inline ? typing.list.find((item) => item.text.toLowerCase() === input.value.toLowerCase()) : typing.list[Math.max(0, typing.at)];
+    if (!entry && !inline) return;
+    const text = entry ? entry.text : input.value;
+    input.value = entry && entry.item.dir ? `${text}${fpPathSep(state)}` : text;
+    input.setSelectionRange(input.value.length, input.value.length);
+    typing.edited = true;
+    fpPathSuggest(state, false);
+    return;
+  }
+  if ((key === 'ArrowDown' || key === 'ArrowUp') && typing.list.length) {
+    event.preventDefault();
+    const count = typing.list.length;
+    const next = typing.at < 0 ? (key === 'ArrowDown' ? 0 : count - 1) : (typing.at + (key === 'ArrowDown' ? 1 : -1) + count) % count;
+    fpPathTake(state, next);
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'l') {
+    event.preventDefault();
+    input.select();
+  }
+}
+
+function fpPathCall(state, event) {
+  const mod = event.ctrlKey || event.metaKey;
+  const lower = event.key.toLowerCase();
+  if (!((mod && lower === 'l' && !event.shiftKey) || (event.altKey && lower === 'd') || event.key === 'F4')) return false;
+  event.preventDefault();
+  fpPathOpen(state);
+  return true;
+}
+
+function fpPathStart(state, event) {
+  if (event.ctrlKey || event.metaKey || event.altKey || !FP_PATH_KEYS.has(event.key)) return false;
+  event.preventDefault();
+  const here = state.pathHost.here();
+  fpPathOpen(state, event.key === '~' || !here ? event.key : `${here.replace(/[\\/]+$/, '')}${fpSep(here)}`);
+  return true;
+}
+
+async function fpPathGo(state, text) {
+  const typing = state.typing;
+  if (!typing) return;
+  const host = state.pathHost;
+  const target = fpPathAbs(state, text);
+  const lost = (why) => {
+    fpNote(state.ui, why);
+    fpRefuseAt(state.ui.path);
+    state.ui.path.focus({ preventScroll: true });
+  };
+  typing.token += 1;
+  fpSuggestPaint(state, []);
+  if (fpPathFar(state, text)) {
+    lost('Network folders need a drive letter');
+    return;
+  }
+  if (!target || fpSame(target, host.here())) {
+    fpPathClose(state);
+    return;
+  }
+  const went = await host.go(target);
+  if (!state.node || state.typing !== typing) return;
+  if (went) {
+    fpPathClose(state);
+    return;
+  }
+  const why = FP_SHUT.has(state.refused) ? state.refused : "Can't find that";
+  const parent = fpParentOf(target);
+  const leaf = fpNameOf(target);
+  const lower = leaf.toLowerCase();
+  const items = parent && !fpSame(parent, target) ? await fpPathAsk(parent) : [];
+  if (!state.node || state.typing !== typing) return;
+  const item = items.find((entry) => !entry.dir && entry.name.toLowerCase() === lower) || items.find((entry) => !entry.dir && host.label(entry).toLowerCase() === lower);
+  if (item) {
+    fpPathClose(state);
+    host.take(item, parent);
+    return;
+  }
+  if (host.fresh && (await host.fresh(parent, leaf))) return;
+  if (state.node && state.typing === typing) lost(why);
+}
+
+function fpPathHost() {
+  const move = async (parent) => fpSame(parent, FP.here) || fpGo(parent, null, true);
+  const call = (name) => {
+    FP.ui.name.value = fpStem(name);
+    FP.confirm = false;
+    fpPaintGo();
+    FP.ui.name.focus({ preventScroll: true });
+  };
+  return {
+    here: () => FP.here || '',
+    root: () => ((FP.places && FP.places.places) || []).map((item) => item.path)[0] || '',
+    home: () => (FP.places && FP.places.home) || '',
+    fits: (item) => FP.opts.mode === 'open' && fpFits(item),
+    label: (item) => item.name,
+    art: (item) => fpIcon({ image: 'pictures', data: 'table' }[item.kind] || 'file', 15),
+    ready: () => {},
+    paint: () => FP.listing && fpCrumbs(FP.listing),
+    go: (path) => fpGo(path, null, true),
+    take: async (item, parent) => {
+      if (!(await move(parent)) || !FP.node) return;
+      const found = FP.items.find((entry) => fpSame(entry.path, item.path));
+      if (FP.opts.mode === 'save') call(item.name);
+      else if (fpUsable(found)) fpFinish([found]);
+      else fpNote(FP.ui, "Can't use that here");
+    },
+    fresh: async (parent, leaf) => {
+      const typed = FP.typing;
+      if (FP.opts.mode !== 'save' || !(typed.named || (FP.opts.ext && fpExt(leaf) === FP.opts.ext.toLowerCase()))) return false;
+      if (!(await move(parent)) || !FP.node) return false;
+      fpPathClose(FP, false);
+      call(leaf);
+      return true;
+    },
+  };
 }
 
 function fpSlide(direction, into = null, back = '') {
@@ -1020,7 +1578,7 @@ function fpApply(flip) {
   const known = new Map(FP.cards.map((card) => [card.dataset.path, card]));
   const cards = list.map((item, index) => {
     const old = known.get(item.path);
-    const card = old && old.parentNode === ui.grid ? old : fpCard(item);
+    const card = old && old.item === item && old.parentNode === ui.grid ? old : fpCard(item);
     card.dataset.i = String(index);
     card.id = `fp-card-${index}`;
     const dim = !item.dir && !fpUsable(item);
@@ -1064,7 +1622,7 @@ function fpMore(ui, listing) {
 function fpEmpty() {
   const ui = FP.ui;
   fpMore(ui, FP.listing);
-  fpEmptyPaint(ui, FP.listing, !FP.shown.length && Boolean(FP.listing), FP.term && FP.items.length ? `No matches for \u201c${ui.search.value.trim()}\u201d` : 'This folder is empty');
+  fpEmptyPaint(ui, FP.listing, !FP.shown.length && Boolean(FP.listing) && !FP.widening, FP.term && FP.items.length ? `No matches for \u201c${ui.search.value.trim()}\u201d` : 'This folder is empty');
 }
 
 function fpStatus() {
@@ -1420,10 +1978,30 @@ function fpChoose() {
     return;
   }
   if (o.mode === 'save') {
+    if (fpPathLike(FP.ui.name.value)) {
+      fpPathOpen(FP, FP.ui.name.value.trim());
+      FP.typing.named = true;
+      fpPathGo(FP, FP.ui.path.value);
+      return;
+    }
     let name = FP.ui.name.value.trim().replace(/[\\/:*?"<>|]+/g, '');
     if (!name || !FP.here) return;
     if (o.ext && fpExt(name) !== o.ext.toLowerCase()) name = `${name}.${o.ext}`;
     const exists = FP.items.some((item) => !item.dir && item.name.toLowerCase() === name.toLowerCase());
+    if (!exists && !FP.confirm) {
+      const resolve = FP.resolve;
+      const path = fpJoin(FP.here, name);
+      api('/api/browse', { path, taken: true })
+        .catch(() => ({}))
+        .then((answer) => {
+          if (FP.resolve !== resolve || fpJoin(FP.here, name) !== path) return;
+          if (answer && answer.taken) {
+            FP.confirm = true;
+            fpPaintGo();
+          } else fpFinish([{ path, name }]);
+        });
+      return;
+    }
     if (exists && !FP.confirm) {
       const index = FP.shown.findIndex((item) => !item.dir && item.name.toLowerCase() === name.toLowerCase());
       if (index >= 0) {
@@ -1499,15 +2077,15 @@ async function fpSystem() {
   if (o.mode === 'folder') {
     if (!native || !native.choose_folder) return;
     const folder = await native.choose_folder();
-    if (folder) entries = [{ path: folder, name: folder.split(/[\\/]/).pop() || folder, dir: true }];
+    if (folder) entries = [{ path: folder, name: fpNameOf(folder) || folder, dir: true }];
   } else if (o.mode === 'save') {
     if (!native || !native.choose_save) return;
     const target = await native.choose_save(FP.ui.name.value.trim() || o.name, FP.here || '', o.ext || 'pdf');
-    if (target) entries = [{ path: target, name: target.split(/[\\/]/).pop() }];
+    if (target) entries = [{ path: target, name: fpNameOf(target) }];
   } else if (native && native.choose_open) {
     const patterns = o.accept ? [...o.accept].map((ext) => `.${ext}`).join(' ') : '';
     const paths = (await native.choose_open(patterns, o.multiple)) || [];
-    entries = paths.map((path) => ({ path, name: path.split(/[\\/]/).pop() }));
+    entries = paths.map((path) => ({ path, name: fpNameOf(path) }));
   } else {
     const files = await fpInput(o.raw, o.multiple);
     entries = files.map((file) => ({ name: file.name, size: file.size, file }));
@@ -1580,9 +2158,10 @@ function fpDropKey(event, sheet) {
 function fpKeys(event) {
   if (!FP.node) return;
   if (typeof openMenu !== 'undefined' && openMenu) return;
-  event.stopPropagation();
   const ui = FP.ui;
   const target = event.target;
+  if (target === ui.path || (target && target.classList && target.classList.contains('fv-rename'))) return;
+  event.stopPropagation();
   const typing = target && target.matches && target.matches('input, textarea');
   const key = event.key;
   if (fpDropKey(event, ui.sheet)) return;
@@ -1608,12 +2187,23 @@ function fpKeys(event) {
     fpTrap(event);
     return;
   }
-  if ((event.ctrlKey || event.metaKey) && key.toLowerCase() === 'f') {
+  if (fpSearchKey(event)) {
     event.preventDefault();
     ui.search.focus();
     ui.search.select();
     return;
   }
+  if (fpRefreshKey(event)) {
+    event.preventDefault();
+    fpRefresh(true);
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && key.toLowerCase() === 'n') {
+    event.preventDefault();
+    if (event.shiftKey && !event.repeat) fpNewFolder();
+    return;
+  }
+  if (fpPathCall(FP, event)) return;
   if (event.altKey && (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp')) {
     event.preventDefault();
     if (key === 'ArrowUp') fpUp();
@@ -1695,6 +2285,7 @@ function fpKeys(event) {
     fpFocus(FP.focus);
     return;
   }
+  if (fpPathStart(FP, event)) return;
   if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
     if (key === ' ') event.preventDefault();
     const now = performance.now();
@@ -1706,6 +2297,10 @@ function fpKeys(event) {
     if (hit) fpFocus(FP.shown.indexOf(hit), { select: true });
   }
 }
+
+window.addEventListener('mousedown', fpSideButtons, true);
+window.addEventListener('mouseup', fpSideButtons, true);
+window.addEventListener('focus', () => fpRefresh());
 
 window.addEventListener('resize', () => {
   if (!FP.node) return;

@@ -9,7 +9,7 @@ const CMD_FIRST = {
 
 const CMD_WORDS = {
   quiz: 'question questions quiz test exam paper worksheet mcq multiple choice answer answers marks teacher assessment homework',
-  table: 'spreadsheet grid rows columns',
+  table: 'spreadsheet grid rows columns csv excel xlsx',
   chart: 'graph bar pie line plot data',
   equation: 'maths math formula',
   image: 'picture photo upload',
@@ -46,6 +46,7 @@ const CMD_KEYS = {
   'New document': 'Ctrl+N',
   'New document from a template': 'Ctrl+Shift+N',
   Files: 'Ctrl+O',
+  Home: 'Ctrl+W',
   Help: 'F1',
   'Keyboard shortcuts': 'Ctrl+/',
   Export: 'Ctrl+E',
@@ -152,12 +153,15 @@ function cmdItems() {
     fold('Cover page on or off', 'Page', 'title page front', 'cover', () => cmdYes('cover'), shown('cover'));
     if (typeof classicDesign === 'function') add('Classic look', 'Page', () => setLookPick('classic'), 'design plain simple office default calibri classic standard', 'page');
     headingList().forEach((item) => items.push({ label: item.text, group: 'Go to', words: item.text.toLowerCase(), icon: 'heading', run: () => cmdJump(() => scrollToRange(item.range)) }));
+    if (typeof thinkOn === 'function' && thinkOn()) items.push(...thinkFindItems());
     TEMPLATES.forEach((template) => {
       add(template.label, `Insert · ${template.group}`, () => insertTemplate(template), `${template.id} ${CMD_WORDS[template.id] || ''}`, template.icon);
       items[items.length - 1].alias = CMD_WORDS[template.id];
     });
   }
   if (!open) add('App settings', 'Look', () => openAppSettings(), 'settings preferences options theme colours appearance animations motion glow spelling storage mani record size', 'gear');
+  add('Back up', open ? 'Document' : 'Start', () => backupCommand(), 'backup copy safe cloud onedrive google drive dropbox icloud usb stick disk folder', 'cloud');
+  add('Restore a backup', open ? 'Document' : 'Start', () => backupRestore(), 'backup bring back lost deleted new laptop computer', 'cloud');
   fold('Theme', 'Look', 'colour colours appearance app', 'palette', () => UI.theme, THEMES.map((theme) => [theme.name, theme.id, () => {
     UI.theme = theme.id;
     applyAppearance();
@@ -213,7 +217,7 @@ async function cmdOpenDoc(path) {
     if (S.name && !document.documentElement.classList.contains('home') && typeof settle === 'function') await settle();
     await openPath(path);
   } catch (error) {
-    toast('Could not open the document', true);
+    openFailed(error);
   }
 }
 
@@ -655,7 +659,7 @@ document.addEventListener(
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       event.stopPropagation();
-      const writing = !event.shiftKey && typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && FLOW.editor.view.hasFocus();
+      const writing = !event.shiftKey && typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && (FLOW.editor.view.hasFocus() || (sheetHere() && SHEET.root.contains(document.activeElement)));
       if (writing) flowLinkPop(flowCaretAnchor());
       else cmdOpen();
     }

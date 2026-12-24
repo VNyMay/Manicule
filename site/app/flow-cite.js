@@ -257,7 +257,7 @@ function citeLocField(item, onChange) {
 function citeWithPage(text, form, page) {
   const loc = citeLocator(page);
   if (!loc || !text) return text;
-  if (citeStyle() === 'mla') return form === 'sentence' ? `${text} (${loc})` : text.replace(/\)$/, ` ${loc})`);
+  if (citeStyle() === 'mla') return form === 'sentence' ? `${text} (${loc})` : form === 'year' ? `(${loc})` : text.replace(/\)$/, ` ${loc})`);
   if (/\)$/.test(text)) return text.replace(/\)$/, `, ${loc})`);
   if (/\]$/.test(text)) return text.replace(/\]$/, `, ${loc}]`);
   return text;
@@ -629,6 +629,7 @@ function flowCiteMergeAt(pos) {
 }
 
 function flowCiteFlash(at) {
+  if (at < 0) return;
   citeHush();
   requestAnimationFrame(() => {
     if (!FLOW.editor || !FLOW.editor.view) return;

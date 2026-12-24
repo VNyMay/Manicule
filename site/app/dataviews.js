@@ -328,7 +328,7 @@ function gridEditor(state, emit, { spec = {}, full = false, onWide = null } = {}
     grid.rows.forEach((row, r) => {
       if (row.note || row.section) return;
       while (row.length < w) row.push('');
-      row.push(r === 0 ? `${spec.col || 'Column'} ${w - fixed + (spec.lead ? 0 : 1)}` : '');
+      row.push(r === 0 && spec.col ? `${spec.col} ${w - fixed + (spec.lead ? 0 : 1)}` : '');
     });
     if (grid.sep) grid.sep.push('---');
     draw();
@@ -381,7 +381,7 @@ function gridEditor(state, emit, { spec = {}, full = false, onWide = null } = {}
         if (spec.lockHead && c + j >= wide()) return;
         grid.rows.forEach((row, k) => {
           if (row.note || row.section) return;
-          while (row.length <= c + j) row.push(k === 0 ? `${spec.col || 'Column'} ${row.length + 1}` : '');
+          while (row.length <= c + j) row.push(k === 0 && spec.col ? `${spec.col} ${row.length + 1}` : '');
         });
         if (grid.sep) while (grid.sep.length < wide()) grid.sep.push('---');
         if (fixedName(at, c + j)) return;

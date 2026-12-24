@@ -43,6 +43,8 @@ export function installDevice(api) {
   const handles = new Map();
   const mirrors = new Map();
   const queued = new Map();
+  const marks = new Map();
+  const told = new Set();
   let opening = 0;
   const db = database();
   const loaded = db.then(async (base) => {
@@ -53,6 +55,7 @@ export function installDevice(api) {
       const value = values && values[index];
       if (!value) return;
       if (String(key).startsWith('open:')) mirrors.set(String(key).slice(5), value);
+      else if (String(key).startsWith('mark:')) marks.set(String(key).slice(5), value);
       else handles.set(String(key), value);
     });
   }).catch(() => null);
@@ -174,6 +177,55 @@ export function installDevice(api) {
     if (result.ready) toast(result.ready, 'ok', [{ label, run: () => shareNow(result.file) }], waits);
   }
 
+  const textOf = (bytes) => new TextDecoder().decode(bytes).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').trimEnd();
+
+  async function mark(path, handle) {
+    const [file, here] = await Promise.all([handle.getFile(), store.stat(path)]);
+    const value = { file: file.lastModified, here: here ? here.mtime : 0 };
+    marks.set(path, value);
+    keep(`mark:${path}`, value);
+  }
+
+  async function meet(path, handle, file) {
+    const known = marks.get(path);
+    if (known && known.file === file.lastModified) return;
+    const here = await store.stat(path);
+    const mine = await store.read(path);
+    const theirs = new Uint8Array(await file.arrayBuffer());
+    if (here && mine && textOf(mine) !== textOf(theirs)) {
+      if (known ? known.here === here.mtime : file.lastModified >= here.mtime) await write.call(store, path, theirs);
+      else {
+        const stem = path.replace(/\.txt$/i, '');
+        let copy = `${stem} (other version).txt`;
+        for (let number = 2; (await store.stat(copy)) && textOf(await store.read(copy)) !== textOf(theirs); number += 1) copy = `${stem} (other version ${number}).txt`;
+        await write.call(store, copy, theirs);
+        toast(`Kept both. The other is \u201c${copy.split('/').pop().slice(0, -4)}\u201d`, false, [{ label: 'Open it', run: () => openPath(copy) }]);
+      }
+    }
+    await mark(path, handle);
+  }
+
+  async function arriving(path) {
+    await loaded;
+    const handle = mirrors.get(path);
+    if (!handle || queued.has(path) || !(await writable(handle, true))) return;
+    try {
+      await meet(path, handle, await handle.getFile());
+    } catch (error) {}
+  }
+
+  function tell(path, handle) {
+    if (told.has(path)) return;
+    told.add(path);
+    toast(`Kept in Manicule. ${handle.name} is not updated`, true, [{
+      label: 'Try again',
+      run: () => {
+        told.delete(path);
+        nudge();
+      },
+    }]);
+  }
+
   async function flush(path) {
     const job = queued.get(path);
     const handle = mirrors.get(path);
@@ -185,10 +237,13 @@ export function installDevice(api) {
     job.running = true;
     const data = job.data;
     try {
+      await meet(path, handle, await handle.getFile());
       await put(handle, data);
+      await mark(path, handle);
       if (job.data === data) queued.delete(path);
     } catch (error) {
       job.waiting = true;
+      tell(path, handle);
     } finally {
       job.running = false;
     }
@@ -202,7 +257,10 @@ export function installDevice(api) {
       job.waiting = false;
       writable(handle, true).then((ok) => {
         if (ok) flush(path);
-        else job.waiting = true;
+        else {
+          job.waiting = true;
+          tell(path, handle);
+        }
       });
     }
   }
@@ -213,6 +271,7 @@ export function installDevice(api) {
   function mirror(path, handle) {
     mirrors.set(path, handle);
     keep(`open:${path}`, handle);
+    return mark(path, handle).catch(() => null);
   }
 
   const store = api.store;
@@ -237,7 +296,20 @@ export function installDevice(api) {
         const handle = mirrors.get(from);
         mirrors.delete(from);
         keep(`open:${from}`, null);
-        mirror(to, handle);
+        const known = marks.get(from);
+        marks.delete(from);
+        keep(`mark:${from}`, null);
+        mirrors.set(to, handle);
+        keep(`open:${to}`, handle);
+        if (known) {
+          marks.set(to, known);
+          keep(`mark:${to}`, known);
+        }
+        if (queued.has(from)) {
+          queued.set(to, queued.get(from));
+          queued.delete(from);
+          setTimeout(() => flush(to), WAIT);
+        }
       }
       return out;
     };
@@ -261,7 +333,7 @@ export function installDevice(api) {
       if (text && into && typeof openPath === 'function' && typeof toBase64 === 'function') {
         const made = await api.call('/api/files_take', { parent: into, name: file.name, data: await toBase64(file) }).catch(() => null);
         if (made && made.made) {
-          if (handle && handle.kind === 'file') mirror(made.made, handle);
+          if (handle && handle.kind === 'file') await mirror(made.made, handle);
           S.library = null;
           if (typeof FV !== 'undefined' && FV.node && typeof filesClose === 'function') filesClose(true);
           await openPath(made.made);
@@ -270,13 +342,13 @@ export function installDevice(api) {
       }
       const again = text && handle ? await sameAs(handle) : null;
       if (again && (await store.stat(again).catch(() => null)) && typeof openPath === 'function') {
-        await write.call(store, again, new Uint8Array(await file.arrayBuffer()));
+        await meet(again, handle, file);
         await openPath(again);
         return { path: again };
       }
       if (typeof openDeviceFile !== 'function') return null;
       const state = await openDeviceFile(file);
-      if (state && state.path && text && handle && handle.kind === 'file') mirror(state.path, handle);
+      if (state && state.path && text && handle && handle.kind === 'file') await mirror(state.path, handle);
       return state;
     } finally {
       opening -= 1;
@@ -327,6 +399,7 @@ export function installDevice(api) {
     shareNow,
     open,
     mirror,
+    arriving,
     launched,
     shared,
     busy: () => opening > 0,

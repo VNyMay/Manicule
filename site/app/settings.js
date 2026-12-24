@@ -378,12 +378,13 @@ function settingsRecord() {
 function settingsStorage() {
   const kids = [];
   settingsFolder({ append: (...rows) => kids.push(...rows) });
+  kids.push(backupRow());
   const keep = segmented(
     [{ value: 0, label: 'Off' }, { value: 30, label: '30 days' }, { value: 365, label: '1 year' }, { value: 9999, label: 'Always' }],
     keepVersions(),
     (value) => {
       localStorage.setItem('studio.keep', String(value));
-      if (S.path) api('/api/save', { source: S.source, keep: value, path: S.path });
+      if (S.name) saveSend({ text: S.source, path: S.path, rev: S.rev, stamp: saveStamp(), always: true });
     },
   );
   kids.push(setMore('file', [settingRow('Keep version history', keep, true)]));
@@ -411,15 +412,15 @@ function settingsFolder(store) {
       h('span', { class: 'cloud-main' }, h('b', { text: info.service || 'This computer' }), h('span', { text: typeof storageShort === 'function' ? storageShort(info.current) : info.current, title: info.current })),
       change,
     );
-    const open = (info.services || []).filter((item) => !item.used);
+    const open = [...(info.services || []).filter((item) => !item.used), ...cloudOffers(info)];
     list.replaceChildren(
       ...open.map((item) => {
         const button = h(
           'button',
           { type: 'button', class: 'list-row cloud-option', 'data-kind': item.kind, 'data-root': item.root },
           h('span', { class: 'cloud-mark', html: icon('cloud', 18) }),
-          h('span', { class: 'cloud-main' }, h('b', { text: item.name }), h('span', { text: typeof storageShort === 'function' ? storageShort(item.root) : item.root, title: item.root })),
-          h('span', { class: 'cloud-go', text: 'Move' }),
+          h('span', { class: 'cloud-main' }, h('b', { text: item.name }), item.root ? h('span', { text: storageShort(item.root), title: item.root }) : ''),
+          h('span', { class: 'cloud-go', text: cloudWord(item) }),
         );
         button.addEventListener('click', () => {
           if (typeof cloudAsk === 'function') cloudAsk(item);
@@ -478,6 +479,8 @@ function setLookDur() {
   return { heavy: 640, medium: 420, light: 200 }[level] || 640;
 }
 
+const SET_PREVIEW = { stop: () => {} };
+
 function setLook() {
   const look = h('div', { class: 'sl-look', role: 'img', 'aria-label': 'Preview' });
   const calm = () => typeof motionCalm === 'function' && motionCalm();
@@ -517,9 +520,10 @@ function setLook() {
   };
   look.play = play;
   show(UI.theme, false);
+  SET_PREVIEW.stop();
   const watch = new MutationObserver(() => {
     if (!look.isConnected) {
-      watch.disconnect();
+      SET_PREVIEW.stop();
       return;
     }
     if (!hover) show(UI.theme);
@@ -530,14 +534,12 @@ function setLook() {
     }
   });
   watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
-  const motion = () => {
-    if (!look.isConnected) {
-      document.removeEventListener('motionlevel', motion);
-      return;
-    }
-    play();
+  document.addEventListener('motionlevel', play);
+  SET_PREVIEW.stop = () => {
+    watch.disconnect();
+    document.removeEventListener('motionlevel', play);
+    SET_PREVIEW.stop = () => {};
   };
-  document.addEventListener('motionlevel', motion);
   requestAnimationFrame(play);
   return look;
 }

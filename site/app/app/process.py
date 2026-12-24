@@ -1,13 +1,15 @@
 import difflib
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import record
+import saving
 
 TITLE = "How I wrote this"
+OLD_TITLE = "How this developed"
 SUFFIX = f" - {TITLE}"
-OLD_SUFFIX = " - How this developed"
+OLD_SUFFIX = f" - {OLD_TITLE}"
 WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 OPTION = re.compile(r"^[a-z][\w-]*:\s")
 ATTRS = re.compile(r"\{[^{}]*\}")
@@ -113,8 +115,15 @@ def headings_of(text):
 
 
 def churn(before, after):
+    start, most = 0, min(len(before), len(after))
+    while start < most and before[start] == after[start]:
+        start += 1
+    end = 0
+    while end < most - start and before[-1 - end] == after[-1 - end]:
+        end += 1
+    before, after = before[start : len(before) - end], after[start : len(after) - end]
     added = removed = 0
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, before, after, autojunk=len(before) * len(after) > 25_000_000).get_opcodes():
         if tag in ("replace", "delete"):
             removed += i2 - i1
         if tag in ("replace", "insert"):
@@ -146,12 +155,13 @@ def sources_of(text):
 
 
 def source_label(entry):
-    names = [part.strip() for part in re.split(r";| and ", entry.get("author") or entry.get("editor") or "") if part.strip()]
-    family = [name.strip("{}").split(",")[0].strip() for name in names]
-    who = family[0] if len(family) == 1 else f"{family[0]} and {family[1]}" if len(family) == 2 else f"{family[0]} et al." if family else ""
-    year = entry.get("year") or (entry.get("date") or "")[:4]
+    from lib import citations
+
+    source = citations.Entry("", entry)
+    family = [name.org or name.family for name in source.authors or source.editors]
+    who = " and ".join(family) if len(family) < 3 else f"{family[0]} et al."
     title = clip(entry.get("title") or "", 70)
-    lead = ", ".join(part for part in (who, year) if part)
+    lead = ", ".join(part for part in (who, source.year) if part)
     return f"{plain(lead)}, *{plain(title)}*" if lead and title else plain(lead or title or "Untitled")
 
 
@@ -187,13 +197,29 @@ def day_key(ms):
     return datetime.fromtimestamp(ms / 1000).date()
 
 
+def by_day(sessions):
+    days = {}
+    for item in sessions:
+        start = datetime.fromtimestamp(item["start"] / 1000)
+        left = item["minutes"]
+        while True:
+            midnight = datetime.combine(start.date() + timedelta(days=1), datetime.min.time())
+            part = min(left, (midnight - start).total_seconds() / 60)
+            days[start.date()] = days.get(start.date(), 0) + part
+            left -= part
+            if left < 0.1:
+                break
+            start = midnight
+    return days
+
+
 def gather(essay):
     items = record.events(record.read(record.path_for(essay)))
     days, order, last_text, last_words = {}, [], None, None
     for index, (event, detail, ops, state) in enumerate(record.replay(items)):
-        if record.stamped(event):
+        if record.stamped(event) or not record.moment_of(event):
             continue
-        key = day_key(record.whole(event.get("t")))
+        key = day_key(record.moment_of(event))
         if key not in days:
             days[key] = {
                 "start_words": last_words,
@@ -289,6 +315,12 @@ def map_line(change):
 
 PARTS = ("chart", "timeline", "map", "sources", "reflect")
 ACCENT = "#3f4bb8"
+SECTIONS = ("Timeline", "Idea board", "Sources", "Looking back")
+OLD_SECTIONS = {"Map changes": "Idea board"}
+NOTHING = "Nothing recorded yet."
+GROWTH = "Words at the end of each writing day."
+WRITING = re.compile(r" of writing over [\d,]+ days?\.$")
+COLUMNS = re.compile(r"\|\s*(What changed|First cited)\s*\|")
 
 
 def wanted(parts):
@@ -307,9 +339,7 @@ def cell(text):
 
 def timeline(essay, text, summary, versions, now):
     items, days, order = gather(essay)
-    sessions = {}
-    for item in summary.get("sessions") or []:
-        sessions.setdefault(day_key(item["start"]), []).append(item)
+    minutes = by_day(summary.get("sessions") or [])
     maps = {}
     for index, version in enumerate(versions):
         maps.setdefault(datetime.fromtimestamp(version["time"]).date(), []).append(index)
@@ -319,12 +349,11 @@ def timeline(essay, text, summary, versions, now):
         for ref in days[key]["refs"]:
             first_cite.setdefault(ref, key)
     rows, chart = [], []
-    for key in sorted(set(order) | set(maps)):
+    for key in sorted({*order, *maps, *minutes}):
         day = days.get(key)
-        mine = sessions.get(key, [])
-        writing = length(sum(item["minutes"] for item in mine)) if mine else ""
+        writing = length(minutes[key]) if key in minutes else ""
         words, notes = "", []
-        if day and (mine or day["outside"]):
+        if day and (writing or day["outside"]):
             start, end = day["start_words"] or 0, day["end_words"] or 0
             change = end - start
             words = f"{end:,}" + (f" ({'+' if change > 0 else '−'}{abs(change):,})" if change else "")
@@ -409,6 +438,65 @@ def reflections(old):
     return kept, tail
 
 
+def blocks_of(lines):
+    from lib.parse import DIRECTIVE, NO_BODY
+
+    found, block, end = [], [], ""
+    for line in [*lines, ""]:
+        bare = line.strip()
+        opens = DIRECTIVE.match(bare)
+        if end:
+            block.append(line)
+            if bare != end:
+                continue
+            end = ""
+        elif opens or bare.startswith("```"):
+            found.append(block)
+            block = [line]
+            end = "```" if not opens else "" if opens.group(1).lower() in NO_BODY else ":::"
+            if end:
+                continue
+        elif bare and not bare.startswith("# "):
+            block.append(line)
+            continue
+        found.append(block)
+        block = []
+        if bare.startswith("# "):
+            found.append([line])
+    return [block for block in [*found, block] if block]
+
+
+def own_words(old):
+    title = re.sub(rf"^({TITLE}|{OLD_TITLE}): ", "", setting(old, "title"))
+    found, kept = {}, []
+    for block in blocks_of(header(old)[1]):
+        first = block[0].strip()
+        name = ATTRS.sub("", first[2:]).strip() if first.startswith("# ") else ""
+        name = OLD_SECTIONS.get(name, name)
+        if name in SECTIONS:
+            found[name], kept = found.get(name, []) + kept, []
+            if name == SECTIONS[-1]:
+                return found
+        elif not made_here("\n".join(block), title):
+            kept += [*block, ""]
+    found[SECTIONS[-1]] = kept
+    return found
+
+
+def made_here(block, title):
+    said = block.split("\n---\n", 1)[-1].removesuffix("\n:::").strip()
+    if block.startswith(":::text"):
+        named = "\nsize: 24\nfont: Lora\n" in block
+        return named or said in (TITLE.upper(), OLD_TITLE.upper(), title) or bool(WRITING.search(said))
+    if block.startswith(":::kpi"):
+        return said.startswith("Writing time |")
+    if block.startswith(":::chart"):
+        return f"caption: {GROWTH}" in block
+    if block.startswith(":::table"):
+        return bool(COLUMNS.search(block))
+    return block in (NOTHING, ":::spacer 2mm")
+
+
 def span(start, end):
     first, last = datetime.fromtimestamp(start), datetime.fromtimestamp(end)
     if first.date() == last.date():
@@ -460,6 +548,11 @@ def build(essay_path, old=None, now=None, parts=None):
     versions = map_versions(essay) if "map" in show else []
     rows, chart, first_cite, days = timeline(essay, text, summary, versions, now)
     kept, tail = reflections(old or "")
+    own = own_words(old or "")
+
+    def words_before(name):
+        return [line for part in SECTIONS[: SECTIONS.index(name) + 1] for line in own.pop(part, [])]
+
     name = setting(text, "title") or essay.stem
     paper = setting(text, "paper")
     out = [f"title: {TITLE}: {plain(name)}"]
@@ -490,11 +583,11 @@ def build(essay_path, old=None, now=None, parts=None):
     sessions = summary.get("sessions") or []
     started = summary.get("started")
     last = max((item["start"] + item["minutes"] * 60000 for item in sessions), default=started)
-    writing_days = len({day_key(item["start"]) for item in sessions})
+    writing_days = len(by_day(sessions))
     dates = span(started / 1000, last / 1000) if started else long_day(now)
     out += text_block([TITLE.upper()], size=9, weight=700, spacing=1.6, color=ACCENT)
     out += text_block([plain(name)], size=24, font="Lora", weight=600, line=1.15)
-    out += text_block([f"{dates}. {length(summary.get('minutes') or 0)} of writing over {count(writing_days, 'day')}."], size=11, color="#555a66")
+    out += text_block([f"{dates}. {length(summary.get('minutes') or 0).capitalize()} of writing over {count(writing_days, 'day')}."], size=11, color="#555a66")
     out += [":::spacer 2mm", ""]
     cited = len([key for key in sources_of(text) if key in first_cite])
     tiles = [
@@ -505,12 +598,12 @@ def build(essay_path, old=None, now=None, parts=None):
     ]
     out += [":::kpi", "---", *[f"{label} | {value}" for label, value in tiles], ":::", ""]
     if "chart" in show and len(chart) >= 2:
-        out += [":::chart", "type: line", "caption: Words at the end of each writing day.", "ylabel: Words", "ratio: 16:5", "width: 100%", "---", "| Day | Words |", "|:--|--:|"]
+        out += [":::chart", "type: line", f"caption: {GROWTH}", "ylabel: Words", "ratio: 16:5", "width: 100%", "---", "| Day | Words |", "|:--|--:|"]
         out += [f"| {key.day} {key:%b} | {words} |" for key, words in chart]
         out += [":::", ""]
     reflect = "reflect" in show
     if "timeline" in show:
-        out += ["# Timeline", ""]
+        out += [*words_before("Timeline"), "# Timeline", ""]
         if rows:
             if reflect:
                 out += [":::table", "widths: 14 10 13 36 27", "style: ruled", "split: yes", "---", "| Date | Time | Words | What changed | Reflection |", "|:--|:--|--:|:--|:--|"]
@@ -520,14 +613,14 @@ def build(essay_path, old=None, now=None, parts=None):
                 out += [f"| {row['date']} | {row['writing']} | {row['words']} | {cell(row['notes'])} |" for row in rows]
             out += [":::", ""]
         else:
-            out += ["Nothing recorded yet.", ""]
+            out += [NOTHING, ""]
     if versions:
-        out += ["# Idea board", "", ":::table", "widths: 22 78", "split: yes", "---", "| When | What changed |", "|:--|:--|"]
+        out += [*words_before("Idea board"), "# Idea board", "", ":::table", "widths: 22 78", "split: yes", "---", "| When | What changed |", "|:--|:--|"]
         out += [f"| {when_} | {cell(said)} |" for when_, said in map_rows(versions, now.year)]
         out += [":::", ""]
     entries = sources_of(text)
     if "sources" in show and entries:
-        out += ["# Sources", "", ":::table", "widths: 62 19 19", "split: yes", "---", "| Source | Accessed | First cited |", "|:--|:--|:--|"]
+        out += [*words_before("Sources"), "# Sources", "", ":::table", "widths: 62 19 19", "split: yes", "---", "| Source | Accessed | First cited |", "|:--|:--|:--|"]
 
         def order(item):
             key, entry = item
@@ -543,6 +636,7 @@ def build(essay_path, old=None, now=None, parts=None):
             first = first_cite.get(key)
             out.append(f"| {cell(source_label(entry))} | {accessed} | {day_label(first, now.year) if first else 'Not cited yet'} |")
         out += [":::", ""]
+    out += words_before("Looking back")
     if reflect:
         out += ["# Looking back", ""]
         if any(line.strip() for line in tail):
@@ -558,7 +652,7 @@ def make(essay_path, parts=None):
         raise ValueError("This document already tells how you wrote it")
     target = target_for(essay)
     old = target.read_text(encoding="utf-8-sig") if target.is_file() else ""
-    target.write_text(build(essay, old, parts={**(parts or {}), "reflect": True}), encoding="utf-8", newline="\n")
+    saving.write(target, build(essay, old, parts={**(parts or {}), "reflect": True}))
     return target
 
 

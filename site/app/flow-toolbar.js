@@ -51,13 +51,14 @@ function flowToolbar() {
     onPick: (value) => flowSetFmt('size', value),
   });
   size.addEventListener('mousedown', () => flowPopClose());
-  size.addEventListener('numbox-done', () => FLOW.editor && FLOW.editor.commands.focus());
+  size.addEventListener('numbox-done', () => FLOW.editor && flowBack());
   const font = h('button', { type: 'button', class: 'fpick font pill small', title: 'Font' });
   font.addEventListener('mousedown', (event) => {
     event.preventDefault();
     flowFontMenu(font);
   });
   const chain = (fn) => () => fn(FLOW.editor.chain().focus()).run();
+  const mark = (flag, fn) => () => (sheetHere() ? restyle({ flag }) : chain(fn)());
   const fx = h('button', { type: 'button', class: 'fbtn fx round small square', title: 'More text styles: colour, highlight, strikethrough, superscript', html: '<span class="fx-a">Aa</span><span class="fx-bar"></span>' });
   fx.dataset.cmd = 'fx';
   fx.addEventListener('mousedown', (event) => {
@@ -81,9 +82,9 @@ function flowToolbar() {
     flowAddMenu(add);
   });
   const groups = [
-    [btn('undo', 'Undo (Ctrl+Z)', chain((c) => c.undo())), btn('redo', 'Redo (Ctrl+Y)', chain((c) => c.redo()))],
+    [btn('undo', 'Undo (Ctrl+Z)', () => flowUndo('undo')), btn('redo', 'Redo (Ctrl+Y)', () => flowUndo('redo'))],
     [style, font, size],
-    [btn('bold', 'Bold (Ctrl+B)', chain((c) => c.toggleBold())), btn('italic', 'Italic (Ctrl+I)', chain((c) => c.toggleItalic())), btn('underline', 'Underline (Ctrl+U)', chain((c) => c.toggleUnderline())), fx],
+    [btn('bold', 'Bold (Ctrl+B)', mark('bold', (c) => c.toggleBold())), btn('italic', 'Italic (Ctrl+I)', mark('italic', (c) => c.toggleItalic())), btn('underline', 'Underline (Ctrl+U)', mark('underline', (c) => c.toggleUnderline())), fx],
     [align, btn('list', 'Bullets (Ctrl+Shift+8)', chain((c) => c.toggleBulletList())), btn('listOrdered', 'Numbers (Ctrl+Shift+7)', chain((c) => c.toggleOrderedList())), btn('link', 'Link', (b) => flowLinkPop(b))],
     [btn('image', 'Image', () => flowQuickInsert('Image'), 'quick'), btn('table', 'Table', () => flowQuickInsert('Table'), 'quick'), add],
   ];
@@ -170,9 +171,9 @@ function flowFxMenu(anchor) {
   };
   box.append(
     h('div', { class: 'fx-row' },
-      toggle('strike', 'Strike', editor.isActive('strike'), () => editor.chain().focus().toggleStrike().run()),
-      toggle('superscript', 'Super', editor.isActive('superscript'), () => editor.chain().focus().unsetSubscript().toggleSuperscript().run()),
-      toggle('subscript', 'Sub', editor.isActive('subscript'), () => editor.chain().focus().unsetSuperscript().toggleSubscript().run())),
+      toggle('strike', 'Strike', editor.isActive('strike'), () => (sheetHere() ? restyle({ flag: 'strike' }) : editor.chain().focus().toggleStrike().run())),
+      toggle('superscript', 'Super', editor.isActive('superscript'), () => (sheetHere() ? restyle({ flag: 'sup' }) : editor.chain().focus().unsetSubscript().toggleSuperscript().run())),
+      toggle('subscript', 'Sub', editor.isActive('subscript'), () => (sheetHere() ? restyle({ flag: 'sub' }) : editor.chain().focus().unsetSuperscript().toggleSubscript().run()))),
     h('div', { class: 'fx-label', text: 'Colour' }),
     swatches('color', FLOW_COLORS),
     h('div', { class: 'fx-label', text: 'Highlight' }),
@@ -199,6 +200,7 @@ function flowBlockSize(block, pos) {
 }
 
 function flowSizeNow() {
+  if (sheetHere()) return (flowFmtAt().find((item) => item.key === 'size') || {}).value || String(Math.round((parseFloat(getComputedStyle(SHEET.active).fontSize) / FLOW_L) * 10) / 10);
   const { state } = FLOW.editor;
   const { $from, from, to, empty } = state.selection;
   const own = (marks) => {
@@ -220,9 +222,20 @@ function flowSizeNow() {
   return sizes.size > 1 ? '' : [...sizes][0] || String(flowBaseSize());
 }
 
+function flowPaintSoon() {
+  if (FLOW.barQueued) return;
+  FLOW.barQueued = true;
+  requestAnimationFrame(() => {
+    FLOW.barQueued = false;
+    if (FLOW.editor && FLOW.bar) flowPaintBar();
+  });
+}
+
 function flowPaintBar() {
   if (!FLOW.bar || !FLOW.editor) return;
   const editor = FLOW.editor;
+  const cell = sheetHere();
+  FLOW.bar.classList.toggle('in-cell', cell);
   const active = {
     bold: editor.isActive('bold'),
     italic: editor.isActive('italic'),
@@ -235,6 +248,7 @@ function flowPaintBar() {
     quote: editor.isActive('blockquote'),
     link: editor.isActive('rlink'),
   };
+  if (cell) sheetMarks().forEach((item) => item.flag && (active[item.flag] = true));
   const align = flowCurrentAlign();
   const alignName = { left: 'alignLeft', center: 'alignCenter', centre: 'alignCenter', right: 'alignRight', justify: 'alignJustify' }[align] || 'alignLeft';
   FLOW.bar.querySelectorAll('.fbtn').forEach((b) => {
@@ -344,8 +358,9 @@ function flowPlacePop(node, anchor) {
   const box = node.getBoundingClientRect();
   const width = box.width;
   const bar = document.getElementById('fbar');
-  const ceiling = bar && !bar.hidden && !(anchor instanceof Node && bar.contains(anchor)) ? bar.getBoundingClientRect().bottom + 6 : 8;
-  const floor = flowFloor();
+  const edge = bar && !bar.hidden && !(anchor instanceof Node && bar.contains(anchor)) ? bar.getBoundingClientRect() : null;
+  const ceiling = edge && edge.top < window.innerHeight / 2 ? edge.bottom + 6 : 8;
+  const floor = document.documentElement.classList.contains('phone') ? Math.min(flowFloor(), box.top - 12) : flowFloor();
   if (anchor.caret && (rect.top < ceiling || rect.bottom > floor)) {
     const scroll = document.getElementById('scroll');
     const ratio = scroll.getBoundingClientRect().height / scroll.offsetHeight || 1;
@@ -534,7 +549,7 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     } else if (event.key === 'Escape') {
       event.preventDefault();
       box.popEscape();
-      FLOW.editor.commands.focus();
+      flowBack();
     }
   };
   input.addEventListener('keydown', keys);
@@ -543,7 +558,7 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
   flowPress(ok, done);
   row.append(ok);
   if (onRemove) {
-    const drop = h('button', { type: 'button', class: 'fpop-ok drop round danger', html: icon('trash', 15), title: 'Remove' });
+    const drop = h('button', { type: 'button', class: 'fpop-ok fpop-bin round danger', html: icon('trash', 15), title: 'Remove' });
     flowPress(drop, () => {
       FLOW.popSave = null;
       flowPopClose();
@@ -561,16 +576,13 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     if (!dropped && FLOW.editor === home.editor && S.path === home.path && changed() && away(input.value)) onDone(input.value);
   };
   paint();
-  if (caret !== null) {
+  const take = () => {
     input.focus();
-    input.setSelectionRange(caret, caret);
-    setTimeout(() => box.isConnected && document.activeElement !== input && input.focus(), 20);
-  } else {
-    setTimeout(() => {
-      input.focus();
-      input.select();
-    }, 20);
-  }
+    if (caret === null) input.select();
+    else input.setSelectionRange(caret, caret);
+  };
+  take();
+  setTimeout(() => box.isConnected && !box.contains(document.activeElement) && take(), 20);
   if (!math || typeof loadMathlive !== 'function') return;
   loadMathlive().then(() => {
     if (!box.isConnected) return;
@@ -580,7 +592,7 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     field.setAttribute('math-virtual-keyboard-policy', 'manual');
     field.value = mathStartTex([input.value]);
     const plain = input;
-    Object.defineProperty(field, 'text', { get: () => field.value.replace(/\\placeholder(?:\[[^\]]*\])?\{[^{}]*\}/g, '') });
+    Object.defineProperty(field, 'text', { get: () => mathKeep(field.value) });
     plain.replaceWith(field);
     input = { get value() { return field.text; }, focus: () => field.focus(), select: () => field.executeCommand('selectAll') };
     show.hidden = true;
@@ -596,7 +608,13 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
   }).catch(() => {});
 }
 
+function flowBack() {
+  if (sheetHere()) sheetBack();
+  else FLOW.editor.commands.focus();
+}
+
 function flowCaretAnchor() {
+  if (sheetHere()) return sheetAnchor(sheetSpot());
   const pos = FLOW.editor.state.selection.from;
   const ghost = {
     caret: true,
@@ -647,9 +665,11 @@ function flowNoteStart(from, to) {
 }
 
 function flowNewChip(kind) {
+  if (sheetHere()) return kind === 'math' ? sheetMath() : toast('Not in a table cell');
   const anchor = flowCaretAnchor();
-  const { to } = FLOW.editor.state.selection;
-  const from = kind === 'note' ? flowNoteStart(FLOW.editor.state.selection.from, to) : FLOW.editor.state.selection.from;
+  const note = kind === 'note';
+  const to = note ? flowPickedEnd() : FLOW.editor.state.selection.to;
+  const from = note ? flowNoteStart(to, to) : FLOW.editor.state.selection.from;
   const picked = typeof flowPrintSourceBetween === 'function' ? flowPrintSourceBetween(FLOW.editor.state.doc, from, to) : FLOW.editor.state.doc.textBetween(from, to, ' ');
   if (kind === 'math') {
     flowInputPop(anchor, {
@@ -684,25 +704,40 @@ function flowNewChip(kind) {
   }
 }
 
+function flowBeside(from, to) {
+  const { doc, schema, tr } = FLOW.editor.state;
+  const block = doc.nodeAt(from);
+  if (!block || !block.isBlock || from + block.nodeSize !== to) return [from, to];
+  FLOW.editor.view.dispatch(tr.insert(to, schema.nodes.paragraph.create()));
+  return [to + 1, to + 1];
+}
+
 function flowPutChip(from, to, kind, src, label) {
+  if (sheetHere()) return sheetPut(sheetSpot(), [sheetChip(kind, src, label)]);
+  const [start, end] = flowBeside(from, to);
   const node = FLOW.editor.schema.nodes.chip.create({ kind, src, label });
-  const tr = FLOW.editor.state.tr.replaceWith(from, to, node);
-  FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, from + 1)));
+  const tr = FLOW.editor.state.tr.replaceWith(start, end, node);
+  FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, start + 1)));
   FLOW.editor.commands.focus();
 }
 
 function flowPutCite(from, to, key) {
+  const parts = citeStart('body', key);
+  const src = flowCiteSource(parts);
+  if (sheetHere()) {
+    sheetCite(src, flowCiteLabel(src, parts));
+    return -1;
+  }
+  const [start, end] = flowBeside(from, to);
   const size = FLOW.editor.state.doc.content.size;
-  const a = Math.max(1, Math.min(from, size - 1));
-  const b = Math.max(a, Math.min(to, size - 1));
+  const a = Math.max(1, Math.min(start, size - 1));
+  const b = Math.max(a, Math.min(end, size - 1));
   const before = FLOW.editor.state.doc.textBetween(Math.max(0, a - 1), a, '\n', '\ufffc');
   let at = a;
   if (before && !/[\s(\[\n]/.test(before)) {
     FLOW.editor.view.dispatch(FLOW.editor.state.tr.insertText(' ', a, b));
     at = a + 1;
   } else if (b > a) FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(a, b));
-  const parts = citeStart('body', key);
-  const src = flowCiteSource(parts);
   flowPutChip(at, at, 'cite', src, flowCiteLabel(src, parts));
   return flowCiteMergeAt(at);
 }
@@ -800,7 +835,7 @@ function flowPickList(anchor, items, { empty = '', onPick, onRemove = null, add 
       event.preventDefault();
       flowPopClose();
       if (onCancel) onCancel();
-      else FLOW.editor.commands.focus();
+      else flowBack();
     }
   });
   box.append(input, list);
@@ -825,13 +860,13 @@ function flowPickList(anchor, items, { empty = '', onPick, onRemove = null, add 
 }
 
 function flowCitePop(anchor, existing = null) {
-  const { from, to } = FLOW.editor.state.selection;
+  const to = flowPickedEnd();
   const put = (key) => {
     if (existing && existing.keep) {
       existing.keep(key);
       return;
     }
-    const spot = SRC.pin || { from, to };
+    const spot = SRC.pin || { from: to, to };
     SRC.pin = null;
     if (existing) FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(existing.pos, existing.pos + 1));
     flowCiteFlash(existing ? flowPutCite(existing.pos, existing.pos, key) : flowPutCite(spot.from, spot.to, key));
@@ -840,7 +875,7 @@ function flowCitePop(anchor, existing = null) {
     add: {
       label: 'Add a new source',
       run: (term) => {
-        if (!existing) srcPin(from, to);
+        if (!existing) srcPin(to);
         openSourceLookup({ author: citeAuthor(term), onInsert: put });
       },
     },
@@ -850,7 +885,7 @@ function flowCitePop(anchor, existing = null) {
 }
 
 function flowRefPop(anchor, existing = null) {
-  const { from, to } = FLOW.editor.state.selection;
+  const to = flowPickedEnd();
   const about = (text) => inlinePlain(text).slice(0, 48);
   const items = Object.keys(S.labels || {}).map((key) => ({ key, label: S.labels[key], hint: about((S.refTitles || {})[key]) }));
   (S.unnamed || []).filter((item) => item.caption).forEach((item) => items.push({ key: '', float: item, label: item.label, hint: about(item.caption) }));
@@ -867,7 +902,7 @@ function flowRefPop(anchor, existing = null) {
         const tr = FLOW.editor.state.tr.replaceWith(existing.pos, existing.pos + 1, FLOW.editor.schema.nodes.chip.create({ kind: 'ref', src, label: item.label }));
         FLOW.editor.view.dispatch(tr);
         FLOW.editor.commands.focus();
-      } else flowPutChip(from, to, 'ref', src, item.label);
+      } else flowPutChip(to, to, 'ref', src, item.label);
     },
   });
 }
@@ -880,31 +915,37 @@ function flowCleanUrl(url) {
   return `https://${text.replace(/^\/+/, '')}`;
 }
 
+function flowLinkOpen(url) {
+  api('/api/link', { url }).catch(() => window.open(url, '_blank', 'noopener'));
+}
+
 function flowLinkMenu(dom) {
   const editor = FLOW.editor;
   const url = dom.dataset.url || '';
-  const pos = editor.view.posAtDOM(dom, 0);
-  editor.chain().setTextSelection(pos).extendMarkRange('rlink').run();
+  const cell = sheetHere();
+  if (!cell) editor.chain().setTextSelection(editor.view.posAtDOM(dom, 0)).extendMarkRange('rlink').run();
   const shown = url.replace(/^https?:\/\//, '').replace(/^mailto:/, '');
   flowMenu(dom, [
-    { label: `Open ${shown.length > 38 ? `${shown.slice(0, 36)}…` : shown}`, icon: 'link', run: () => api('/api/link', { url }).catch(() => window.open(url, '_blank', 'noopener')) },
+    { label: `Open ${shown.length > 38 ? `${shown.slice(0, 36)}…` : shown}`, icon: 'link', run: () => flowLinkOpen(url) },
     { label: 'Edit link', icon: 'textIcon', run: () => flowLinkPop(dom) },
-    { label: 'Remove link', icon: 'trash', danger: true, run: () => editor.chain().focus().extendMarkRange('rlink').unsetMark('rlink').run() },
+    { label: 'Remove link', icon: 'trash', danger: true, run: () => (cell ? sheetLink(dom).drop() : editor.chain().focus().extendMarkRange('rlink').unsetMark('rlink').run()) },
   ]);
 }
 
 function flowLinkPop(anchor) {
   const editor = FLOW.editor;
-  const now = editor.getAttributes('rlink').url || '';
+  const cell = sheetHere() ? sheetLink(anchor instanceof Element ? anchor.closest('.rlink') : null) : null;
+  const now = cell ? cell.now : editor.getAttributes('rlink').url || '';
   const { from, to, empty } = editor.state.selection;
   flowInputPop(anchor, {
     value: now,
     placeholder: 'Paste or type a link',
     away: (url) => /[^\s.]\.[^\s.]{2}|^(mailto|tel|https?):\S/i.test(url.trim()),
-    onRemove: now ? () => editor.chain().focus().extendMarkRange('rlink').unsetMark('rlink').run() : null,
+    onRemove: now ? () => (cell ? cell.drop() : editor.chain().focus().extendMarkRange('rlink').unsetMark('rlink').run()) : null,
     onDone: (url) => {
       const clean = flowCleanUrl(url);
-      if (!clean) return editor.commands.focus();
+      if (!clean) return flowBack();
+      if (cell) return cell.put(clean);
       if (empty && !now) {
         const tr = editor.state.tr.insertText(clean, from, to);
         tr.addMark(from, from + clean.length, editor.schema.marks.rlink.create({ url: clean }));

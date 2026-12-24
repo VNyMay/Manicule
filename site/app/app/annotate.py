@@ -6,6 +6,8 @@ import math
 import re
 from pathlib import Path
 
+import saving
+
 KINDS = {"arrow", "box", "highlight", "text"}
 COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
 RED = "#e5484d"
@@ -206,12 +208,7 @@ def save(essay, src, marks, name=""):
         raise ValueError("That picture can't be marked up")
     kept = clean(marks, width, height)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_name(f".{target.name}.saving")
-    try:
-        temp.write_text(document(kept, width, height, href, base), encoding="utf-8")
-        temp.replace(target)
-    finally:
-        temp.unlink(missing_ok=True)
+    saving.write(target, saving.native(document(kept, width, height, href, base)))
     return {"src": target.resolve().relative_to(essay.parent.resolve()).as_posix(), "marks": kept, "width": width, "height": height}
 
 

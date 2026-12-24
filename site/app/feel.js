@@ -434,7 +434,12 @@ function feelWatch(records) {
     record.addedNodes.forEach((node) => {
       if (node.nodeType !== 1) return;
       if (node.matches('.menu, .chip-pop') && !node.style.transformOrigin) feelOrigin(node);
-      if (node.matches('.menu, .fmenu, .fpop, .cmd-back')) requestAnimationFrame(() => feelFades(node));
+      if (node.matches('.menu, .fmenu, .fpop, .cmd-back')) {
+        requestAnimationFrame(() => {
+          feelFades(node);
+          Promise.allSettled(node.getAnimations({ subtree: true }).map((anim) => anim.finished)).then(() => node.isConnected && feelFades(node));
+        });
+      }
     }),
   );
   if (FEEL.item || FEEL.panel) feelReclip();
@@ -446,7 +451,7 @@ function feelFades(root) {
 
 function feelFade(list) {
   const room = list.scrollHeight - list.clientHeight;
-  if (room <= 1) {
+  if (room <= 1 || list.closest('.menu.whole')) {
     list.classList.remove('feel-edge');
     return;
   }

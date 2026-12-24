@@ -97,11 +97,24 @@ html.fp-open #tip {
   background: rgb(var(--accent-rgb) / 0.11);
   opacity: 0;
   pointer-events: none;
-  transition: transform calc(380ms * var(--pace)) var(--ease-spring), height calc(300ms * var(--pace)) var(--ease), opacity calc(200ms * var(--pace)) ease;
+  transition: transform calc(380ms * var(--pace)) var(--ease-spring), height calc(300ms * var(--pace)) var(--ease), opacity calc(200ms * var(--pace)) ease, background-color 140ms ease;
 }
 
 .fp-place-glow.shown {
   opacity: 1;
+}
+
+.fp-place-glow.jump {
+  transition: none;
+}
+
+.fp-places:has(.fp-place-glow.shown) .fp-place.on,
+.fp-places:has(.fp-place-glow.shown) .fp-place.on svg {
+  transition-delay: var(--late, 0ms);
+}
+
+.fp-places > .fp-drives-head {
+  margin: 1px 0;
 }
 
 .fp-recent-thumb {
@@ -126,6 +139,7 @@ html.fp-open #tip {
 }
 
 .fp-bar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -162,8 +176,9 @@ html.fp-open #tip {
   flex: none;
 }
 
+.fp-crumbs,
 .fp-crumb.here {
-  cursor: default;
+  cursor: text;
 }
 
 .fp-crumb-text {
@@ -178,6 +193,95 @@ html.fp-open #tip {
   display: inline-flex;
   color: var(--line-strong);
   transform: rotate(-90deg);
+}
+
+.fp-path {
+  display: none;
+}
+
+.fp-sheet.fp-typing .fp-crumbs {
+  display: none;
+}
+
+.fp-sheet.fp-typing .fp-path {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 72px;
+  height: 34px;
+  margin-left: 4px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--corner-l);
+  corner-shape: var(--corner-shape);
+  background: var(--fv-field);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fv-accent) 70%, transparent);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--type-body);
+  outline: none;
+}
+
+.fp-sheet.fp-typing .fp-bar > .fp-search:not(:focus) {
+  width: 120px;
+}
+
+.fp-sheet.fp-typing .fp-path::selection {
+  background: color-mix(in srgb, var(--fv-accent) 22%, transparent);
+}
+
+.fp-suggest {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  display: none;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border-radius: var(--corner-3xl);
+  corner-shape: var(--corner-shape);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--fv-line), 0 14px 32px -18px rgb(var(--shadow) / 0.45);
+}
+
+.fp-suggest.shown {
+  display: block;
+}
+
+.fp-suggest-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--corner-m);
+  corner-shape: var(--corner-shape);
+  color: var(--text);
+  font-size: var(--type-text);
+  cursor: default;
+}
+
+.fp-suggest-row:hover,
+.fp-suggest-row.on {
+  background: var(--fv-field);
+}
+
+.fp-suggest-row.on {
+  box-shadow: inset 0 0 0 1px var(--fv-line);
+}
+
+.fp-suggest-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--fv-ink-2);
+}
+
+.fp-suggest-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fp-search {
@@ -1194,15 +1298,7 @@ html.kbd .fp-grid:focus-visible .fp-glow {
 }
 
 @media (hover: hover) {
-  html:not([data-hover-still]) .fp-place.list-row.on:hover {
-    background-color: color-mix(in srgb, var(--calm-field) 72%, var(--calm-line));
-  }
-
   html:not([data-hover-still]) .fp-crumb.here.pill:hover {
     --b-bg-hover: color-mix(in srgb, var(--calm-field) 72%, var(--calm-line));
-  }
-
-  html:not([data-hover-still]) .fp-sheet .segments button.on:hover {
-    color: var(--calm-accent);
   }
 }

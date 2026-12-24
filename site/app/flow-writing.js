@@ -27,27 +27,35 @@ function flowSections(doc = FLOW.editor.state.doc) {
   const numbers = new Map(flowHeadingNumbers(doc).map((item) => [item.pos - 1, item.text]));
   const out = [];
   const own = [];
+  let lead = null;
+  let last = 0;
   doc.forEach((node, offset) => {
     if (node.type.name === 'heading') {
-      out.push({ level: node.attrs.level, text: node.textContent.trim() || 'Untitled', show: flowShown(node).trim() || 'Untitled', offset, size: node.nodeSize, number: numbers.get(offset) || '', words: 0 });
+      out.push({ level: node.attrs.level, text: node.textContent.trim() || 'Untitled', show: flowShown(node).trim() || 'Untitled', offset, from: lead === null ? offset : lead, size: node.nodeSize, number: numbers.get(offset) || '', words: 0 });
       own.push(flowGuessWords(node));
     } else if (out.length) own[own.length - 1] += flowGuessWords(node);
+    if (!flowIsBreak(node)) lead = null;
+    else if (lead === null) lead = offset;
+    if (!srcGuarded(node)) last = offset + node.nodeSize;
   });
   const exact = (S.sectionWords || []).slice();
   const clean = (value) => String(value).toLowerCase().replace(/\s+/g, ' ').trim();
   let cursor = 0;
   out.forEach((item, index) => {
     let end = doc.content.size;
+    let to = last;
     let guess = own[index];
     let j = index + 1;
     for (; j < out.length; j += 1) {
       if (out[j].level <= item.level) {
         end = out[j].offset;
+        to = out[j].from;
         break;
       }
       guess += own[j];
     }
     item.end = end;
+    item.to = to;
     item.words = guess;
     item.exact = false;
     for (let k = cursor; k < exact.length; k += 1) {
@@ -102,7 +110,9 @@ function flowOutline() {
       line: true,
       allow: (from, slot) => !(slot < items.length && items[slot].offset > items[from].offset && items[slot].offset < items[from].end),
       onDrop: ({ from, slot }) => {
-        flowMoveSection(items[from], slot < items.length ? items[slot].offset : FLOW.editor.state.doc.content.size);
+        const now = flowSections();
+        const same = now.length === items.length && now.every((other, j) => other.text === items[j].text && other.level === items[j].level);
+        if (same) flowMoveSection(now[from], slot < now.length ? now[slot].from : flowDocEnd());
         flowOutline();
       },
     }));
@@ -139,15 +149,16 @@ function flowSectionTarget(items, index, direction) {
   const item = items[index];
   if (!item) return null;
   if (direction < 0) {
-    for (let j = index - 1; j >= 0; j -= 1) {
-      if (items[j].level < item.level) return null;
-      if (items[j].level === item.level) return items[j].offset;
-    }
-    return null;
+    let j = index - 1;
+    while (j >= 0 && items[j].level > item.level) j -= 1;
+    if (j < 0) return null;
+    return items[j].level === item.level || items.slice(0, j).some((other) => other.level < item.level) ? items[j].from : null;
   }
-  const next = items.find((other) => other.offset >= item.end);
-  if (!next || next.level !== item.level) return null;
-  return next.end;
+  const next = items.findIndex((other) => other.offset >= item.end);
+  if (next < 0) return null;
+  if (items[next].level === item.level) return items[next].to;
+  const first = items.slice(next + 1).find((other) => other.level <= item.level);
+  return first ? first.from : flowDocEnd();
 }
 
 function flowOutlineKey(rows) {
@@ -167,15 +178,15 @@ function flowSectionStep(index, direction, fromOutline) {
   const box = $('#outline');
   const row = box && box.querySelector(`.flow-outline .ol[data-i="${index}"]`);
   if (target === null) {
-    if (row && !motionCalm()) row.animate([{ translate: '0 0' }, { translate: `0 ${direction * 3}px` }, { translate: '0 0' }], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    flowBump(row, direction);
+    if (!fromOutline) flowBump(FLOW.editor.view.nodeDOM(item.offset), direction);
     return false;
   }
   const before = new Map();
   const rows = box ? [...box.querySelectorAll('.flow-outline .ol')] : [];
   flowOutlineKey(rows).forEach((key, at) => before.set(key, rows[at].getBoundingClientRect().top));
-  const caret = FLOW.editor.state.selection.from - item.offset;
-  const at = flowMoveSection(item, target, fromOutline ? null : caret, fromOutline);
-  if (at === undefined) return false;
+  const at = flowMoveSection(item, target, { stay: fromOutline });
+  if (at === null) return false;
   if (!box || box.hidden) return true;
   flowOutline();
   const fresh = [...box.querySelectorAll('.flow-outline .ol')];
@@ -208,32 +219,27 @@ function flowMoveSectionAtCaret(direction) {
   return true;
 }
 
-function flowMoveSection(item, target, caret = null, stay = false) {
-  if (target > item.offset && target < item.end) return undefined;
-  const { state } = FLOW.editor;
-  const slice = state.doc.slice(item.offset, item.end);
-  let tr = state.tr.delete(item.offset, item.end);
-  const at = tr.mapping.map(target, -1);
-  tr = tr.insert(at, slice.content);
-  const inside = caret === null ? 1 : Math.max(1, Math.min(item.size - 1, caret));
-  tr = tr.setSelection(TT.TextSelection.create(tr.doc, at + inside));
-  tr.setMeta(FLOW_CLOSE_HISTORY, true);
-  FLOW.editor.view.dispatch(tr);
-  if (!stay) FLOW.editor.commands.focus(null, { scrollIntoView: false });
-  const scroll = $('#scroll');
-  let moved = false;
-  const stop = () => {
-    moved = true;
-  };
-  scroll.addEventListener('wheel', stop, { once: true, passive: true });
-  const place = () => {
-    const dom = FLOW.editor.view.nodeDOM(at);
-    if (moved || !dom || !dom.getBoundingClientRect) return;
-    scroll.scrollTop += dom.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 140;
-  };
-  requestAnimationFrame(place);
-  [400, 1500, 3500].forEach((wait) => setTimeout(place, wait));
-  toast('Section moved', false, [{ label: 'Undo', run: () => FLOW.editor.chain().focus().undo().run() }]);
+function flowIsBreak(node) {
+  return node.type.name === 'figureBlock' && node.attrs.kind === 'pagebreak';
+}
+
+function flowDocEnd(doc = FLOW.editor.state.doc) {
+  let end = doc.content.size;
+  for (let at = doc.childCount - 1; at > 0 && srcGuarded(doc.child(at)); at -= 1) end -= doc.child(at).nodeSize;
+  return end;
+}
+
+function flowMendBreaks(tr, at, size) {
+  if (flowIsBreak(tr.before.firstChild) || !flowIsBreak(tr.doc.firstChild)) return;
+  let lead = 0;
+  for (let index = 0; index < tr.doc.childCount && flowIsBreak(tr.doc.child(index)); index += 1) lead += tr.doc.child(index).nodeSize;
+  const breaks = tr.doc.slice(0, lead).content;
+  tr.delete(0, lead).insert(at === 0 ? size - lead : at - lead, breaks);
+}
+
+function flowMoveSection(item, target, { top = 140, home = null, stay = false } = {}) {
+  const at = flowMoveBlocks(item.from, item.to, target, { main: item.offset, top, home, stay, mend: flowMendBreaks });
+  if (at !== null) toast('Section moved', false, [{ label: 'Undo', run: () => FLOW.editor.chain().focus(null, { scrollIntoView: false }).undo().run() }]);
   return at;
 }
 
@@ -307,14 +313,18 @@ const FLOW_SHORTCUTS = [
     ['Ctrl+B', 'Bold'], ['Ctrl+I', 'Italic'], ['Ctrl+U', 'Underline'], ['Ctrl+Shift+S', 'Strikethrough'], ['Ctrl+.', 'Superscript'], ['Ctrl+,', 'Subscript'], ['Ctrl+Shift+> / <', 'Bigger / smaller text'], ['Ctrl+Enter', 'New page'],
     ['Ctrl+M', 'Equation in a sentence'], ['Ctrl+Alt+F', 'Footnote'], ['Ctrl+\\ / Ctrl+Space', 'Clear formatting'], ['Shift+Enter', 'Line break'], ['/', 'Insert anything'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'],
   ]],
+  ['Files', [
+    ['Space', 'Preview'], ['F2', 'Rename'], ['Backspace', 'Folder above'], ['Alt+← / Alt+→', 'Back / Forward'], ['Ctrl+L', 'Type a path'], ['Ctrl+Shift+N', 'New folder'], ['Ctrl+Shift+C', 'Copy path'], ['F5', 'Refresh'],
+  ]],
   ['Paragraphs', [
     ['Ctrl+Alt+1 / 2 / 3', 'Heading / Subheading / Small heading'], ['Ctrl+Alt+0', 'Text'], ['Ctrl+Shift+8', 'Bullets'], ['Ctrl+Shift+7', 'Numbers'],
-    ['Alt+PgDn / Alt+PgUp', 'Next / previous comment'], ['Tab / Shift+Tab', 'Indent list item'], ['Ctrl+Shift+L / E / R / J', 'Left / Centre / Right / Justify'], ['Alt+↑ / Alt+↓', 'Move paragraph or block'], ['Alt+Shift+↑ / Alt+Shift+↓', 'Move section with its sub-sections'],
+    ['Alt+PgDn / Alt+PgUp', 'Next / previous comment'], ['Tab / Shift+Tab', 'Indent list item'], ['Ctrl+Shift+L / E / R / J', 'Align text'], ['Alt+↑ / Alt+↓', 'Move paragraph or block'], ['Alt+Shift+↑ / Alt+Shift+↓', 'Move section'],
     ['# then space', 'Heading'], ['- then space', 'Bullet list'], ['1. then space', 'Numbered list'], ['> then space', 'Quote'],
   ]],
   ['Document', [
-    ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+K', 'Add a link'], ['Ctrl+Shift+K', 'Search'], ['Ctrl+Shift+P', 'Print view'], ['Ctrl+Shift+F', 'Focus mode'],
-    ['Ctrl+= / Ctrl+−', 'Zoom in / out'], ['Ctrl+Enter', 'New page'], ['Ctrl+Alt+M', 'Comment'], ['Ctrl+O', 'Files'], ['Ctrl+E', 'Export'], ['F1', 'Help'], ['Ctrl+/', 'Shortcuts'],
+    ['Ctrl+N', 'New document'], ['Ctrl+Shift+N', 'New from a template'], ['Ctrl+O', 'Files'], ['Ctrl+S', 'Save'], ['Ctrl+W', 'Close the document'], ['Ctrl+E / Ctrl+P', 'Export'], ['Ctrl+1 / 2 / 3', 'Think / Write / Proof'],
+    ['Ctrl+F', 'Find'], ['Ctrl+H', 'Find and replace'], ['Ctrl+K', 'Add a link'], ['Ctrl+Shift+K', 'Search'], ['Ctrl+Shift+P', 'Print view'], ['Ctrl+Shift+F', 'Focus mode'], ['F11', 'Full screen'],
+    ['Ctrl+= / Ctrl+−', 'Zoom in / out'], ['Ctrl+0', 'Fit the page'], ['Ctrl+Alt+M', 'Comment'], ['F1', 'Help'], ['Ctrl+/', 'Shortcuts'],
   ]],
   ['Think', [
     ['C / X / N / S / Q / D / I', 'Pick a card kind'], ['Enter', 'Edit the card, or add the picked kind'], ['Tab', 'Add the next card under this one'], ['Ctrl+Enter', 'Add a card beside this one'],

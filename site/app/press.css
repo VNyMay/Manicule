@@ -2625,6 +2625,11 @@ div.sheet {
   pointer-events: none;
 }
 
+.flow-doc .sheet-table .chip.math .katex {
+  font-size: 1.06em;
+  font-weight: inherit;
+}
+
 .sheet-table td:focus {
   outline: none;
 }
@@ -2822,12 +2827,6 @@ div.sheet {
 
 .sheet .sheet-bar .pill.small {
   white-space: nowrap;
-}
-
-.sheet-what {
-  margin-left: 6px;
-  font-weight: 500;
-  color: var(--muted);
 }
 
 .sheet-del {

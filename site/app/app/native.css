@@ -216,6 +216,16 @@ html.phone:not(.home) body #statusPill {
   text-overflow: ellipsis;
 }
 
+.ah-copy {
+  display: block;
+  margin: 8px auto 0;
+}
+
+.ah-row > .pill {
+  justify-self: end;
+  width: auto;
+}
+
 .ah-tail {
   position: absolute;
   width: 16px;
@@ -290,31 +300,25 @@ html:not(.home) .ah-offer {
   }
 }
 
-#appearance .ah-group {
-  margin-top: 4px;
+
+.pf-where {
+  display: none;
 }
 
-#appearance .ah-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 12px;
-  font-weight: 560;
-  text-align: left;
-  color: var(--text);
-  background: var(--panel);
-  -webkit-tap-highlight-color: transparent;
-  transition: background-color var(--fast) ease, scale var(--fast) var(--ease);
-}
+@media (orientation: portrait) {
+  html.phone #history {
+    flex-direction: column;
+  }
 
-#appearance .ah-row svg {
-  flex: none;
-  color: rgb(var(--accent-rgb));
-}
+  html.phone .hv-stage {
+    min-height: 0;
+  }
 
-#appearance .ah-row:active {
-  scale: 0.985;
+  html.phone .hv-sheet {
+    width: auto;
+    height: 42%;
+    padding-bottom: var(--safe-b);
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
 }
