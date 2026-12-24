@@ -279,7 +279,8 @@ def test_a_block_dropped_at_a_page_end_goes_to_the_next_page(app):
         while not app.js(beside) and time.time() < until:
             mouse(app, "mouseMoved", x + 60 + int(time.time() * 10) % 2, y + 14, False)
             time.sleep(0.2)
-        check(app.js(beside), "the handle should come beside the paragraph under a moving pointer")
+        seen = app.js(f"(() => {{ const h = document.querySelector('.flow-handle'); const r = h.getBoundingClientRect(); const at = document.elementFromPoint({x + 60}, {y + 14}); return JSON.stringify({{ handle: [r.left, r.top, r.width, r.height].map(Math.round), hidden: h.hidden, cls: h.className, pos: FLOW.handlePos, at: at && at.outerHTML.slice(0, 120), still: document.documentElement.hasAttribute('data-hover-still'), drag: Boolean(FLOW.blockDrag), menu: Boolean(document.querySelector('.menu, .fmenu')), focus: document.hasFocus(), html: document.documentElement.className, over: [innerWidth, innerHeight] }}); }})()")
+        check(app.js(beside), f"the handle should come beside the paragraph at {x + 60:.0f}, {y + 14:.0f} under a moving pointer: {seen}")
         time.sleep(0.2)
         grip = app.js("(() => { const r = document.querySelector('.flow-handle .fh-grip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
         goal = block(app, "hill.svg")[1] + 4

@@ -875,20 +875,48 @@ def page_count(raw):
         return len(doc)
 
 
-LIFTS = {}
+FIGURES = {}
 STUCK = {}
 
 
+def hole_shape(holes):
+    return tuple(sorted((ident, round(blank / 24)) for ident, blank, _ in holes))
+
+
+def units_after(src, ident, places, most):
+    found = places.get(ident)
+    end = figure_end(src, found.start()) if found else -1
+    units = []
+    while end >= 0 and len(units) < most:
+        unit = next_unit(src, end, places)
+        if not unit:
+            break
+        units.append(unit)
+        end = unit[2]
+    return units, end
+
+
+def figures_key(src, reach):
+    places = {match.group(2): match for match in FIGURE_OPEN.finditer(src)}
+    ends = [units_after(src, ident, places, steps + 1)[1] for ident, steps in reach.items()]
+    if not ends or min(ends) < 0:
+        return ""
+    return hashlib.sha1(re.sub(r"\d+", "#", src[: max(ends)]).encode("utf-8")).hexdigest()
+
+
+def figures_near(src, holes):
+    places = {match.group(2): match for match in FIGURE_OPEN.finditer(src)}
+    return hole_shape(holes), tuple(tuple(round(plain_length(unit[1]) / 40) for unit in units_after(src, ident, places, 3)[0]) for ident, _, _ in holes)
+
+
 def settle_figures(src, raw, cfg, redo, memo=None):
-    if "<figure" not in src:
-        return src, raw
-    holes = figure_holes(raw, cfg)
+    holes = figure_holes(raw, cfg) if "<figure" in src else []
+    FIGURES.pop(memo, None)
     if not holes:
         return src, raw
-    shape = tuple(sorted((ident, round(blank / 24)) for ident, blank, _ in holes))
-    if memo and STUCK.get(memo) == shape:
+    near = figures_near(src, holes)
+    if memo and STUCK.get(memo) == near:
         return src, raw
-    best, best_raw = src, raw
     score = None
     seen = {src}
     for number, greedy in enumerate((True, False)):
@@ -900,22 +928,29 @@ def settle_figures(src, raw, cfg, redo, memo=None):
         candidate = redo(tried, f"float{number}.pdf")
         found = (hole_total(candidate, cfg), page_count(candidate))
         if found[1] <= score[1] and found[0] < score[0] - 20:
-            best, best_raw, score = tried, candidate, found
             if memo:
-                kept = LIFTS.setdefault(memo, {})
-                for ident, count in moves.items():
-                    kept[ident] = kept.get(ident, 0) + count
-                break
-    if memo and best == src:
-        STUCK[memo] = shape
-    return best, best_raw
+                reach = {ident: moves.get(ident, 0) for ident, _, _ in holes}
+                FIGURES[memo] = {"counts": moves, "reach": reach, "key": figures_key(src, reach), "left": hole_shape(figure_holes(candidate, cfg))}
+                STUCK.pop(memo, None)
+            return tried, candidate
+    if memo:
+        STUCK[memo] = near
+    return src, raw
 
 
 def lifted_before(src, memo):
-    counts = LIFTS.get(memo) if memo else None
-    if not counts or "<figure" not in src:
+    known = FIGURES.get(memo) if memo else None
+    if not known or "<figure" not in src or figures_key(src, known["reach"]) != known["key"]:
         return src
-    return lift_text(src, [], counts=counts)[0]
+    return lift_text(src, [], counts=known["counts"])[0]
+
+
+def keep_figures(plain, src, raw, cfg, redo, memo):
+    if src != plain:
+        if hole_shape(figure_holes(raw, cfg)) == FIGURES[memo]["left"]:
+            return src, raw
+        raw = redo(plain, "plain.pdf")
+    return settle_figures(plain, raw, cfg, redo, memo)
 
 
 WRAP_OPEN = re.compile(r'<figure\b[^>]*\bclass="[^"]*\bwrap\b[^"]*"[^>]*>')
@@ -956,9 +991,10 @@ def pages_recall(memo, source):
         kept = json.loads(file.read_text(encoding="utf-8"))
         if kept["key"] == pages_key(source):
             PAGE_MEMO[memo] = {str(key): int(number) for key, number in kept["pages"].items()}
-            LIFTS[memo] = {str(key): int(count) for key, count in kept["lifts"].items()}
+            if kept["figures"]:
+                FIGURES[memo] = {**kept["figures"], "left": tuple(tuple(item) for item in kept["figures"]["left"])}
             if kept["stuck"]:
-                STUCK[memo] = tuple(tuple(item) for item in kept["stuck"])
+                STUCK[memo] = tuple(tuple(tuple(item) for item in part) for part in kept["stuck"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return
 
@@ -969,7 +1005,7 @@ def pages_keep(memo, source):
         return
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps({"key": pages_key(source), "pages": PAGE_MEMO[memo], "lifts": LIFTS.get(memo, {}), "stuck": STUCK.get(memo)}), encoding="utf-8")
+        file.write_text(json.dumps({"key": pages_key(source), "pages": PAGE_MEMO[memo], "figures": FIGURES.get(memo), "stuck": STUCK.get(memo)}), encoding="utf-8")
     except OSError:
         pass
 
@@ -980,6 +1016,7 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
     src = group_wraps(settle(src, fonts.parse_family(cfg.get("font") or meta(src, "font", "Cambria"))[0]))
     expanded, pages_file = work / "essay.html", work / "pages.json"
     bands = band_list(src)
+    plain = src
     if not bands:
         src = lifted_before(src, memo)
     text, pages = src, {}
@@ -1027,7 +1064,7 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
             if found == pages:
                 break
             pages = found
-        lifted, settled = settle_figures(src, raw, cfg, both_pass, memo)
+        lifted, settled = keep_figures(plain, src, raw, cfg, both_pass, memo)
         if lifted != src:
             found = find_pages(settled)
             if found != pages:
@@ -1044,7 +1081,7 @@ def paginate(src, work, page, raw, cfg, probe=True, memo=None):
             PAGE_MEMO[memo] = pages
     pages_file.write_text(json.dumps(labelled(pages, cfg)))
     if not bands and "<figure" in text:
-        lifted, settled = settle_figures(text, both_pass(text, "both.pdf"), cfg, both_pass, memo)
+        lifted, settled = keep_figures(plain, text, both_pass(text, "both.pdf"), cfg, both_pass, memo)
         if lifted != text:
             text = lifted
             if probe:
