@@ -20,7 +20,7 @@ SUBJECTS = r"""(() => {
     const text = rule.selectorText;
     if (!text || !text.includes(':hover')) return;
     text.split(/,(?![^(]*\))/).forEach((part) => {
-      const clean = part.replace(/:where\(:not\(\[data-hover-still\] \*\)\)/g, '').trim();
+      const clean = part.replace(/:where\(:not\(\[data-hover-still-here\] (?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)/g, '').trim();
       if (!/:hover(?:[:.\[][^\s>+~]*)?$/.test(clean) || clean.includes('::')) return;
       subjects.add(clean.replace(/:hover/g, ''));
     });
@@ -358,7 +358,7 @@ def test_view_ghosts_carry_no_duplicate_ids(app):
     awake(app)
     got = app.js(r"""(async () => {
   document.querySelector('#dock .view-opt:not(.on)').click();
-  await new Promise((done) => requestAnimationFrame(done));
+  for (let i = 0; i < 12 && !document.querySelector('.view-ghost'); i += 1) await new Promise((done) => requestAnimationFrame(done));
   const ghosts = [...document.querySelectorAll('.view-ghost')];
   const inner = ghosts.reduce((sum, el) => sum + el.querySelectorAll('[id]').length, 0);
   const ids = [...document.querySelectorAll('[id]')].map((el) => el.id).filter((id) => id !== 'fbar');
@@ -785,7 +785,103 @@ def test_switches_never_show_two_layers_at_once(app):
     check(not errors, f"page errors: {errors}")
 
 
+def test_a_switch_highlight_glides_and_rests_unstretched(app):
+    app.fresh()
+    seen = app.js("""(async () => {
+      const box = segmented([{ value: 'a', label: 'All' }, { value: 'b', label: 'A much longer choice' }, { value: 'c', label: 'Range' }], 'a', () => {});
+      box.style.cssText = 'position: fixed; left: 40px; top: 200px; z-index: 999';
+      document.body.append(box);
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const thumb = box.querySelector('.seg-thumb');
+      const buttons = [...box.querySelectorAll('button')];
+      const rest = (button) => {
+        const shape = new DOMMatrix(getComputedStyle(thumb).transform);
+        const a = thumb.getBoundingClientRect();
+        const b = button.getBoundingClientRect();
+        return { stretch: Math.abs(shape.a - 1), off: Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right)) };
+      };
+      await wait(400);
+      const first = rest(buttons[0]);
+      buttons[1].click();
+      const steps = [];
+      const began = performance.now();
+      let turned = false;
+      while (performance.now() - began < 900) {
+        await new Promise(requestAnimationFrame);
+        steps.push(thumb.getBoundingClientRect().left);
+        if (!turned && performance.now() - began > 130) {
+          turned = true;
+          buttons[2].click();
+        }
+      }
+      const last = rest(buttons[2]);
+      box.remove();
+      const span = Math.max(...steps) - Math.min(...steps);
+      return { first, last, places: new Set(steps.map(Math.round)).size, jump: Math.max(...steps.slice(1).map((x, i) => Math.abs(x - steps[i]))) / span };
+    })()""")
+    check(seen["first"]["stretch"] < 0.001 and seen["first"]["off"] < 1.5, f"the highlight starts out of shape: {seen}")
+    check(seen["last"]["stretch"] < 0.001 and seen["last"]["off"] < 1.5, f"the highlight rests out of shape: {seen}")
+    check(seen["places"] > 5 and seen["jump"] < 0.7, f"the highlight jumps instead of gliding: {seen}")
+
+
+def test_the_mode_highlight_stays_in_its_track(app):
+    app.fresh()
+    glide = """(async () => {
+  const box = document.querySelector('#modeSwitch');
+  const thumb = box.querySelector('.mode-thumb');
+  const out = { left: 99, right: 99, widths: [] };
+  const began = performance.now();
+  document.querySelector('#modeSwitch [data-mode=TO]').click();
+  while (performance.now() - began < 1000) {
+    await new Promise(requestAnimationFrame);
+    const a = thumb.getBoundingClientRect(), b = box.getBoundingClientRect();
+    out.left = Math.min(out.left, a.left - b.left);
+    out.right = Math.min(out.right, b.right - a.right);
+    out.widths.push(b.width);
+  }
+  return { left: +out.left.toFixed(1), right: +out.right.toFixed(1), shrink: +(Math.max(...out.widths) - Math.min(...out.widths)).toFixed(1) };
+})()"""
+    for start, end in (("think", "proof"), ("proof", "think"), ("write", "proof"), ("proof", "write"), ("think", "write")):
+        app.js(f"document.querySelector('#modeSwitch [data-mode={start}]').click(); 0")
+        time.sleep(1.6)
+        seen = app.js(glide.replace("TO", end))
+        check(seen["left"] >= 0 and seen["right"] >= 0, f"the highlight leaves its track from {start} to {end}: {seen}")
+        check(seen["shrink"] < 1, f"the track changes its width from {start} to {end}: {seen}")
+
+
+def test_pages_keep_their_shape_when_the_layout_switches(app):
+    app.fresh()
+    home_open(app)
+    seen = app.js("""(async () => {
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const more = document.querySelector('#homeAll');
+      if (more) more.click();
+      await wait(900);
+      const page = () => document.querySelector('#recent > .sheet-slot .home-stack');
+      if (!page()) return null;
+      const button = document.querySelector('#recentView');
+      if (!button) return null;
+      const shape = () => { const r = page() ? page().getBoundingClientRect() : { width: 0, height: 0 }; return r.height ? r.width / r.height : null; };
+      const rest = shape();
+      const shapes = [];
+      for (let turn = 0; turn < 2; turn += 1) {
+        button.click();
+        const began = performance.now();
+        while (performance.now() - began < 700) {
+          await new Promise(requestAnimationFrame);
+          if (shape() !== null) shapes.push(shape());
+        }
+      }
+      return { rest, least: Math.min(...shapes), most: Math.max(...shapes), frames: shapes.length };
+    })()""")
+    check(seen, "Home shows no stacks or no layout button")
+    check(seen["least"] > seen["rest"] * 0.85 and seen["most"] < seen["rest"] * 1.18, f"a page is squashed while the layout switches: {seen}")
+
+
 TESTS = [
+    test_a_switch_highlight_glides_and_rests_unstretched,
+    test_the_mode_highlight_stays_in_its_track,
+    test_pages_keep_their_shape_when_the_layout_switches,
     test_switches_never_show_two_layers_at_once,
     test_design_button_drops_its_label_when_narrow,
     test_comments_on_the_same_words_all_show_and_taps_focus_them,

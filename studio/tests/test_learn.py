@@ -75,10 +75,11 @@ def now(app):
 
 def press(app, selector, timeout=10):
     app.wait(f"(() => {{ const el = document.querySelector({json.dumps(selector)}); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }})()", timeout, f"{selector} to show")
-    spot = None
-    for _ in range(20):
+    spot, still = None, 0
+    for _ in range(40):
         here = app.js(f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; }})()")
-        if here == spot:
+        still = still + 1 if here == spot else 0
+        if still >= (6 if "learn-card" in selector else 1):
             break
         spot = here
         time.sleep(0.1)
@@ -524,6 +525,15 @@ def test_reloading_in_the_middle_goes_on(app):
     app.wait("document.readyState === 'complete' && typeof learnState === 'function'", 20, "the app")
     state = at(app, "write.heading", 30)
     check("write.title" in state["reached"], f"what was done should stay done: {state}")
+
+
+def test_the_card_can_be_pressed_while_it_stands_still(app):
+    practice(app, "write")
+    at(app, "write.title")
+    put = "(() => { const { left, top } = LEARN.card.dataset; learnPut({ card: { left: Number(left) + %d, top: Number(top) }, hand: null, ring: null }); return LEARN.card.classList.contains('going'); })()"
+    time.sleep(0.5)
+    check(app.js(put % 0) is False, "a card that stays where it is should take a press at once")
+    check(app.js(put % 60) is True, "a card on its way should let presses through")
 
 
 def test_going_away_and_back(app):

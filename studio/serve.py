@@ -1,5 +1,6 @@
 import argparse
 import base64
+import contextlib
 import errno
 import functools
 import io
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import time
 import traceback
+import uuid
 import webbrowser
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -78,8 +80,10 @@ HELD_THUMBS = {f"thumb{at}{suffix}" for at in ("", "-at") for suffix in PICTURES
 THUMB_TURNS = {}
 THUMB_LOCK = threading.Lock()
 FIRST_PAGES = threading.Lock()
-OPENERS = {"/api/open", "/api/close", "/api/render", "/api/save", "/api/disk", "/api/unsaved"}
-PINNED = {"/api/words", "/api/capture_clipboard", "/api/capture_pdf"}
+QUIET = 3
+EXPORT_LIFE = 3600
+OPENERS = {"/api/open", "/api/close", "/api/drawn", "/api/render", "/api/save", "/api/disk", "/api/unsaved"}
+PINNED = {"/api/drawn", "/api/words", "/api/capture_clipboard", "/api/capture_pdf"}
 EVIDENCE = {"/api/capture_clipboard", "/api/capture_url", "/api/capture_pdf", "/api/capture_snapshot", "/api/source_view", "/api/source_quote", "/api/evidence", "/api/evidence_match", "/api/capture_web_snapshot", "/api/evidence_marks", "/api/annotate_load", "/api/annotate_save"}
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 SMOOTH = [
@@ -91,13 +95,14 @@ SMOOTH = [
 
 sys.path.insert(0, str(ENGINE))
 
-import aihub  # noqa: E402
 import anchor  # noqa: E402
 import annotate  # noqa: E402
 import browse  # noqa: E402
 import build  # noqa: E402
 import cloudsync  # noqa: E402
 import conflicts  # noqa: E402
+import drawings  # noqa: E402
+import drawn  # noqa: E402
 import capture  # noqa: E402
 import ebfile  # noqa: E402
 import backup  # noqa: E402
@@ -111,7 +116,7 @@ import saving  # noqa: E402
 import update  # noqa: E402
 import storage  # noqa: E402
 from storage import Storage  # noqa: E402
-from lib import cdp, diagrams, setup, temps, util  # noqa: E402
+from lib import cdp, diagrams, fonts, setup, temps, util  # noqa: E402
 
 diagrams.SHELF["folder"] = DATA / "drawings"
 STORAGE = Storage(
@@ -120,6 +125,36 @@ STORAGE = Storage(
 ESSAYS = STORAGE.initial()
 UPDATER = update.Updater(DATA / "updates", (ROOT / "installed.flag").is_file())
 UNSAVED = saving.Unsaved(DATA / "unsaved")
+DRAWN = drawn.Drawn(DATA / "drawn")
+
+
+def file_line(path):
+    facts = os.stat(path)
+    return f"{path}|{facts.st_size}|{facts.st_mtime_ns}\n"
+
+
+@functools.cache
+def renderer_mark():
+    from importlib.metadata import version
+
+    listed = [f"{update.current()} {version('pymupdf')}\n", *(file_line(path) for path in (ENGINE / "node_modules" / ".package-lock.json", ENGINE / "package-lock.json") if path.is_file())]
+    for root in (ENGINE, STUDIO / "typefaces"):
+        for place, folders, files in os.walk(root):
+            folders[:] = sorted(name for name in folders if name not in {"node_modules", "fonts", "__pycache__"})
+            listed += [file_line(os.path.join(place, name)) for name in sorted(files)]
+    return drawn.mark_of("".join(listed))
+
+
+@functools.cache
+def printers():
+    return [setup.browser(), shutil.which("node")]
+
+
+def made_with():
+    try:
+        return [renderer_mark(), time.strftime("%Y-%m-%d"), fonts.installed_stamp(), *map(file_line, printers())]
+    except (OSError, RuntimeError, TypeError, ImportError):
+        return None
 
 
 def essay_files(folder):
@@ -206,6 +241,18 @@ def write_json(path, data, indent=None):
     saving.write(path, json.dumps(data, indent=indent))
 
 
+def warm_soon():
+    def start():
+        import lib.parse  # noqa: F401
+
+        build.WORKER.warm()
+        cdp.warm()
+
+    timer = threading.Timer(1.5, start)
+    timer.daemon = True
+    timer.start()
+
+
 class Book:
     def __init__(self):
         self.seen = {}
@@ -224,6 +271,10 @@ class Book:
         self.texts = dict([(key, value) for key, value in self.texts.items() if key != mark][-3:] + [(mark, text)])
         return mark
 
+    def wrote(self, text, page=""):
+        self.seen = {key: marks if key == page else [] for key, marks in self.seen.items()}
+        return self.note(text, page)
+
 
 def quietly(work):
     @functools.wraps(work)
@@ -238,8 +289,12 @@ class State:
     def __init__(self):
         self.path = None
         self.folder = Path(tempfile.mkdtemp(prefix=f"essay-studio-{os.getpid()}-"))
-        self.version = 0
         self.lock = threading.Lock()
+        self.working = False
+        self.render_at = 0
+        self.wrote_at = 0
+        self.openings = 0
+        self.ahead = None
         self.history_lock = threading.Lock()
         self.save_lock = threading.RLock()
         self.books = {}
@@ -254,8 +309,9 @@ class State:
         self.empty = None
         self.farewell = 0
         self.pool = ThreadPoolExecutor(6)
-        self.cache = {}
-        self.kept = []
+        self.drawings = drawings.Drawings(lambda: self.work)
+        self.asides = {}
+        self.opened_here = threading.local()
 
     @property
     def work(self):
@@ -301,6 +357,7 @@ class State:
 
     def library(self):
         out = []
+        drawn = thumb_names()
         for item in self.everything(True)[:500]:
             path = Path(item)
             try:
@@ -308,7 +365,7 @@ class State:
             except OSError:
                 continue
             title = essay_title(item)
-            out.append({"path": item, "name": title or path.stem, "file": path.stem, "folder": path.parent.name, "modified": modified, "thumb": thumb_url(item), "title": title})
+            out.append({"path": item, "name": title or path.stem, "file": path.stem, "folder": path.parent.name, "modified": modified, "thumb": thumb_url(item, drawn), "title": title})
         return out
 
     def hidden(self):
@@ -481,6 +538,7 @@ class State:
             self.moves = ([item for item in self.moves if item[0] != spot] + [(spot, str(old), str(new))])[-200:]
             for place in [place for place in self.books if self.under(place, saving.key(old))]:
                 self.books[saving.key(new) + place[len(saving.key(old)) :]] = self.books.pop(place)
+            DRAWN.forget(old)
         for item in UNSAVED.all():
             target = self.settled(item["path"])
             if str(target) != item["path"]:
@@ -493,6 +551,7 @@ class State:
         self.moves = [item for item in self.moves if not self.under(saving.key(item[2]), saving.key(path))]
         for place in [place for place in self.books if self.under(place, saving.key(path))]:
             self.books.pop(place)
+        DRAWN.forget(path)
 
     def under(self, place, folder):
         return place == folder or place.startswith(folder + os.sep)
@@ -561,7 +620,7 @@ class State:
             write_essay(path, text)
         except OSError as error:
             self.keep_aside(path, text, page, error)
-        return book.note(text, page)
+        return book.wrote(text, page)
 
     def landed(self, path, page):
         book = self.book(path)
@@ -681,6 +740,8 @@ class State:
             self.landed(path, page)
             if stamp:
                 book.stamps[page] = stamp
+        if not same:
+            self.wrote_at = time.time()
         self.backup(source, path)
         return {"ok": True, "rev": mark}
 
@@ -837,23 +898,20 @@ class State:
 
         if self.path is None:
             return {"error": "No document is open"}
-        source = self.read_version(name)
-        key = hashlib.sha1(f"{self.path}|{source}".encode("utf-8")).hexdigest()[:16]
-        output = self.work / f"v{key}.pdf"
-        result = self.version_cache.get(key) if hasattr(self, "version_cache") else None
-        if result is None or not output.is_file():
+        path, source, wrong = self.path, self.read_version(name), {}
+
+        def make(output):
             try:
-                built = build.studio_build(self.path, source, output)
+                built = build.studio_build(path, source, output)
             except SystemExit as error:
-                return {"error": str(error)}
-            if "pdf" not in built:
-                return {"error": "This version could not be drawn"}
-            result = {"regions": {str(k): v for k, v in built["regions"].items()}, "ranges": built["ranges"]}
-            self.version_cache = getattr(self, "version_cache", {})
-            self.version_cache[key] = result
-        dpi = max(96, min(300, int(numeric(dpi) or PNG_DPI)))
-        with self.lock:
-            pages, _ = self.rasterise(output, f"v{key}", dpi)
+                wrong["error"] = str(error)
+                return None
+            return {"regions": {str(k): v for k, v in built["regions"].items()}, "ranges": built["ranges"]} if "pdf" in built else None
+
+        key = hashlib.sha1(f"{path}|{source}".encode("utf-8")).hexdigest()
+        pages, result = self.beside(key, max(96, min(300, int(numeric(dpi) or PNG_DPI))), make)
+        if not pages:
+            return {"error": wrong.get("error", "This version could not be drawn")}
         return {**result, "pages": pages, "source": source}
 
     def remember(self, path):
@@ -962,10 +1020,12 @@ class State:
                 self.retitle(self.path)
             path = self.retitle(path) or path
             self.path = path
+            self.openings += 1
             self.book(path).seen[""] = []
             self.book(path).note(text)
-        if keep:
-            self.remember(path)
+            if keep:
+                self.remember(path)
+        self.opened_here.path = path
         self.backup(text, path, force=True)
 
     def import_file(self, name, data):
@@ -1013,149 +1073,221 @@ class State:
 
     def snapshot(self):
         moved, self.retitled = getattr(self, "retitled", []), []
+        path = getattr(self.opened_here, "path", None) or self.path
         try:
-            source = None if self.path is None else saving.read(self.path)
+            source = None if path is None else saving.read(path)
         except OSError:
             source = None
         if source is None:
             recent, offers = self.recent(), self.offers()
+            warm_soon()
             return {"open": False, "recent": recent, "details": details(recent), **({"retitled": moved} if moved else {}), **({"unsaved": offers} if offers else {})}
         notice, self.notice = getattr(self, "notice", None), None
-        offer = self.offer(self.path, source)
+        offer = self.offer(path, source)
         cdp.warm()
         return {
             **({"unsaved": offer} if offer else {}),
             "rev": saving.rev(source),
             **({"retitled": moved} if moved else {}),
             "open": True,
-            "sample": TRYOUT.resolve() in self.path.resolve().parents,
+            "sample": TRYOUT.resolve() in path.resolve().parents,
             "notice": notice,
-            "path": str(self.path),
-            "name": self.path.name,
+            "path": str(path),
+            "name": path.name,
             "source": source,
             "recent": self.recent(),
-            "pdf": load_links()["links"].get(str(self.path), ""),
+            "pdf": load_links()["links"].get(str(path), ""),
         }
 
-    def page_key(self, doc, page):
-        import hashlib
-
-        digest = hashlib.sha1(page.read_contents())
-        digest.update(repr((page.rect, [(font[3], font[4]) for font in page.get_fonts()])).encode())
-        for image in page.get_images(full=True):
-            digest.update(doc.xref_stream_raw(image[0]) or b"")
-        for xref in {item[0] for item in page.get_xobjects()}:
-            digest.update(doc.xref_stream_raw(xref) or b"")
-        return digest.hexdigest()
-
-    def save_png(self, pixmap, target):
+    def png(self, pixmap):
         try:
             from PIL import Image
-
-            Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples).save(target, compress_level=1)
         except ImportError:
-            pixmap.save(target)
+            return pixmap.tobytes("png")
+        made = io.BytesIO()
+        Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples).save(made, "PNG", compress_level=1)
+        return made.getvalue()
 
-    def rasterise(self, pdf, version, dpi):
+    def picture(self, name):
+        try:
+            return self.drawings.picture(Path(str(name)).name, self.png)
+        except (OSError, RuntimeError, ValueError):
+            traceback.print_exc()
+            return None
+
+    def sheets_of(self, output):
         import pymupdf
 
-        pages, jobs, names = [], [], set()
-        with pymupdf.open(pdf) as doc:
-            for index, page in enumerate(doc):
-                key = f"{self.page_key(doc, page)}@{dpi}"
-                name = self.cache.get(key)
-                if not name or not (self.work / name).is_file():
-                    name = f"r{version}-p{index}-{dpi}.png"
-                    self.cache[key] = name
-                    jobs.append(self.pool.submit(self.save_png, page.get_pixmap(dpi=dpi), self.work / name))
-                names.add(name)
-                pages.append({"url": f"/pages/{name}", "w": page.rect.width, "h": page.rect.height, "label": page_label(page)})
-        for job in jobs:
-            job.result()
-        return pages, names
+        with pymupdf.open(output) as doc:
+            return [build.page_key(sheet) for sheet in doc], [(sheet.rect.width, sheet.rect.height, page_label(sheet)) for sheet in doc]
 
-    def sharpen(self, dpi):
+    def register(self, number, owner, output, dpi, page=None, before=0):
+        keys, sheets = self.sheets_of(output)
+        return keys, sheets, self.drawings.add(number, owner, keys, sheets, dpi, page, before)
+
+    def sharpen(self, dpi, number):
+        dpi = max(96, min(300, int(numeric(dpi) or PNG_DPI)))
+        return {"pages": self.drawings.pages(int(numeric(number)), dpi), "dpi": dpi, "drawing": number}
+
+    def beside(self, key, dpi, make):
+        number, kept = self.asides.get(key, (0, None))
+        pages = self.drawings.pages(number, dpi)
+        if pages:
+            return pages, kept
+        number, output = self.drawings.place()
+        try:
+            kept = make(output)
+            if not output.is_file():
+                return [], kept
+            pages = self.register(number, None, output, dpi)[2]
+            self.asides = dict([*self.asides.items(), (key, (number, kept))][-12:])
+            return pages, kept
+        finally:
+            self.drawings.drop(number)
+
+    @contextlib.contextmanager
+    def front(self):
         with self.lock:
-            pdf = getattr(self, "last_pdf", None)
-            if not pdf or not Path(pdf).is_file():
-                return {"pages": []}
-            dpi = max(96, min(300, int(numeric(dpi) or PNG_DPI)))
-            pages, names = self.rasterise(pdf, self.version, dpi)
-            self.kept = (self.kept + [names])[-3:]
-            return {"pages": pages, "dpi": dpi, "version": self.version}
+            self.working = True
+            try:
+                yield
+            finally:
+                self.working = False
 
-    def render(self, source, have="", dpi=PNG_DPI, stamp=0, owner=None, page="", base=None):
+    def busy(self):
+        return self.working or time.time() - max(self.render_at, self.wrote_at) < QUIET
+
+    def newer(self, path, source, page, stamp, openings):
+        book = self.book(path)
+        edited = page and book.stamps.get(page, 0) > stamp and book.seen.get(page, [""])[-1] != saving.rev(source)
+        return edited or (self.openings != openings and self.path is not None and not same_file(path, self.path))
+
+    def render(self, source, have="", dpi=PNG_DPI, stamp=0, owner=None, page="", base=None, shown=0):
         self.render_at = time.time()
-        source = saving.sound(source)
-        with self.lock:
-            if owner and (self.path is None or not same_file(self.settled(owner), self.path)):
+        source, stamp = saving.sound(source), numeric(stamp)
+        with self.front():
+            with self.save_lock:
+                path, openings = self.path, self.openings
+            if path is None or (owner and not same_file(self.settled(owner), path)):
                 return {"stale": True}
             try:
-                saved = self.save(source, stamp=stamp, owner=owner, page=page, base=base)
+                saved = self.save(source, stamp=stamp, owner=str(path), page=page, base=base)
             except ValueError as error:
                 saved = {"unsaved": str(error)}
-            path = self.path
+
+            def go_on():
+                if stamp and self.newer(path, source, page, stamp, openings):
+                    raise build.Dropped
+
             for attempt in range(2):
-                self.version += 1
                 try:
-                    result = self.draw(path, source, have, dpi, self.version)
+                    result = self.draw(path, source, have, dpi, page, int(numeric(shown)), go_on)
+                    if not result.pop("moved", False):
+                        break
+                except build.Dropped:
+                    result = {"dropped": True}
                     break
                 except SystemExit as error:
-                    result = {"version": self.version, "fatal": str(error)}
+                    result = {"fatal": str(error)}
                     break
                 except Exception as error:
                     traceback.print_exc()
-                    result = {"version": self.version, "fatal": plain_error(error), "internal": True}
+                    result = {"fatal": plain_error(error), "internal": True}
                     self.mend()
             return {**result, **{key: value for key, value in saved.items() if key in {"conflict", "unsaved", "rev"}}}
 
-    def draw(self, path, source, have, dpi, version):
-        output = self.work / f"r{version}.pdf"
-        result = build.studio_build(path, source, output)
-        result["version"] = version
+    def dress(self, result, pages, dpi):
+        for page, note in zip(pages, result.pop("notes", None) or []):
+            if note is not None:
+                page["notes"] = round(note, 2)
+        for number, serial, top, bottom in result.pop("footnotes", None) or []:
+            if 0 <= number < len(pages):
+                pages[number].setdefault("footnotes", []).append([serial, top, bottom])
+        fonts = re.sub(
+            r'url\("file:///([^"]+)"\)',
+            lambda match: f'url("/fontfile/{quote(unquote(match.group(1)))}")',
+            result.pop("fontCss", ""),
+        )
+        result.update(dpi=dpi, pages=pages, fontStamp=drawn.mark_of(fonts), regions={str(key): value for key, value in result["regions"].items()})
+        result.pop("pdf")
+        result.pop("sizes", None)
+        return {**result, "fontCss": fonts}
+
+    def draw(self, path, source, have, dpi, page="", shown=0, go_on=lambda: None):
+        number, output = self.drawings.place()
+        try:
+            return self.drawn(number, output, path, source, have, dpi, page, shown, go_on)
+        finally:
+            self.drawings.drop(number)
+
+    def drawn(self, number, output, path, source, have, dpi, page, shown, go_on):
+        made = made_with()
+        result = build.studio_build(path, source, output, go_on)
+        uses = result.pop("uses", None)
         if result.get("title") is not None:
             result["title"] = display_title(source, str(result["title"]))
         if "pdf" in result:
             dpi = max(96, min(300, int(numeric(dpi) or PNG_DPI)))
-            pages, names = self.rasterise(output, version, dpi)
-            self.last_pdf = output
-            self.last_of = path
+            keys, sheets, pages = self.register(number, path, output, dpi, page, shown)
             self.make_thumb(output, path)
-            result["dpi"] = dpi
-            self.kept = (self.kept + [names])[-3:]
-            for page, note in zip(pages, result.pop("notes", None) or []):
-                if note is not None:
-                    page["notes"] = round(note, 2)
-            for number, serial, top, bottom in result.pop("footnotes", None) or []:
-                if 0 <= number < len(pages):
-                    pages[number].setdefault("footnotes", []).append([serial, top, bottom])
-            result["pages"] = pages
-            fonts = re.sub(
-                r'url\("file:///([^"]+)"\)',
-                lambda match: f'url("/fontfile/{quote(unquote(match.group(1)))}")',
-                result.pop("fontCss", ""),
-            )
-            stamp = str(hash(fonts))
-            if stamp != have:
-                result["fontCss"] = fonts
-            result["fontStamp"] = stamp
-            result["regions"] = {str(key): value for key, value in result["regions"].items()}
-            result.pop("pdf")
-            result.pop("sizes", None)
-            self.clean(version)
+            result["drawing"] = number
+            whole = self.dress(result, pages, dpi)
+            moved = uses is not None and not build.unmoved(uses)
+            if uses is not None and not moved and made is not None and made == made_with():
+                DRAWN.later(path, source, whole, keys, sheets, dpi, output, made, uses)
+            result = {**(result if whole["fontStamp"] == have else whole), "moved": moved}
         return result
 
-    def peek_page(self, page):
+    def catch_up(self, path, source, page):
+        ahead = self.ahead
+        if not ahead or ahead["source"] != source or not same_file(ahead["path"], path):
+            return
+        ahead["wanted"] = True
+        seen = self.book(path).seen.get(page)
+        while not ahead["done"].wait(0.1) and self.path is not None and same_file(self.path, path) and self.book(path).seen.get(page) == seen:
+            pass
+        ahead["wanted"] = False
+
+    def redrawn(self, source, path=None, page=""):
+        path, source = self.owner(path), saving.sound(source)
+        if path:
+            self.catch_up(path, source, page)
+        found = DRAWN.find(path, source, made_with()) if path else None
+        if not found:
+            return {}
+        result, same = found["result"], found["same"]
+        number, output = self.drawings.place()
+        try:
+            with self.drawings.lock:
+                drawn.lend(found["pdf"], output)
+                for key in found["keys"]:
+                    name = drawings.picture_name(key, found["dpi"])
+                    if drawn.whole(found["home"] / name) and not (self.work / name).is_file():
+                        drawn.lend(found["home"] / name, self.work / name)
+                pages = self.drawings.add(number, path, found["keys"], found["sheets"], found["dpi"], page)
+        except OSError:
+            return {}
+        finally:
+            self.drawings.drop(number)
+        for sheet, made in zip(result["pages"], pages):
+            sheet["url"] = made["url"]
+        result["drawing"] = number
+        if not thumb_url(path):
+            self.make_thumb(output, path)
+        return {**result, "same": same}
+
+    def peek_page(self, page, number=0):
         import pymupdf
 
-        pdf = getattr(self, "last_pdf", None)
         path = self.path
-        if not path or not pdf or not Path(pdf).is_file() or not same_file(self.settled(getattr(self, "last_of", None) or path), path):
+        mine = lambda owner: owner is not None and same_file(self.settled(owner), path)
+        data = self.drawings.print_of(int(numeric(number)) or self.drawings.last_of(path), mine) if path else None
+        if data is None:
             return {"url": ""}
         target = THUMBS / thumb_name(path, "-at")
         try:
             THUMBS.mkdir(parents=True, exist_ok=True)
-            with self.lock, pymupdf.open(pdf) as doc:
+            with pymupdf.open("pdf", data) as doc:
                 if not 0 <= page < len(doc):
                     return {"url": ""}
                 zoom = thumb_zoom(doc[page].rect)
@@ -1174,7 +1306,7 @@ class State:
             THUMBS.mkdir(parents=True, exist_ok=True)
             target = THUMBS / thumb_name(self.settled(path or self.path))
             with pymupdf.open(pdf) as doc:
-                key = (str(target), self.page_key(doc, doc[0]))
+                key = (str(target), build.page_key(doc[0]))
                 if key == getattr(self, "thumb_key", None) and target.is_file():
                     return
                 zoom = thumb_zoom(doc[0].rect)
@@ -1185,8 +1317,6 @@ class State:
             pass
 
     def first_page(self, item):
-        import pymupdf
-
         path = Path(item)
         if path.suffix.lower() != ".txt" or item not in self.everything(True) or not path.is_file():
             return {}
@@ -1198,27 +1328,65 @@ class State:
             if thumb_url(path):
                 return {"thumb": thumb_url(path)}
             patience = time.time() + 15
-            while time.time() < patience and (time.time() - getattr(self, "render_at", 0) < 1.5 or self.lock.locked()):
+            while self.busy():
+                if time.time() > patience:
+                    return {"later": True}
                 time.sleep(0.2)
+            text = saving.read(path)
+            if text is None:
+                return {}
+            openings, source = self.openings, saving.sound(text)
+            path = browse.settled(self.settled(path))
+            kept = DRAWN.find(path, source, made_with())
+            if kept and kept["same"]:
+                return self.first_picture(path, kept["pdf"])
+            ahead = self.ahead = {"path": path, "source": source, "wanted": False, "done": threading.Event()}
+
+            def go_on():
+                moved = self.openings != openings and self.path is not None and not same_file(self.path, path)
+                if not ahead["wanted"] and (self.busy() or moved):
+                    raise build.Dropped
+
             folder = Path(tempfile.mkdtemp(prefix="first-", dir=self.work))
             try:
                 output = folder / "first.pdf"
-                stamp = path.stat().st_mtime_ns
-                result = build.studio_build(path, path.read_text(encoding="utf-8-sig"), output)
+                stamp, made = path.stat().st_mtime_ns, made_with()
+                result = build.studio_build(path, source, output, go_on)
                 if "pdf" not in result or not output.is_file() or not path.is_file() or path.stat().st_mtime_ns != stamp:
                     return {}
-                with pymupdf.open(output) as doc:
-                    pages = len(doc)
-                    zoom = thumb_zoom(doc[0].rect)
-                    pixmap = doc[0].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
-                THUMBS.mkdir(parents=True, exist_ok=True)
-                target = THUMBS / thumb_name(path)
-                save_thumb(pixmap, target, thumb_turn(target))
-                return {"thumb": thumb_url(path), "pages": pages}
+                shown = self.first_picture(path, output)
+                self.shelve(path, source, result, output, made)
+                return shown
+            except build.Dropped:
+                return {"later": True}
             except (Exception, SystemExit):
                 return {}
             finally:
+                self.ahead = None
+                ahead["done"].set()
                 shutil.rmtree(folder, ignore_errors=True)
+
+    def first_picture(self, path, pdf):
+        import pymupdf
+
+        with pymupdf.open(pdf) as doc:
+            pages = len(doc)
+            zoom = thumb_zoom(doc[0].rect)
+            pixmap = doc[0].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+        THUMBS.mkdir(parents=True, exist_ok=True)
+        target = THUMBS / thumb_name(path)
+        save_thumb(pixmap, target, thumb_turn(target))
+        return {"thumb": thumb_url(path), "pages": pages}
+
+    def shelve(self, path, source, result, pdf, made):
+        uses = result.pop("uses", None)
+        if uses is None or not build.unmoved(uses) or made is None or made != made_with():
+            return
+        keys, sheets = self.sheets_of(pdf)
+        if result.get("title") is not None:
+            result["title"] = display_title(source, str(result["title"]))
+        whole = self.dress(result, [{"url": "", "w": w, "h": h, "label": label} for w, h, label in sheets], PNG_DPI)
+        DRAWN.now(path, source, whole, keys, sheets, PNG_DPI, pdf, made, uses, path.stat().st_mtime)
 
     def thumb_done(self):
         for job in getattr(self, "thumb_jobs", []):
@@ -1227,12 +1395,6 @@ class State:
             except Exception:
                 pass
 
-    def clean(self, keep):
-        for file in self.work.iterdir():
-            match = re.match(r"r(\d+)[-.]", file.name)
-            if match and int(match.group(1)) < keep - 1 and not any(file.name in names for names in self.kept):
-                file.unlink(missing_ok=True)
-
     def not_ready(self, error):
         found = re.search(r"(\d+) error", str(error))
         if not found:
@@ -1240,13 +1402,29 @@ class State:
         count = int(found.group(1))
         return {"error": f"Fix {'this problem' if count == 1 else f'these {count} problems'} first", "problems": count}
 
-    def export(self, pages=None):
-        essay = self.path
-        with self.lock:
-            target = self.work / "export" / f"{essay.stem}.pdf"
-            target.parent.mkdir(exist_ok=True)
+    def export_job(self, name):
+        home = self.work / "export"
+        home.mkdir(exist_ok=True)
+        for old in home.iterdir():
             try:
-                target.unlink(missing_ok=True)
+                if time.time() - old.stat().st_mtime > EXPORT_LIFE:
+                    shutil.rmtree(old, ignore_errors=True)
+            except OSError:
+                continue
+        job = uuid.uuid4().hex
+        (home / job).mkdir()
+        return job, home / job / name
+
+    def exported(self, job, name):
+        return self.work / "export" / (re.sub(r"[^0-9a-f]", "", str(job or "")) or "none") / Path(str(name)).name
+
+    def export(self, pages=None, owner=None):
+        essay = self.owner(owner)
+        if essay is None:
+            return {"error": "The document is not there any more"}
+        with self.front():
+            job, target = self.export_job(f"{essay.stem}.pdf")
+            try:
                 build.build(essay, target)
             except SystemExit as error:
                 return self.not_ready(error)
@@ -1259,17 +1437,17 @@ class State:
                     return {"error": picked}
         if not target.is_file():
             return {"error": "No PDF was made. Try again"}
-        return {"name": target.name, "essay": str(essay)}
+        return {"name": target.name, "job": job, "essay": str(essay)}
 
-    def export_docx(self, comments=True):
+    def export_docx(self, comments=True, owner=None):
         from lib import docx_export
 
-        essay = self.path
-        with self.lock:
-            target = self.work / "export" / f"{essay.stem}.docx"
-            target.parent.mkdir(exist_ok=True)
+        essay = self.owner(owner)
+        if essay is None:
+            return {"error": "The document is not there any more"}
+        with self.front():
+            job, target = self.export_job(f"{essay.stem}.docx")
             try:
-                target.unlink(missing_ok=True)
                 docx_export.export(essay, target, comments=comments)
             except (SystemExit, ValueError) as error:
                 return self.not_ready(error)
@@ -1278,7 +1456,7 @@ class State:
                 return {"error": plain_error(error)}
         if not target.is_file():
             return {"error": "No Word document was made. Try again"}
-        return {"name": target.name, "essay": str(essay)}
+        return {"name": target.name, "job": job, "essay": str(essay)}
 
     def place_export(self, source, target):
         partial = target.with_name(f".{target.name}.saving")
@@ -1398,11 +1576,13 @@ def spell_pack(lang):
 
 
 def engine_words(text):
-    from lib.parse import compile_text
+    return build.words_of(STATE.path or (ESSAYS / "Essay.txt"), text)
 
-    path = STATE.path or (ESSAYS / "Essay.txt")
-    compiler, head, body, title, report = compile_text(Path(path), text, True)
-    return build.word_count(body)
+
+def opening_words(text, path):
+    path, source = STATE.owner(path), saving.sound(text)
+    kept = DRAWN.find(path, source, made_with())
+    return kept["result"]["words"] if kept and kept["same"] else build.words_of(path, source, True)
 
 
 history.COUNTER = engine_words
@@ -1570,11 +1750,20 @@ def pick_file():
     return done.stdout.strip()
 
 
+@functools.lru_cache(512)
+def folder_now(folder, minute):
+    try:
+        return str(Path(folder).resolve())
+    except OSError:
+        return folder
+
+
 def thumb_name(path, at=""):
     import hashlib
 
+    path = Path(path)
     try:
-        path = Path(path).resolve()
+        path = path.resolve() if "~" in path.name or path.name in {"", ".."} or path.is_symlink() else Path(folder_now(str(path.parent), int(time.monotonic() // 60)), path.name)
     except OSError:
         pass
     return hashlib.sha1(str(path).lower().encode("utf-8")).hexdigest()[:16] + at + ".webp"
@@ -1602,7 +1791,16 @@ def thumb_moves(source, target):
         yield old, THUMBS / Path(thumb_name(target, at)).with_suffix(old.suffix)
 
 
-def thumb_url(path):
+def thumb_names():
+    try:
+        return set(os.listdir(THUMBS))
+    except OSError:
+        return set()
+
+
+def thumb_url(path, drawn=None):
+    if drawn is not None and not any(Path(thumb_name(path)).with_suffix(suffix).name in drawn for suffix in PICTURES):
+        return ""
     file = thumb_file(path)
     if file is None:
         return ""
@@ -1664,18 +1862,18 @@ def save_template(name, page=""):
                 line = f"{found.group(1)}{target}"
         lines.append(line)
     (OWN_TEMPLATES / f"{clean}.txt").write_text("\n".join(lines), encoding="utf-8")
-    picture = STATE.work / Path(str(page)).name if page else None
-    if picture and picture.is_file() and picture.suffix == ".png":
+    picture = STATE.picture(str(page)) if page else None
+    if picture:
         try:
             from PIL import Image
 
-            with Image.open(picture) as image:
+            with Image.open(io.BytesIO(picture)) as image:
                 image.thumbnail(TEMPLATE_BOX)
                 image.convert("RGB").save(OWN_TEMPLATES / f"{clean}.webp", "WEBP", quality=THUMB_QUALITY, method=6)
             (OWN_TEMPLATES / f"{clean}.png").unlink(missing_ok=True)
         except Exception:
             (OWN_TEMPLATES / f"{clean}.webp").unlink(missing_ok=True)
-            shutil.copyfile(picture, OWN_TEMPLATES / f"{clean}.png")
+            (OWN_TEMPLATES / f"{clean}.png").write_bytes(picture)
     return {"ok": True, "id": f"mine:{clean}"}
 
 
@@ -1814,7 +2012,7 @@ def essay_peek(path):
 
 
 from lib.inline import plain  # noqa: E402
-from lib.parse import GENERIC_TITLES, PLACEHOLDER_TITLE  # noqa: E402
+from lib.labels import GENERIC_TITLES, PLACEHOLDER_TITLE  # noqa: E402
 
 
 def display_title(text, title=None):
@@ -2095,9 +2293,7 @@ def map_export(body):
     if kind not in {"png", "svg", "pdf"}:
         return {"error": "Choose PNG, SVG or PDF"}
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "", str(body.get("name") or "Map")).strip(" .")[:120] or "Map"
-    folder = STATE.work / "export"
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{name}.{kind}"
+    job, target = STATE.export_job(f"{name}.{kind}")
     try:
         if kind == "svg":
             target.write_text(str(body.get("svg") or ""), encoding="utf-8")
@@ -2111,7 +2307,7 @@ def map_export(body):
             width, height = (max(1, round(float(pages[0].get(key) or 1), 2)) for key in ("w", "h"))
             sheets = "".join(f'<div class="p">{page["svg"]}</div>' for page in pages)
             style = f"@page{{size:{width}px {height}px;margin:0}}html,body{{margin:0;padding:0}}.p{{width:{width}px;height:{height}px;overflow:hidden;break-after:page}}.p:last-child{{break-after:auto}}.p>svg{{display:block;width:100%;height:100%}}"
-            page = folder / f"{name}.map.html"
+            page = target.with_suffix(".map.html")
             page.write_text(f'<!doctype html><html><head><meta charset="utf-8"><title>{name.replace("&", "&amp;").replace("<", "&lt;")}</title><style>{style}</style></head><body>{sheets}</body></html>', encoding="utf-8")
             try:
                 build.print_pdf(page, target)
@@ -2119,7 +2315,7 @@ def map_export(body):
                 page.unlink(missing_ok=True)
     except (OSError, ValueError) as error:
         return {"error": f"Could not export the map: {error}"}
-    return {"name": target.name}
+    return {"name": target.name, "job": job}
 
 
 def load_links():
@@ -2195,6 +2391,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         STATE.touched = time.time()
+        STATE.opened_here.path = None
         route = unquote(urlparse(self.path).path)
         if route == "/api/state":
             return self.send_json(STATE.snapshot())
@@ -2208,6 +2405,8 @@ class Handler(BaseHTTPRequestHandler):
             info["progress"] = UPDATER.progress()
             return self.send_json(info)
         if route == "/api/ai_file" and browse.local(self):
+            import aihub
+
             try:
                 made = aihub.prompt(sys.modules[__name__], parse_qs(urlparse(self.path).query).get("id", ["general"])[0])
             except ValueError:
@@ -2236,12 +2435,13 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, subprocess.SubprocessError):
                 return self.send_bytes(404, b"", "text/plain")
         if route.startswith("/pages/"):
-            file = STATE.work / Path(route).name
-            if file.is_file():
-                return self.send_bytes(200, file.read_bytes(), "image/png")
+            picture = STATE.picture(route)
+            if picture:
+                return self.send_bytes(200, picture, "image/png")
             return self.send_bytes(404, b"", "text/plain")
         if route.startswith("/export/") and STATE.path:
-            file = STATE.work / "export" / Path(unquote(route)).name
+            job, _, name = route[len("/export/") :].partition("/")
+            file = STATE.exported(job, unquote(name))
             if file.is_file():
                 disposition = {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(file.name)}"}
                 kind = DOCX_TYPE if file.suffix.lower() == ".docx" else {".png": "image/png", ".svg": "image/svg+xml"}.get(file.suffix.lower(), "application/pdf")
@@ -2347,6 +2547,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         STATE.touched = time.time()
+        STATE.opened_here.path = None
         try:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")
@@ -2362,7 +2563,9 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(body.get("of"), str) and body["of"] and route not in OPENERS:
                 STATE.claim(body["of"])
             if route == "/api/bye":
-                STATE.clients.pop(parse_qs(urlparse(self.path).query).get("c", [""])[0][:40], None)
+                client = parse_qs(urlparse(self.path).query).get("c", [""])[0][:40]
+                STATE.clients.pop(client, None)
+                STATE.drawings.leave(client)
                 STATE.farewell = time.time()
                 return self.send_json({"ok": True})
             if route == "/api/prefs":
@@ -2381,9 +2584,11 @@ class Handler(BaseHTTPRequestHandler):
             if route in PINNED and body.get("path") and STATE.path is not None and not same_file(STATE.settled(body["path"]), STATE.path):
                 return self.send_json({"ok": True, "stale": True})
             if route == "/api/render":
-                return self.send_json(STATE.render(body["source"], body.get("have", ""), body.get("dpi") or PNG_DPI, body.get("stamp") or 0, body.get("path"), str(body.get("page") or ""), body.get("rev")))
+                return self.send_json(STATE.render(body["source"], body.get("have", ""), body.get("dpi") or PNG_DPI, body.get("stamp") or 0, body.get("path"), str(body.get("page") or ""), body.get("rev"), body.get("shown") or 0))
+            if route == "/api/drawn":
+                return self.send_json(STATE.redrawn(str(body.get("source") or ""), body.get("path"), str(body.get("page") or "")))
             if route == "/api/sharpen":
-                return self.send_json(STATE.sharpen(body.get("dpi") or PNG_DPI))
+                return self.send_json(STATE.sharpen(body.get("dpi") or PNG_DPI, body.get("drawing")))
             if route == "/api/open":
                 STATE.open(body["path"])
                 return self.send_json(STATE.snapshot())
@@ -2404,7 +2609,7 @@ class Handler(BaseHTTPRequestHandler):
                 if STATE.path is None or not isinstance(body.get("source"), str):
                     return self.send_json({"words": None})
                 try:
-                    return self.send_json({"words": engine_words(body["source"])})
+                    return self.send_json({"words": opening_words(body["source"], body.get("path"))})
                 except Exception:
                     return self.send_json({"words": None})
             if route == "/api/record":
@@ -2502,7 +2707,7 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.copy_version(body["name"])
                 return self.send_json(STATE.snapshot())
             if route == "/api/peek_page":
-                return self.send_json(STATE.peek_page(int(numeric(body.get("page")))))
+                return self.send_json(STATE.peek_page(int(numeric(body.get("page"))), body.get("drawing")))
             if route == "/api/close":
                 with STATE.save_lock:
                     STATE.retitle(STATE.path)
@@ -2536,6 +2741,8 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/remove_template":
                 return self.send_json(remove_template(body.get("id")))
             if route.startswith("/api/ai_"):
+                import aihub
+
                 return self.send_json(*aihub.answer(sys.modules[__name__], self, route, body))
             if route.startswith("/api/files_"):
                 with BACKUP.aside(route):
@@ -2627,11 +2834,11 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.import_file(body["name"], body["data"])
                 return self.send_json(STATE.snapshot())
             if route == "/api/export":
-                return self.send_json(STATE.export(str(body.get("pages") or "").strip() or None))
+                return self.send_json(STATE.export(str(body.get("pages") or "").strip() or None, body.get("path")))
             if route == "/api/export_docx":
-                return self.send_json(STATE.export_docx(body.get("comments") is not False))
+                return self.send_json(STATE.export_docx(body.get("comments") is not False, body.get("path")))
             if route == "/api/copy_export":
-                source = STATE.work / "export" / Path(body["name"]).name
+                source = STATE.exported(body.get("job"), body["name"])
                 target = Path(str(body["path"]))
                 wrong = STATE.place_export(source, target) if target.is_absolute() else "Choose a folder that exists"
                 if wrong:
@@ -2807,6 +3014,7 @@ def quiet(now=None):
     for client, seen in list(STATE.clients.items()):
         if now - seen > LONGEST_QUIET:
             STATE.clients.pop(client, None)
+            STATE.drawings.leave(client)
     waiting = not STATE.seen and (not WINDOWS or now - STATE.last_ping <= LONGEST_QUIET)
     if waiting or STATE.clients or now - STATE.anonymous <= LONGEST_QUIET:
         STATE.empty = None
@@ -3082,6 +3290,7 @@ def main():
     finally:
         server.server_close()
         anchor.drain()
+        DRAWN.keep()
         BACKUP.finish()
         shutil.rmtree(STATE.folder, ignore_errors=True)
 

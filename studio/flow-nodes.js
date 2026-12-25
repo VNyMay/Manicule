@@ -26,13 +26,13 @@ const FlowLink = () => TT.Mark.create({
   name: 'rlink',
   inclusive: false,
   addAttributes() {
-    return { url: { default: '' } };
+    return { url: { default: '' }, title: { default: '' } };
   },
   parseHTML() {
-    return [{ tag: 'span.rlink', getAttrs: (el) => ({ url: el.dataset.url || '' }) }, { tag: 'a[href]', getAttrs: (el) => ({ url: el.getAttribute('href') || '' }) }];
+    return [{ tag: 'span.rlink', getAttrs: (el) => ({ url: el.dataset.url || '', title: el.dataset.title || '' }) }, { tag: 'a[href]', getAttrs: (el) => ({ url: el.getAttribute('href') || '' }) }];
   },
   renderHTML({ mark }) {
-    return ['span', { class: 'rlink', 'data-url': mark.attrs.url, 'data-tip': mark.attrs.url }, 0];
+    return ['span', { class: 'rlink', 'data-url': mark.attrs.url, ...(mark.attrs.title ? { 'data-title': mark.attrs.title } : {}), 'data-tip': mark.attrs.url }, 0];
   },
 });
 
@@ -85,7 +85,7 @@ const FlowChip = () => TT.Node.create({
         const start = typed ? full : end - body.length - 1;
         const $start = state.doc.resolve(start);
         if (!mathTyped(`${$start.parent.textBetween(0, $start.parentOffset, undefined, '￼')}$${body}$`)) return null;
-        state.tr.replaceWith(start, end, this.type.create({ kind: 'math', src: `$${body}$`, label: body }));
+        state.tr.replaceWith(start, end, this.type.create({ kind: 'math', src: `$${body}$`, label: body }, null, flowChipKeeps(state.doc.resolve(start + 1).marks())));
       },
     })];
   },
@@ -129,6 +129,8 @@ function flowCropFor(src) {
 
 function flowMathMark(src) {
   const tail = (String(src || '').match(/\$\$\s*\{([^{}]*)\}\s*$/) || [])[1] || '';
+  const tag = tail.match(/(?:^|\s)(?:tag|cite)=(?:"([^"]*)"|'([^']*)'|(\S+))/);
+  if (tag) return tag[1] || tag[2] || tag[3] || '';
   const id = (tail.match(/(?:^|\s)#([\w:.-]+)/) || [])[1];
   const known = id && S.labels && S.labels[`eq:${id}`];
   return known ? known.replace(/^\S+\s+/, '') : '';
@@ -137,7 +139,9 @@ function flowMathMark(src) {
 function flowDrawView(view, node) {
   const kind = node.attrs.kind;
   const src = node.attrs.src;
+  if (view.childElementCount) shotsDrop((piece) => view.contains(piece));
   view.replaceChildren();
+  if (view.classList.contains('fb-space')) view.style.height = '';
   view.className = 'fb-view';
   if (kind === 'math') {
     const body = src.replace(/^\s*\$\$/, '').replace(/\$\$\s*(\{[^{}]*\})?\s*$/, '').trim();
@@ -169,9 +173,16 @@ function flowDrawView(view, node) {
     view.title = found ? found[2].replace(/\s*\n\s*/g, ' ') : src;
     return;
   }
-  if (kind === 'raw' || kind === 'numbering' || kind === 'wc-start' || kind === 'wc-end' || kind === 'spacer') {
+  if (kind === 'spacer') {
+    const [, size, unit] = src.match(/^\s*:::\s*spacer\s+(\d+(?:\.\d+)?)\s*(mm|cm|in|pt|px)\b/i) || ['', '10', 'mm'];
+    view.classList.add('fb-space');
+    view.style.height = `calc(${Number(size) * { mm: 72 / 25.4, cm: 72 / 2.54, in: 72, pt: 1, px: 0.75 }[unit.toLowerCase()]} * var(--u))`;
+    view.append(h('span', { class: 'fb-space-name', text: 'Space' }));
+    return;
+  }
+  if (kind === 'raw' || kind === 'numbering' || kind === 'wc-start' || kind === 'wc-end') {
     view.classList.add('fb-raw');
-    const words = { 'wc-start': 'Word count starts', 'wc-end': 'Word count ends', numbering: 'Page numbering', spacer: 'Space' };
+    const words = { 'wc-start': 'Word count starts', 'wc-end': 'Word count ends', numbering: 'Page numbering' };
     view.textContent = words[kind] || (FLOW_COMMENT.test(src) ? 'Comment' : src);
     view.title = src;
     return;
@@ -216,12 +227,13 @@ function flowDrawView(view, node) {
     if (!page) return;
     const piece = h('div', { class: 'fb-crop' });
     const k = typeof flowPageK === 'function' ? flowPageK(rect.page) : 1;
-    const left = rect.x0 === undefined ? margin : rect.x0;
-    const inner = (rect.x0 === undefined ? page.w - 2 * margin : rect.x1 - rect.x0) * scale * k;
+    const bleed = kind === 'fullpage';
+    const left = bleed ? 0 : rect.x0 === undefined ? margin : rect.x0;
+    const inner = (bleed ? page.w : rect.x0 === undefined ? page.w - 2 * margin : rect.x1 - rect.x0) * scale * k;
     piece.style.width = `${inner}px`;
     const below = page.notes ? Math.max(0, Math.min(2, page.notes - FLOW_NOTE_GAP - rect.y1)) : 2;
     piece.style.height = `${Math.max(8, (rect.y1 - rect.y0 + 2 + below) * scale * k)}px`;
-    piece.style.backgroundImage = `url("${page.url}")`;
+    shotShow(piece, page.url, () => (piece.style.backgroundImage = `url("${page.url}")`));
     piece.style.backgroundSize = `${page.w * scale * k}px ${page.h * scale * k}px`;
     piece.style.backgroundPosition = `${-left * scale * k}px ${-(rect.y0 - 2) * scale * k}px`;
     piece.style.margin = `${-2 * scale * k}px 0 ${-below * scale * k}px`;
@@ -348,12 +360,13 @@ const FlowFigure = () => TT.Node.create({
       dom.addEventListener('mousedown', (event) => {
         if (event.target.closest('.fb-bar, .sheet, .fb-size, .fb-cap')) return;
         event.preventDefault();
-        FLOW.openNext = true;
-        FLOW.editor.chain().focus().setNodeSelection(getPos()).run();
-        if (FLOW.openNext) {
-          FLOW.openNext = false;
-          flowSelectionChanged(true);
+        FLOW.blockPress = true;
+        try {
+          FLOW.editor.chain().focus().setNodeSelection(getPos()).run();
+        } finally {
+          FLOW.blockPress = false;
         }
+        flowPanelLater();
       });
       dom.addEventListener('dblclick', (event) => {
         if (event.target.closest('.fb-bar, .sheet, .fb-size, .fb-cap')) return;
@@ -454,12 +467,13 @@ function flowResizeStart(event, dom, getPos, side) {
   const cancel = () => end(false);
   const up = () => {
     if (!end(true) || pct === start) return;
-    const current = FLOW.editor.state.doc.nodeAt(pos);
-    if (!current) return;
+    const now = flowSpotOf(node.attrs.uid);
+    if (now === null) return;
+    const current = FLOW.editor.state.doc.nodeAt(now);
     const src = flowWithWidth(current.attrs.src, pct);
     const old = FLOW.crops.get(current.attrs.src);
     if (old) FLOW.crops.set(src, { ...old, stale: true });
-    FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(pos, null, { ...current.attrs, src }));
+    FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(now, null, { ...current.attrs, src }));
     if (S.panel && S.panel.range && S.panel.range.uid === current.attrs.uid) openPanel(flowRangeFor(FLOW.map.find((item) => item && item.uid === current.attrs.uid)));
   };
   window.addEventListener('pointermove', move);
@@ -488,6 +502,7 @@ const FlowParagraph = () => TT.Paragraph.extend({
         },
         renderHTML: (attrs) => (attrs.opts && attrs.opts.length ? { 'data-opts': JSON.stringify(attrs.opts), style: flowOptsStyle(attrs.opts) } : {}),
       },
+      hush: { default: null, rendered: false, keepOnSplit: false, parseHTML: (el) => el.dataset.hush || null },
     };
   },
 });
@@ -500,6 +515,8 @@ const FlowHeading = () => TT.Heading.extend({
     };
   },
 }).configure({ levels: [1, 2, 3] });
+
+const FlowCode = () => TT.StarterKit.config.addExtensions.call({ options: {} }).find((item) => item.name === 'code').extend({ excludes: '', priority: 2 });
 
 const FlowQuote = () => TT.Blockquote.extend({ content: 'paragraph+' });
 
@@ -527,24 +544,30 @@ function flowOptValue(opts, key) {
   return found ? found.slice(key.length + 1).trim() : '';
 }
 
+const FLOW_POINTS = { pt: 1, px: 0.75, in: 72, cm: 72 / 2.54, mm: 7.2 / 2.54 };
+
+function flowOptLength(value, bare) {
+  const found = value.match(/^(\d+(?:\.\d+)?)\s*(%|cm|mm|in|pt|px|em)?$/);
+  if (!found) return '';
+  const unit = found[2] || bare;
+  return FLOW_POINTS[unit] ? `calc(${Number((found[1] * FLOW_POINTS[unit]).toFixed(2))} * var(--pt))` : `${found[1]}${unit}`;
+}
+
 function flowOptsStyle(opts) {
   const css = [];
-  const align = flowOptValue(opts, 'align');
+  const align = flowOptValue(opts, 'align').toLowerCase();
   if (align) css.push(`text-align:${align === 'centre' ? 'center' : align}`);
   const size = flowOptValue(opts, 'size');
-  if (/^[\d.]+$/.test(size)) css.push(`font-size:calc(${size} * var(--pt))`);
+  if (size) css.push(`font-size:${flowOptLength(size, 'pt') || size}`);
   const look = flowOptValue(opts, 'style').toLowerCase();
   if (look.includes('bold')) css.push('font-weight:700');
   if (look.includes('italic')) css.push('font-style:italic');
+  const indent = flowOptLength(flowOptValue(opts, 'indent'), '%');
+  if (indent) css.push(`padding-left:${indent}`);
   const font = flowOptValue(opts, 'font');
   if (font) css.push(`font-family:"${font}",var(--doc-font)`);
-  const color = flowOptValue(opts, 'color');
-  if (color) css.push(`color:${color}`);
-  const bg = flowOptValue(opts, 'bg');
-  if (bg) css.push(`background:${bg}`);
-  const indent = flowOptValue(opts, 'indent');
-  if (/^[\d.]+$/.test(indent)) css.push(`padding-left:calc(${indent} * var(--pt))`);
-  return css.join(';');
+  css.push(fmtStyle(['color', 'bg', 'spacing', 'line', 'weight'].map((key) => ({ key, value: flowOptValue(opts, key) })).filter((item) => item.value)));
+  return css.filter(Boolean).join(';');
 }
 
 const FlowKeys = () => TT.Extension.create({
@@ -587,7 +610,7 @@ const FlowKeys = () => TT.Extension.create({
           flowSelectionChanged(true);
           return true;
         }
-        return flowChipOpen() || flowCalloutExit();
+        return flowChipOpen() || flowCalloutExit() || flowHeadingExit();
       },
       Backspace: flowBackKey,
       'Mod-Backspace': flowBackKey,
@@ -643,6 +666,18 @@ function flowPageBreak() {
   FLOW.editor.view.dispatch(tr);
   FLOW.editor.commands.focus();
   return true;
+}
+
+function flowHeadingExit() {
+  const { editor } = FLOW;
+  const { selection, storedMarks } = editor.state;
+  const { $from, empty } = selection;
+  if (!empty || $from.parent.type.name !== 'heading' || !$from.parentOffset || $from.parentOffset !== $from.parent.content.size) return false;
+  const font = (storedMarks || $from.marks()).filter((mark) => mark.type.name === 'fmt').flatMap((mark) => attrList(mark.attrs.attrs)).filter((item) => item.key === 'font');
+  return editor.chain().splitBlock({ keepMarks: false }).command(({ tr, state }) => {
+    if (font.length) tr.setStoredMarks([state.schema.marks.fmt.create({ attrs: attrString(font) })]);
+    return true;
+  }).run();
 }
 
 function flowCalloutExit() {

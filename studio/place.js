@@ -209,7 +209,7 @@ function moveBlockTo(range, target) {
     all.splice(dest, 0, '', ...chunk);
     S.pendingStart = dest + 2;
   }
-  S.source = all.join('\n');
+  S.source = linesHeld(all);
   S.sel = null;
   S.ranges = [];
   closePanel();

@@ -1,5 +1,6 @@
 import base64
 import calendar
+import functools
 import hashlib
 import http.client
 import queue
@@ -165,6 +166,11 @@ class Cert:
         self.name = common_name(self.subject)
 
 
+@functools.lru_cache(maxsize=64)
+def cert_of(raw):
+    return Cert(raw)
+
+
 def pem(text):
     return [base64.b64decode("".join(block.split())) for block in re.findall(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", text, re.S)]
 
@@ -200,6 +206,7 @@ def rsa_ok(key, name, message, signature):
     return False
 
 
+@functools.lru_cache(maxsize=256)
 def signed_by(cert, issuer):
     return issuer.subject == cert.issuer and rsa_ok(issuer.key, SIGNATURES.get(cert.kind), cert.tbs, cert.signature)
 
@@ -239,7 +246,7 @@ def inspect(token, head, extra, roots):
     if oid(content[0][1]) != TST_INFO:
         return {"ok": False, "why": "not a timestamp"}
     info = node(content[1][1])[1]
-    pool = [Cert(item[2]) for part in signed[3:] if part[0] == 0xA0 for item in kids(part[1])] + [Cert(raw) for raw in extra]
+    pool = [cert_of(item[2]) for part in signed[3:] if part[0] == 0xA0 for item in kids(part[1])] + [cert_of(raw) for raw in extra]
     signers = kids(signed[-1][1])
     if signed[-1][0] != 0x31 or len(signers) != 1:
         return {"ok": False, "why": "signer"}

@@ -14,12 +14,13 @@ FLIGHT = """(title) => new Promise((done) => {
   const card = [...document.querySelectorAll('#palette .iv-card')].find((c) => c.title === title);
   card.scrollIntoView({ block: 'nearest' });
   card.click();
-  const uid = FLOW.reveal && FLOW.reveal.uid;
+  let uid = null;
   const out = [];
   const t0 = performance.now();
   const tick = (now) => {
     const ghost = document.querySelector('.iv-flight .iv-ghost');
     const run = ghost && ghost.getAnimations()[0];
+    uid = uid || (FLOW.reveal && FLOW.reveal.uid);
     const block = flowDomFor(uid);
     if (ghost && run && block && run.currentTime > 330 && run.currentTime < 420) {
       const g = ghost.getBoundingClientRect();

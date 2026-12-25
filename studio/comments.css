@@ -177,7 +177,7 @@ html.flow-mode.with-check .note-rail {
 
 .note-card.on .note-when,
 .note-card.hot .note-when {
-  opacity: 0.8;
+  opacity: 1;
 }
 
 .note-done,
@@ -218,8 +218,7 @@ html.flow-mode.with-check .note-rail {
   position: relative;
 }
 
-.swipe-text::selection,
-.swipe-text ::selection {
+.swipe-text::selection {
   background: rgb(255 255 255 / 0.004);
 }
 
@@ -242,7 +241,6 @@ html.flow-mode.with-check .note-rail {
 .note-chip-name:empty::before {
   content: attr(data-ph);
   color: var(--muted);
-  opacity: 0.7;
   pointer-events: none;
 }
 
@@ -564,7 +562,6 @@ html:not(.flow-mode) .note-count-sep {
 }
 
 .flow-doc [contenteditable='plaintext-only']::selection,
-.flow-doc [contenteditable='plaintext-only'] ::selection,
 .flow-doc input::selection,
 .flow-doc textarea::selection {
   background: rgb(var(--accent-rgb) / var(--swipe-a));
@@ -617,7 +614,7 @@ html.notes-float:not(.phone) #noteFloat .note-rail {
   height: 0;
 }
 
-html.notes-float:not(.phone) #noteFloat .note-rail > :not(.note-card) {
+html.notes-float:not(.phone) #noteFloat .note-rail > :where(.note-legend):not(.note-card) {
   display: none;
 }
 
@@ -661,12 +658,14 @@ html.notes-float:not(.phone) #noteFloat .note-in {
   padding: 10px 12px 12px 18px;
 }
 
-html.notes-float:not(.phone) #noteFloat :is(.note-body, .note-reply-box) {
+html.notes-float:not(.phone) #noteFloat .note-body,
+html.notes-float:not(.phone) #noteFloat .note-reply-box {
   min-height: 44px;
   font-size: var(--type-lead);
 }
 
-html.notes-float:not(.phone) #noteFloat :is(.note-quote, .note-when) {
+html.notes-float:not(.phone) #noteFloat .note-quote,
+html.notes-float:not(.phone) #noteFloat .note-when {
   font-size: var(--type-body);
 }
 
@@ -674,7 +673,8 @@ html.notes-float:not(.phone) #noteFloat .note-quote {
   opacity: 1;
 }
 
-html.notes-float:not(.phone) #noteFloat :is(.note-done, .note-del) {
+html.notes-float:not(.phone) #noteFloat .note-done,
+html.notes-float:not(.phone) #noteFloat .note-del {
   width: 44px;
   height: 44px;
   opacity: 1;
@@ -687,7 +687,8 @@ html.notes-float:not(.phone) #noteFloat :is(.note-done, .note-del) {
     height: var(--hit, 44px);
   }
 
-  html:not(.phone, .notes-float) .note-rail :is(.note-body, .note-reply-box) {
+  html:not(.phone, .notes-float) .note-rail .note-body,
+  html:not(.phone, .notes-float) .note-rail .note-reply-box {
     font-size: max(13.5px, calc(15px / var(--doc-zoom, 1)));
   }
 }

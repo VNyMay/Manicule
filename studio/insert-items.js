@@ -683,7 +683,7 @@ function insertSnapSync() {
   const now = palette.dataset.layout || insertLayout();
   snap.style.setProperty('--board', `${wide} / ${high}`);
   const top = document.getElementById('bar');
-  const sheet = typeof FLOW !== 'undefined' && FLOW.sheet && FLOW.sheet.getClientRects().length ? FLOW.sheet.getBoundingClientRect() : null;
+  const sheet = typeof FLOW !== 'undefined' && FLOW.sheet && !FLOW.root.hidden && FLOW.sheet.getClientRects().length ? FLOW.sheet.getBoundingClientRect() : null;
   const pct = (value, of) => `${Math.max(0, Math.min(100, (value / of) * 100)).toFixed(2)}%`;
   snap.querySelectorAll('.iv-mini').forEach((mini) => {
     const frame = insertFrame(mini.dataset.layout);
@@ -1360,7 +1360,7 @@ function insertPalettePick(card, source = null) {
   const from = source || (card.querySelector ? card.querySelector('.iv-sheet') : null);
   const rect = from ? from.getBoundingClientRect() : null;
   conceal(palette);
-  insertDrop(item, from, rect);
+  afterPress(() => insertDrop(item, from, rect));
 }
 
 function insertDrop(item, sheet, rect, tilt = 0) {
@@ -1499,7 +1499,7 @@ const INSERT_TILT = -1.5;
 function insertDragDown(event) {
   const card = event.target.closest && event.target.closest('.iv-card');
   if (!card || event.button !== 0 || card.template.action) return;
-  INSERT_PAL.drag = { card, x: event.clientX, y: event.clientY, live: false, spot: null };
+  INSERT_PAL.drag = { card, x: event.clientX, y: event.clientY, live: false, spot: null, off: grabFollow(insertDragMove) };
   window.addEventListener('pointermove', insertDragMove);
   window.addEventListener('pointerup', insertDragUp);
   window.addEventListener('pointercancel', insertDragEnd);
@@ -1520,6 +1520,7 @@ function insertDragMove(event) {
     drag.gy = drag.y - rect.top;
     document.body.append(drag.ghost);
     document.body.classList.add('iv-dragging');
+    grabCover(true);
     const palette = document.getElementById('palette');
     if (palette && palette.dataset.layout !== 'side') palette.classList.add('iv-lifting');
     drag.line = h('div', { class: 'iv-drop' });
@@ -1528,7 +1529,7 @@ function insertDragMove(event) {
   drag.dx = event.clientX - drag.x;
   drag.dy = event.clientY - drag.y;
   drag.ghost.style.transform = `translate(${drag.dx}px, ${drag.dy}px) rotate(${INSERT_TILT}deg)`;
-  drag.spot = insertDropSpot(event.clientX, event.clientY);
+  drag.spot = grabUnder(() => insertDropSpot(event.clientX, event.clientY));
   const line = drag.line;
   if (!drag.spot) {
     line.classList.remove('on');
@@ -1552,8 +1553,7 @@ function insertDropSpot(x, y) {
   const hit = view.posAtCoords({ left: Math.max(box.left + 4, Math.min(x, box.right - 4)), top: y });
   if (!hit) return null;
   const $pos = view.state.doc.resolve(hit.inside >= 0 ? hit.inside : hit.pos);
-  const at = $pos.depth ? $pos.before(1) : hit.inside >= 0 ? hit.inside : null;
-  if (at == null) return null;
+  const at = $pos.depth ? $pos.before(1) : hit.inside >= 0 || !$pos.nodeBefore ? $pos.pos : $pos.pos - $pos.nodeBefore.nodeSize;
   const node = view.state.doc.nodeAt(at);
   const dom = view.nodeDOM(at);
   if (!node || !dom || !dom.getBoundingClientRect) return null;
@@ -1562,8 +1562,9 @@ function insertDropSpot(x, y) {
   return { at, node, after, y: after ? rect.bottom + 2 : rect.top - 2, left: box.left, width: box.width };
 }
 
-function insertDragUp() {
+function insertDragUp(event) {
   const drag = INSERT_PAL.drag;
+  if (drag && drag.live) insertDragMove(event);
   const spot = drag && drag.live ? drag.spot : null;
   insertDragEnd();
   if (!drag || !drag.live) return;
@@ -1593,9 +1594,11 @@ function insertDragEnd() {
   window.removeEventListener('pointerup', insertDragUp);
   window.removeEventListener('pointercancel', insertDragEnd);
   if (!drag) return;
+  drag.off();
   if (drag.ghost) drag.ghost.remove();
   if (drag.line) drag.line.remove();
   document.body.classList.remove('iv-dragging');
+  grabCover(false);
   const palette = document.getElementById('palette');
   if (palette) palette.classList.remove('iv-lifting');
 }

@@ -59,7 +59,7 @@ function liftHoldOff() {
 
 function liftDown(event, row, options) {
   if (event.button !== 0 || LIFT.drag || event.target.closest('input, textarea, [contenteditable=true], .no-lift')) return;
-  LIFT.drag = { row, options, x: event.clientX, y: event.clientY, live: false, id: event.pointerId };
+  LIFT.drag = { row, options, x: event.clientX, y: event.clientY, live: false, id: event.pointerId, off: grabFollow(liftMove) };
   window.addEventListener('pointermove', liftMove, true);
   window.addEventListener('pointerup', liftUp, true);
   window.addEventListener('pointercancel', liftCancel, true);
@@ -71,7 +71,7 @@ const LIFT_OWN = ['position', 'left', 'top', 'right', 'bottom', 'margin', 'margi
 
 function liftCopyStyle(from, to) {
   const style = getComputedStyle(from);
-  for (const name of style) to.style.setProperty(name, style.getPropertyValue(name));
+  for (const name of style) if (name !== 'pointer-events') to.style.setProperty(name, style.getPropertyValue(name));
   [...from.children].forEach((child, at) => {
     if (to.children[at]) liftCopyStyle(child, to.children[at]);
   });
@@ -124,6 +124,7 @@ function liftStart(drag) {
   drag.dim = drag.row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out', fill: 'forwards' });
   drag.row.classList.add('lift-source');
   document.body.classList.add('lift-dragging');
+  grabCover(true);
   requestAnimationFrame(() => ghost.classList.add('up'));
   if (drag.options.line) {
     drag.line = document.createElement('div');
@@ -263,6 +264,8 @@ function liftKey(event) {
 }
 
 function liftOff() {
+  grabCover(false);
+  if (LIFT.drag) LIFT.drag.off();
   window.removeEventListener('pointermove', liftMove, true);
   window.removeEventListener('pointerup', liftUp, true);
   window.removeEventListener('pointercancel', liftCancel, true);
@@ -315,8 +318,9 @@ function liftCancel() {
   }
 }
 
-function liftUp() {
+function liftUp(event) {
   const drag = LIFT.drag;
+  if (drag && drag.live) liftAim(drag, event.clientX, event.clientY);
   liftOff();
   if (!drag || !drag.live) return;
   liftSwallowClick();

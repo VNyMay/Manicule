@@ -305,6 +305,36 @@ def test_two_windows_share_one_app(app):
         browser.stop()
 
 
+def test_taking_words_back_in_the_other_window_is_asked_about(app):
+    app.fresh()
+    write(app, " One")
+    lands(app.essay, " One", "the first words")
+    app.settled(60)
+    app.browser.type(" two")
+    lands(app.essay, " One two", "the next words")
+    app.settled(60)
+    app.js("diskCheck = async () => {}; 0")
+    browser = Browser()
+    browser.start()
+    try:
+        browser.go(app.url)
+        show(browser, app.essay)
+        browser.js("(() => { S.source = S.source.replace(' One two', ' One'); schedule(); })()")
+        end = time.time() + 15
+        while " two" in words(app.essay) and time.time() < end:
+            time.sleep(0.2)
+        check(" One" in words(app.essay) and " One two" not in words(app.essay), "the second window should take its words back")
+        app.browser.type("!")
+        app.wait("!!document.getElementById('conflictSheet')", 15, "the question")
+        check(" One two" not in words(app.essay), "the change of the second window must not vanish")
+        app.browser.click(*centre_of(app, "#conflictSheet .pill.solid"))
+        lands(app.essay, " One two!", "Keep both should save this window", 10)
+        copies = [words(item) for item in app.folder.glob("*(other version)*.txt")]
+        check(len(copies) == 1 and " One two" not in copies[0], f"and keep the other one: {len(copies)}")
+    finally:
+        browser.stop()
+
+
 def test_a_failed_choice_is_not_called_saved(app):
     app.fresh()
     app.essay.write_text(words(app.essay) + "\nFrom elsewhere.\n", encoding="utf-8")
@@ -451,6 +481,7 @@ TESTS = [
     test_a_killed_app_gives_the_writing_back,
     test_older_writing_never_replaces_newer,
     test_two_windows_share_one_app,
+    test_taking_words_back_in_the_other_window_is_asked_about,
     test_a_failed_choice_is_not_called_saved,
     test_using_the_other_version_is_never_undone,
     test_each_window_asks_about_its_own_document,

@@ -159,7 +159,19 @@ def test_an_arabic_page_has_its_section_on_top_and_its_note_on_the_right():
     assert note and note[0][0] > middle, f"an Arabic note should start on the right: {note}"
 
 
+def test_arabic_starts_on_the_right_without_justified_lines():
+    import pymupdf
+
+    with pymupdf.open(build("ragged", "ar", "اختبار", ["نص قصير هنا.", "Short text here."], ("justify: no", "cover: no", "contents: no"))) as doc:
+        page = doc[0]
+        spots = {word[4]: word for word in page.get_text("words")}
+        width = page.rect.width
+    assert spots["نص"][2] > width * 0.8, f"Arabic should start on the right: {spots['نص']}"
+    assert spots["Short"][0] < width * 0.2, f"English should start on the left: {spots['Short']}"
+
+
 TESTS = [
+    test_arabic_starts_on_the_right_without_justified_lines,
     test_an_arabic_page_has_its_section_on_top_and_its_note_on_the_right,
     test_right_to_left_words_extract_whole_in_every_reader,
     test_right_to_left_lines_read_in_logical_order,

@@ -496,7 +496,7 @@ def test_exports_land_safely(folder):
         desk.ask("/api/open", path=str(essay))
         made = desk.ask("/api/export_docx", comments=True)
         check(made.get("name") == f"{name}.docx" and Path(made.get("essay") or "x") == essay.resolve(), f"the answer should name the file and its document: {made}")
-        with urllib.request.urlopen(f"{desk.url}/export/{urllib.request.quote(made['name'])}", timeout=20) as answer:
+        with urllib.request.urlopen(f"{desk.url}/export/{made['job']}/{urllib.request.quote(made['name'])}", timeout=20) as answer:
             shown = answer.headers["Content-Disposition"]
             check(urllib.request.unquote(shown).endswith(made["name"]) and shown.isascii() and answer.read(2) == b"PK", f"a download should keep an Arabic or Chinese name: {shown}")
         place = folder / "place"
@@ -508,14 +508,14 @@ def test_exports_land_safely(folder):
             kernel.CreateFileW.restype = ctypes.c_void_p
             handle = kernel.CreateFileW(str(target), 0x80000000, 1, None, 3, 0, None)
             try:
-                answer = desk.ask("/api/copy_export", name=made["name"], essay=made["essay"], path=str(target), kind="docx")
+                answer = desk.ask("/api/copy_export", name=made["name"], job=made["job"], essay=made["essay"], path=str(target), kind="docx")
             finally:
                 kernel.CloseHandle(ctypes.c_void_p(handle))
             check(answer.get("error") == "Report.docx is open in another app. Close it there, then try again", f"a file open in Word should say so: {answer}")
             check(target.read_bytes() == b"the old one" and [item.name for item in place.iterdir()] == ["Report.docx"], "a failed save should leave the old file whole and nothing beside it")
-        answer = desk.ask("/api/copy_export", name=made["name"], essay=made["essay"], path=str(folder / "gone" / "Report.docx"), kind="docx")
+        answer = desk.ask("/api/copy_export", name=made["name"], job=made["job"], essay=made["essay"], path=str(folder / "gone" / "Report.docx"), kind="docx")
         check(answer.get("error") == "Choose a folder that exists", f"a folder that is gone should be named: {answer}")
-        answer = desk.ask("/api/copy_export", name=made["name"], essay=made["essay"], path=str(target), kind="docx")
+        answer = desk.ask("/api/copy_export", name=made["name"], job=made["job"], essay=made["essay"], path=str(target), kind="docx")
         check(answer.get("ok") and zipfile.is_zipfile(target), f"the export should land when the file is free: {answer}")
         essay.write_text(HEAD + "# One\n\n:::figure\nwidth: zebra\n:::\n\nHello [[nothing]] :::table\n\n:::unknownblock\nx\n:::\n", encoding="utf-8")
         for route in ("/api/export", "/api/export_docx"):
@@ -743,9 +743,9 @@ def test_making_a_pdf_leaves_the_document_folder_alone(folder):
     essay.write_text(HEAD + "# One\n\nHello.[^1]\n\n[^1]: A note.\n", encoding="utf-8")
     seen, real = [], build.print_pdf
 
-    def watched(page, pdf):
+    def watched(page, pdf, light=False):
         seen.append(sorted(item.name for item in essay.parent.iterdir()))
-        real(page, pdf)
+        real(page, pdf, light)
 
     build.print_pdf = watched
     try:
@@ -877,8 +877,42 @@ def test_every_picture_has_its_own_number_in_word(folder):
     check(len(numbers) >= 4 and len(numbers) == len(set(numbers)), f"no two pictures should share a number: {numbers}")
 
 
+def test_an_export_holds_only_the_files_of_its_own_text(folder):
+    import build
+
+    (folder / "images").mkdir()
+    for name, colour in (("mine", "green"), ("other", "red")):
+        Image.new("RGB", (900, 500), colour).save(folder / "images" / f"{name}.png")
+        (folder / f"{name}.txt").write_text(f"{HEAD}# One\n\nWords.\n\n:::figure\nsrc: images/{name}.png\ncaption: A picture.\nid: p\n:::\n\nSee @fig:p.\n", encoding="utf-8")
+    (folder / "chapter.txt").write_text("Mine to share.\n", encoding="utf-8")
+    (folder / "private.txt").write_text("Nobody else should read this.\n", encoding="utf-8")
+    mine = folder / "mine.txt"
+    text = mine.read_text(encoding="utf-8") + "\n:::include chapter.txt\n"
+    mine.write_text(text, encoding="utf-8")
+    earlier = lambda: (build.studio_build(folder / "other.txt", (folder / "other.txt").read_text(encoding="utf-8"), folder / "other.pdf"), build.studio_build(mine, f"{text}\n:::include private.txt\n", folder / "old.pdf"))
+    earlier()
+    docx_export.export(mine, folder / "mine.docx")
+    with zipfile.ZipFile(folder / "mine.docx") as word:
+        packed = next(found.group(1) for name in word.namelist() if name.startswith("customXml/item") for found in [re.search(rb"<data>(.*?)</data>", word.read(name))] if found)
+    carried = json.loads(zlib.decompress(base64.b64decode(packed)))
+    assert sorted(carried["assets"]) == ["chapter.txt", "images/mine.png"], f"a Word file should carry the files of its own text only: {carried['assets']}"
+    assert "private.txt" not in carried["files"] and "images/other.png" not in carried["files"], "and never what is in the files of another essay or an older version"
+    real = build.number_pages
+    build.number_pages = lambda *args, **kwargs: (real(*args, **kwargs), setattr(build, "number_pages", real), earlier())[0]
+    try:
+        build.build(mine, folder / "mine.pdf")
+    finally:
+        build.number_pages = real
+    with pymupdf.open(folder / "mine.pdf") as doc:
+        data = doc.embfile_get("essay-project.zip")
+    with zipfile.ZipFile(io.BytesIO(data)) as project:
+        names = sorted(project.namelist())
+    assert names == ["chapter.txt", "images/mine.png", "mine.txt"], f"a PDF should carry the files of its own text only: {names}"
+
+
 def main():
     tests = [
+        test_an_export_holds_only_the_files_of_its_own_text,
         test_every_wrapped_picture_reaches_word,
         test_a_note_in_a_wrapped_caption_stays_a_footnote_in_word,
         test_equation_numbers_reach_word_and_come_back,

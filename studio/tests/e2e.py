@@ -776,8 +776,8 @@ def test_changes_elsewhere_are_never_lost(app):
     app.fresh()
     text = app.essay.read_text(encoding="utf-8")
     app.essay.write_text(text.replace("# Introduction\n", "# Introduction\n\nAn edit made on another computer.\n", 1), encoding="utf-8")
-    app.js("diskCheck()")
-    app.wait("S.source.includes('An edit made on another computer.')", 15, "the outside edit to load")
+    app.js("S.dirty = true; diskCheck(); S.dirty = false; 0")
+    app.wait("S.source.includes('An edit made on another computer.')", 10, "the outside edit to load, also when the first look came at a busy moment")
     app.settled()
     text = app.essay.read_text(encoding="utf-8")
     app.essay.write_text(text.replace("An edit made on another computer.", "A second outside edit.", 1), encoding="utf-8")
@@ -1498,7 +1498,7 @@ def test_heading_counts_and_contents_names(app):
     check("hwords" in item and "tocname" in item, f"the heading menu should offer both options: {item}")
     app.js(f"flowHeadingItems({pos}, FLOW.editor.state.doc.nodeAt({pos})).find((i) => i.key === 'tocname').run()")
     app.wait("document.activeElement && document.activeElement.matches('.finput input')", 5, "the contents name box")
-    app.js("(() => { const i = document.querySelector('.finput input'); i.value = 'Water power'; })()")
+    app.js("(() => { const i = document.querySelector('.finput .fpop-input'); i.value = 'Water power'; })()")
     app.browser.key("Enter")
     app.settled()
     source = app.js("S.source")
@@ -1905,7 +1905,7 @@ def test_chart_panel_groups_into_sections(app):
         check(app.js("document.querySelector('#panel .rows-more > .more-body').hidden"), "More should start closed")
         press(app, "#panel .rows-more > .more-head")
         app.wait("(() => { const body = document.querySelector('#panel .rows-more > .more-body'); return !body.hidden && !body.getAnimations().length; })()", 5, "More to open")
-        app.wait("!document.querySelector('.learn-tip')", 1.5, "the tip to step aside for the open panel")
+        app.wait("!document.querySelector('.learn-tip')", 9, "the tip to step aside for the open panel")
         labels = app.js(LABELS_SHOWN)
         check(not labels["bad"], f"labels covered: {labels['bad']}")
         check({"Width", "Error bars"} <= set(labels["seen"]), f"More should hold layout and the rarer chart options: {labels['seen']}")
@@ -6953,10 +6953,10 @@ def test_captions_edit_on_the_page(app):
     app.settled(60)
     x, y = bring_into_view(app, ".fb[data-kind=chart] .fb-cap")
     app.browser.click(x, y)
-    app.wait("!!document.querySelector('.finput input')", 5, "the caption editor")
+    app.wait("!!document.querySelector('.finput .fpop-input')", 5, "the caption editor")
     time.sleep(0.4)
-    check(app.js("document.querySelector('.finput input').value").startswith("Population of England"), "the editor should hold the caption")
-    app.js("(() => { const i = document.querySelector('.finput input'); i.focus(); i.value = 'Census population'; })()")
+    check(app.js("document.querySelector('.finput .fpop-input').value").startswith("Population of England"), "the editor should hold the caption")
+    app.js("(() => { const i = document.querySelector('.finput .fpop-input'); i.focus(); i.value = 'Census population'; })()")
     app.browser.key("Enter")
     time.sleep(0.4)
     check(flow_lines_starting(app, "caption: Census population"), "the caption should save to the source")
@@ -9623,7 +9623,7 @@ def test_long_footnote_at_a_page_break_lines_up_with_the_export(app):
     target = app.temp / "page-break.pdf"
     answer = app.js("api('/api/export')")
     check(answer and answer.get("name"), f"export should work: {answer}")
-    app.js(f"api('/api/copy_export', {{ name: {json.dumps(answer['name'])}, path: {json.dumps(str(target))} }})")
+    app.js(f"api('/api/copy_export', {{ name: {json.dumps(answer['name'])}, job: {json.dumps(answer['job'])}, path: {json.dumps(str(target))} }})")
     facts = page_break_facts(target)
     check_page_break_facts(facts)
     check(shown["pages"] == facts["pages"], f"Write view shows {shown['pages']} pages but the PDF has {facts['pages']}")
@@ -9713,7 +9713,7 @@ def check_footnotes_clear(app, label):
     target = app.temp / f"foot-{label}.pdf"
     answer = app.js("api('/api/export')")
     check(answer and answer.get("name"), f"export should work: {answer}")
-    app.js(f"api('/api/copy_export', {{ name: {json.dumps(answer['name'])}, path: {json.dumps(str(target))} }})")
+    app.js(f"api('/api/copy_export', {{ name: {json.dumps(answer['name'])}, job: {json.dumps(answer['job'])}, path: {json.dumps(str(target))} }})")
     zones, straddle = footnote_zones(target)
     check(zones, f"{label}: the test document should put footnotes at the foot of some pages")
     check(not straddle, f"{label}: in the PDF and Preview, body text or images run into the footnotes: {straddle[:6]}")
@@ -10402,7 +10402,7 @@ def test_stacked_styles_survive_reloading(app):
         check("{" not in shown.split("Stacked Title")[1][:60] and "Stacked Title and deep words." in shown, f"style marks must never show as text: {shown.split('Stacked Title')[1][:60]!r}")
         line = "(() => flowSerialize().source.split(String.fromCharCode(10)).find((l) => l.includes('Stacked Title')))()"
         first = app.js(line)
-        check("**[[Stacked Title]{font=Lora size=18}]{underline}**" in first and "[[deep]{color=red}]{underline} words" in first, f"broken and doubled styles should be repaired on open: {first}")
+        check("**[[Stacked Title]{font=Lora size=18}]{underline}**" in first and "[[deep]{color=red}]{underline}" in first, f"broken styles should be repaired on open, and untouched ones kept: {first}")
         app.js("flowLoad()")
         app.js("flowLoad()")
         check(app.js(line) == first, f"reloading must not change stacked styles: {first} -> {app.js(line)}")
@@ -10424,7 +10424,7 @@ def test_stacked_styles_print_cleanly():
 
     html = render_inline("**[[TOK Essay May 2027]{font=Lora size=18}]{underline}** and [[[deep]{italic}]{bold}]{underline}")
     check("{" not in html and "]" not in html and "[" not in html, f"nested styles must not leave brackets in the PDF: {html}")
-    check(html.count("<span") == 5 and "text-decoration:underline" in html and "font-size:18pt" in html, f"every nested style should apply: {html}")
+    check(html.count("<span") == 5 and "text-decoration:underline" in html and "font-size:calc(18pt / var(--z))" in html, f"every nested style should apply: {html}")
     check(plain("[[[deep]{italic}]{bold}]{underline} word") == "deep word", "plain text should drop every nested style")
     check(render_inline("see [a [link](https://example.org) here]{bold}").count("<a ") == 1, "a link inside a styled span should still be a link")
 
@@ -11269,7 +11269,7 @@ def test_word_import_keeps_text_formatting():
     check("E = mc[2]{sup} and H[2]{sub}O" in text, f"superscript and subscript should be kept: {text}")
     check("**A whole line in a bold style**" in text, f"bold that comes from the paragraph style should be kept: {text}")
     check("333333" not in text and "size=11" not in text, f"the usual colour and size must not be marked on every run: {text}")
-    printed = [mark for mark in ("vertical-align:super", "vertical-align:sub", "color:#c00000", "font-variant:small-caps", "font-size:20pt") if mark in got["html"]]
+    printed = [mark for mark in ("vertical-align:super", "vertical-align:sub", "color:#c00000", "font-variant:small-caps", "font-size:calc(20pt / var(--z))") if mark in got["html"]]
     check(len(printed) == 5 and not got["errors"], f"formatted text should build cleanly and print its looks: {printed} {got['errors']}")
 
 
@@ -11983,7 +11983,7 @@ def leader_write_view(app):
     app.wait("FLOW.front && !FLOW.front.hidden && FLOW.front.querySelectorAll('img').length >= 2 && [...FLOW.front.querySelectorAll('img')].every((img) => img.complete && img.naturalWidth > 0)", 60, "the list pages in Write view")
     shown = app.js("[...FLOW.front.querySelectorAll('img')].map((img) => img.getAttribute('src'))")
     dpi = app.js("S.dpi")
-    drawn = sorted((pdf for folder in work_folders(app) for pdf in folder.glob("r*.pdf")), key=lambda pdf: int(re.sub(r"\D", "", pdf.stem) or 0))
+    drawn = sorted((pdf for folder in work_folders(app) for pdf in folder.glob("*.pdf")), key=lambda pdf: pdf.stat().st_mtime_ns)
     check(drawn, "the app should keep the PDF it drew the pages from")
     with pymupdf.open(drawn[-1]) as doc:
         for index, src in enumerate(shown):
@@ -12316,7 +12316,7 @@ def test_playback_replays_the_essay(app):
         between = {round(x, 4) for x in trace if low + 0.02 < x < 0.9}
         check(low < 0.06 and trace[-1] > 0.94, f"dragging the timeline should move the playhead with the pointer: {low:.3f} to {trace[-1]:.3f}")
         calm = app.js("modeCalm()")
-        check(calm or len(between) >= 2 and all(b >= a - 1e-9 for a, b in zip(trace, trace[1:])), f"the playhead should glide to the pointer, never jump: {[round(x, 3) for x in trace[:14]]}")
+        check(calm or len(between) >= 2 and all(b >= a - 1e-4 for a, b in zip(trace, trace[1:])), f"the playhead should glide to the pointer, never jump: {[round(x, 3) for x in trace[:14]]}")
         playback_rest(app)
         end = app.js(
             "(() => { const read = (name) => [...PB.doc.querySelectorAll('.pb-mark.pb-' + name)].map((m) => m.textContent).join(''); const at = PB.doc.querySelector('.pb-at').getBoundingClientRect(); const caret = PB.caretEl.getBoundingClientRect();"

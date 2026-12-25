@@ -91,7 +91,7 @@ def test_pdf_pages_choose_what_prints(app):
 
     with tempfile.TemporaryDirectory() as folder:
         target = Path(folder) / "part.pdf"
-        target.write_bytes(urllib.request.urlopen(app.url + "export/" + urllib.request.quote(answer["name"])).read())
+        target.write_bytes(urllib.request.urlopen(app.url + f"export/{answer['job']}/" + urllib.request.quote(answer["name"])).read())
         with pymupdf.open(target) as doc:
             check(len(doc) == 2, f"pages 2 to 3 should give 2 pages, got {len(doc)}")
             check("essay-project.zip" in doc.embfile_names(), "a part PDF still carries its project")

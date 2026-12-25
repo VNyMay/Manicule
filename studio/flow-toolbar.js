@@ -38,7 +38,7 @@ function flowToolbar() {
     const items = FLOW_STYLES.map((item) => ({ label: item.label, cls: `st-${item.value}`, on: flowBlockType() === item.value, run: () => flowSetBlock(item.value) }));
     const { $from } = FLOW.editor.state.selection;
     const top = $from.depth ? $from.node(1) : null;
-    if (top && top.type.name === 'heading') items.push({ ...flowHeadingMore(style, $from.before(1)), icon: '' });
+    if (top && top.type.name === 'heading') items.push({ ...flowHeadingMore(style, flowHold($from.before(1))), icon: '' });
     flowMenu(style, items);
   });
   const size = numberBox({
@@ -95,7 +95,7 @@ function flowToolbar() {
   new ResizeObserver(() => flowFitBar(bar)).observe(bar);
   const scroll = $('#scroll');
   new ResizeObserver(() => {
-    document.documentElement.style.setProperty('--scroll-w', `${scroll.offsetWidth - scroll.clientWidth}px`);
+    bar.style.setProperty('--scroll-w', `${scroll.offsetWidth - scroll.clientWidth}px`);
     flowRoom();
   }).observe(scroll);
   bar.append(h('span', { class: 'fgrow' }), btn('note', 'Comment (Ctrl+Alt+M)', flowNoteAdd), btn('search', 'Find and replace (Ctrl+F)', () => flowFindOpen(false)));
@@ -216,7 +216,7 @@ function flowSizeNow() {
     if (node.isTextblock) {
       block = node;
       at = pos;
-    } else if (node.isText && block) sizes.add(own(node.marks) || flowBlockSize(block, at));
+    } else if (flowStyled(node) && block) sizes.add(own(node.marks) || flowBlockSize(block, at));
     return true;
   });
   return sizes.size > 1 ? '' : [...sizes][0] || String(flowBaseSize());
@@ -390,7 +390,10 @@ function flowPlacePop(node, anchor) {
       if (fit) height = fit * zoom;
     }
   }
-  const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left));
+  const covers = top !== null && top < rect.bottom && top + height > rect.top;
+  const aside = covers ? [rect.right + 8, rect.left - width - 8].find((x) => x >= 8 && x + width <= window.innerWidth - 8) : undefined;
+  if (aside !== undefined) top = Math.min(floor - height, Math.max(ceiling, rect.top - 24));
+  const left = aside === undefined ? Math.max(8, Math.min(window.innerWidth - width - 8, rect.left)) : aside;
   node.style.left = `${left / zoom}px`;
   node.style.top = `${(top === null ? (up ? rect.top - 6 - height : rect.bottom + 6) : top) / zoom}px`;
   node.style.animation = '';
@@ -398,7 +401,7 @@ function flowPlacePop(node, anchor) {
   FLOW.pop = node;
   FLOW.popAnchor = anchor;
   FLOW.popFrom = typeof shellPressed === 'function' ? shellPressed() : null;
-  FLOW.popFollow = inDoc ? { node, anchor, up, height, zoom } : null;
+  FLOW.popFollow = inDoc ? { node, anchor, up, height, zoom, aside: aside !== undefined } : null;
   anchor.classList && anchor.classList.add('popped');
   popState(anchor, true);
   reveal(node);
@@ -413,7 +416,8 @@ function flowPopFollow() {
   const rect = follow.anchor.getBoundingClientRect();
   const bar = document.getElementById('fbar');
   const ceiling = bar && !bar.hidden && bar.getClientRects().length ? bar.getBoundingClientRect().bottom + 6 : 8;
-  const top = Math.min(flowFloor() - follow.height, Math.max(ceiling, follow.up ? rect.top - 6 - follow.height : rect.bottom + 6));
+  const want = follow.aside ? rect.top - 24 : follow.up ? rect.top - 6 - follow.height : rect.bottom + 6;
+  const top = Math.min(flowFloor() - follow.height, Math.max(ceiling, want));
   follow.node.style.top = `${top / follow.zoom}px`;
 }
 
@@ -488,18 +492,19 @@ function flowColorMenu(anchor, key) {
   flowPlacePop(box, anchor);
 }
 
-function flowInputPop(anchor, { value = '', placeholder = '', preview = null, onDone, onRemove = null, multiline = false, keep = false, away = (text) => Boolean(text.trim()), math = false, cite = null, citeEdit = null, caret = null, marks = false }) {
+function flowInputPop(anchor, { value = '', placeholder = '', preview = null, onDone, onRemove = null, multiline = false, keep = false, away = (text) => Boolean(text.trim()), math = false, cite = null, citeEdit = null, caret = null, marks = false, onCancel = null, low = false }) {
   flowPopClose();
   const home = { path: S.path, editor: FLOW.editor };
   let start = value;
   let touched = false;
   let dropped = false;
   const changed = () => touched || input.value !== start;
-  const box = h('div', { class: 'fmenu finput' });
+  const box = h('div', { class: `fmenu finput${low ? ' low' : ''}` });
   box.popEscape = () => {
     dropped = !keep;
     flowPopClose();
   };
+  box.popBack = onCancel;
   let input = h(multiline ? 'textarea' : 'input', { type: 'text', class: 'fpop-input', spellcheck: multiline ? 'true' : 'false', placeholder });
   input.value = value;
   const show = h('div', { class: 'fpop-preview' });
@@ -549,7 +554,8 @@ function flowInputPop(anchor, { value = '', placeholder = '', preview = null, on
     } else if (event.key === 'Escape') {
       event.preventDefault();
       box.popEscape();
-      flowBack();
+      if (onCancel) onCancel();
+      else flowBack();
     }
   };
   input.addEventListener('keydown', keys);
@@ -651,7 +657,7 @@ function flowNoteMark(input, mark) {
 }
 
 function flowNotePreview(text) {
-  if (!/[*_]/.test(text) || typeof inlineNodes !== 'function') return '';
+  if (typeof inlineNodes !== 'function' || !mathRuns(text).some((run) => run.tex === undefined && /[*_]/.test(run.text))) return '';
   const box = document.createElement('div');
   box.append(inlineNodes(text));
   return box.innerHTML;
@@ -671,6 +677,8 @@ function flowNewChip(kind) {
   const to = note ? flowPickedEnd() : FLOW.editor.state.selection.to;
   const from = note ? flowNoteStart(to, to) : FLOW.editor.state.selection.from;
   const picked = typeof flowPrintSourceBetween === 'function' ? flowPrintSourceBetween(FLOW.editor.state.doc, from, to) : FLOW.editor.state.doc.textBetween(from, to, ' ');
+  const held = flowHold(from, to);
+  const put = (src, label) => held.from !== null && flowPutChip(held.from, held.to, kind, src, label);
   if (kind === 'math') {
     flowInputPop(anchor, {
       value: picked,
@@ -680,7 +688,7 @@ function flowNewChip(kind) {
       math: true,
       onDone: (text) => {
         if (!text.trim()) return FLOW.editor.commands.focus();
-        flowPutChip(from, to, 'math', `$${text.trim()}$`, text.trim());
+        put(`$${text.trim()}$`, text.trim());
       },
     });
   } else if (kind === 'note') {
@@ -693,12 +701,21 @@ function flowNewChip(kind) {
       preview: flowNotePreview,
       cite: (text, at) => {
         const rest = `${text.slice(0, at - 1)}${text.slice(at)}`.trim();
-        FLOW.editor.view.dispatch(FLOW.editor.state.tr.replaceWith(from, to, FLOW.editor.schema.nodes.chip.create({ kind: 'note', src: `^[${flowNoteText(rest)}]`, label: '†' })));
-        flowNoteCite(from, text, at);
+        const { from: a, to: b } = held;
+        if (a === null) return;
+        FLOW.editor.view.dispatch(FLOW.editor.state.tr.replaceWith(a, b, flowChipLike({ kind: 'note', src: `^[${flowNoteText(rest)}]`, label: '†' }, a, b)));
+        flowFieldCite(flowNoteHost(flowHold(a)), text, at);
+      },
+      citeEdit: (text, at, src) => {
+        FLOW.popSave = null;
+        const { from: a } = held;
+        if (a === null) return;
+        put(`^[${flowNoteText(text.trim())}]`, '†');
+        flowFieldForm(flowNoteHost(flowHold(a)), text, at, src);
       },
       onDone: (text) => {
         if (!text.trim()) return FLOW.editor.commands.focus();
-        flowPutChip(from, to, 'note', `^[${flowNoteText(text.trim())}]`, '†');
+        put(`^[${flowNoteText(text.trim())}]`, '†');
       },
     });
   }
@@ -712,10 +729,20 @@ function flowBeside(from, to) {
   return [to + 1, to + 1];
 }
 
+function flowChipKeeps(marks) {
+  return marks.filter((mark) => !['rlink', 'printed', 'code'].includes(mark.type.name));
+}
+
+function flowChipLike(attrs, from, to = from) {
+  const { doc, schema, selection, storedMarks } = FLOW.editor.state;
+  const marks = storedMarks && selection.empty && from === to ? storedMarks : doc.resolve(to > from ? from + 1 : from).marks();
+  return schema.nodes.chip.create(attrs, null, flowChipKeeps(marks));
+}
+
 function flowPutChip(from, to, kind, src, label) {
   if (sheetHere()) return sheetPut(sheetSpot(), [sheetChip(kind, src, label)]);
   const [start, end] = flowBeside(from, to);
-  const node = FLOW.editor.schema.nodes.chip.create({ kind, src, label });
+  const node = flowChipLike({ kind, src, label }, start, end);
   const tr = FLOW.editor.state.tr.replaceWith(start, end, node);
   FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, start + 1)));
   FLOW.editor.commands.focus();
@@ -746,14 +773,18 @@ function flowChipPop(dom, pos) {
   const node = FLOW.editor.state.doc.nodeAt(pos);
   if (!node) return;
   const { kind, src } = node.attrs;
+  const held = flowHold(pos);
   const replace = (nextSrc, label) => {
-    const fresh = FLOW.editor.schema.nodes.chip.create({ kind, src: nextSrc, label });
-    const tr = FLOW.editor.state.tr.replaceWith(pos, pos + 1, fresh);
-    FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, pos + 1)));
+    const { from } = held;
+    if (from === null) return;
+    const fresh = FLOW.editor.schema.nodes.chip.create({ kind, src: nextSrc, label }, null, node.marks);
+    const tr = FLOW.editor.state.tr.replaceWith(from, from + 1, fresh);
+    FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, from + 1)));
     FLOW.editor.commands.focus();
   };
   const remove = () => {
-    const tr = FLOW.editor.state.tr.delete(pos, pos + 1);
+    if (held.from === null) return;
+    const tr = FLOW.editor.state.tr.delete(held.from, held.from + 1);
     FLOW.editor.view.dispatch(tr);
     FLOW.editor.commands.focus();
   };
@@ -763,19 +794,19 @@ function flowChipPop(dom, pos) {
   } else if (kind === 'note' && src.startsWith('[^')) {
     FLOW.editor.commands.focus();
   } else if (kind === 'note') {
-    flowNoteOpen(pos, src.slice(2, -1).replace(/\\\]/g, ']'));
+    flowNoteOpen(held, flowNoteSaid(held));
   } else if (kind === 'cite') flowCiteCard(dom, pos);
-  else if (kind === 'ref') flowRefPop(dom, { pos, remove });
+  else if (kind === 'ref') flowRefPop(dom, { held, remove });
 }
 
-function flowPickList(anchor, items, { empty = '', onPick, onRemove = null, add = null, onCancel = null, focus = true, typed = false, start = 0, term: first = '' }) {
+function flowPickList(anchor, items, { empty = '', onPick, onRemove = null, add = null, onCancel = null, focus = true, typed = false, start = 0, now = null, term: first = '' }) {
   flowPopClose();
   const box = h('div', { class: 'fmenu fpick-list' });
   const input = h('input', { type: 'text', class: 'fpop-input', placeholder: 'Search', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Search' });
   const list = h('div', { class: 'fpick-rows' });
   const plain = (text) => String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   let shown = [];
-  let index = start;
+  let index = Math.max(start, items.findIndex((item) => item === now));
   input.value = first;
   input.hidden = typed;
   const choose = (item) => {
@@ -854,6 +885,7 @@ function flowPickList(anchor, items, { empty = '', onPick, onRemove = null, add 
   box.popFit = Boolean(anchor.closest && anchor.closest('#panel'));
   draw();
   flowPlacePop(box, anchor);
+  if (index > start && FLOW.pop === box) draw();
   if (box.menuMove) box.menuMove(list.querySelectorAll(':scope > .frow')[index] || null);
   if (focus === 'now' && !typed) input.focus();
   if (focus && !typed) setTimeout(() => box.isConnected && document.activeElement !== input && input.focus(), 20);
@@ -861,23 +893,21 @@ function flowPickList(anchor, items, { empty = '', onPick, onRemove = null, add 
 
 function flowCitePop(anchor, existing = null) {
   const to = flowPickedEnd();
+  const held = existing ? existing.held : flowHold(to, to);
   const put = (key) => {
     if (existing && existing.keep) {
       existing.keep(key);
       return;
     }
-    const spot = SRC.pin || { from: to, to };
-    SRC.pin = null;
-    if (existing) FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(existing.pos, existing.pos + 1));
-    flowCiteFlash(existing ? flowPutCite(existing.pos, existing.pos, key) : flowPutCite(spot.from, spot.to, key));
+    const { from } = held;
+    if (from === null) return;
+    if (existing) FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(from, from + 1));
+    flowCiteFlash(flowPutCite(from, from, key));
   };
   flowPickList(anchor, srcPickItems(), {
     add: {
       label: 'Add a new source',
-      run: (term) => {
-        if (!existing) srcPin(to);
-        openSourceLookup({ author: citeAuthor(term), onInsert: put });
-      },
+      run: (term) => openSourceLookup({ author: citeAuthor(term), onInsert: put }),
     },
     onRemove: existing && !existing.keep ? existing.remove : null,
     onPick: (item) => put(item.key),
@@ -886,11 +916,14 @@ function flowCitePop(anchor, existing = null) {
 
 function flowRefPop(anchor, existing = null) {
   const to = flowPickedEnd();
+  const held = existing ? existing.held : flowHold(to, to);
   const about = (text) => inlinePlain(text).slice(0, 48);
   const items = Object.keys(S.labels || {}).map((key) => ({ key, label: S.labels[key], hint: about((S.refTitles || {})[key]) }));
   (S.unnamed || []).filter((item) => item.caption).forEach((item) => items.push({ key: '', float: item, label: item.label, hint: about(item.caption) }));
+  const old = existing && FLOW.editor.state.doc.nodeAt(held.from);
   flowPickList(anchor, items, {
     empty: 'No figures or tables yet',
+    now: old && items.find((item) => item.key && `@${item.key}` === old.attrs.src),
     onRemove: existing ? existing.remove : null,
     onPick: (item) => {
       if (item.float) {
@@ -898,11 +931,13 @@ function flowRefPop(anchor, existing = null) {
         if (!item.key) return;
       }
       const src = `@${item.key}`;
+      const { from } = held;
+      if (from === null) return;
       if (existing) {
-        const tr = FLOW.editor.state.tr.replaceWith(existing.pos, existing.pos + 1, FLOW.editor.schema.nodes.chip.create({ kind: 'ref', src, label: item.label }));
-        FLOW.editor.view.dispatch(tr);
+        const tr = FLOW.editor.state.tr.replaceWith(from, from + 1, FLOW.editor.schema.nodes.chip.create({ kind: 'ref', src, label: item.label }, null, old.marks));
+        if (src !== old.attrs.src) FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, from + 1)));
         FLOW.editor.commands.focus();
-      } else flowPutChip(to, to, 'ref', src, item.label);
+      } else flowPutChip(from, from, 'ref', src, item.label);
     },
   });
 }
@@ -936,7 +971,8 @@ function flowLinkPop(anchor) {
   const editor = FLOW.editor;
   const cell = sheetHere() ? sheetLink(anchor instanceof Element ? anchor.closest('.rlink') : null) : null;
   const now = cell ? cell.now : editor.getAttributes('rlink').url || '';
-  const { from, to, empty } = editor.state.selection;
+  const { from: first, to: last, empty } = editor.state.selection;
+  const held = cell ? null : flowHold(first, last);
   flowInputPop(anchor, {
     value: now,
     placeholder: 'Paste or type a link',
@@ -946,6 +982,8 @@ function flowLinkPop(anchor) {
       const clean = flowCleanUrl(url);
       if (!clean) return flowBack();
       if (cell) return cell.put(clean);
+      const { from, to } = held;
+      if (from === null) return;
       if (empty && !now) {
         const tr = editor.state.tr.insertText(clean, from, to);
         tr.addMark(from, from + clean.length, editor.schema.marks.rlink.create({ url: clean }));

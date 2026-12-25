@@ -7,6 +7,8 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 
+from ..identity import identity
+
 ENGINE = Path(__file__).resolve().parents[2]
 DATA = ENGINE / "data"
 CACHE = ENGINE / "cache" / "media"
@@ -99,8 +101,10 @@ def picture_size(path):
 
 
 def stamp_of(path, *parts):
-    info = path.stat()
-    text = "|".join([str(path), str(info.st_mtime_ns), str(info.st_size), *map(str, parts)])
+    known = identity(path)
+    if known is None:
+        raise FileNotFoundError(path)
+    text = "|".join([known[-1], *map(str, parts)])
     return hashlib.sha1(text.encode()).hexdigest()[:24]
 
 
@@ -143,7 +147,7 @@ def cropped(path, ratio, focus=(0.5, 0.5), zoom=1.0, longest=3000):
 def split_pair(before, after, ratio, focus, gap_ratio=0.004):
     from PIL import Image, ImageOps
 
-    target = CACHE / f"{stamp_of(before, 'split', after.stat().st_mtime_ns, after, ratio, focus)}.jpg"
+    target = CACHE / f"{stamp_of(before, 'split', stamp_of(after), ratio, focus)}.jpg"
     if target.is_file():
         with Image.open(target) as done:
             return target, done.size

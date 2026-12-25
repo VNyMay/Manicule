@@ -14,12 +14,16 @@ const FLOW = {
   lastSource: null,
   map: [],
   crops: new Map(),
+  gone: new Map(),
+  moves: [],
+  doc: null,
   uid: 0,
   pulling: false,
   find: null,
   slash: null,
   pop: null,
   frontPages: [],
+  sheetTop: null,
 };
 
 Object.assign(ICON_SET, {
@@ -30,15 +34,32 @@ Object.assign(ICON_SET, {
   note: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z" /> <path d="M12 8v6" /> <path d="M9 11h6" />',
 });
 
-const FLOW_NO_BODY =new Set(['pagebreak', 'blank', 'numbering', 'spacer', 'wc-start', 'wc-end', 'list-of-figures', 'list-of-tables', 'contents']);
+const FLOW_NO_BODY = new Set(['pagebreak', 'blank', 'numbering', 'spacer', 'wc-start', 'wc-end', 'list-of-figures', 'list-of-tables', 'contents', 'landscape-start', 'landscape-end', 'tabstart', 'include']);
+const FLOW_RULES = new Set(['---', '***', '___']);
 const FLOW_DIRECTIVE = /^:::\s*([A-Za-z][\w-]*)\s*(.*?)\s*$/;
-const FLOW_HEADING = /^(#{1,3})\s+(.+?)\s*$/;
-const FLOW_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-const FLOW_NOTE = /^\[\^([\w-]+)\]:\s*(.*)$/;
-const FLOW_IMAGE = /^!\[([^\]]*)\]\(([^)]+)\)\s*(\{.*\})?\s*$/;
+const FLOW_HEADING = /^(#{1,6})\s+(.+?)(?:\s+(?=##)\1)?\s*$/;
+const FLOW_ITEM = /^(\s*)([-*+]|\p{Nd}+[.)])\s+(.*)$/u;
+const FLOW_NOTE = /^\[\^([\p{L}\p{N}_-]+)\]:\s*(.*)$/u;
+const FLOW_IMAGE = IMAGE_LINE;
+const FLOW_CAPTION = /^Table:\s*\S/;
+const FLOW_ATTRS = /\s*(?<!\\)\{((?:\s*(?:#[\p{L}\p{N}_:-]+(?![\p{L}\p{N}_:-])|\.[\p{L}\p{N}_-]+(?![\p{L}\p{N}_-])|[\p{L}\p{N}_-]+=(?:"[^"]*"|'[^']*'|[^\s{}"']+(?![^\s{}"']))|[\p{L}\p{N}_-]+(?![\p{L}\p{N}_-])))+\s*)\}\s*$/u;
+const FLOW_STYLED_END = /\]\{[^{}]*\}\s*$/;
+const FLOW_GUARDED = /^\\(?=\p{Nd}+[.)](?:\s|$)|:::|%%|\/\/(?:\s|$)|Table:\s)/u;
+const FLOW_ODD_BREAKS = /[\v\f\x1c-\x1e\x85\u2028\u2029]/g;
 const FLOW_COMMENT = /^\s*(%%|\/\/(\s|$))/;
 const FLOW_TEXT_KEYS = new Set(['page', 'size', 'align', 'style', 'indent', 'font', 'color', 'bg', 'spacing', 'line', 'weight']);
 const FLOW_END = ['references', 'bibliography', 'works cited', 'sources', 'appendix', 'appendices', 'bibliographie', 'références', 'annexe', 'annexes', 'المراجع', 'المصادر', 'قائمة المراجع', 'الملاحق', 'ملحق'];
+const FLOW_SETTINGS = new Set([
+  'accent', 'assets', 'author', 'candidate', 'caption-label', 'caption-side', 'caption-size', 'caption-style', 'category', 'citations', 'code-font',
+  'code-size', 'comments', 'contents', 'contents-depth', 'contents-dots', 'contents-numbers', 'contents-title', 'contents-words', 'course', 'cover',
+  'cover-align', 'cover-box', 'cover-color', 'cover-credit', 'cover-image', 'cover-line', 'cover-logo', 'cover-style', 'cover-text', 'date',
+  'deadline', 'embed-project', 'equation-numbers', 'figure-mentions', 'font', 'font-size', 'footer', 'footer-on-first', 'h2-size', 'h3-size', 'header',
+  'header-on-first', 'heading-align', 'heading-case', 'heading-color', 'heading-font', 'heading-numbers', 'heading-size', 'heading-style',
+  'heading-words', 'hyphenation', 'image-width', 'justify', 'language', 'line-spacing', 'list-of-figures', 'list-of-tables', 'look', 'margins',
+  'math-input', 'notes', 'numbers', 'orientation', 'page-number-format', 'page-number-position', 'page-number-start', 'page-numbering', 'page-numbers',
+  'paper', 'paragraph-indent', 'paragraph-spacing', 'question', 'school', 'section-breaks', 'session', 'smart-quotes', 'sources', 'subject',
+  'subtitle', 'supervisor', 'table-size', 'title', 'watermark', 'word-count', 'word-count-label', 'word-limit',
+]);
 const FLOW_FRONT = new Set(['abstract', 'acknowledgements', 'acknowledgments', 'preface', 'declaration', 'foreword', 'contents']);
 const FLOW_COLORS = ['#141414', '#5d5d58', '#b3261e', '#c2410c', '#a16207', '#15803d', '#0f766e', '#1d4ed8', '#1f4e79', '#7e22ce', '#be185d'];
 const FLOW_MARKS = ['#fff3a3', '#d9f99d', '#bae6fd', '#fbcfe8', '#fed7aa'];
@@ -48,18 +69,45 @@ function flowLines(text) {
   return text.split('\n');
 }
 
-function flowHeaderCut(all) {
+function flowHeaderFirst(all) {
   let i = 0;
   while (i < all.length && (!all[i].trim() || FLOW_COMMENT.test(all[i]))) i += 1;
-  if (i >= all.length || !/^[A-Za-z][\w-]*\s*:/.test(all[i])) return -1;
-  for (let j = i; j < all.length; j += 1) {
-    if (all[j].trim() === '---') return j;
-    if (all[j].trim() && !/^([A-Za-z][\w-]*\s*:|\s+\S)/.test(all[j]) && !FLOW_COMMENT.test(all[j])) return -1;
-  }
-  return -1;
+  return i;
 }
 
+function flowHeaderCut(all) {
+  const first = flowHeaderFirst(all);
+  const key = (all[first] || '').replace(/^\ufeff/, '').match(/^([A-Za-z][\w-]*)\s*:/);
+  if (!key || !FLOW_SETTINGS.has(optionKey(key))) return -1;
+  for (let j = first; j < all.length; j += 1) {
+    const s = all[j].trim();
+    if (s === '---') return j;
+    if (FLOW_HEADING.test(s) || FLOW_DIRECTIVE.test(s)) break;
+  }
+  let end = first;
+  while (end < all.length && /^([A-Za-z][\w-]*\s*:|\s+\S)/.test(all[end])) end += 1;
+  return end - 1;
+}
+
+const FLOW_LITERAL = /(`+)[\s\S]+?(?<!`)\1(?!`)|\$\$[\s\S]+?\$\$|\$(?=[^\s$])(?:\\[\s\S]|[^$\\])+?(?<=[^\s\\])\$(?!\d)/g;
+
 function flowFixNested(source) {
+  if (flowMend(source) === source) return source;
+  const all = flowLines(source);
+  const from = flowHeaderCut(all) + 1;
+  const mend = (text) => {
+    const held = [];
+    return flowMend(text.replace(FLOW_LITERAL, (literal) => `\x00${held.push(literal) - 1}\x00`)).replace(/\x00(\d+)\x00/g, (mark, at) => held[at] ?? mark);
+  };
+  flowBlocks(all.slice(from), from).forEach((block) => {
+    const at = block.start - 1;
+    if (['table', 'pipetable'].includes(block.kind)) block.lines.forEach((line, i) => (all[at + i] = line.trim().startsWith('|') ? mend(line) : line));
+    else if (['para', 'heading', 'list', 'quote'].includes(block.kind) || flowCalloutParts(block) || (block.kind === 'text' && flowTextOptions(block.lines))) all.splice(at, block.lines.length, ...flowLines(mend(block.lines.join('\n'))));
+  });
+  return all.join('\n');
+}
+
+function flowMend(source) {
   let text = source;
   let before = null;
   while (before !== text) {
@@ -86,26 +134,58 @@ function flowSplit(source) {
   const cut = flowHeaderCut(all);
   const header = cut >= 0 ? all.slice(0, cut + 1) : [];
   const tab = tabsPart(all, cut);
-  if (!tab) {
-    const body = cut >= 0 ? all.slice(cut + 1) : all;
-    return { header, before: header, after: [], blocks: flowBlocks(body, header.length) };
-  }
-  const before = all.slice(0, tab.from);
-  return { header, before, after: all.slice(tab.to), blocks: flowBlocks(all.slice(tab.from, tab.to), before.length) };
+  const before = tab ? all.slice(0, tab.from) : header;
+  const after = tab ? all.slice(tab.to) : [];
+  const blocks = flowBlocks(all.slice(before.length, all.length - after.length), before.length);
+  return { header, before, after, blocks: Object.assign(blocks, { whole: true }) };
+}
+
+function flowTabs(text) {
+  if (!text.includes('\t')) return text;
+  let out = '';
+  for (const char of text) out += char === '\t' ? ' '.repeat(4 - (out.length % 4)) : char;
+  return out;
+}
+
+function flowNumber(text) {
+  return Number([...text].map((char) => {
+    const code = char.codePointAt(0);
+    let zero = code;
+    while (code - zero < 9 && /\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero -= 1;
+    return code - zero;
+  }).join(''));
+}
+
+function flowSilent(text, top) {
+  return FLOW_COMMENT.test(text) || (top && FLOW_RULES.has(text.trim()));
+}
+
+function flowCaptioned(lines, at) {
+  if (!FLOW_CAPTION.test(lines[at].trim())) return -1;
+  let ahead = at + 1;
+  while (ahead < lines.length && !lines[ahead].trim()) ahead += 1;
+  return ahead < lines.length && lines[ahead].trim().startsWith('|') ? ahead : -1;
 }
 
 function flowStarts(text) {
   const s = text.trim();
   if (!s) return true;
   return (
-    FLOW_DIRECTIVE.test(s) || s === ':::' || s.startsWith('```') || s.startsWith('$$') || FLOW_HEADING.test(s) || FLOW_IMAGE.test(s)
-    || s.startsWith('|') || s.startsWith('>') || FLOW_ITEM.test(text.replace(/\t/g, '    ')) || FLOW_COMMENT.test(text) || FLOW_NOTE.test(s)
+    FLOW_DIRECTIVE.test(s) || s === ':::' || FENCE_LINE.test(s) || s.startsWith('$$') || FLOW_HEADING.test(s) || FLOW_IMAGE.test(s)
+    || s.startsWith('|') || s.startsWith('>') || FLOW_ITEM.test(flowTabs(text)) || FLOW_COMMENT.test(text) || FLOW_NOTE.test(s)
   );
 }
 
-function flowBlocks(lines, offset) {
+function flowBlocks(lines, offset, top = true) {
   const out = [];
-  const push = (kind, from, to) => out.push({ kind, lines: lines.slice(from, to), start: offset + from + 1, end: offset + to });
+  let last = 0;
+  const push = (kind, from, to, more) => {
+    const gap = lines.slice(last, from);
+    if (out.length) out[out.length - 1].gap = gap;
+    else out.lead = gap;
+    last = to;
+    out.push({ kind, lines: lines.slice(from, to), start: offset + from + 1, end: offset + to, gap: null, ...more });
+  };
   let i = 0;
   while (i < lines.length) {
     const text = lines[i];
@@ -114,7 +194,7 @@ function flowBlocks(lines, offset) {
       i += 1;
       continue;
     }
-    if (FLOW_COMMENT.test(text) || s === ':::') {
+    if (flowSilent(text, top) || s === ':::') {
       push('raw', i, i + 1);
       i += 1;
       continue;
@@ -142,9 +222,10 @@ function flowBlocks(lines, offset) {
       i = j + 1;
       continue;
     }
-    if (s.startsWith('```')) {
+    const fence = s.match(FENCE_LINE);
+    if (fence) {
       let j = i + 1;
-      while (j < lines.length && !lines[j].trim().startsWith('```')) j += 1;
+      while (j < lines.length && !lines[j].trim().startsWith(fence[1])) j += 1;
       push('fence', i, Math.min(j + 1, lines.length));
       i = j + 1;
       continue;
@@ -158,8 +239,9 @@ function flowBlocks(lines, offset) {
       if (s === '$$' || !/\$\$/.test(s.slice(2))) {
         let j = i + 1;
         while (j < lines.length && lines[j].trim() && !/\$\$\s*(\{[^{}]*\})?$/.test(lines[j].trim())) j += 1;
-        push('math', i, Math.min(j + 1, lines.length));
-        i = j + 1;
+        const end = j < lines.length && lines[j].trim() ? j + 1 : j;
+        push('math', i, end);
+        i = end;
         continue;
       }
     }
@@ -173,11 +255,9 @@ function flowBlocks(lines, offset) {
       i += 1;
       continue;
     }
-    let ahead = i + 1;
-    while (ahead < lines.length && !lines[ahead].trim()) ahead += 1;
-    const caption = /^Table:\s*\S/.test(s) && ahead < lines.length && lines[ahead].trim().startsWith('|');
-    if (s.startsWith('|') || caption) {
-      let j = caption ? ahead : i;
+    const caption = flowCaptioned(lines, i);
+    if (s.startsWith('|') || caption >= 0) {
+      let j = caption >= 0 ? caption : i;
       while (j < lines.length && lines[j].trim().startsWith('|')) j += 1;
       push('pipetable', i, j);
       i = j;
@@ -190,10 +270,10 @@ function flowBlocks(lines, offset) {
       i = j;
       continue;
     }
-    if (FLOW_ITEM.test(text.replace(/\t/g, '    '))) {
+    if (FLOW_ITEM.test(flowTabs(text))) {
       let j = i + 1;
       while (j < lines.length) {
-        const raw = lines[j].replace(/\t/g, '    ');
+        const raw = flowTabs(lines[j]);
         if (FLOW_ITEM.test(raw) || (raw.trim() && /^\s/.test(raw))) j += 1;
         else break;
       }
@@ -201,18 +281,31 @@ function flowBlocks(lines, offset) {
       i = j;
       continue;
     }
-    let j = i + 1;
-    while (j < lines.length && !flowStarts(lines[j])) j += 1;
-    push('para', i, j);
-    i = j;
+    let end = i + 1;
+    for (let j = end; j < lines.length && lines[j].trim(); j += 1) {
+      if (flowSilent(lines[j], top)) continue;
+      if (flowStarts(lines[j]) || flowCaptioned(lines, j) >= 0) break;
+      end = j + 1;
+    }
+    const words = lines.slice(i, end).filter((line) => !flowSilent(line, top));
+    const hush = lines.slice(i, end).filter((line) => FLOW_COMMENT.test(line));
+    const alone = flowJoin(words).match(MATH_ALONE);
+    if (alone && !hush.length && !alone[1].includes(BREAK)) push('math', i, end, { src: `$$ ${alone[1].trim()} $$${alone[2] ? ` ${alone[2].trim()}` : ''}` });
+    else push('para', i, end, { words, hush });
+    i = end;
   }
+  out.tail = lines.slice(last);
   return out;
+}
+
+function flowSource(block) {
+  return block.src || block.lines.join('\n');
 }
 
 function flowJoin(lines) {
   let text = '';
   lines.forEach((line) => {
-    const piece = line.trim();
+    const piece = line.replace(FLOW_ODD_BREAKS, ' ').trim().replace(FLOW_GUARDED, '');
     if (piece.endsWith('\\\\')) text += piece.slice(0, -2).trimEnd() + BREAK;
     else text += `${piece} `;
   });
@@ -220,20 +313,13 @@ function flowJoin(lines) {
 }
 
 function flowTextOptions(lines) {
-  const body = lines.slice(1, -1);
-  const opts = [];
-  let i = 0;
-  while (i < body.length) {
-    const match = body[i].match(/^\s*([A-Za-z][\w-]*)\s*:\s*(.*)$/);
-    if (!match || !FLOW_TEXT_KEYS.has(match[1].toLowerCase())) break;
-    opts.push(`${match[1].toLowerCase()}: ${match[2].trim()}`);
-    i += 1;
-  }
-  if (i < body.length && body[i].trim() === '---') i += 1;
-  const rest = body.slice(i);
-  if (rest.some((line) => !line.trim()) || rest.some((line, index) => index > 0 && flowStarts(line)) || (rest[0] && flowStarts(rest[0]))) return null;
-  if (/\S/.test(lines[0].replace(/^:::\s*text/i, ''))) return null;
-  return { opts, text: flowJoin(rest) };
+  if (!/^:::\s*text$/i.test(lines[0].trim()) || lines.length < 2 || lines[lines.length - 1].trim() !== ':::') return null;
+  const { head, body } = splitDirective('text', lines.slice(1, -1), FLOW_TEXT_KEYS);
+  const rows = parseRows(head);
+  if (rows.some((row) => !FLOW_TEXT_KEYS.has(row.key))) return null;
+  const rest = flowBlocks(body, 0, false);
+  if (rest.length > 1 || (rest[0] && (rest[0].kind !== 'para' || rest[0].hush.length))) return null;
+  return { opts: rows.map((row) => `${row.key}: ${row.value}`), text: rest[0] ? flowJoin(rest[0].words) : '' };
 }
 
 const FLOW_CALLOUTS = {
@@ -274,8 +360,8 @@ function flowCalloutParts(block) {
     if (body.some((line) => line.trim() === '---')) return null;
   }
   const parts = [];
-  for (const part of flowBlocks(body, 0)) {
-    if (part.kind === 'para') parts.push({ list: false, text: flowJoin(part.lines) });
+  for (const part of flowBlocks(body, 0, false)) {
+    if (part.kind === 'para' && !part.hush.length) parts.push({ list: false, text: flowJoin(part.words) });
     else if (part.kind === 'list') parts.push({ list: true, items: flowItems(part.lines) });
     else return null;
   }
@@ -293,14 +379,14 @@ function flowItems(lines) {
   const items = [];
   const widths = [];
   lines.forEach((line) => {
-    const raw = line.replace(/\t/g, '    ');
+    const raw = flowTabs(line);
     const match = raw.match(FLOW_ITEM);
     if (match) {
       const indent = match[1].length;
       while (widths.length && indent < widths[widths.length - 1]) widths.pop();
       if (!widths.length || indent > widths[widths.length - 1]) widths.push(indent);
-      const marker = match[2];
-      items.push({ depth: widths.length - 1, ordered: /\d/.test(marker[0]), number: /\d/.test(marker[0]) ? parseInt(marker, 10) : 1, lines: [match[3]] });
+      const ordered = !/^[-*+]$/.test(match[2]);
+      items.push({ depth: widths.length - 1, ordered, number: ordered ? flowNumber(match[2].slice(0, -1)) : 1, lines: [match[3]] });
     } else if (raw.trim() && items.length) items[items.length - 1].lines.push(raw);
   });
   return items.map(({ lines: words, ...item }) => ({ ...item, text: flowJoin(words) }));
@@ -328,7 +414,7 @@ function flowListDom(items) {
     }
     const li = document.createElement('li');
     const p = document.createElement('p');
-    p.append(inlineNodes(item.text));
+    p.append(inlineNodes(item.text, true));
     li.append(p);
     top.list.append(li);
   });
@@ -339,24 +425,18 @@ function flowBlockDom(block) {
   const kind = block.kind;
   if (kind === 'heading') {
     const match = block.lines[0].trim().match(FLOW_HEADING);
-    const raw = match[2];
-    let text = raw;
-    let tail = '';
-    if (!/\]\{[^{}]*\}\s*$/.test(raw)) {
-      const found = raw.match(/\s*(\{[^{}]*\})\s*$/);
-      if (found) {
-        tail = found[1];
-        text = raw.slice(0, found.index);
-      }
-    }
-    const el = document.createElement(`h${match[1].length}`);
+    const found = FLOW_STYLED_END.test(match[2]) ? null : match[2].match(FLOW_ATTRS);
+    const text = found ? match[2].slice(0, found.index).trimEnd() : match[2];
+    const tail = found ? found[0].trim() : '';
+    const el = document.createElement(`h${Math.min(3, match[1].length)}`);
     el.dataset.tail = tail;
-    el.append(inlineNodes(text));
+    el.append(inlineNodes(text, true));
     return el;
   }
   if (kind === 'para') {
     const p = document.createElement('p');
-    p.append(inlineNodes(flowJoin(block.lines)));
+    p.append(inlineNodes(flowJoin(block.words), true));
+    if (block.hush.length) p.dataset.hush = block.hush.join('\n');
     return p;
   }
   if (kind === 'text') {
@@ -364,7 +444,7 @@ function flowBlockDom(block) {
     if (parsed) {
       const p = document.createElement('p');
       p.dataset.opts = JSON.stringify(parsed.opts);
-      p.append(inlineNodes(parsed.text));
+      p.append(inlineNodes(parsed.text, true));
       return p;
     }
   }
@@ -381,7 +461,7 @@ function flowBlockDom(block) {
         return;
       }
       const p = document.createElement('p');
-      p.append(inlineNodes(part.text));
+      p.append(inlineNodes(part.text, true));
       box.append(p);
     });
     return box;
@@ -402,7 +482,7 @@ function flowBlockDom(block) {
     if (current.length) paragraphs.push(flowJoin(current));
     (paragraphs.length ? paragraphs : ['']).forEach((text) => {
       const p = document.createElement('p');
-      p.append(inlineNodes(text));
+      p.append(inlineNodes(text, true));
       quote.append(p);
     });
     return quote;
@@ -410,7 +490,7 @@ function flowBlockDom(block) {
   const el = document.createElement('div');
   el.setAttribute('data-fb', '');
   el.dataset.kind = kind;
-  el.dataset.src = block.lines.join('\n');
+  el.dataset.src = flowSource(block);
   return el;
 }
 
@@ -423,18 +503,117 @@ function flowDocDom(blocks) {
 
 function flowDocFrom(blocks) {
   const schema = FLOW.editor.schema;
-  return TT.DOMParser.fromSchema(schema).parse(flowDocDom(blocks), { preserveWhitespace: true });
+  const doc = TT.DOMParser.fromSchema(schema).parse(flowDocDom(blocks), { preserveWhitespace: true });
+  flowWrite(doc, blocks);
+  return doc;
+}
+
+const FLOW_WRITTEN = new WeakMap();
+
+function flowParts(block) {
+  if (block.kind !== 'list') return [{ lines: block.lines, gap: block.gap }];
+  const parts = [];
+  let ordered = null;
+  let deep = 0;
+  const items = flowItems(block.lines);
+  let at = -1;
+  block.lines.forEach((line) => {
+    if (FLOW_ITEM.test(flowTabs(line))) {
+      at += 1;
+      deep = items[at].depth;
+      if (deep === 0 && items[at].ordered !== ordered) {
+        ordered = items[at].ordered;
+        parts.push({ lines: [], gap: [] });
+      }
+    }
+    parts[parts.length - 1].lines.push(line);
+  });
+  parts[parts.length - 1].gap = block.gap;
+  return parts;
+}
+
+function flowWrite(doc, blocks) {
+  const parts = blocks.flatMap(flowParts);
+  if (!parts.length || parts.length !== doc.childCount) return;
+  if (blocks.whole) {
+    parts[0].lead = blocks.lead;
+    parts[parts.length - 1].tail = blocks.tail;
+  }
+  parts.forEach((part) => {
+    part.seat = {};
+  });
+  parts.forEach((part, index) => {
+    part.next = index + 1 < parts.length ? parts[index + 1].seat : null;
+    FLOW_WRITTEN.set(doc.child(index), part);
+  });
+}
+
+function flowWriteOver(was, now) {
+  if (was.length !== now.length) return;
+  was.forEach((node, index) => {
+    if (node !== now[index] && FLOW_WRITTEN.has(node)) FLOW_WRITTEN.set(now[index], FLOW_WRITTEN.get(node));
+  });
+}
+
+function flowWriteBack(doc, undone = false) {
+  const was = FLOW.doc;
+  FLOW.doc = doc;
+  if (!was || was === doc) return;
+  const most = Math.min(was.childCount, doc.childCount);
+  let head = 0;
+  while (head < most && was.child(head) === doc.child(head)) head += 1;
+  let tail = 0;
+  while (tail < most - head && was.child(was.childCount - 1 - tail) === doc.child(doc.childCount - 1 - tail)) tail += 1;
+  const span = (from) => flowChildren(from).slice(head, from.childCount - tail).map((node) => ({ own: flowOwnLines(node).join('\n'), part: FLOW_WRITTEN.get(node) }));
+  const gone = span(was);
+  const came = span(doc);
+  gone.forEach(({ own, part }) => {
+    if (part && part.lines && own) FLOW.gone.set(own, [...(FLOW.gone.get(own) || []).filter((item) => item.seat !== part.seat), part]);
+  });
+  const back = flowMoveBack(was, doc, undone);
+  came.forEach(({ own }, at) => {
+    const node = doc.child(head + at);
+    if (FLOW_WRITTEN.has(node)) return;
+    const seat = was.childCount === doc.childCount && gone[at].part;
+    const part = back ? FLOW_WRITTEN.get(back.child(head + at)) : seat && ((FLOW.gone.get(own) || []).find((item) => item.seat === seat.seat) || { ...seat, lines: null });
+    if (part) FLOW_WRITTEN.set(node, part);
+  });
+}
+
+function flowMoveBack(was, doc, undone) {
+  const grew = was.childCount !== doc.childCount;
+  if (!undone) {
+    if (grew) FLOW.moves = [...FLOW.moves.slice(-199), was];
+    return null;
+  }
+  const lines = (node) => flowOwnLines(node).join('\n');
+  const at = FLOW.moves.findLastIndex((old) => old.childCount === doc.childCount && flowChildren(old).every((node, index) => node === doc.child(index) || lines(node) === lines(doc.child(index))));
+  if (at < 0) {
+    if (grew) FLOW.moves = [];
+    return null;
+  }
+  const old = FLOW.moves[at];
+  FLOW.moves = FLOW.moves.slice(0, at);
+  return old;
+}
+
+function flowChildren(doc, live = false) {
+  const out = [];
+  doc.forEach((node) => {
+    if (!live || flowNodeLines(node).length) out.push(node);
+  });
+  return out;
 }
 
 function flowInlineMd(node) {
   const box = document.createElement('div');
   box.append(TT.DOMSerializer.fromSchema(FLOW.editor.schema).serializeFragment(node.content));
-  return bodyMd(box).replace(/\\\\$/, '[\\\\]{}');
+  return bodyMd(box, true).replace(/\\\\$/, '[\\\\]{}');
 }
 
 function flowGuard(text) {
   const md = text.trimStart();
-  if (/^(#{1,3}\s|[-*+]\s|\d+[.)]\s|>|\||:::|```|\$\$|%%|\/\/(\s|$)|!\[|\[\^[\w-]+\]:|Table:\s)/.test(md)) return `${text.slice(0, text.length - md.length)}\\${md}`;
+  if (/^(#{1,6}\s|[-*+]\s|\p{Nd}+[.)](\s|$)|>|\||:::|```|%%|\/\/(\s|$)|!\[|---$|\[\^[\p{L}\p{N}_-]+\]:|Table:\s)/u.test(md)) return `${text.slice(0, text.length - md.length)}\\${md}`;
   return text;
 }
 
@@ -442,10 +621,26 @@ function flowOneLine(md) {
   return md.replace(/\\\\\n/g, ' ').replace(/\n/g, ' ');
 }
 
+function flowInOrder(items) {
+  const out = [];
+  items.forEach((item) => {
+    let part = [];
+    item.forEach((child) => {
+      if (child.type.name === 'paragraph' && part.length && part[part.length - 1].type.name !== 'paragraph') {
+        out.push(item.copy(TT.Fragment.from(part)));
+        part = [];
+      }
+      part.push(child);
+    });
+    out.push(part.length === item.childCount ? item : item.copy(TT.Fragment.from(part)));
+  });
+  return out;
+}
+
 function flowListLines(list, depth, out, flat = false) {
   const ordered = list.type.name === 'orderedList';
-  let number = ordered ? list.attrs.start || 1 : 1;
-  list.forEach((item) => {
+  let number = ordered ? list.attrs.start ?? 1 : 1;
+  flowInOrder(list.content).forEach((item) => {
     const marker = ordered ? `${number}.` : '-';
     number += 1;
     const texts = [];
@@ -464,13 +659,39 @@ function flowListLines(list, depth, out, flat = false) {
 
 const FLOW_LINES = new WeakMap();
 
-function flowNodeLines(node) {
+function flowBareLines(node) {
+  if (node.attrs.src !== undefined) return flowLines(String(node.attrs.src));
+  const text = node.textBetween(0, node.content.size, '\n\n', (leaf) => leaf.attrs.src || '\n');
+  return text.trim() ? flowLines(text).map(flowGuard) : [];
+}
+
+function flowOwnLines(node) {
   let lines = FLOW_LINES.get(node);
   if (!lines) {
-    lines = flowNodeLinesFresh(node);
+    try {
+      lines = flowNodeLinesFresh(node);
+    } catch (error) {
+      reportError(error);
+      lines = flowBareLines(node);
+    }
     FLOW_LINES.set(node, lines);
   }
-  return lines.slice();
+  return lines;
+}
+
+function flowNodeLines(node) {
+  const part = FLOW_WRITTEN.get(node);
+  return ((part && part.lines) || flowOwnLines(node)).slice();
+}
+
+function flowEndLine(node, lines) {
+  if (node.type.name !== 'figureBlock') return [];
+  const first = lines[0].trim();
+  const end = lines.length > 1 ? lines[lines.length - 1].trim() : '';
+  const fence = first.match(FENCE_LINE);
+  if (fence) return end.startsWith(fence[1]) ? [] : [fence[1]];
+  const found = first.match(FLOW_DIRECTIVE);
+  return !found || FLOW_NO_BODY.has(found[1].toLowerCase()) || end === ':::' ? [] : [':::'];
 }
 
 function flowNodeLinesFresh(node) {
@@ -478,13 +699,16 @@ function flowNodeLinesFresh(node) {
   if (name === 'paragraph') {
     const md = flowInlineMd(node);
     const opts = node.attrs.opts;
-    if (opts && opts.length) return md.trim() ? [':::text', ...opts, '---', ...flowLines(md).map(flowGuard), ':::'] : [];
-    if (!md.trim()) return [];
-    return flowLines(md).map(flowGuard);
+    const hush = node.attrs.hush ? node.attrs.hush.split('\n') : [];
+    if (opts && opts.length) return md.trim() ? [...hush, ':::text', ...opts, '---', ...flowLines(md).map(flowGuard), ':::'] : hush;
+    if (!md.trim()) return hush;
+    return [...hush, ...flowLines(md).map(flowGuard)];
   }
   if (name === 'heading') {
-    const md = flowOneLine(flowInlineMd(node)).trim();
+    let md = flowOneLine(flowInlineMd(node)).trim();
     if (!md) return [];
+    if (!node.attrs.tail && FLOW_ATTRS.test(md) && !FLOW_STYLED_END.test(md)) md = md.replace(/\{([^{}]*)\}$/, '\\{$1}');
+    if (node.attrs.level > 1 && !node.attrs.tail) md = md.replace(/(\s)(#+)$/, '$1\\$2');
     return [`${'#'.repeat(node.attrs.level)} ${md}${node.attrs.tail ? ` ${node.attrs.tail}` : ''}`];
   }
   if (name === 'bulletList' || name === 'orderedList') return flowListLines(node, 0, []);
@@ -546,25 +770,84 @@ const FlowCallout = () => TT.Node.create({
   },
 });
 
+function flowHeaderHold(text, held = FLOW.header.length) {
+  if (held) {
+    if (flowHeaderCut(text) === held - 1) return 0;
+    text.splice(held, 0, '---');
+    return 1;
+  }
+  const quiet = tabsFrom(text, -1).filter((tab) => !tab.print);
+  const read = quiet.length ? text.map((line, at) => (quiet.some((tab) => at >= tab.from && at < tab.to) ? '' : line)) : text;
+  new Set([text, read]).forEach((lines) => {
+    if (flowHeaderCut(lines) < 0) return;
+    const first = flowHeaderFirst(lines);
+    text[first] = `[]{}${text[first].replace(/^\[\]\{\}/, '')}`;
+  });
+  return 0;
+}
+
 function flowSerialize() {
   const doc = FLOW.editor.state.doc;
-  const body = [];
-  const map = [];
-  const head = FLOW.before.length;
+  const live = [];
   doc.forEach((node, offset, index) => {
     const lines = flowNodeLines(node);
-    if (!lines.length) {
-      map.push(null);
-      return;
-    }
-    if (body.length) body.push('');
-    const start = head + (head ? 2 : 1) + body.length;
-    body.push(...lines);
-    map.push({ start, end: start + lines.length - 1, kind: node.type.name === 'figureBlock' ? node.attrs.kind : node.type.name, uid: node.attrs.uid, index, offset });
+    live.push(lines.length ? { node, lines, part: FLOW_WRITTEN.get(node), index, offset } : null);
   });
-  const text = [...FLOW.before, ...(head ? [''] : []), ...body, ...(FLOW.after.length ? ['', ...FLOW.after] : [])].join('\n');
-  const source = FLOW.after.length ? text.replace(/\n*$/, '\n') : `${text}\n`;
-  return { source, map };
+  const shown = live.filter(Boolean);
+  const first = shown[0] && shown[0].part;
+  const last = shown.length ? shown[shown.length - 1].part : null;
+  const text = [...FLOW.before, ...((first && first.lead) || (FLOW.before.length ? [''] : []))];
+  shown.forEach((item, at) => {
+    item.start = text.length + 1;
+    text.push(...item.lines);
+    const next = shown[at + 1];
+    if (!next) return;
+    const beside = item.part && next.part && item.part.next && item.part.next === next.part.seat;
+    const written = beside && item.part.lines && next.part.lines;
+    if (!written) text.push(...flowEndLine(item.node, item.lines));
+    item.end = text.length;
+    text.push(...(written || (beside && item.part.gap.length) ? item.part.gap : ['']));
+  });
+  if (shown.length) shown[shown.length - 1].end = text.length;
+  text.push(...((last && last.tail) || ['']), ...FLOW.after);
+  const grown = flowHeaderHold(text);
+  const map = live.map((item) => item && { start: item.start + grown, end: item.end + grown, kind: item.node.type.name === 'figureBlock' ? item.node.attrs.kind : item.node.type.name, uid: item.node.attrs.uid, index: item.index, offset: item.offset });
+  const source = text.join('\n');
+  return { source: source.endsWith('\n') ? source : `${source}\n`, map };
+}
+
+function flowTry(work, other) {
+  try {
+    return work();
+  } catch (error) {
+    reportError(error);
+    return other;
+  }
+}
+
+function flowSerializeBare() {
+  const { doc } = FLOW.editor.state;
+  Object.assign(FLOW, { doc, gone: new Map(), moves: [] });
+  const text = [...FLOW.before];
+  const map = [];
+  doc.forEach((node, offset, index) => {
+    FLOW_WRITTEN.delete(node);
+    const lines = flowOwnLines(node);
+    map.push(null);
+    if (!lines.length) return;
+    if (text.length) text.push('');
+    const start = text.length + 1;
+    text.push(...lines, ...flowTry(() => flowEndLine(node, lines), []));
+    map[index] = { start, end: text.length, kind: node.type.name === 'figureBlock' ? node.attrs.kind : node.type.name, uid: node.attrs.uid, index, offset };
+  });
+  if (FLOW.after.length) text.push('', ...FLOW.after);
+  const grown = flowTry(() => flowHeaderHold(text), 0);
+  map.forEach((item) => item && Object.assign(item, { start: item.start + grown, end: item.end + grown }));
+  return { source: `${text.join('\n').trimEnd()}\n`, map };
+}
+
+function flowMade() {
+  return flowTry(flowSerialize, null) || flowSerializeBare();
 }
 
 function flowBlockNodes(block) {
@@ -580,12 +863,14 @@ function flowBlockNodes(block) {
 }
 
 function flowAlignedMap(source) {
+  const made = flowMade();
+  if (made.source.trimEnd() === source.trimEnd()) return made.map;
   const { blocks } = flowSplit(source);
   const doc = FLOW.editor.state.doc;
   const nodes = [];
   doc.forEach((node, offset, index) => nodes.push({ node, offset, index, live: flowNodeLines(node).length > 0 }));
   const counts = blocks.map(flowBlockNodes);
-  if (counts.reduce((sum, value) => sum + value, 0) !== nodes.filter((item) => item.live).length) return flowSerialize().map;
+  if (counts.reduce((sum, value) => sum + value, 0) !== nodes.filter((item) => item.live).length) return made.map;
   const map = [];
   let k = 0;
   let used = 0;
@@ -609,21 +894,41 @@ function flowRangeFor(entry) {
   return { id: `f${entry.start}`, start: entry.start, end: entry.end, kind: entry.kind, uid: entry.uid };
 }
 
-function flowCommit() {
+function flowCommit(undone = false) {
   if (FLOW.pulling) return;
   if (FLOW.loadedPath !== undefined && FLOW.loadedPath !== S.path) return;
-  const { source, map } = flowSerialize();
+  flowTry(() => flowWriteBack(FLOW.editor.state.doc, undone));
+  const { source, map } = flowMade();
   FLOW.map = map;
   if (S.panel && S.panel.range && S.panel.range.uid) {
     const entry = map.find((item) => item && item.uid === S.panel.range.uid);
     if (entry) Object.assign(S.panel.range, { start: entry.start, end: entry.end });
-    else closePanel();
+    else flowTry(closePanel);
   }
-  if (source === S.source) return;
+  if (source === S.source) return flowRefitSoon();
   S.source = source;
   FLOW.lastSource = source;
-  flowRenumber();
-  schedule(450);
+  schedule(drawPause());
+  const now = tabsCounters();
+  if (!FLOW.counted || Object.keys(now).some((key) => now[key] !== FLOW.counted[key])) flowRenumber();
+}
+
+function flowRefitSoon() {
+  clearTimeout(FLOW.refitting);
+  const scroll = $('#scroll');
+  const leave = () => (FLOW.strayed = true);
+  FLOW.strayed = false;
+  scroll.removeEventListener('wheel', FLOW.straying);
+  FLOW.straying = leave;
+  scroll.addEventListener('wheel', leave, { once: true, passive: true });
+  FLOW.refitting = setTimeout(() => {
+    scroll.removeEventListener('wheel', leave);
+    if (!FLOW.on || FLOW.rectsSource !== S.source) return;
+    const reading = flowReading();
+    flowMarkers();
+    if (reading) flowReadBack(reading);
+    if (reading && !FLOW.strayed && reading.pos === FLOW.editor.state.selection.from) flowSpillFollow();
+  }, 800);
 }
 
 function flowNextUid() {
@@ -631,29 +936,53 @@ function flowNextUid() {
   return `b${FLOW.uid}`;
 }
 
-function flowLoad() {
+function flowRepair() {
+  flowPrintAll();
+  FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_HYPH_KEY, 'all').setMeta('addToHistory', false));
+  flowSpellRefresh();
+}
+
+function flowAside(work) {
+  const was = FLOW.pulling;
+  FLOW.pulling = true;
+  try {
+    return work();
+  } finally {
+    FLOW.pulling = was;
+  }
+}
+
+function flowLoad(kept = null) {
   const { header, before, after, blocks } = flowSplit(S.source);
   FLOW.header = header;
   FLOW.before = before;
   FLOW.after = after;
-  FLOW.pulling = true;
-  const doc = flowDocFrom(blocks);
+  const doc = flowPrintDoc(flowDocFrom(blocks));
+  FLOW.cameBack = Boolean(kept) && tabsDocText(kept.doc) === tabsDocText(doc);
   FLOW.spellLater = true;
   let fresh;
   try {
-    fresh = FLOW.editor.state.constructor.create({ doc, plugins: FLOW.editor.state.plugins });
+    fresh = FLOW.cameBack ? kept : FLOW.editor.state.constructor.create({ doc, plugins: FLOW.editor.state.plugins });
   } finally {
     FLOW.spellLater = false;
   }
-  FLOW.editor.view.updateState(fresh);
+  flowAside(() => {
+    FLOW.editor.view.updateState(fresh);
+    flowHoldsDrop();
+    if (FLOW.cameBack) flowRepair();
+  });
+  FLOW.spillRange = null;
+  FLOW.fitHeld = null;
   FLOW.pageSign = null;
   FLOW.moved = null;
   FLOW.pin = null;
-  FLOW.pulling = false;
+  FLOW.gone = new Map();
+  FLOW.moves = [];
   FLOW.map = flowAlignedMap(S.source);
   FLOW.lastSource = S.source;
   FLOW.loadedPath = S.path;
-  if (typeof flowPrintAll === 'function') flowPrintAll();
+  FLOW.doc = FLOW.editor.state.doc;
+  if (typeof flowCiteDots === 'function') flowCiteDots();
   flowRenumber();
   flowStyle();
 }
@@ -691,12 +1020,52 @@ function flowWeave(nodes, fresh) {
   const { selection } = state;
   if (selection.empty && hunks.some((hunk) => selection.from > hunk.from && selection.from < hunk.to)) tr.setSelection(TT.TextSelection.near(tr.doc.resolve(Math.min(follow(selection.from), tr.doc.content.size))));
   if (FLOW.keep) FLOW.keep = { from: follow(FLOW.keep.from), to: follow(FLOW.keep.to) };
-  if (tr.docChanged) view.dispatch(tr);
+  if (tr.docChanged) view.dispatch(tr.setMeta(FLOW_FOLLOW, follow));
   return follow;
+}
+
+function flowPullOne() {
+  const uid = S.panel && S.panel.range && S.panel.range.uid;
+  const entry = uid && FLOW.map ? FLOW.map.find((item) => item && item.uid === uid) : null;
+  const node = entry && entry.offset < FLOW.editor.state.doc.content.size ? FLOW.editor.state.doc.nodeAt(entry.offset) : null;
+  if (!node || node.type.name !== 'figureBlock' || node.attrs.uid !== uid || !(FLOW_WRITTEN.get(node) || {}).seat) return false;
+  const was = FLOW.lastSource.split('\n');
+  const now = S.source.split('\n');
+  const from = entry.start - 1;
+  const to = entry.end + now.length - was.length;
+  const lines = now.slice(from, Math.max(from, to));
+  if (lines.length < 2 || !FLOW_DIRECTIVE.test(lines[0].trim()) || lines[lines.length - 1].trim() !== ':::') return false;
+  if (was.slice(0, from).join('\n') !== now.slice(0, from).join('\n') || was.slice(entry.end).join('\n') !== now.slice(to).join('\n')) return false;
+  const blocks = flowBlocks(lines, from);
+  if (blocks.length !== 1 || blocks[0].lines.length !== lines.length) return false;
+  const made = flowDocFrom(blocks);
+  if (made.childCount !== 1 || made.firstChild.type.name !== 'figureBlock') return false;
+  const { src, kind } = made.firstChild.attrs;
+  if (src !== node.attrs.src || kind !== node.attrs.kind) flowAside(() => FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(entry.offset, null, { ...node.attrs, src, kind })));
+  FLOW_WRITTEN.set(FLOW.editor.state.doc.nodeAt(entry.offset), { ...FLOW_WRITTEN.get(node), lines });
+  const { source, map } = flowSerialize();
+  if (source.trimEnd() !== S.source.trimEnd()) return false;
+  Object.assign(FLOW, { doc: FLOW.editor.state.doc, map, lastSource: S.source });
+  flowRenumber();
+  return true;
 }
 
 function flowPull(outside = false) {
   if (!FLOW.editor || S.source === FLOW.lastSource) return;
+  try {
+    return flowPullNow(outside);
+  } catch (error) {
+    FLOW.pulling = false;
+    reportError(error);
+    const at = FLOW.editor.state.selection.from;
+    flowLoad();
+    FLOW.editor.commands.setTextSelection(Math.min(at, Math.max(1, FLOW.editor.state.doc.content.size - 1)));
+  }
+}
+
+function flowPullNow(outside) {
+  if (!outside && flowPullOne()) return;
+  FLOW.moves = [];
   const { header, before, after, blocks } = flowSplit(S.source);
   FLOW.header = header;
   FLOW.before = before;
@@ -735,7 +1104,7 @@ function flowPull(outside = false) {
       const sel = FLOW.editor.state.selection;
       const caret = sel.empty && replaced.some((item) => sel.from > item.offset && sel.from < item.offset + item.size) ? remap(sel.from) : null;
       if (caret !== null) tr = tr.setSelection(TT.TextSelection.create(tr.doc, Math.max(1, Math.min(caret, tr.doc.content.size - 1))));
-      FLOW.editor.view.dispatch(tr);
+      FLOW.editor.view.dispatch(tr.setMeta(FLOW_FOLLOW, remap));
     }
   } else {
     const same = (node, next) => {
@@ -766,7 +1135,9 @@ function flowPull(outside = false) {
     }
   }
   FLOW.pulling = false;
+  flowWriteOver(freshNodes, flowChildren(FLOW.editor.state.doc, true));
   if (typeof flowPrintAll === 'function') flowPrintAll();
+  FLOW.doc = FLOW.editor.state.doc;
   FLOW.map = flowAlignedMap(S.source);
   FLOW.lastSource = S.source;
   flowRenumber();

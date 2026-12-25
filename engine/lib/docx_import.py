@@ -1744,7 +1744,7 @@ class Converter:
                 self.ground = held
                 if span == 1 and aligns:
                     sides.setdefault(len(line), []).append((len(grid), aligns[0]))
-                text = text if text not in {"^^", "<<", ">>"} else GUARD + text
+                text = GUARD + text if text in {"^^", "<<", ">>"} or re.fullmatch(r":?--+:?|:-:?|-:", text.replace(" ", "")) else text
                 line += [painted(text, fill) if fill else text] + ["<<"] * (span - 1)
             if line:
                 grid.append(line)

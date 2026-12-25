@@ -296,7 +296,7 @@ def test_files_recovers_when_the_server_is_unreachable(app):
         assert seen[0] == "1" and seen[1] == 0 and plain_text(seen[2]), f"a failed delete must leave the card visible: {seen}"
         assert extra.is_file()
         files_close(app)
-        app.js("api = (path, body) => path === '/api/files_places' ? Promise.reject(new Error('offline')) : window.__api(path, body); openFiles(); 0")
+        app.js("api = (path, body) => path === '/api/files_places' ? Promise.reject(new Error('offline')) : window.__api(path, body); FV.places = null; FV.held.clear(); openFiles(); 0")
         app.wait("!!FV.node && !document.querySelector('.fv-back .fp-empty').hidden && !!document.querySelector('.fv-back .fp-retry')", 10, "a way to try again")
         app.js("api = window.__api; document.querySelector('.fv-back .fp-retry').click(); 0")
         app.wait("FV.listing && FV.cards.length > 0 && document.querySelector('.fv-back .fp-empty').hidden", 10, "Try again to load the files")

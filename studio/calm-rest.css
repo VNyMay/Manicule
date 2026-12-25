@@ -207,7 +207,7 @@
   transition: opacity 0.25s var(--calm-ease);
 }
 
-:is(.flow-page-sheet, .page):hover:where(:not([data-hover-still] *)) .page-switches,
+:is(.flow-page-sheet, .page):hover:where(:not([data-hover-still] :is(.flow-page-sheet, .page))) .page-switches,
 .page-switches:focus-within {
   opacity: 1;
 }
@@ -280,7 +280,7 @@
   color: var(--calm-accent);
 }
 
-.flow-page-sheet:hover:where(:not([data-hover-still] *)) .flow-page-tag {
+.flow-page-sheet:hover:where(:not([data-hover-still] .flow-page-sheet)) .flow-page-tag {
   translate: 0 0;
 }
 
@@ -359,7 +359,8 @@ html:not(.phone) #statsSheet {
   font-weight: 500;
 }
 
-.stat-field :is(.nf-num, .nf-date) {
+.stat-field .nf-num,
+.stat-field .nf-date {
   width: 100%;
 }
 
@@ -649,7 +650,9 @@ html:not(.phone) #statsSheet {
 }
 
 .cmd-row.on,
-.cmd-row.on :is(.cmd-icon, .cmd-hint, .cmd-more) {
+.cmd-row.on .cmd-icon,
+.cmd-row.on .cmd-hint,
+.cmd-row.on .cmd-more {
   color: var(--clr-on-fill);
 }
 
@@ -740,7 +743,8 @@ html:not(.phone) #statsSheet {
   border-top: 0;
 }
 
-:is(.src-box, .srcs-view, .cv-panel, #statsSheet) :is(.nf-num, .nf-date) {
+:is(.src-box, .srcs-view, .cv-panel, #statsSheet) .nf-num,
+:is(.src-box, .srcs-view, .cv-panel, #statsSheet) .nf-date {
   height: var(--calm-field-h);
   border: 0;
   border-radius: var(--corner-l);
@@ -750,13 +754,16 @@ html:not(.phone) #statsSheet {
   color: var(--calm-ink);
 }
 
-:is(.src-box, .srcs-view, .cv-panel, #statsSheet) :is(.nf-num, .nf-date):hover:not(:disabled) {
+:is(.src-box, .srcs-view, .cv-panel, #statsSheet) .nf-num:hover:not(:disabled),
+:is(.src-box, .srcs-view, .cv-panel, #statsSheet) .nf-date:hover:not(:disabled) {
   translate: none;
   border: 0;
   box-shadow: inset 0 0 0 1px var(--calm-line-2);
 }
 
-:is(.src-box, .srcs-view, .cv-panel, #statsSheet) :is(.nf-num.focus, .nf-num.dragging, .nf-date.open) {
+:is(.src-box, .srcs-view, .cv-panel, #statsSheet) .nf-num.focus,
+:is(.src-box, .srcs-view, .cv-panel, #statsSheet) .nf-num.dragging,
+:is(.src-box, .srcs-view, .cv-panel, #statsSheet) .nf-date.open {
   border: 0;
   background: var(--calm-field-focus);
   box-shadow: var(--calm-glow);
@@ -1107,6 +1114,7 @@ html:not(.phone) #statsSheet {
 }
 
 [data-theme='contrast'] .rowsview .cards .card.on,
+[data-theme='contrast'] .rowsview .chips > .chip.pill.on,
 [data-theme='contrast'] .rowsview .segments .seg-thumb,
 [data-theme='contrast'] .rowsview .segments:not(.has-thumb) button.on,
 [data-theme='contrast'] .cv-panel .cvt.round.on {
@@ -1165,6 +1173,7 @@ html.side-sheet:not(.phone) .cover-tools.rail {
   }
 
   .rowsview .cards > .card.on {
+    color: var(--clr-ink);
     anchor-name: --card-on;
   }
 
@@ -1180,7 +1189,7 @@ html.side-sheet:not(.phone) .cover-tools.rail {
     border-radius: var(--corner-m);
     corner-shape: var(--corner-shape);
     background: var(--calm-surface, var(--surface));
-    box-shadow: 0 0 0 1px rgb(var(--calm-shadow, var(--shadow)) / 0.08), 0 3px 8px -5px rgb(var(--calm-shadow, var(--shadow)) / 0.45);
+    box-shadow: inset 0 0 0 1.5px var(--calm-pick-ring), 0 3px 8px -5px rgb(var(--calm-shadow, var(--shadow)) / 0.45);
     pointer-events: none;
   }
 
@@ -1216,7 +1225,8 @@ html.side-sheet:not(.phone) .cover-tools.rail {
   --calm-pick-ring: color-mix(in srgb, var(--calm-accent, var(--accent)) 58%, transparent);
 }
 
-:root:is([data-theme='dark'], [data-theme='ink']) {
+:root[data-theme='dark'],
+:root[data-theme='ink'] {
   --calm-cell: rgb(255 255 255 / 0.045);
   --calm-cell-hover: rgb(255 255 255 / 0.09);
 }
@@ -1239,10 +1249,6 @@ html.side-sheet:not(.phone) .cover-tools.rail {
 :root:not([data-theme='contrast']) .rowsview .cards.multi > .card.on {
   background: transparent;
   box-shadow: none;
-  color: var(--calm-accent, var(--accent));
-}
-
-:root:not([data-theme='contrast']) .rowsview .cards.multi:has(> .card.on)::after {
-  box-shadow: inset 0 0 0 1.5px var(--calm-pick-ring), 0 3px 8px -5px rgb(var(--calm-shadow, var(--shadow)) / 0.45);
+  color: var(--clr-ink);
 }
 

@@ -1,7 +1,12 @@
+import base64
+import io
+import json
 import re
 import sys
 import time
 from pathlib import Path
+
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -140,6 +145,44 @@ def test_title_never_breaks_inside_a_word(app):
         size(app, 1280, 760)
 
 
+TAGS = {"Sample": "S.sample = true", "Copy from": "S.sample = false; S.name = 'Steam Power (23 December 2026 14.05).txt'", "Copy": "S.sample = false; S.name = 'Steam Power copy.txt'"}
+CLASH = "(() => { const parts = [...document.querySelectorAll('#outlineBtn, #searchBtn, #homeBtn, .title-wrap, #fileTag, #modeSwitch, #bar .right > *')].filter((n) => n.getClientRects().length).map((n) => [n.id || n.className, n.getBoundingClientRect()]).filter(([, r]) => r.width > 1).sort((a, b) => a[1].left - b[1].left); return parts.slice(1).map(([name, r], i) => [parts[i][0], name, Math.round(r.left - parts[i][1].right)]).filter(([, , gap]) => gap < 0); })()"
+
+
+def tag_light(app):
+    x, y, width, height = app.js("(() => { const r = document.getElementById('fileTag').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+    data = app.browser.send("Page.captureScreenshot", {"format": "png", "clip": {"x": x + 6, "y": y + 3, "width": width - 12, "height": height - 6, "scale": 2}})["data"]
+    image = Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB")
+    flat = image.tobytes()
+    line = lambda part: part / 3294.6 if part <= 10 else ((part / 255 + 0.055) / 1.055) ** 2.4
+    shades = sorted(0.2126 * line(r) + 0.7152 * line(g) + 0.0722 * line(b) for r, g, b in zip(flat[::3], flat[1::3], flat[2::3]))
+    return (shades[-1] + 0.05) / (shades[0] + 0.05)
+
+
+def test_the_tag_beside_the_title_has_room_and_is_readable(app):
+    app.fresh()
+    kept = app.js("[S.name, S.sample, document.documentElement.dataset.theme]")
+    try:
+        for width in (1707, 1400, 1280, 1194, 1100):
+            app.browser.send("Emulation.setDeviceMetricsOverride", {"width": width, "height": 834, "deviceScaleFactor": 1, "mobile": False})
+            time.sleep(0.4)
+            for word, state in TAGS.items():
+                app.js(f"{state}; syncTitle(); 0")
+                time.sleep(0.5)
+                check(app.js("document.getElementById('fileTag').textContent").startswith(word) and app.js("document.getElementById('fileTag').getClientRects().length > 0"), f"{word} should show at {width}")
+                check(app.js(CLASH) == [], f"{word} at {width}: parts of the bar run into each other: {app.js(CLASH)}")
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+        app.js("S.sample = true; syncTitle(); 0")
+        for theme in app.js("(typeof THEMES !== 'undefined' ? THEMES : []).map((item) => item.id || item.value || item[0])") or ["periwinkle", "dark", "classic", "contrast"]:
+            app.js(f"themePick({json.dumps(theme)}); 0")
+            time.sleep(0.9)
+            seen = tag_light(app)
+            check(seen >= 4.5, f"the tag can not be read in {theme}: {seen:.1f}")
+    finally:
+        app.js(f"themePick('periwinkle'); S.name = {json.dumps(kept[0])}; S.sample = {json.dumps(kept[1])}; syncTitle(); 0")
+        app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
+
+
 def test_history_keeps_restore_in_reach_when_narrow(app):
     app.fresh()
     written(app)
@@ -240,6 +283,7 @@ TESTS = [
     test_proof_opens_when_the_pointer_wobbles_over_it,
     test_bar_holds_still_between_modes,
     test_title_never_breaks_inside_a_word,
+    test_the_tag_beside_the_title_has_room_and_is_readable,
     test_history_keeps_restore_in_reach_when_narrow,
     test_section_pill_shows_no_tip_for_the_open_section,
     test_proof_ledger_is_calm_tiles_and_settles_quickly,

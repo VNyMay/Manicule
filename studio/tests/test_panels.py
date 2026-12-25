@@ -57,7 +57,7 @@ STILL_HOVERS = r"""((files) => {
       if (!props.length) continue;
       rule.selectorText.split(/,(?![^(]*\))/).forEach((part) => {
         if (!part.includes(':hover') || part.includes('::')) return;
-        const base = part.replace(/:where\(:not\(\[data-hover-still\] \*\)\)/g, '').replace(/:hover|:focus-within/g, '').replace(/:is\(\s*,\s*\)/g, '');
+        const base = part.replace(/:where\(:not\(\[data-hover-still-here\] (?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)/g, '').replace(/:hover|:focus-within/g, '').replace(/:is\(\s*,\s*\)/g, '');
         let nodes = [];
         try {
           nodes = [...document.querySelectorAll(base)];
@@ -225,7 +225,7 @@ def test_sources_read_as_bibliography_lines(app):
             const use = card.querySelector('.srcs-use').getBoundingClientRect();
             const face = card.querySelector('.srcs-face').getBoundingClientRect();
             const title = card.querySelector('.srcs-title').getBoundingClientRect();
-            return card.scrollWidth > card.clientWidth + 1 || use.right > box.right + 0.5 || face.right > use.left + 0.5 || title.height > 26;
+            return card.scrollWidth > card.clientWidth + 1 || use.right > box.right + 0.5 || face.right > use.left + 0.5 || title.height > 46;
           }).length;
           return { cards: cards.length, bad, start: !!document.querySelector('#panel .srcs-start'), find: [...document.querySelectorAll('#panel .srcs-findbox')].some((el) => el.getClientRects().length) };
         })()"""

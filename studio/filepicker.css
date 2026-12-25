@@ -108,9 +108,13 @@ html.fp-open #tip {
   transition: none;
 }
 
-.fp-places:has(.fp-place-glow.shown) .fp-place.on,
-.fp-places:has(.fp-place-glow.shown) .fp-place.on svg {
+.fp-places:has(.fp-place-glow.shown) .fp-place.on {
+  --late-icon: var(--late, 0ms);
   transition-delay: var(--late, 0ms);
+}
+
+.fp-places .fp-place.on svg {
+  transition-delay: var(--late-icon, 0ms);
 }
 
 .fp-places > .fp-drives-head {
@@ -371,7 +375,8 @@ html.fp-open #tip {
   animation: none;
 }
 
-.fp-showing-all :is(.fp-filter, .fp-filter-drop) {
+.fp-showing-all .fp-filter,
+.fp-showing-all .fp-filter-drop {
   opacity: 0.5;
   transition: opacity 200ms ease;
 }
@@ -834,6 +839,14 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   display: none;
 }
 
+.fp-card:empty {
+  min-height: 168px;
+}
+
+.fp-grid.list .fp-card:empty {
+  min-height: 40px;
+}
+
 .fp-grid.list .fp-card {
   flex-direction: row;
   align-items: center;
@@ -906,7 +919,8 @@ html.kbd .fp-grid:focus-visible .fp-glow {
   line-height: 1.35;
 }
 
-.fp-grid.list .fp-mini :is(th, td) {
+.fp-grid.list .fp-mini th,
+.fp-grid.list .fp-mini td {
   padding: 0 1px;
   border-bottom-width: 0.5px;
 }
@@ -1241,8 +1255,10 @@ html.kbd .fp-grid:focus-visible .fp-glow {
     grid-template-columns: 184px minmax(0, 1fr);
   }
 
-  .fp-grid.list :is(.fp-size, .fp-kind),
-  .fp-head :is(.fp-col-size, .fp-col-kind) {
+  .fp-grid.list .fp-size,
+  .fp-grid.list .fp-kind,
+  .fp-head .fp-col-size,
+  .fp-head .fp-col-kind {
     display: none;
   }
 

@@ -101,7 +101,7 @@ function swipeLines(rects, pad = 1.5, whole = null, near = null) {
     spans.forEach(([l, r]) => {
       const mid = (line.t + line.b) / 2;
       const room = (x, side) => {
-        const glyph = near && near(x + side * 0.4, mid);
+        const glyph = near && near(x + side * 0.4, mid, spans.length === 1);
         if (!glyph) return pad;
         const centre = (glyph.l + glyph.r) / 2;
         const gap = side > 0 ? centre - x : x - centre;
@@ -139,6 +139,46 @@ function swipeNear(origin) {
       }
     }
     return null;
+  };
+}
+
+function swipeNearKept(ink, origin, doc, anchor) {
+  const near = swipeNear(origin);
+  const tall = ink.layer.offsetHeight;
+  const kept = ink.glyphs;
+  if (!kept || kept.doc !== doc || kept.anchor !== anchor || kept.tall !== tall) ink.glyphs = { doc, anchor, tall, found: new Map() };
+  const { found } = ink.glyphs;
+  return (x, y) => {
+    const spot = `${x.toFixed(1)}|${y.toFixed(1)}`;
+    if (!found.has(spot)) found.set(spot, near(x, y));
+    return found.get(spot);
+  };
+}
+
+const SWIPE_BIDI = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
+function swipeBeside(view, node, start, a, b, origin, slow) {
+  const { doc } = view.state;
+  const before = a > start ? doc.resolve(a).nodeBefore : null;
+  const after = b < start + node.content.size ? doc.resolve(b).nodeAfter : null;
+  if ((before && !before.isText) || (after && !after.isText) || SWIPE_BIDI.test(node.textContent)) return slow;
+  const glyph = (pos, side) => {
+    const { node: text, offset } = view.domAtPos(pos, side);
+    const at = side < 0 ? offset - 1 : offset;
+    if (text.nodeType !== Node.TEXT_NODE || at < 0 || at >= text.length || /\s/.test(text.data[at])) return [];
+    const range = document.createRange();
+    range.setStart(text, at);
+    range.setEnd(text, at + 1);
+    return [...range.getClientRects()].filter((box) => box.width > 0.2);
+  };
+  let boxes = null;
+  return (x, y, alone) => {
+    if (!alone) return slow(x, y);
+    boxes = boxes || [...(before ? glyph(a, -1) : []), ...(after ? glyph(b, 1) : [])];
+    const cx = origin.x + x * origin.k;
+    const cy = origin.y + y * origin.k;
+    const box = boxes.find((item) => cx >= item.left - 0.5 && cx <= item.right + 0.5 && cy >= item.top && cy <= item.bottom);
+    return box ? { l: (box.left - origin.x) / origin.k, r: (box.right - origin.x) / origin.k } : null;
   };
 }
 
@@ -312,9 +352,15 @@ function caretSoon() {
 
 function caretHide() {
   clearTimeout(CARET.blink);
-  CARET.el.classList.remove('on', 'blink');
+  CARET.el.classList.remove('on', 'blink', 'off');
   if (FLOW.sheet) FLOW.sheet.classList.remove('own-caret');
   CARET.x = null;
+}
+
+function caretBlink() {
+  CARET.el.classList.add('blink');
+  CARET.el.classList.toggle('off');
+  CARET.blink = setTimeout(caretBlink, 530);
 }
 
 function caretPaint() {
@@ -349,10 +395,10 @@ function caretPaint() {
   set('transform', `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${has('italic') ? ' skewX(-11deg)' : ''} scale(${wide}, ${tall.toFixed(4)})`);
   set('background', ink || '');
   if (el.classList.contains('bold') !== has('bold')) el.classList.toggle('bold', has('bold'));
-  if (el.classList.contains('blink')) el.classList.remove('blink');
+  if (el.classList.contains('blink')) el.classList.remove('blink', 'off');
   if (!el.classList.contains('on')) el.classList.add('on');
   clearTimeout(CARET.blink);
-  CARET.blink = setTimeout(() => el.classList.add('blink'), 520);
+  CARET.blink = setTimeout(caretBlink, 1050);
   if (!FLOW.sheet.classList.contains('own-caret')) FLOW.sheet.classList.add('own-caret');
   CARET.x = x;
   CARET.y = y;
@@ -427,6 +473,7 @@ function swipeFlowGoals(view, sel) {
   const high = port.bottom + port.height;
   const { from, to } = sel;
   const out = [];
+  const near = swipeNearKept(SWIPE.flow, origin, view.state.doc, sel.anchor);
   view.state.doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true;
     const dom = view.nodeDOM(pos);
@@ -452,7 +499,7 @@ function swipeFlowGoals(view, sel) {
         rects = [];
       }
     }
-    const lines = swipeLines(rects.map((rect) => swipeLocal(rect, origin, pos, rtl)), 1.5, () => swipeWhole(el, origin, pos, rtl), swipeNear(origin));
+    const lines = swipeLines(rects.map((rect) => swipeLocal(rect, origin, pos, rtl)), 1.5, () => swipeWhole(el, origin, pos, rtl), a < b ? swipeBeside(view, node, start, a, b, origin, near) : near);
     if (to > end) {
       const last = lines.reduce((best, line) => (!best || line.t > best.t + 0.5 || (line.t > best.t - 0.5 && (rtl ? line.l < best.l : line.r > best.r)) ? line : best), null);
       if (last) {
@@ -542,6 +589,33 @@ function swipeCardPaint() {
   ink.anchor = anchor;
   ink.svg.classList.toggle('idle', !document.hasFocus());
   swipeSet(ink, lines, { fresh, moved: true, forward });
+}
+
+function swipeInherits() {
+  const child = h('b');
+  const probe = h('i', { class: 'swipe-probe' }, child);
+  document.body.append(probe);
+  const seen = getComputedStyle(child, '::selection').backgroundColor;
+  probe.remove();
+  return seen === 'rgb(1, 2, 3)';
+}
+
+function swipeSpread(rules) {
+  [...rules].forEach((rule) => {
+    const text = rule.selectorText;
+    if (text && text.includes('::selection')) rule.selectorText = `${text}, ${text.replace(/::selection/g, ' ::selection')}`;
+    if (rule.cssRules && rule.cssRules.length) swipeSpread(rule.cssRules);
+  });
+}
+
+if (!swipeInherits()) {
+  [...document.styleSheets].forEach((sheet) => {
+    try {
+      swipeSpread(sheet.cssRules);
+    } catch (error) {
+      return;
+    }
+  });
 }
 
 document.addEventListener('selectionchange', swipeCardSoon);

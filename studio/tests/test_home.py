@@ -1228,6 +1228,8 @@ def test_old_png_thumbnails_still_show(app):
     Image.new("RGB", (369, 522), (52, 96, 70)).save(old)
     try:
         home_open(app)
+        app.js("(() => { const all = document.getElementById('homeAll'); if (all && all.getClientRects().length) all.click(); return 0; })()")
+        time.sleep(1.2)
         found = f"{CARD_PICTURE}({json.dumps(str(other))})"
         app.js(f"(() => {{ const card = [...document.querySelectorAll('#start [data-path]')].find((node) => node.dataset.path === {json.dumps(str(other))}); if (card) card.scrollIntoView({{ block: 'center' }}); }})()")
         app.wait(f"(() => {{ const seen = {found}; return !!seen && seen.done && seen.width > 0; }})()", 10, "the old PNG thumbnail on Home")
@@ -1242,6 +1244,8 @@ def test_old_png_thumbnails_still_show(app):
         with Image.open(old.with_suffix(".webp")) as picture:
             check(picture.width >= 800, f"the redrawn thumbnail should be sharp on a 2x screen: {picture.size}")
         home_open(app)
+        app.js("(() => { const all = document.getElementById('homeAll'); if (all && all.getClientRects().length) all.click(); return 0; })()")
+        time.sleep(1.2)
         app.js(f"(() => {{ const card = [...document.querySelectorAll('#start [data-path]')].find((node) => node.dataset.path === {json.dumps(str(other))}); if (card) card.scrollIntoView({{ block: 'center' }}); }})()")
         app.wait(f"(() => {{ const seen = {found}; return !!seen && seen.src.includes('.webp') && seen.done && seen.width > 0; }})()", 10, "the redrawn WebP thumbnail on Home")
         kept = app.js(f"fetch('/thumb/{old.name}').then((reply) => [reply.status, reply.headers.get('Content-Type')])")
@@ -1296,6 +1300,24 @@ def test_first_launch_fits_a_short_window(app):
     finally:
         window_size(app, 1280, 760)
         app.js("showStart(S.startState); 0")
+
+
+def test_the_greeting_has_room_in_a_small_window(app):
+    app.fresh()
+    app.caret_to_paragraph("")
+    app.browser.type(" Steam changed how people worked and lived.")
+    app.wait("/worked and lived/.test(S.source)", 8, "the typed words")
+    time.sleep(1.5)
+    home(app)
+    app.wait("!!document.querySelector('.home-last')", 8, "the last line on Home")
+    try:
+        for width, height in ((1280, 680), (1100, 700), (1000, 620), (1707, 1000)):
+            window_size(app, width, height)
+            time.sleep(0.5)
+            room = app.js("(() => { const hello = document.querySelector('.home-hello').getBoundingClientRect(); const kick = [...document.querySelectorAll('.home-kick')].find((node) => node.getClientRects().length); return kick ? kick.getBoundingClientRect().top - hello.bottom : 99; })()")
+            check(room >= 10, f"the label under the greeting is too close at {width} by {height}: {room}")
+    finally:
+        window_size(app, 1280, 760)
 
 
 UNTITLED = "title: Untitled document\n---\n\n# Introduction\n\nFirst line under the heading.\n"
@@ -1790,6 +1812,7 @@ TESTS = [
     test_enter_after_the_logo_continues_writing,
     test_old_png_thumbnails_still_show,
     test_a_late_page_picture_swaps_in_without_a_blank,
+    test_the_greeting_has_room_in_a_small_window,
 ]
 
 

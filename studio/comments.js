@@ -221,7 +221,7 @@ function notesWriteNow() {
   if (FLOW.loadedPath !== undefined && FLOW.loadedPath !== S.path) return;
   const all = S.source.split('\n');
   const fresh = notesLines();
-  const cut = flowHeaderCut(all);
+  let cut = flowHeaderCut(all);
   let delta = 0;
   if (cut < 0) {
     if (!fresh.length) return;
@@ -229,6 +229,12 @@ function notesWriteNow() {
     delta = fresh.length + 3;
     S.front = [1, fresh.length + 2];
   } else {
+    if (all[cut].trim() !== '---') {
+      if (!fresh.length) return;
+      cut += 1;
+      delta += 1;
+      all.splice(cut, 0, '---');
+    }
     let end = cut;
     for (let i = cut - 1; i >= 0; i -= 1) {
       if (NOTE_LINE.test(all[i]) || NOTE_NAMES_LINE.test(all[i])) {
@@ -795,6 +801,7 @@ function notesRail() {
     rail = (host === FLOW.sheet && FLOW.sheet.querySelector('.note-rail')) || h('div', { class: 'note-rail', contenteditable: 'false' });
     host.append(rail);
     NOTES.rail = rail;
+    rail.style.setProperty('--doc-zoom', flowZoom());
   }
   return rail;
 }
@@ -805,9 +812,6 @@ function flowNotesPlace() {
   notesHeaderCheck();
   const rail = notesRail();
   const open = notesOpen();
-  FLOW.sheet.classList.toggle('has-notes', open.length > 0);
-  if (Boolean(open.length) !== Boolean(FLOW.hadNotes) && FLOW.sideChanged) FLOW.sideChanged();
-  FLOW.hadNotes = open.length > 0;
   if (NOTES.filter && !open.some((note) => noteColour(note) === NOTES.filter)) {
     NOTES.filter = null;
     notesStyle();
@@ -837,6 +841,12 @@ function flowNotesPlace() {
   NOTES.cards.forEach((card, id) => {
     if (!ids.has(id)) notesDrop(card);
   });
+  const occupied = open.length > 0 || Boolean(rail.querySelector('.note-going'));
+  FLOW.sheet.classList.toggle('has-notes', occupied);
+  if (occupied !== Boolean(FLOW.hadNotes)) {
+    FLOW.hadNotes = occupied;
+    if (FLOW.sideChanged) FLOW.sideChanged();
+  }
   notesLayout(items);
 }
 
@@ -1192,7 +1202,10 @@ function notesDrop(card) {
       ];
   if (card.exit === 'resolve') card.done.classList.add('ticked');
   const run = el.animate(frames, { duration: card.exit === 'resolve' ? 380 : 240, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' });
-  run.onfinish = () => el.remove();
+  run.onfinish = () => {
+    el.remove();
+    if (!NOTES.cards.size) notesPlaceSoon();
+  };
 }
 
 function notesPickOpen(card) {

@@ -3,21 +3,26 @@ import base64
 import hashlib
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
 import threading
 import sys
 import tempfile
+import time
 from datetime import date
 from pathlib import Path
+from urllib.parse import unquote
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.modules.setdefault("pymupdf.layout", None)
 sys.modules.setdefault("pymupdf4llm", None)
 
-from lib import fonts, setup  # noqa: E402  (stdlib only, so it can install the rest first)
+from lib import cdp, fonts, setup  # noqa: E402  (stdlib only, so it can install the rest first)
+from lib.identity import identity, same  # noqa: E402
+from lib.pdfkeys import page_key as content_key  # noqa: E402
 from lib.setup import browser, browser_flags  # noqa: E402
 
 MODULES = HERE / "node_modules"
@@ -34,13 +39,16 @@ def paper_size(cfg):
     return width, height
 
 
-BAND = re.compile(r'<div class="fnb" data-b="(\d+)" data-n="([\d ]+)"( data-tail)?></div>')
+BAND = re.compile(r'<div class="fnb" data-b="(\d+)" data-n="([\d ]*)"( data-tail)?( data-hold="[\d ]+")?></div>')
+BAND_BEFORE = re.compile(r'<div class="fnb" data-b="\d+" data-n="[\d ]*"( data-hold="[\d ]+")?></div>\s*$')
 NOTE_PAGES = re.compile(r'<section class="fnm">[\s\S]*?</section>')
 WORD_RX = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,])|[^\W_][\w\u0300-\u036f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed’'.\-]*")
-NOTE_KEY = re.compile(r"FN\d+")
+NOTE_KEY = re.compile(r"\.FN\d+")
 FRONT_KEYS = {"contents", "list-of-figures", "list-of-tables"}
 BAND_BLUE, NOTE_BLUE = 254 / 255, 253 / 255
 BAND_GAP = 6.0
+LAYOUT_STEP = 0.75 / 64
+NOTE_ROUNDS = 12
 OFF = {"no", "off", "false"}
 ROMAN = [
     (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
@@ -108,7 +116,7 @@ def section_words(src):
                 stop = later.start()
                 break
         piece = src[match.start():stop].replace("<!--WC-START-->", " ").replace("<!--WC-END-->", " ")
-        title = re.sub(r'<span class="(?:num|pn)"[^>]*>[^<]*</span>', "", match.group(3))
+        title = re.sub(r'<span class="(?:num|pn|mk)"[^>]*>[^<]*</span>', "", match.group(3))
         title = html.unescape(re.sub(r"<[^>]+>", "", title)).strip()
         classes = re.search(r'\sclass="([^"]*)"', match.group(2))
         out.append({
@@ -123,11 +131,16 @@ def section_words(src):
     return out
 
 
+WORDS_ASKED = re.compile(r'<h[12]\b[^>]*\sclass="[^"]*\b(?:show)?words\b')
+
+
 def mark_section_words(src, cfg):
     mode = cfg.get("contents-words", "").strip().lower()
     mode = {"yes": "sections", "on": "sections", "true": "sections"}.get(mode, mode)
     shown = cfg.get("heading-words", "").strip().lower()
     shown = {"yes": "sections", "on": "sections", "true": "sections"}.get(shown, shown)
+    if {mode, shown}.isdisjoint({"all", "sections"}) and not WORDS_ASKED.search(src):
+        return src
     sections = section_words(src)
     for item in reversed(sections):
         if item["level"] > 2:
@@ -184,7 +197,7 @@ def body_words(src):
         body,
     )
     for pattern in [
-        r"<span class=\"mk\">[^<]*</span>",
+        r"<span class=\"mk\"[^>]*>[^<]*</span>",
         r"<!--[\s\S]*?-->",
         r"\((?:[A-Za-z][^()]*?,\s*(?:\d{4}|n\.d\.)(?:;\s*)?)+\)",
         r"\([A-Z][\w.&'’ -]*? \d+(?:[–—-]\d+)?\)",
@@ -233,10 +246,10 @@ def settings_css(cfg, font):
         f'--accent:{cfg.get("accent", "#1f4e79")};--body-h:{(paper[1] - 2 * margin) / zoom}mm;--m:{margin}mm;--page-w:{paper[0]}mm;--page-h:{paper[1]}mm}}',
     ]
     if abs(zoom - 1) > 0.001:
-        rules.append(f"body{{zoom:{zoom:.4f}}}")
+        rules.append(f":root{{--z:{zoom:.4f}}}body{{zoom:{zoom:.4f}}}")
         rules.append(f".cover.cv{{zoom:{1 / zoom:.4f}}}")
     if cfg.get("justify", "yes").lower() in {"no", "off", "false"}:
-        rules.append("p,li{text-align:left}")
+        rules.append("p,li{text-align:start}")
     if cfg.get("look", "").strip().lower() == "classic":
         rules.append("body{font-variant-ligatures:none}")
     style = cfg.get("heading-style", "rule").lower()
@@ -298,6 +311,7 @@ def settings_css(cfg, font):
 
 
 RTL_TEXT = re.compile(r"[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]")
+LATIN_LABEL = re.compile(r'(<p\b[^>]*>(?:<span class="mk"[^>]*>[^<]*</span>)?)<b class="lab">(?=[^<\u0590-\u08FF]*</b>)')
 RTL_TAGS = re.compile(r"<(p|ul|ol|h[1-4]|td|th|blockquote|figcaption|dt|dd)(?=[\s>])(?![^>]*\bdir=)")
 ASSET_URL = re.compile(r"file:///[^\"'\s)<>&?#]+?\.(?:png|jpe?g|webp|gif|bmp|svg|tiff?|avif)(?=[\"'\s)<>&])", re.I)
 
@@ -316,21 +330,32 @@ def scan_url(path, version):
     return SCANS[key]
 
 
-def fresh_assets(src):
-    from urllib.parse import unquote
+LOOSE_URL = re.compile(r'(?:(?<=src=")|(?<=<image href=")|(?<=url\("))file:///[^"?#]+(?=")|(?<=url\(&quot;)file:///[^"?#&]+(?=&quot;)')
+
+
+def local_path(url):
     from urllib.request import url2pathname
 
+    return Path(url2pathname(unquote(url[len("file:"):])))
+
+
+def stamped(src, pattern=LOOSE_URL):
     def stamp(match):
         url = match.group(0)
-        path = Path(url2pathname(unquote(url[len("file:"):])))
+        path = local_path(url)
         try:
-            found = path.stat()
-            version = f"{found.st_mtime_ns:x}{found.st_size:x}"
+            version = (identity(path) or [""])[-1][:20]
+            if not version:
+                return url
             return scan_url(path, version) if path.suffix.lower() in {".tif", ".tiff"} else f"{url}?v={version}"
         except (OSError, ValueError, SyntaxError):
             return url
 
-    return ASSET_URL.sub(stamp, src)
+    return pattern.sub(stamp, src)
+
+
+def fresh_assets(src):
+    return stamped(stamped(src, ASSET_URL))
 
 
 def rtl_faces():
@@ -401,14 +426,15 @@ def prepare(src, cfg, folder, font_css=""):
     src = legacy_code(src, folder)
     src = fresh_assets(src)
     if RTL_TEXT.search(src):
-        src = RTL_TAGS.sub(lambda match: f'<{match.group(1)} dir="auto"', src)
+        src = RTL_TAGS.sub(lambda match: f'<{match.group(1)} dir="auto"', src).replace('<span class="mk">', '<span class="mk" dir="ltr">')
+        src = LATIN_LABEL.sub(r'\1<b class="lab" dir="ltr">', src)
         font_css += rtl_font_css()
 
     css = (HERE / "essay.css").read_text(encoding="utf-8")
     for extra in sorted((HERE / "css").glob("*.css")):
         css += "\n" + extra.read_text(encoding="utf-8")
     font = cfg.get("font") or meta(src, "font", "Cambria")
-    style = f"{css}\n{settings_css(cfg, font)}\n{mono_fonts()}\n{font_css}"
+    style = f"{css}\n{settings_css(cfg, font)}\n{mono_fonts()}\n{stamped(font_css)}"
     src = src.replace("</head>", f"<style>\n{style}\n</style>\n</head>", 1)
     return src, words, latex, fonts.parse_family(font)[0]
 
@@ -419,9 +445,12 @@ PATIENCE = 120
 class Worker:
     def __init__(self):
         self.process = None
+        self.used = 0
         self.lock = threading.Lock()
 
     def ready(self):
+        self.used = time.time()
+        cdp.watch()
         if self.process is None or self.process.poll() is not None:
             self.process = subprocess.Popen(
                 ["node", str(HERE / "renderd.js")],
@@ -432,6 +461,16 @@ class Worker:
                 encoding="utf-8",
                 cwd=str(HERE),
             )
+
+    def rest(self):
+        if self.lock.acquire(blocking=False):
+            try:
+                if self.process is not None:
+                    self.process.kill()
+                    self.process.wait()
+                self.process = None
+            finally:
+                self.lock.release()
 
     def warm(self):
         if self.lock.acquire(blocking=False):
@@ -454,6 +493,7 @@ class Worker:
                 line = self.process.stdout.readline()
             finally:
                 stuck.cancel()
+                self.used = time.time()
             if not line:
                 self.process = None
                 raise RuntimeError("render worker stopped")
@@ -464,6 +504,7 @@ class Worker:
 
 
 WORKER = Worker()
+cdp.RESTING.append((lambda: WORKER.used, lambda: WORKER.rest()))
 
 
 def render(source, target, mode, pages):
@@ -525,7 +566,7 @@ def check_maths(page, compiler, report, essay):
     known = {}
     for where, body in getattr(compiler, "formulas", []):
         known.setdefault(flat_tex(body.lstrip("\ue000")), where)
-    lines = (compiler.source_text if compiler.source_text is not None else util.read_text(essay)).splitlines()
+    lines = util.text_lines(compiler.source_text if compiler.source_text is not None else util.read_text(essay))
     for problem in maths_problems(page):
         flat = flat_tex(problem.get("tex"))
         where = known.get(flat)
@@ -538,13 +579,96 @@ def check_maths(page, compiler, report, essay):
         report.error(where or Path(essay).name, f"maths: {math_words(problem.get('message'))} in {mark}{shown}{mark}")
 
 
-def print_pdf(page, pdf):
-    try:
-        from lib import cdp
+PRINTED = {}
+PRINTED_LOCK = threading.Lock()
+PRINTED_ROOM = 60_000_000
 
-        cdp.print_pdf(page, pdf)
+
+def lend(source, target):
+    target.unlink(missing_ok=True)
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
+ADDRESS = r"""\s*=\s*["']?([^"'\s>]*)"""
+SHOWN_URLS = [
+    re.compile(shown)
+    for shown in (
+        rf"src{ADDRESS}",
+        rf"<image\b[^>]*?href{ADDRESS}",
+        rf"<use\b[^>]*?href{ADDRESS}",
+        rf"<link\b[^>]*?href{ADDRESS}",
+        rf"<feImage\b[^>]*?href{ADDRESS}",
+        r"""url\(\s*(?:&quot;|["'])?([^"')&]*)""",
+    )
+]
+UNSURE = ("@import", "srcset", "poster", "<object", "<embed", "SRC", "URL(")
+
+
+def shown_file(url):
+    address, _, version = url.partition("?v=")
+    found = identity(local_path(address))
+    return found[-1] if found and found[-1].startswith(version) else None
+
+
+def print_key(page, light):
+    try:
+        look = page.read_text(encoding="utf-8")
+        if any(mark in look for mark in UNSURE):
+            return None
+        urls = {found.group(1) for pattern in SHOWN_URLS for found in pattern.finditer(look)}
+        known = [(url, shown_file(url) if url.startswith("file:///") else None) for url in sorted(urls) if not url.startswith(("data:", "#"))]
+    except (OSError, ValueError):
+        return None
+    if not all(digest for _, digest in known):
+        return None
+    digest = hashlib.sha1(look.encode("utf-8"))
+    digest.update(repr((known, fonts.installed_files())).encode("utf-8", "surrogatepass"))
+    return digest.hexdigest(), light
+
+
+def printed_before(key, pdf):
+    with PRINTED_LOCK:
+        kept = PRINTED.pop(key, None)
+        if kept is None or not kept.is_file():
+            return False
+        PRINTED[key] = kept
+        lend(kept, pdf)
+        return True
+
+
+def print_keep(key, pdf):
+    with PRINTED_LOCK:
+        if cdp.SESSION.profile is None:
+            return
+        size = pdf.stat().st_size
+        while PRINTED and (len(PRINTED) > 3 or size + sum(kept.stat().st_size for kept in PRINTED.values() if kept.is_file()) > PRINTED_ROOM):
+            PRINTED.pop(next(iter(PRINTED))).unlink(missing_ok=True)
+        kept = cdp.SESSION.profile / f"printed-{key[0]}-{int(key[1])}.pdf"
+        lend(pdf, kept)
+        PRINTED[key] = kept
+
+
+def print_pdf(page, pdf, light=False):
+    page, pdf = Path(page), Path(pdf)
+    key = print_key(page, light)
+    try:
+        if key and printed_before(key, pdf):
+            return
+    except OSError:
+        pass
+    try:
+        cdp.print_pdf(page, pdf, light)
     except Exception:
         print_pdf_cli(page, pdf)
+        return
+    try:
+        if key and key == print_key(page, light):
+            print_keep(key, pdf)
+    except OSError:
+        pass
 
 
 def print_pdf_cli(page, pdf):
@@ -568,36 +692,43 @@ def print_pdf_cli(page, pdf):
 
 MARKS = {}
 SCANNED = {}
+SHAPES = {}
+DIGESTS = {}
+SEEN_PAGES = 1200
 
 
-def page_digest(page):
-    import hashlib
+def remember(memo, key, value):
+    while len(memo) >= SEEN_PAGES:
+        memo.pop(next(iter(memo)), None)
+    memo[key] = value
+    return value
 
-    digest = hashlib.sha1(page.read_contents())
-    seen = set()
-    stack = [item[0] for item in page.get_xobjects()]
-    while stack:
-        xref = stack.pop()
-        if xref in seen or xref <= 0:
-            continue
-        seen.add(xref)
+
+def mark_key(name):
+    return name[1:] if name.startswith("H") else f".{name}"
+
+
+def sheet_of(page):
+    doc = page.parent
+    if not hasattr(doc, "file_mark"):
         try:
-            digest.update(page.parent.xref_stream(xref) or b"")
-        except Exception:
-            digest.update(str(xref).encode())
-        found = page.parent.xref_get_key(xref, "Resources/XObject")
-        if found and found[0] == "dict":
-            stack.extend(int(ref) for ref in re.findall(r"(\d+) 0 R", found[1]))
-    return digest.hexdigest() + repr(tuple(page.rect))
+            facts = None if doc.stream else os.stat(doc.name)
+        except (OSError, TypeError):
+            facts = None
+        doc.file_mark = facts and (doc.name, facts.st_mtime_ns, facts.st_size, facts.st_ino)
+    return doc.file_mark and (*doc.file_mark, page.number)
+
+
+def page_key(page):
+    sheet = sheet_of(page)
+    return DIGESTS.get(sheet) or remember(DIGESTS, sheet, content_key(page)) if sheet else content_key(page)
 
 
 def page_marks(page):
-    digest = page_digest(page)
-    if digest not in MARKS:
-        if len(MARKS) > 400:
-            MARKS.clear()
-        MARKS[digest] = re.findall(r"@@([\w-]+)@@", page.get_text())
-    return MARKS[digest]
+    digest = page_key(page)
+    if digest in MARKS:
+        return MARKS[digest]
+    return remember(MARKS, digest, [mark_key(name) for name in re.findall(r"@@([\w:-]+)@@", page.get_text())])
 
 
 def find_pages(pdf, notes=False):
@@ -631,29 +762,40 @@ def is_mark(fill, blue):
     return bool(fill) and len(fill) == 3 and abs(fill[2] - blue) < 0.0015 and fill[0] > 0.995 and fill[1] > 0.995
 
 
+def page_tints(page):
+    shape = page_shape(page)
+    if "tints" not in shape:
+        drawings = page.get_drawings()
+        shape["tints"] = {blue: [drawing["rect"] for drawing in drawings if is_mark(drawing.get("fill"), blue)] for blue in (BAND_BLUE, NOTE_BLUE)}
+    return shape["tints"]
+
+
 def marked_rects(doc, blue):
-    found = []
-    for number, page in enumerate(doc):
-        for drawing in page.get_drawings():
-            if is_mark(drawing.get("fill"), blue):
-                found.append((number, drawing["rect"]))
+    found = [(number, rect) for number, page in enumerate(doc) for rect in page_tints(page)[blue]]
     return sorted(found, key=lambda item: (item[0], item[1].y0))
+
+
+def note_sizes(raw):
+    import pymupdf
+
+    with pymupdf.open(raw) as doc:
+        return tuple(round(rect.height / LAYOUT_STEP) * LAYOUT_STEP for _, rect in marked_rects(doc, NOTE_BLUE))
 
 
 def fill_bands(text, sizes, keep, zoom):
     def band(match):
         number = int(match.group(1))
-        serials = [int(n) for n in match.group(2).split()]
-        height = sum(sizes.get(n, 0) for n in serials)
+        serials = [int(n) for n in re.findall(r"\d+", match.group(2) + (match.group(4) or ""))]
+        height = sum(sizes[n - 1] for n in serials if n <= len(sizes))
         style = f' style="height:{(height + BAND_GAP) / zoom:.2f}pt"' if height else ""
         flag = " data-keep" if number in keep else ""
-        return f'<div class="fnb" data-b="{number}" data-n="{match.group(2)}"{match.group(3) or ""}{style}{flag}></div>'
+        return f'<div class="fnb" data-b="{number}" data-n="{match.group(2)}"{match.group(3) or ""}{match.group(4) or ""}{style}{flag}></div>'
 
     return BAND.sub(band, text)
 
 
 def band_list(src):
-    return [(int(a), [int(n) for n in b.split()]) for a, b, _ in BAND.findall(src)]
+    return [(int(a), [int(n) for n in b.split()]) for a, b, *_ in BAND.findall(src)]
 
 
 def band_pages(raw):
@@ -668,20 +810,86 @@ def stray_bands(raw, bands):
     spots, pages = band_pages(raw)
     late = set()
     for page, (number, serials) in zip(spots, bands):
-        if any(pages.get(f"FN{n}", page) != page for n in serials):
+        if any(pages.get(f".FN{n}", page) != page for n in serials):
             late.add(number)
     return late
 
 
-def tail_bands(src, raw, bands, late):
+def notes_apart(raw, bands):
     spots, pages = band_pages(raw)
-    top = max(number for number, _ in bands)
-    moved = set()
+    if len(spots) != len(bands):
+        return tuple(sorted(n for _, serials in bands for n in serials))
+    return tuple(sorted(n for page, (_, serials) in zip(spots, bands) for n in serials if pages.get(f".FN{n}") != page))
+
+
+def tails_of(src):
+    return {int(number) for number, _, tail, _ in BAND.findall(src) if tail}
+
+
+def late_notes(src, raw, bands, late):
+    spots, pages = band_pages(raw)
+    tails, found = tails_of(src), []
     for page, (number, serials) in zip(spots, bands):
-        later = [n for n in serials if pages.get(f"FN{n}", page) > page]
-        if number not in late or not later:
+        if number in late:
+            found.append((number, tuple(n for n in serials if (pages.get(f".FN{n}", page) < page if number in tails else pages.get(f".FN{n}", page) > page))))
+    return tuple((number, notes) for number, notes in found if notes)
+
+
+def split_band(src, number, notes, fresh):
+    if len(notes) > 1:
+        done = split_band(src, number, notes[-1:], fresh)
+        return split_band(done or src, number, notes[:-1], fresh + 1) or done
+    head = re.search(rf'<div class="fnb" data-b="{number}" data-n="([\d ]+)"( data-hold="[\d ]+")?></div>', src)
+    mark = src.find(f'<sup class="fnr" data-n="{notes[0]}"', head.end()) if head else -1
+    if mark < 0:
+        return None
+    inside = src[head.end() : mark]
+    if any(inside.count(f"<{tag}") > inside.count(f"</{tag}>") for tag in ("table", "svg")):
+        return None
+    for tag in ("li", "p"):
+        start = max((found.start() for found in re.finditer(rf"<{tag}\b", inside)), default=-1)
+        if start >= 0 and f"</{tag}>" not in inside[start:]:
+            break
+    else:
+        return None
+    start += head.end()
+    stay = " ".join(n for n in head.group(1).split() if int(n) != notes[0])
+    left = f'<div class="fnb" data-b="{number}" data-n="{stay}"{head.group(2) or ""}></div>' if stay or head.group(2) else ""
+    before = BAND_BEFORE.search(src, max(head.end(), start - 400), start)
+    if before:
+        names = src.index('data-n="', before.start()) + len('data-n="')
+        return f"{src[: head.start()]}{left}{src[head.end() : names]}{notes[0]} {src[names:]}"
+    return f'{src[: head.start()]}{left}{src[head.end() : start]}<div class="fnb" data-b="{fresh}" data-n="{notes[0]}"></div>{src[start:]}'
+
+
+def held_band(src, number, notes, fresh):
+    tail = re.search(rf'<div class="fnb" data-b="{number}" data-n="[\d ]+" data-tail></div>', src)
+    unit = "li" if tail and src[: tail.start()].endswith("</li>") else "p"
+    start = max((found.start() for found in re.finditer(rf"<{unit}\b", src[: tail.start()])), default=None) if tail else None
+    if start is None:
+        return None
+    hold, before = f' data-hold="{" ".join(map(str, notes))}"', BAND_BEFORE.search(src, max(0, start - 400), start)
+    if before is None:
+        return f'{src[:start]}<div class="fnb" data-b="{fresh}" data-n=""{hold}></div>{src[start:]}'
+    if before.group(1):
+        return None
+    end = src.index("></div>", before.start())
+    return src[:end] + hold + src[end:]
+
+
+def tail_bands(src, bands, cuts):
+    top = max(number for number, _ in bands)
+    held, tails = dict(bands), tails_of(src)
+    moved = set()
+    for number, later, *inner in cuts:
+        serials = held.get(number, [])
+        if inner or number in tails:
+            kept = (split_band if inner else held_band)(src, number, later, top + 1)
+            if kept:
+                src, top = kept, top + len(later)
+                moved.add(number)
             continue
-        match = re.search(rf'<div class="fnb" data-b="{number}" data-n="[\d ]+"></div>(\s*<p\b[\s\S]*?</p>)', src)
+        match = re.search(rf'<div class="fnb" data-b="{number}" data-n="[\d ]+"></div>(\s*<p\b[\s\S]*?</p>|\s*<li\b(?:(?!<li\b)[\s\S])*?</li>)', src)
         if not match:
             continue
         top += 1
@@ -691,9 +899,6 @@ def tail_bands(src, raw, bands, late):
         src = src[: match.start()] + head + match.group(1) + tail + src[match.end() :]
         moved.add(number)
     return src, moved
-
-
-NOTE_SPOTS = []
 
 
 def place_footnotes(raw, output, cfg, bands):
@@ -706,16 +911,21 @@ def place_footnotes(raw, output, cfg, bands):
         spots = marked_rects(src, BAND_BLUE)
     if not notes or len(spots) != len(bands):
         print("warning: footnotes could not be placed at the page bottoms")
-        return raw
+        return raw, []
     grouped = {}
     for (page, rect), (_, serials) in zip(spots, bands):
         grouped.setdefault(page, []).append((rect, serials))
-    NOTE_SPOTS.extend(pdfpages.place_notes(raw, output, grouped, notes, margin_of(cfg), BAND_GAP))
-    return output
+    return output, pdfpages.place_notes(raw, output, grouped, notes, margin_of(cfg), BAND_GAP)
 
 
 PAGE_MEMO = {}
+NOTES = {}
+BLOCK_MARK = re.compile(r"\.B\d+")
+LINE_MARK = re.compile(r"\.[BE]\d+")
+MARK_SPAN = re.compile(r'<span class="mk\b[^>]*>[^<]*</span>')
+FIGURE_MARK = re.compile(r"\.(?:fig|tbl)-[\w-]+")
 FIGURE_OPEN = re.compile(r'<figure\b([^>]*)\sid="((?:fig|tbl)-[\w-]+)"[^>]*>')
+PROBE = re.compile(r"@@[\w:-]+@@")
 FIGURE_TAG = re.compile(r"<(/?)figure\b[^>]*>")
 NEXT_PARAGRAPH = re.compile(r"\s*(<p\b[^>]*>(?:(?!</?p\b)[\s\S])*</p>)")
 NEXT_HEADING = re.compile(r"(\s*</section>\s*<section class=\"sec flow\"[^>]*>\s*<h1\b[^>]*>[\s\S]*?</h1>|\s*<h([2-5])\b(?![^>]*\bbreak)[^>]*>[\s\S]*?</h\2>)")
@@ -766,6 +976,41 @@ def body_measure(page):
     return steps[len(steps) // 2], full[len(full) // 2] if full else 80
 
 
+def page_shape(page):
+    digest = page_key(page)
+    if digest in SHAPES:
+        return SHAPES[digest]
+    items = page_items(page)
+    helpers = [word for word in page.get_text("words") if "@@" in word[4]]
+    marks = [(mark_key(word[4].strip("@")), word[1]) for word in helpers if PROBE.fullmatch(word[4])]
+    seen = [box for box in items if box.height > 7 or not any(box.intersects(word[:4]) for word in helpers)]
+    return remember(
+        SHAPES,
+        digest,
+        {
+            "top": min((box.y0 for box in items), default=page.rect.height),
+            "bottom": max((box.y1 for box in items), default=0),
+            "floor": max((box.y1 for box in seen), default=0),
+            "marks": tuple((key, round(y)) for key, y in marks),
+            "figure": min((mark for mark in marks if FIGURE_MARK.fullmatch(mark[0])), key=lambda mark: mark[1], default=None),
+        },
+    )
+
+
+def shape_measure(page):
+    shape = page_shape(page)
+    if "measure" not in shape:
+        shape["measure"] = body_measure(page)
+    return shape["measure"]
+
+
+def page_spots(raw):
+    import pymupdf
+
+    with pymupdf.open(raw) as doc:
+        return tuple((shape["marks"], round(shape["floor"])) for shape in map(page_shape, doc))
+
+
 def figure_holes(raw, cfg, share=0.12):
     import pymupdf
 
@@ -773,23 +1018,20 @@ def figure_holes(raw, cfg, share=0.12):
     holes = []
     with pymupdf.open(raw) as doc:
         for index in range(1, len(doc)):
-            if not any(re.fullmatch(r"(?:fig|tbl)-[\w-]+", key) for key in page_marks(doc[index])):
+            if not any(FIGURE_MARK.fullmatch(key) for key in page_marks(doc[index])):
                 continue
-            page = doc[index]
-            marks = [w for w in page.get_text("words") if re.fullmatch(r"@@(?:fig|tbl)-[\w-]+@@", w[4])]
-            items = page_items(page)
-            top = min((b.y0 for b in items), default=page.rect.height)
-            mark = min(marks, key=lambda w: w[1])
-            if mark[1] > top + 14:
+            shape = page_shape(doc[index])
+            ident, y = shape["figure"] or ("", shape["top"] + 15)
+            if y > shape["top"] + 14:
                 continue
             before = doc[index - 1]
-            bottom = max((b.y1 for b in page_items(before)), default=0)
-            blank = before.rect.height - margin - bottom
-            measure = body_measure(before) if blank >= before.rect.height * share else None
+            height = before.rect.height
+            blank = height - margin - page_shape(before)["bottom"]
+            measure = shape_measure(before) if blank >= height * share else None
             if not measure:
                 continue
             step, per_line = measure
-            holes.append((mark[4].strip("@"), blank, int(blank // step) * per_line))
+            holes.append((ident[1:], blank, int(blank // step) * per_line))
     return holes
 
 
@@ -901,56 +1143,121 @@ def figures_key(src, reach):
     ends = [units_after(src, ident, places, steps + 1)[1] for ident, steps in reach.items()]
     if not ends or min(ends) < 0:
         return ""
-    return hashlib.sha1(re.sub(r"\d+", "#", src[: max(ends)]).encode("utf-8")).hexdigest()
+    return hashlib.sha1(MARK_SPAN.sub("", src[: max(ends)]).encode("utf-8")).hexdigest()
 
 
 def figures_near(src, holes):
     places = {match.group(2): match for match in FIGURE_OPEN.finditer(src)}
-    return hole_shape(holes), tuple(tuple(round(plain_length(unit[1]) / 40) for unit in units_after(src, ident, places, 3)[0]) for ident, _, _ in holes)
+    return hole_shape(holes), tuple(tuple(round(plain_length(MARK_SPAN.sub("", unit[1])) / 40) for unit in units_after(src, ident, places, 3)[0]) for ident, _, _ in holes)
 
 
-def settle_figures(src, raw, cfg, redo, memo=None):
+def settle_figures(src, raw, cfg, redo, memo, stuck):
     holes = figure_holes(raw, cfg) if "<figure" in src else []
-    FIGURES.pop(memo, None)
-    if not holes:
-        return src, raw
-    near = figures_near(src, holes)
-    if memo and STUCK.get(memo) == near:
+    near = figures_near(src, holes) if holes else None
+    if not holes or stuck == near:
+        FIGURES.pop(memo, None)
         return src, raw
     score = None
     seen = {src}
-    for number, greedy in enumerate((True, False)):
+    for greedy in (True, False):
         tried, moves = lift_text(src, holes, greedy)
         if tried in seen:
             continue
         seen.add(tried)
         score = score or (hole_total(raw, cfg), page_count(raw))
-        candidate = redo(tried, f"float{number}.pdf")
+        candidate = redo(tried)
         found = (hole_total(candidate, cfg), page_count(candidate))
         if found[1] <= score[1] and found[0] < score[0] - 20:
             if memo:
                 reach = {ident: moves.get(ident, 0) for ident, _, _ in holes}
-                FIGURES[memo] = {"counts": moves, "reach": reach, "key": figures_key(src, reach), "left": hole_shape(figure_holes(candidate, cfg))}
+                FIGURES[memo] = {
+                    "counts": moves,
+                    "reach": reach,
+                    "key": figures_key(src, reach),
+                    "left": hole_shape(figure_holes(candidate, cfg)),
+                    "holes": tuple(holes),
+                    "greedy": greedy,
+                    "spots": page_spots(candidate),
+                }
                 STUCK.pop(memo, None)
             return tried, candidate
     if memo:
+        FIGURES.pop(memo, None)
         STUCK[memo] = near
     return src, raw
 
 
-def lifted_before(src, memo):
-    known = FIGURES.get(memo) if memo else None
-    if not known or "<figure" not in src or figures_key(src, known["reach"]) != known["key"]:
+def block_marks(spots):
+    return {key for marks, _ in spots for key, _ in marks if LINE_MARK.fullmatch(key)}
+
+
+def same_spots(spots, known):
+    if bool(block_marks(spots)) != bool(block_marks(known)):
+        spots, known = ([(tuple(mark for mark in marks if not LINE_MARK.fullmatch(mark[0])), bottom) for marks, bottom in each] for each in (spots, known))
+    return tuple(spots) == tuple(known)
+
+
+def same_blocks(src, spots):
+    known, now = block_marks(spots), {mark_key(name) for name in re.findall(r"@@([BE]\d+)@@", src)}
+    return not known or not now or known == now
+
+
+def lifted_before(src, known):
+    if not known or "<figure" not in src:
+        return src
+    if figures_key(src, known["reach"]) != known["key"] and not (same_blocks(src, known["spots"]) and lift_text(src, known["holes"], known["greedy"])[1] == known["counts"]):
         return src
     return lift_text(src, [], counts=known["counts"])[0]
 
 
-def keep_figures(plain, src, raw, cfg, redo, memo):
+def place_figures(plain, cfg, redo, memo, essay):
+    known = FIGURES.get(essay)
+    src = lifted_before(plain, known)
+    raw = redo(src)
     if src != plain:
-        if hole_shape(figure_holes(raw, cfg)) == FIGURES[memo]["left"]:
-            return src, raw
-        raw = redo(plain, "plain.pdf")
-    return settle_figures(plain, raw, cfg, redo, memo)
+        key, spots = figures_key(plain, known["reach"]), page_spots(raw)
+        if (key == known["key"] or same_spots(spots, known["spots"])) and hole_shape(figure_holes(raw, cfg)) == known["left"]:
+            if memo:
+                FIGURES[memo] = {**known, "key": key, "spots": spots}
+            return src, raw, []
+        raw = redo(plain)
+    return *settle_figures(plain, raw, cfg, redo, memo, STUCK.get(essay)), []
+
+
+def place_bands(plain, cfg, redo, memo, essay):
+    known = NOTES.get(essay)
+    zoom, sizes, guessed = zoom_of(cfg), known and known["sizes"], bool(known)
+    if known and same_blocks(plain, known["spots"]):
+        src = plain
+        for cuts in known["cuts"]:
+            src = tail_bands(src, band_list(src), cuts)[0]
+        text, bands = fill_bands(src, sizes, known["keep"], zoom), band_list(src)
+        raw = redo(text)
+        measured = note_sizes(raw)
+        if measured == sizes and same_spots(page_spots(raw), known["spots"]) and notes_apart(raw, bands) == known["apart"]:
+            return text, raw, bands
+        sizes, guessed = measured, False
+    sizes = sizes or note_sizes(redo(fill_bands(plain, (), (), 1)))
+    src, bands, keep, lost, taken = plain, band_list(plain), set(), set(), []
+    while True:
+        text = fill_bands(src, sizes, keep, zoom)
+        raw = redo(text)
+        if guessed and note_sizes(raw) != sizes:
+            sizes, guessed = note_sizes(raw), False
+            continue
+        stray = stray_bands(raw, bands)
+        late, stuck = stray - keep, (stray & keep) - lost
+        if not late | stuck or len(taken) == NOTE_ROUNDS:
+            break
+        cuts = (*late_notes(src, raw, bands, late), *((number, notes, 1) for number, notes in late_notes(src, raw, bands, stuck)))
+        src, moved = tail_bands(src, bands, cuts)
+        bands = band_list(src)
+        taken.append(cuts)
+        keep = (keep | late) - moved
+        lost |= stuck - moved
+    if memo:
+        NOTES[memo] = {"sizes": sizes, "keep": tuple(sorted(keep)), "cuts": tuple(taken), "spots": page_spots(raw), "apart": notes_apart(raw, bands)}
+    return text, raw, bands
 
 
 WRAP_OPEN = re.compile(r'<figure\b[^>]*\bclass="[^"]*\bwrap\b[^"]*"[^>]*>')
@@ -983,18 +1290,27 @@ def pages_key(source):
     return hashlib.sha1(f"{diagrams.shelf_code()}{Path(__file__).stat().st_mtime_ns}{source}".encode("utf-8")).hexdigest()
 
 
+def frozen(value):
+    return tuple(frozen(item) for item in value) if isinstance(value, list) else value
+
+
 def pages_recall(memo, source):
     file = pages_file_of(memo)
     if file is None or memo in PAGE_MEMO:
         return
     try:
         kept = json.loads(file.read_text(encoding="utf-8"))
+        pages = {str(key): int(number) for key, number in kept["pages"].items()}
+        if pages:
+            PAGE_MEMO[memo] = pages
         if kept["key"] == pages_key(source):
-            PAGE_MEMO[memo] = {str(key): int(number) for key, number in kept["pages"].items()}
+            PAGE_MEMO[memo] = pages
             if kept["figures"]:
-                FIGURES[memo] = {**kept["figures"], "left": tuple(tuple(item) for item in kept["figures"]["left"])}
+                FIGURES[memo] = {key: frozen(value) for key, value in kept["figures"].items()}
             if kept["stuck"]:
-                STUCK[memo] = tuple(tuple(tuple(item) for item in part) for part in kept["stuck"])
+                STUCK[memo] = frozen(kept["stuck"])
+            if kept["notes"]:
+                NOTES[memo] = {key: frozen(value) for key, value in kept["notes"].items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return
 
@@ -1005,108 +1321,60 @@ def pages_keep(memo, source):
         return
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps({"key": pages_key(source), "pages": PAGE_MEMO[memo], "figures": FIGURES.get(memo), "stuck": STUCK.get(memo)}), encoding="utf-8")
+        file.write_text(json.dumps({"key": pages_key(source), "pages": PAGE_MEMO[memo], "figures": FIGURES.get(memo), "stuck": STUCK.get(memo), "notes": NOTES.get(memo)}), encoding="utf-8")
     except OSError:
         pass
 
 
-def paginate(src, work, page, raw, cfg, probe=True, memo=None):
+def printed_numbers(pages):
+    return {key: number for key, number in pages.items() if not BLOCK_MARK.fullmatch(key)}
+
+
+def paginate(src, work, page, cfg, essay=None, light=False, go_on=lambda: None):
     from lib.halos import settle
 
     src = group_wraps(settle(src, fonts.parse_family(cfg.get("font") or meta(src, "font", "Cambria"))[0]))
     expanded, pages_file = work / "essay.html", work / "pages.json"
-    bands = band_list(src)
-    plain = src
-    if not bands:
-        src = lifted_before(src, memo)
-    text, pages = src, {}
+    memo, place = essay if light else None, place_bands if BAND.search(src) else place_figures
+    pages, shown = PAGE_MEMO.get(essay) or {}, {}
 
-    def probe_pass(body):
+    def draw(body, mode="both"):
+        nonlocal pages
+        go_on()
+        pdf, numbers = work / f"{len(shown)}.pdf", printed_numbers(pages)
         expanded.write_text(body, encoding="utf-8")
-        render(expanded, page, "probe", pages_file)
-        print_pdf(page, raw)
+        pages_file.write_text(json.dumps(labelled(numbers, cfg)))
+        render(expanded, page, mode, pages_file)
+        go_on()
+        print_pdf(page, pdf, light or mode == "both")
+        shown[pdf] = numbers
+        if mode == "both":
+            pages = find_pages(pdf)
+        return pdf
 
-    def both_pass(body, name="float.pdf"):
-        expanded.write_text(body, encoding="utf-8")
-        render(expanded, page, "both", pages_file)
-        out = work / name
-        print_pdf(page, out)
-        return out
-
-    if bands:
-        import pymupdf
-
-        sizes, keep = {}, set()
-        probe_pass(fill_bands(src, sizes, keep, 1))
-        with pymupdf.open(raw) as doc:
-            sizes = {n: r.height for n, (_, r) in enumerate(marked_rects(doc, NOTE_BLUE), 1)}
-        for _ in range(6):
-            text = fill_bands(src, sizes, keep, zoom_of(cfg))
-            probe_pass(text)
-            late = stray_bands(raw, bands) - keep
-            if not late:
-                break
-            src, moved = tail_bands(src, raw, bands, late)
-            bands = band_list(src)
-            keep |= late - moved
-        else:
-            print("warning: a footnote may sit on the page before its mark")
-        text = fill_bands(src, sizes, keep, zoom_of(cfg))
-        pages = find_pages(raw)
-    elif probe and memo and memo in PAGE_MEMO:
-        pages = PAGE_MEMO[memo]
+    for _ in range(2):
+        text, settled, bands = place(src, cfg, draw, memo, essay)
+        spots, pages = page_spots(settled), find_pages(settled)
         for _ in range(3):
-            pages_file.write_text(json.dumps(labelled(pages, cfg)))
-            expanded.write_text(src, encoding="utf-8")
-            render(expanded, page, "both", pages_file)
-            print_pdf(page, raw)
-            found = find_pages(raw)
-            if found == pages:
+            if printed_numbers(pages) == shown[settled]:
                 break
-            pages = found
-        lifted, settled = keep_figures(plain, src, raw, cfg, both_pass, memo)
-        if lifted != src:
-            found = find_pages(settled)
-            if found != pages:
-                pages = found
-                pages_file.write_text(json.dumps(labelled(pages, cfg)))
-                settled = both_pass(lifted)
-            shutil.copy(settled, raw)
+            settled = draw(text)
+        if page_spots(settled) == spots:
+            break
+    apart = notes_apart(settled, bands) if bands else ()
+    if memo:
         PAGE_MEMO[memo] = pages
-        return pages, Path(raw)
-    elif probe:
-        probe_pass(src)
-        pages = find_pages(raw)
-        if memo:
-            PAGE_MEMO[memo] = pages
-    pages_file.write_text(json.dumps(labelled(pages, cfg)))
-    if not bands and "<figure" in text:
-        lifted, settled = keep_figures(plain, text, both_pass(text, "both.pdf"), cfg, both_pass, memo)
-        if lifted != text:
-            text = lifted
-            if probe:
-                found = find_pages(settled)
-                if found != pages:
-                    pages = found
-                    if memo:
-                        PAGE_MEMO[memo] = pages
-                    pages_file.write_text(json.dumps(labelled(pages, cfg)))
-        if not probe:
-            shutil.copy(settled, raw)
-            return pages, Path(raw)
-    expanded.write_text(text, encoding="utf-8")
-    render(expanded, page, "final", pages_file)
-    print_pdf(page, raw)
-    if bands:
-        raw = place_footnotes(raw, work / "placed.pdf", cfg, bands)
-    return pages, Path(raw)
+    else:
+        settled = draw(text, "final")
+    settled, notes = place_footnotes(settled, work / "placed.pdf", cfg, bands) if bands else (settled, [])
+    return pages, settled, notes, apart
 
 
 def section_list(src, pages):
     found = []
     for match in re.finditer(r'<h1\b[^>]*?\bid="([^"]+)"[^>]*>([\s\S]*?)</h1>', src):
         if match.group(1) in pages and match.group(1) not in FRONT_KEYS:
-            text = re.sub(r'<span class="num"[^>]*>[^<]*</span>|<[^>]+>', "", match.group(2))
+            text = re.sub(r'<span class="(?:num|mk)"[^>]*>[^<]*</span>|<[^>]+>', "", match.group(2))
             found.append((pages[match.group(1)] - 1, html.unescape(text).strip()))
     return sorted(found)
 
@@ -1158,7 +1426,7 @@ STYLE_WORDS = {
     "letters": ("a", to_letters),
     "Letters": ("A", lambda n: to_letters(n).upper()),
 }
-NUMBER_RULE = re.compile(r"pn-\d+-([\w-]+)")
+NUMBER_RULE = re.compile(r"\.pn-\d+-([\w-]+)")
 
 
 def numbering_rules(pages):
@@ -1214,20 +1482,22 @@ def plan_labels(plan):
     return labels
 
 
-def body_start(pages):
+def body_start(pages, cfg):
+    if cfg and FRONT_KEYS.isdisjoint(pages):
+        return 1 if cfg.get("cover", "yes").lower() not in OFF else 0
     body = [
         number for key, number in pages.items()
-        if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-", "@")) and not re.fullmatch(r"B\d+", key)
+        if key not in FRONT_KEYS and not key.startswith((".", "@"))
     ]
     return min(body) - 1 if body else 0
 
 
 def labelled(pages, cfg):
-    if not any(key.startswith("pn-") for key in pages):
+    if not pages:
         return pages
     continuous = cfg.get("page-numbering", "body").lower() == "continuous"
     cover = cfg.get("cover", "yes").lower() not in OFF
-    plan = page_plan(max(pages.values()), body_start(pages), continuous, cover, cfg, numbering_rules(pages))
+    plan = page_plan(max(pages.values()), body_start(pages, cfg), continuous, cover, cfg, numbering_rules(pages))
     return {**pages, "@labels": [entry["text"] if entry else "" for entry in plan]}
 
 
@@ -1291,9 +1561,29 @@ def furniture_y(page, margin):
     return min(40, margin * 0.55), page.rect.height - min(34, margin * 0.48)
 
 
-def stamp(page, text, side, y, margin, font, font_file, size, color):
+def font_shelf(doc, xref):
+    path = ""
+    for name in ("Resources", "Font"):
+        path = f"{path}{name}"
+        kind, value = doc.xref_get_key(xref, path)
+        if kind not in {"xref", "dict"}:
+            return None
+        xref, path = (int(value.split()[0]), "") if kind == "xref" else (xref, f"{path}/")
+    return xref, path
+
+
+def bring_font(page, font_file, held):
+    shelf = font_shelf(page.parent, page.xref) if held else None
+    if shelf:
+        page.parent.xref_set_key(shelf[0], f"{shelf[1]}PageNo", f"{held[0]} 0 R")
+    elif not held:
+        held.append(page.insert_font("PageNo", fontfile=str(font_file)))
+
+
+def stamp(page, text, side, y, margin, font, font_file, held, size, color):
     if not text:
         return
+    bring_font(page, font_file, held)
     width = font.text_length(text, fontsize=size)
     edge = {"left": margin, "right": page.rect.width - margin - width}
     page.insert_text(
@@ -1306,11 +1596,12 @@ def stamp(page, text, side, y, margin, font, font_file, size, color):
     )
 
 
-def watermark(page, text, font, font_file):
+def watermark(page, text, font, font_file, held):
     import math
 
     import pymupdf
 
+    bring_font(page, font_file, held)
     width, height = page.rect.width, page.rect.height
     unit = max(font.text_length(text, fontsize=1), 0.1)
     size = min(0.62 * math.hypot(width, height) / unit, 150)
@@ -1365,7 +1656,7 @@ def number_pages(
             "date": date_text(cfg),
             "pages": convert(max(last, 1)),
         }
-        rows, washes = [], []
+        rows, washes, held = [], [], []
         for i in shown_pages:
             page = doc[i]
             values["page"] = plan[i]["text"]
@@ -1381,25 +1672,25 @@ def number_pages(
                         continue
                     parts = fit_parts(parts, font, 9.5, room)
                     for side, shown in zip(("left", "centre", "right"), parts):
-                        stamp(page, shown, side, y, margin, font, font_file, 9.5, grey)
+                        stamp(page, shown, side, y, margin, font, font_file, held, 9.5, grey)
             if numbered and plain_number and not (i == shown_pages[0] and first_off(cfg, "footer")):
                 shown = fill_tokens(pattern, {"n": plan[i]["text"], "pages": values["pages"]})
                 if running.simple(shown, font):
-                    stamp(page, shown, "centre", bottom, margin, font, font_file, 10.5, (0.27, 0.27, 0.27))
+                    stamp(page, shown, "centre", bottom, margin, font, font_file, held, 10.5, (0.27, 0.27, 0.27))
                 else:
                     rows.append((i, bottom, ["", shown, ""], 10.5, (0.27, 0.27, 0.27)))
-        stamps = sorted((marks[key] - 1, text) for key, text in json.loads(cfg.get("@watermarks") or "{}").items() if marks and key in marks)
+        stamps = sorted((marks[f".{key}"] - 1, text) for key, text in json.loads(cfg.get("@watermarks") or "{}").items() if marks and f".{key}" in marks)
         for index, page in enumerate(doc):
             text = cfg.get("watermark", "").strip()
             for start, own in stamps:
                 if start <= index:
                     text = own
             if text and running.simple(text, font):
-                watermark(page, text, font, font_file)
+                watermark(page, text, font, font_file, held)
             elif text:
                 washes.append((index, text))
         if rows or washes:
-            faces = rtl_faces() if RTL_TEXT.search("".join([*("".join(row[2]) for row in rows), *(text for _, text in washes)])) else ""
+            faces = stamped(rtl_faces()) if RTL_TEXT.search("".join([*("".join(row[2]) for row in rows), *(text for _, text in washes)])) else ""
             running.draw(doc, rows, washes, margin, src, faces, print_pdf)
         doc.set_page_labels(plan_labels(plan))
         if names:
@@ -1425,7 +1716,7 @@ def compile_essay(essay):
     page = f'<!doctype html>\n<html lang="{page_lang(compiler.cfg)}">\n{head}\n<body>\n{body}\n</body>\n</html>\n'
     page = compiler.run_jobs(page, fonts.parse_family(compiler.cfg["font"])[0], font_css)
     check_maths(page, compiler, report, essay)
-    return compiler.cfg, page, title, report, font_css
+    return compiler, page, title, report, font_css
 
 
 SHARED = "manicule-shared.json"
@@ -1471,14 +1762,14 @@ def restore_shared(folder, pdf):
     return restored
 
 
-def embed_project(output, essay):
+def embed_project(output, essay, used_here):
     import hashlib
     import io
     import zipfile
 
     import pymupdf
 
-    from lib import pdfpages, util
+    from lib import pdfpages
 
     with pymupdf.open(output) as doc:
         pictures = pdf_pictures(doc)
@@ -1486,7 +1777,7 @@ def embed_project(output, essay):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
         bundle.write(essay, essay.name)
-        for used in sorted(util.USED):
+        for used in used_here:
             try:
                 relative = used.relative_to(essay.parent)
             except ValueError:
@@ -1514,15 +1805,14 @@ def build(essay, output=None, check=False, keep=False):
         sys.exit(f"File not found: {essay}")
     from lib import util
 
-    util.USED.clear()
-
     if essay.suffix.lower() in {".html", ".htm"}:
-        cfg, source, report = {}, util.read_text(essay), None
+        cfg, source, report, compiler = {}, util.read_text(essay), None, None
         font_css = fonts.prepare([meta(source, "font", "Cambria")], print)
         match = re.search(r"<title>([\s\S]*?)</title>", source)
         title = html.unescape(match.group(1).strip()) if match else essay.stem
     else:
-        cfg, source, title, report, font_css = compile_essay(essay)
+        compiler, source, title, report, font_css = compile_essay(essay)
+        cfg = compiler.cfg
         report.show()
         if report.errors:
             sys.exit(f"\n{len(report.errors)} error(s) in {essay.name}. Fix them and run again; nothing was built.")
@@ -1541,14 +1831,14 @@ def build(essay, output=None, check=False, keep=False):
 
     work = Path(tempfile.mkdtemp())
     page = essay.with_name(f".{essay.stem}.print.html") if essay.suffix.lower() in {".html", ".htm"} else work / "print.html"
-    raw = work / "raw.pdf"
 
     try:
-        pages, raw = paginate(src, work, page, raw, cfg)
+        pages, raw, _, apart = paginate(src, work, page, cfg, str(essay))
+        for line in said_apart(compiler, apart):
+            print(f"warning: {line}")
         if keep:
             shutil.copy(page, essay.with_name(f"{essay.stem}.built.html"))
-        body = [number for key, number in pages.items() if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-"))]
-        first = min(body) - 1 if body else 0
+        first = body_start(pages, cfg)
         font_file = KATEX_FONT if latex else (fonts.find_system(font) or KATEX_FONT)
         numbered = cfg.get("page-numbers", "yes").lower() not in OFF
         continuous = cfg.get("page-numbering", "body").lower() == "continuous"
@@ -1559,7 +1849,7 @@ def build(essay, output=None, check=False, keep=False):
         )
         stamp_overlays(src, pages, output, work)
         if essay.suffix.lower() not in {".html", ".htm"} and cfg.get("embed-project", "yes").lower() not in OFF:
-            embed_project(output, essay)
+            embed_project(output, essay, compiler.bases.used())
     finally:
         page.unlink(missing_ok=True)
         shutil.rmtree(work, ignore_errors=True)
@@ -1568,7 +1858,7 @@ def build(essay, output=None, check=False, keep=False):
 
 
 def stamp_overlays(src, pages, output, work):
-    found = [(key, inner) for key, inner in re.findall(r'<template class="ovt" data-id="(ov-\d+)">(.*?)</template>', src, re.S) if key in pages]
+    found = [(key, inner) for key, inner in re.findall(r'<template class="ovt" data-id="(ov-\d+)">(.*?)</template>', src, re.S) if f".{key}" in pages]
     if not found:
         return
     import pymupdf
@@ -1586,7 +1876,7 @@ def stamp_overlays(src, pages, output, work):
     stamped = work / "stamped.pdf"
     with pymupdf.open(pdf) as layer, pymupdf.open(output) as doc:
         for index, (key, _) in enumerate(found):
-            target = pages[key] - 1
+            target = pages[f".{key}"] - 1
             if 0 <= target < len(doc) and index < len(layer):
                 doc[target].show_pdf_page(doc[target].rect, layer, index, overlay=True)
         pdffix.fix_cmaps(doc)
@@ -1595,8 +1885,19 @@ def stamp_overlays(src, pages, output, work):
     shutil.move(stamped, output)
 
 
+def shown_drawings(page):
+    clips = []
+    for drawing in page.get_drawings(extended=True):
+        level = drawing.get("level", 0)
+        clips = [clip for clip in clips if clip[0] < level]
+        if drawing["type"] == "clip":
+            clips.append((level, drawing["scissor"]))
+        elif drawing["type"] != "group" and all(drawing["rect"].y0 < box.y1 - 0.5 and drawing["rect"].y1 > box.y0 + 0.5 for _, box in clips):
+            yield drawing
+
+
 def scan_page(page):
-    digest = page_digest(page)
+    digest = page_key(page)
     if digest in SCANNED:
         return SCANNED[digest]
     marks, spots, panels, rules = [], [], [], []
@@ -1608,11 +1909,11 @@ def scan_page(page):
         elif match:
             marks.append((int(match.group(2)), y0))
             lefts[int(match.group(2))] = x0
-        elif y0 < page.rect.height - 48:
+        elif y0 < page.rect.height - 48 and not PROBE.fullmatch(word):
             spots.append((y0, y1))
     for info in page.get_image_info():
         spots.append((info["bbox"][1], info["bbox"][3]))
-    for drawing in page.get_drawings():
+    for drawing in shown_drawings(page):
         if is_mark(drawing.get("fill"), BAND_BLUE):
             continue
         rect = drawing["rect"]
@@ -1625,14 +1926,11 @@ def scan_page(page):
             spots.append((rect.y0, rect.y1))
             if drawing.get("fill") is not None and rect.height >= 6 and rect.width > 30:
                 panels.append((rect.y0, rect.y1))
-    if len(SCANNED) > 400:
-        SCANNED.clear()
     note_top = min(rules) if rules else None
     if note_top is not None:
         spots = [spot for spot in spots if spot[0] < note_top - 1]
     wraps = {ident: (lefts[ident], *edge) for ident, edge in floats.items() if ident in lefts}
-    SCANNED[digest] = (marks, spots, panels, note_top, wraps)
-    return SCANNED[digest]
+    return remember(SCANNED, digest, (marks, spots, panels, note_top, wraps))
 
 
 def caption_edges(pdf, regions, idents):
@@ -1646,7 +1944,7 @@ def caption_edges(pdf, regions, idents):
         for ident, span in wanted:
             page = doc[span["page"]]
             if span["page"] not in drawn:
-                drawn[span["page"]] = [d["rect"] for d in page.get_drawings() if d["rect"].width > 30]
+                drawn[span["page"]] = [d["rect"] for d in shown_drawings(page) if d["rect"].width > 30]
             left, right = span.get("x0", 0), span.get("x1", page.rect.width)
             clip = pymupdf.Rect(left, span["y0"], right, span["y1"])
             words = sorted((w for w in page.get_text("words", clip=clip) if not w[4].startswith("@@")), key=lambda w: (w[1], w[0]))
@@ -1682,7 +1980,7 @@ def map_frames(pdf, regions, src):
                 page = doc[span["page"]]
                 frames = [
                     drawing["rect"]
-                    for drawing in page.get_drawings()
+                    for drawing in shown_drawings(page)
                     if drawing["rect"].width > 60 and drawing["rect"].y0 > span["y0"] - 2 and drawing["rect"].y1 < span["y1"] + 4 and abs(drawing["rect"].width / max(1, drawing["rect"].height) - width / height) < 0.02
                 ]
                 if not frames:
@@ -1780,7 +2078,7 @@ def studio_regions(pdf, margin=0):
                 moved = max(min(b[0] for b in up) - 1, before["y0"] + 4)
             if moved != edge:
                 before["y1"] = moved
-                after["y0"] = moved
+                after.update({"y0": moved, "top": edge})
     regions.update(floats)
     return sizes, regions, notes_at
 
@@ -1810,23 +2108,73 @@ def source_gaps(compiler):
     return {key: [{"label": label, "slots": slots} for label, slots in missing] for key, missing in found(compiler).items()}
 
 
-def studio_build(essay, source, output):
-    from lib import cdp
-    from lib.parse import compile_text, page_lang
+def used_files(compiler, families, css):
+    from urllib.request import url2pathname
+
+    used = dict(compiler.bases.tried)
+    faces = [Path(url2pathname(unquote(url))) for url in re.findall(r'url\("file:(///[^"]+)"\)', css)]
+    for path in {*faces, *filter(None, map(fonts.find_system, families))} - used.keys():
+        used[path] = identity(path)
+    return [[str(path), known] for path, known in sorted(used.items())]
+
+
+def unmoved(uses):
+    return all(same(path, known) for path, known in uses)
+
+
+class Dropped(Exception):
+    pass
+
+
+HELD = {}
+COMPILING = threading.RLock()
+
+
+def compiled(essay, source, hold=False):
+    from lib.parse import compile_text
+
+    key = (str(essay), source, date.today())
+    with COMPILING:
+        parts = HELD.pop(key, None)
+        HELD.clear()
+        if parts is None or not unmoved(parts[0].bases.tried.items()):
+            parts = compile_text(essay, source, True)
+        if hold:
+            HELD[key] = parts
+    return parts
+
+
+cdp.RESTING.append((lambda: WORKER.used, HELD.clear))
+
+
+def words_of(essay, source, hold=False):
+    return word_count(compiled(Path(essay).resolve(), source, hold)[2])
+
+
+def said_apart(compiler, serials):
+    notes = {item["serial"]: item for item in getattr(compiler, "note_items", [])}
+    return [f"{notes[n]['where']}: Footnote {notes[n]['number']} is not on the page of its mark" for n in serials if n in notes]
+
+
+def studio_build(essay, source, output, go_on=lambda: None):
+    from lib.parse import page_lang
 
     WORKER.warm()
     cdp.warm()
     essay = Path(essay).resolve()
-    compiler, head, body, title, report = compile_text(essay, source, True)
+    compiler, head, body, title, report = compiled(essay, source)
+    go_on()
     wanted = [compiler.cfg.get("font", ""), compiler.cfg.get("heading-font", ""), compiler.cfg.get("code-font", "")]
     wanted = [fonts.parse_family(f)[0] for f in wanted] + sorted(compiler.text_fonts)
     font_css = fonts.prepare(wanted, lambda message: report.warn(essay.name, message))
     page = f'<!doctype html>\n<html lang="{page_lang(compiler.cfg)}">\n{head}\n<body>\n{body}\n</body>\n</html>\n'
     page = compiler.run_jobs(page, fonts.parse_family(compiler.cfg["font"])[0], font_css)
+    go_on()
     check_maths(page, compiler, report, essay)
     if RTL_TEXT.search(body):
         font_css += "\n" + rtl_faces()
     result = {
+        "uses": used_files(compiler, wanted, font_css),
         "errors": list(report.errors),
         "warnings": list(report.warnings),
         "ranges": compiler.ranges,
@@ -1857,18 +2205,16 @@ def studio_build(essay, source, output):
         src, words, latex, font = prepare(page, compiler.cfg, essay.parent, font_css)
         work = Path(tempfile.mkdtemp())
         printable = work / "print.html"
-        raw = work / "raw.pdf"
         try:
-            needs_pages = "<!--TOC-->" in src or "@PG:" in src or 'class="pn"' in src
             cfg = compiler.cfg
-            NOTE_SPOTS.clear()
             pages_recall(str(essay), source)
-            pages, raw = paginate(src, work, printable, raw, cfg, needs_pages, str(essay))
+            pages, raw, footnotes, apart = paginate(src, work, printable, cfg, str(essay), light=True, go_on=go_on)
+            result["warnings"] += said_apart(compiler, apart)
+            go_on()
             pages_keep(str(essay), source)
-            pages = {k: v for k, v in pages.items() if not re.fullmatch(r"B\d+", k)}
-            body_pages = [n for key, n in pages.items() if key not in FRONT_KEYS and not key.startswith(("fig-", "tbl-", "pn-", "ov-"))]
+            pages = printed_numbers(pages)
             has_cover = cfg.get("cover", "yes").lower() not in OFF
-            first = (min(body_pages) - 1 if body_pages else 0) if needs_pages else (1 if has_cover else 0)
+            first = body_start(pages, cfg)
             font_file = KATEX_FONT if latex else (fonts.find_system(font) or KATEX_FONT)
             numbered = cfg.get("page-numbers", "yes").lower() not in OFF
             continuous = cfg.get("page-numbering", "body").lower() == "continuous"
@@ -1876,6 +2222,7 @@ def studio_build(essay, source, output):
                 raw, output, first, font_file, title, numbered, continuous, has_cover,
                 cfg, section_list(src, pages), True, rules=numbering_rules(pages), marks=pages, src=src,
             )
+            go_on()
             sizes, regions, notes = studio_regions(output, margin_of(cfg))
             bare = getattr(compiler, "bare_lines", set())
             sided = getattr(compiler, "side_lines", set())
@@ -1886,11 +2233,11 @@ def studio_build(essay, source, output):
             map_frames(output, regions, src)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-        overlays = {key: number - 1 for key, number in pages.items() if key.startswith("ov-")}
-        result.update({"pdf": str(output), "pages": count, "words": words, "sizes": sizes, "regions": regions, "notes": notes, "overlays": overlays, "footnotes": [list(spot) for spot in NOTE_SPOTS]})
+        overlays = {key[1:]: number - 1 for key, number in pages.items() if key.startswith(".ov-")}
+        result.update({"pdf": str(output), "pages": count, "words": words, "sizes": sizes, "regions": regions, "notes": notes, "overlays": overlays, "footnotes": footnotes})
         return result
-    except Exception:
-        if report.errors:
+    except Exception as error:
+        if report.errors and not isinstance(error, Dropped):
             return result
         raise
 

@@ -351,12 +351,13 @@ def test_insert_and_page_quiet(app):
 def test_tabs_arrive_with_motion(app):
     app.fresh()
     app.settled(30)
-    state = """(() => { const turn = FLOW.sheet.getAnimations().find((a) => a.id === 'tab-turn'); const from = turn ? turn.effect.getKeyframes()[0].translate : '';
-        const rows = [...document.querySelectorAll('#outline .tab-row')]; return { turn: !!turn, from, rows: rows.length, moving: rows.filter((r) => r.getAnimations().length).map((r) => r.dataset.key), now: TABS.index }; })()"""
+    state = """(() => { const turn = FLOW.sheet.getAnimations().find((a) => a.id === 'tab-turn'); const from = turn ? turn.effect.getKeyframes()[0].transform.replace('translateX(', '') : '';
+        const rows = [...document.querySelectorAll('#outline .tab-row')]; return { turn: !!turn, from, paper: getComputedStyle(FLOW.sheet).opacity, rows: rows.length, moving: rows.filter((r) => r.getAnimations().length).map((r) => r.dataset.key), now: TABS.index }; })()"""
     app.js("tabsAdd(); 0")
     time.sleep(0.12)
     added = app.js(state)
     check(added["turn"] and added["from"].startswith("28px"), f"a new tab should slide its page in from the right: {added}")
+    check(added["paper"] == "1", f"the paper should stay solid while its page changes: {added}")
     check(added["rows"] >= 2 and added["moving"], f"the new tab should ease into the outline: {added}")
     app.browser.key("Escape")
     time.sleep(0.7)
@@ -366,13 +367,13 @@ def test_tabs_arrive_with_motion(app):
     back = app.js(state)
     check(back["turn"] and back["from"].startswith("-28px") and back["now"] == 0, f"going back to an earlier tab should slide the other way: {back}")
     time.sleep(0.6)
-    box = app.js("(() => { const s = getComputedStyle(FLOW.sheet); return [s.opacity, s.translate]; })()")
+    box = app.js("(() => { const s = getComputedStyle(FLOW.sheet); return [s.opacity, s.transform]; })()")
     check(box[0] == "1" and box[1] in ("none", "0px"), f"the page should end exactly in place: {box}")
 
 
 def new_blank(app, slow_render=0):
     if slow_render:
-        app.js(f"(() => {{ if (!window.__api) window.__api = api; api = (path, body) => path === '/api/render' ? new Promise((done) => setTimeout(() => done(window.__api(path, body)), {int(slow_render * 1000)})) : window.__api(path, body); return 0; }})()")
+        app.js(f"(() => {{ if (!window.__api) window.__api = api; api = (path, body) => path === '/api/drawn' ? Promise.resolve(null) : path === '/api/render' ? new Promise((done) => setTimeout(() => done(window.__api(path, body)), {int(slow_render * 1000)})) : window.__api(path, body); return 0; }})()")
     app.js("createFrom({ id: '', name: 'Blank' }); 0")
     app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.on && !!FLOW.editor && /^Untitled document/.test(S.name || '')", 15, "a new blank document")
 
@@ -419,7 +420,7 @@ def test_a_document_opens_with_its_header_in_place(app):
     app.js("goHome()")
     app.wait("document.documentElement.classList.contains('home')", 10, "home")
     time.sleep(1)
-    app.js("(() => { if (!window.__api) window.__api = api; api = (path, body) => path === '/api/render' ? new Promise((done) => setTimeout(() => done(window.__api(path, body)), 3000)) : window.__api(path, body); return 0; })()")
+    app.js("(() => { if (!window.__api) window.__api = api; api = (path, body) => path === '/api/drawn' ? Promise.resolve(null) : path === '/api/render' ? new Promise((done) => setTimeout(() => done(window.__api(path, body)), 3000)) : window.__api(path, body); return 0; })()")
     try:
         app.js(f"openPath({json.dumps(str(app.essay))}); 0")
         app.wait("!document.documentElement.classList.contains('home') && typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor.state.doc.textContent.includes('Newcomen')", 15, "the essay")

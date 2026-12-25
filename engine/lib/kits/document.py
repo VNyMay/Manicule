@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from .. import codes
+from ..identity import identity
 from ..inline import attr, escape
 from ..util import Options, parse_range, resolve
 
@@ -197,11 +198,11 @@ class Kit:
             if not picked:
                 self.report.error(line.where, f"{path.name} has {total} page{'s' if total != 1 else ''}; none of '{wanted}' exist")
                 return
-            stamp = path.stat()
+            stamp = (identity(path) or [""])[-1]
             PAGES.mkdir(parents=True, exist_ok=True)
             sheets = []
             for number in picked:
-                key = hashlib.sha1(f"{path}|{stamp.st_mtime_ns}|{stamp.st_size}|{number}|{DPI}".encode()).hexdigest()[:24]
+                key = hashlib.sha1(f"{stamp}|{number}|{DPI}".encode()).hexdigest()[:24]
                 image = PAGES / f"{key}.png"
                 page = doc[number - 1]
                 if not image.is_file():

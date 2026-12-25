@@ -592,9 +592,9 @@ function cmdClose() {
 
 function cmdLibrary() {
   const seq = CMD.seq;
-  api('/api/library')
-    .then((answer) => {
-      CMD.known = answer.items || [];
+  homeAsk()
+    .then((items) => {
+      CMD.known = items;
       if (!CMD.open || seq !== CMD.seq) return;
       const had = CMD.docs.map((item) => item.path + item.label).join();
       CMD.docs = cmdDocs();

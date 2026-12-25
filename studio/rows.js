@@ -185,10 +185,11 @@ function rowsFile(item, field, ctx) {
   if (url && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(value)) thumb.append(h('img', { src: url, alt: '' }));
   else thumb.innerHTML = icon('image', 16);
   const choose = h('button', { type: 'button', class: 'rw-file', title: value || 'Choose image', onclick: async () => {
+    const home = S.path;
     const [file] = (await chooseFiles({ accept: field.accept || '', bytes: true })) || [];
     if (!file) return;
     const path = await upload(file);
-    if (!path) return;
+    if (!path || S.path !== home) return;
     item[field.key] = path;
     ctx.changed(true);
     ctx.render();
@@ -495,16 +496,18 @@ function rowsEditor({ items, spec, model, onChange, title = '', onWide = null, f
     const span = lifted.reduce((total, row) => total + row.offsetHeight + gap, 0);
     const x0 = event.clientX;
     const y0 = event.clientY;
+    const top0 = list.getBoundingClientRect().top;
     lifted.forEach((row) => row.classList.add('rw-dragging', 'rw-lifted'));
     box.classList.add('rw-sorting');
     const marker = h('div', { class: `rw-drop${spec.inline ? ' rw-drop-v' : ''}`, hidden: true });
     if (spec.inline) list.append(marker);
     let slot = -1;
     const move = (e) => {
+      const y = e.clientY - list.getBoundingClientRect().top + top0;
       slot = items.length;
       for (let j = 0; j < rows.length; j += 1) {
         const rect = rects[j];
-        const before = spec.inline ? e.clientY < rect.top || (e.clientY < rect.bottom && e.clientX < rect.left + rect.width / 2) : e.clientY < rect.top + rect.height / 2;
+        const before = spec.inline ? y < rect.top || (y < rect.bottom && e.clientX < rect.left + rect.width / 2) : y < rect.top + rect.height / 2;
         if (before) {
           slot = j;
           break;
@@ -513,7 +516,7 @@ function rowsEditor({ items, spec, model, onChange, title = '', onWide = null, f
       if (spec.lead && slot === 0 && items[index].type !== spec.lead) slot = 1;
       const still = (slot >= index && slot <= end) || slot < 0;
       const dx = spec.inline ? (e.clientX - x0) / scale : 0;
-      const dy = (e.clientY - y0) / scale;
+      const dy = (y - y0) / scale;
       lifted.forEach((row) => {
         row.style.transform = `translate(${dx}px, ${dy}px)`;
       });
@@ -531,7 +534,10 @@ function rowsEditor({ items, spec, model, onChange, title = '', onWide = null, f
         row.style.transform = shift ? `translateY(${shift}px)` : '';
       });
     };
-    const up = () => {
+    const off = grabFollow(move);
+    const up = (e) => {
+      off();
+      if (slot >= 0 && e.type === 'pointerup') move(e);
       grip.removeEventListener('pointermove', move);
       grip.removeEventListener('pointerup', up);
       grip.removeEventListener('pointercancel', up);

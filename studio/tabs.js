@@ -184,24 +184,12 @@ function tabsReload() {
   FLOW.sheet.classList.remove('paged', 'pageless');
   FLOW.sheet.style.paddingTop = '';
   FLOW.front.replaceChildren();
-  flowLoad();
   const tab = tabsActive();
-  const saved = tab && TABS.states && TABS.states[tab.name];
-  let restored = false;
-  if (saved && tabsDocText(saved.doc) === tabsDocText(FLOW.editor.state.doc)) {
-    FLOW.pulling = true;
-    FLOW.editor.view.updateState(saved);
-    FLOW.pulling = false;
-    FLOW.map = flowAlignedMap(S.source);
-    flowRenumber();
-    restored = true;
-  }
+  flowLoad((tab && TABS.states && TABS.states[tab.name]) || null);
+  const restored = FLOW.cameBack;
   if (S.lastSent !== undefined) flowAfterRender(S.lastSent);
   else flowMarkers();
-  if (FLOW.find && !FLOW.find.box.hidden && FLOW.find.input.value) {
-    FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, { term: FLOW.find.input.value, cs: FLOW.find.cs, from: 0 }).setMeta('addToHistory', false));
-    flowFindCount();
-  }
+  flowFindSend({ from: 0 });
   renderOutline();
   return restored;
 }
@@ -213,9 +201,18 @@ function tabsShown(change, way) {
     out = change();
   });
   if (!way || !FLOW.sheet) return out;
-  FLOW.sheet.getAnimations().filter((anim) => anim.id === 'tab-turn').forEach((anim) => anim.cancel());
-  const turn = FLOW.sheet.animate([{ opacity: 0, translate: `${way * 28}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 360, easing: MOTION_EASE });
-  turn.id = 'tab-turn';
+  const host = FLOW.sheet.querySelector('.flow-host');
+  const before = FLOW.sheet.getAnimations().find((anim) => anim.id === 'tab-turn');
+  const frames = [{ transform: `translateX(${way * 28}px)`, easing: MOTION_EASE }, { transform: 'none' }];
+  if (before) {
+    frames.unshift({ transform: getComputedStyle(FLOW.sheet).transform, easing: 'ease-in-out' });
+    frames[1].offset = 0.32;
+    before.cancel();
+  }
+  const timing = { duration: 360, easing: MOTION_EASE };
+  FLOW.sheet.getAnimations().filter((anim) => anim.animationName === 'fade-in').forEach((anim) => anim.finish());
+  FLOW.sheet.animate(frames, { duration: timing.duration, id: 'tab-turn' });
+  if (host) host.animate([{ opacity: 0.78 }, { opacity: 1 }], timing);
   document.querySelectorAll('#outline .tabs-box .ol').forEach((row, index) => row.animate([{ opacity: 0, translate: '-6px 0' }, { opacity: 1, translate: '0 0' }], { duration: 260, delay: Math.min(index, 10) * 16, easing: MOTION_EASE, fill: 'backwards' }));
   return out;
 }
@@ -321,6 +318,7 @@ function tabsWrite(model, active, undo) {
     const edges = tabsEdges();
     return `${tabsPageless()}|${edges.first}|${edges.last}`;
   };
+  flowHeaderHold(lines, tabsList().cut + 1);
   const wasLook = look();
   const kept = model.chunks.indexOf(active);
   const same = kept >= 0 && active === model.open;
@@ -498,9 +496,10 @@ function tabsRename(index) {
     if (done) return;
     done = true;
     TABS.renaming = false;
-    TABS.settle = { index, until: performance.now() + 900 };
+    const at = tabsSeat(old, index);
+    TABS.settle = { index: at, until: performance.now() + 900 };
     const value = input.value.replace(/[{}\r\n]/g, '').replace(/\s+/g, ' ').trim();
-    if (save && value && value !== old) tabsRenameTo(index, value);
+    if (save && value && value !== old && at >= 0) tabsRenameTo(at, value);
     else renderOutline();
   };
   input.addEventListener('keydown', (event) => {
@@ -520,13 +519,18 @@ function tabsRename(index) {
 }
 
 function tabsEmoji(index, anchor) {
+  const { name } = tabsList().tabs[index] || {};
+  const mark = (value) => {
+    const at = tabsSeat(name, index);
+    if (at >= 0) tabsSetIcon(at, value);
+  };
   const grid = h('div', { class: 'fmenu tab-emoji' });
   TAB_EMOJI.forEach((emoji) => {
     const cell = h('button', { type: 'button', class: 'tab-emo', text: emoji });
     cell.addEventListener('mousedown', (event) => {
       event.preventDefault();
       flowPopClose();
-      tabsSetIcon(index, emoji);
+      mark(emoji);
     });
     grid.append(cell);
   });
@@ -534,23 +538,32 @@ function tabsEmoji(index, anchor) {
   clear.addEventListener('mousedown', (event) => {
     event.preventDefault();
     flowPopClose();
-    tabsSetIcon(index, '');
+    mark('');
   });
   grid.append(clear);
   flowPlacePop(grid, anchor);
 }
 
+function tabsSeat(name, index) {
+  const { tabs } = tabsList();
+  return tabs.length ? tabs.findIndex((tab) => tab.name === name) : index;
+}
+
 function tabsMenu(index, anchor) {
   const { tabs } = tabsList();
   const tab = tabs[index] || { level: 1, print: true, icon: '' };
+  const act = (run) => () => {
+    const at = tabsSeat(tab.name, index);
+    if (at >= 0) run(at);
+  };
   flowMenu(anchor, [
-    { label: 'Rename', icon: 'pencil', run: () => requestAnimationFrame(() => tabsRename(index)) },
-    { label: tab.icon ? 'Change emoji' : 'Choose emoji', icon: 'smile', run: () => requestAnimationFrame(() => tabsEmoji(index, anchor)) },
-    ...(tab.level < 3 ? [{ label: 'Add subtab', icon: 'subtab', run: () => tabsAdd(index) }] : []),
-    { label: 'Make a copy', icon: 'copy', run: () => tabsDuplicate(index) },
-    { label: 'Print this tab', icon: 'printer', cls: 'sep-top', check: tab.print, run: () => tabsSetPrint(index, !tab.print) },
-    ...(tab.print && index > 0 ? [{ label: 'Start on a new page', icon: 'pagebreak', check: Boolean(tab.fresh), run: () => tabsSetFresh(index, !tab.fresh) }] : []),
-    { label: 'Delete', icon: 'trash', danger: true, run: () => tabsDelete(index) },
+    { label: 'Rename', icon: 'pencil', run: act((at) => requestAnimationFrame(() => tabsRename(at))) },
+    { label: tab.icon ? 'Change emoji' : 'Choose emoji', icon: 'smile', run: act((at) => requestAnimationFrame(() => tabsEmoji(at, anchor))) },
+    ...(tab.level < 3 ? [{ label: 'Add subtab', icon: 'subtab', run: act((at) => tabsAdd(at)) }] : []),
+    { label: 'Make a copy', icon: 'copy', run: act(tabsDuplicate) },
+    { label: 'Print this tab', icon: 'printer', cls: 'sep-top', check: tab.print, run: act((at) => tabsSetPrint(at, !tab.print)) },
+    ...(tab.print && index > 0 ? [{ label: 'Start on a new page', icon: 'pagebreak', check: Boolean(tab.fresh), run: act((at) => tabsSetFresh(at, !tab.fresh)) }] : []),
+    { label: 'Delete', icon: 'trash', danger: true, run: act(tabsDelete) },
   ]);
 }
 
@@ -619,9 +632,10 @@ function tabsRow(tab, index, active, kids, closed, box) {
       if (event.target.closest('button')) return;
       return liftDown(event, row, {
         rows: () => [...box.querySelectorAll('.tab-row')],
+        scroller: () => flowScrollParent(box),
         nest: (el, part) => part > 0.3 && part < 0.7 && Number(el.dataset.level) < 3,
         onDrop: ({ from, slot, into }) => {
-          const rows = [...box.querySelectorAll('.tab-row')].map((el) => Number(el.dataset.i));
+          const rows = [...box.querySelectorAll('.tab-row')].map((el) => tabsSeat(el.dataset.key, Number(el.dataset.i)));
           const source = rows[from];
           if (into != null) return tabsMove(source, rows[into], 'inside');
           if (slot < rows.length) return tabsMove(source, rows[slot], 'before');
@@ -659,14 +673,14 @@ function tabsGo(index, box) {
   }
   tabsLight(box, target);
   TABS.lit = { path: S.path, index: target, at: performance.now() };
-  TABS.going = target;
+  TABS.going = tabs[target].name;
   requestAnimationFrame(() => setTimeout(tabsFlush));
 }
 
 function tabsFlush() {
-  const target = TABS.going;
+  const target = TABS.going == null ? -1 : tabsSeat(TABS.going, 0);
   TABS.going = null;
-  if (target != null) tabsOpen(target);
+  if (target >= 0) tabsOpen(target);
 }
 
 function tabsPanel(headings) {
@@ -704,13 +718,9 @@ function tabsPanel(headings) {
   return box;
 }
 
-function tabsFindElsewhere(term, caseSensitive) {
+function tabsFindElsewhere(term) {
   const { all, tabs } = tabsList();
   const at = Math.max(0, Math.min(TABS.index, tabs.length - 1));
-  const want = caseSensitive ? term : term.toLowerCase();
-  return tabs.find((tab, index) => {
-    if (index === at) return false;
-    const text = all.slice(tab.from, tab.to).join(' ');
-    return (caseSensitive ? text : text.toLowerCase()).includes(want);
-  }) || null;
+  const want = flowFindRx(term, FLOW.find.cs, FLOW.find.word, FLOW.find.rx);
+  return tabs.find((tab, index) => index !== at && flowFindAll(want, all.slice(tab.from, tab.to).join(' ')).length) || null;
 }

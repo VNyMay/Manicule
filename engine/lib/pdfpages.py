@@ -168,11 +168,13 @@ def place_notes(raw, output, grouped, notes, margin, gap):
         moves, tags, homes, gone = {}, {}, {}, set(pages[start:])
         for number, cuts in grouped.items():
             page, box = pages[number], src[number].rect
-            streams, slices, position, up = [], [], 0.0, 0.0
-            for rect, _ in cuts:
+            streams, slices, position, up, empty = [], [], 0.0, 0.0, 0.0
+            for rect, serials in cuts:
                 slices.append((position, rect.y0, up))
                 up += rect.height
                 position = rect.y1
+                spare = rect.height - sum(notes[serial - 1][1].height for serial in serials) - (gap if serials else 0)
+                empty += spare if spare > 3 or not serials else 0
             slices.append((position, box.height, up))
             count = 0
             for top, bottom, lift in slices:
@@ -190,9 +192,10 @@ def place_notes(raw, output, grouped, notes, margin, gap):
             for annotation in held:
                 _, low, _, high = box_of(doc, annotation)
                 shift_box(doc, annotation, 0, lifted((low + high) / 2))
-            cursor = box.height - margin - up + gap
+            cursor = box.height - margin - up + empty + gap
             left, line = notes[0][1].x0, box.height - cursor + gap / 2
-            streams.append(b"/Artifact BMC q .35 .35 .35 RG .5 w %.3f %.3f m %.3f %.3f l S Q EMC\n" % (left, line, left + 0.28 * (box.width - 2 * left), line))
+            if any(serials for _, serials in cuts):
+                streams.append(b"/Artifact BMC q .35 .35 .35 RG .5 w %.3f %.3f m %.3f %.3f l S Q EMC\n" % (left, line, left + 0.28 * (box.width - 2 * left), line))
             for serial in (serial for _, serials in cuts for serial in serials):
                 spot, rect = notes[serial - 1]
                 tall = src[spot].rect.height

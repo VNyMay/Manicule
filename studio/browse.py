@@ -277,6 +277,34 @@ def known_folder(guid):
         return None
 
 
+FAR_WAIT = 0.3
+FAR = {"names": {}, "asking": set()}
+
+
+def drive_name(root):
+    import ctypes
+
+    label = ctypes.create_unicode_buffer(261)
+    return label.value if ctypes.windll.kernel32.GetVolumeInformationW(root, label, 261, None, None, None, None, 0) else None
+
+
+def far_names(roots):
+    def ask(root):
+        FAR["names"][root] = drive_name(root)
+        FAR["asking"].discard(root)
+
+    asked = []
+    for root in roots:
+        if root not in FAR["asking"]:
+            FAR["asking"].add(root)
+            asked.append(threading.Thread(target=ask, args=(root,), daemon=True))
+            asked[-1].start()
+    until = time.monotonic() + FAR_WAIT
+    for thread in asked:
+        thread.join(max(0, until - time.monotonic()))
+    return {root: None if root in FAR["asking"] and root not in FAR["names"] else FAR["names"].get(root) for root in roots}
+
+
 def drives():
     if sys.platform != "win32":
         return [{"id": "root", "name": "Computer", "path": "/", "icon": "drive"}]
@@ -286,18 +314,17 @@ def drives():
     kernel = ctypes.windll.kernel32
     mask = kernel.GetLogicalDrives()
     system = os.environ.get("SystemDrive", "C:").upper()
-    for index in range(26):
-        if not mask & (1 << index):
-            continue
-        letter = f"{chr(65 + index)}:"
-        root = letter + "\\"
-        kind = kernel.GetDriveTypeW(root)
+    roots = {f"{chr(65 + index)}:\\": 0 for index in range(26) if mask & (1 << index)}
+    roots = {root: kernel.GetDriveTypeW(root) for root in roots}
+    far = far_names([root for root, kind in roots.items() if kind == 4])
+    for root, kind in roots.items():
         if kind not in (2, 3, 4):
             continue
-        label = ctypes.create_unicode_buffer(261)
-        if not kernel.GetVolumeInformationW(root, label, 261, None, None, None, None, 0):
+        letter = root[:2]
+        label = far[root] if kind == 4 else drive_name(root)
+        if label is None:
             continue
-        name = label.value or ("This PC" if letter == system else "USB drive" if kind == 2 else "Network drive" if kind == 4 else "Local disk")
+        name = label or ("This PC" if letter == system else "USB drive" if kind == 2 else "Network drive" if kind == 4 else "Local disk")
         out.append({"id": f"drive-{letter[0].lower()}", "name": f"{name} ({letter})", "path": root, "icon": "usb" if kind == 2 else "network" if kind == 4 else "drive"})
     return out
 

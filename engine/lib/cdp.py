@@ -34,7 +34,10 @@ def memory():
 
 
 IDLE = 45 if 0 < memory() < 9 * 1024**3 else 180
+RESTING = []
+WATCHING = []
 JOB = {}
+HEAVY, PIECE = 8_000_000, 1 << 20
 
 
 def tie_to_app(process):
@@ -90,7 +93,7 @@ class Session:
         self.events = []
         self.lock = threading.Lock()
         self.used = 0
-        self.resting = False
+        self.size = 0
 
     def alive(self):
         return self.process is not None and self.process.poll() is None and self.socket is not None
@@ -178,7 +181,7 @@ class Session:
                 self.events.append(reply["method"])
         raise RuntimeError(f"{name} timed out")
 
-    def print_pdf(self, uri, pdf):
+    def print_pdf(self, uri, pdf, light=False):
         self.events.clear()
         self.send("Page.navigate", {"url": uri})
         self.wait("Page.loadEventFired")
@@ -189,11 +192,25 @@ class Session:
                 "preferCSSPageSize": True,
                 "printBackground": True,
                 "displayHeaderFooter": False,
-                "generateDocumentOutline": True,
-                "transferMode": "ReturnAsBase64",
+                "generateDocumentOutline": not light,
+                "generateTaggedPDF": not light,
+                "transferMode": "ReturnAsStream" if self.size > HEAVY else "ReturnAsBase64",
             },
         )
-        Path(pdf).write_bytes(base64.b64decode(result["data"]))
+        with open(pdf, "wb") as file:
+            if "stream" in result:
+                self.pour(result["stream"], file)
+            else:
+                file.write(base64.b64decode(result["data"]))
+            self.size = file.tell()
+
+    def pour(self, handle, file):
+        while True:
+            piece = self.send("IO.read", {"handle": handle, "size": PIECE})
+            file.write(base64.b64decode(piece["data"]))
+            if piece["eof"]:
+                break
+        self.send("IO.close", {"handle": handle})
 
     def stop(self):
         try:
@@ -221,17 +238,28 @@ SESSION = Session()
 atexit.register(SESSION.stop)
 
 
-def rest():
-    while True:
-        time.sleep(20)
-        idle = time.time() - SESSION.used >= IDLE
-        if not SESSION.alive() or not idle or not SESSION.lock.acquire(blocking=False):
-            continue
+def rested():
+    if SESSION.alive() and time.time() - SESSION.used >= IDLE and SESSION.lock.acquire(blocking=False):
         try:
             if time.time() - SESSION.used >= IDLE:
                 SESSION.stop()
         finally:
             SESSION.lock.release()
+    for used, stop in RESTING:
+        if time.time() - used() >= IDLE:
+            stop()
+
+
+def rest():
+    while True:
+        time.sleep(20)
+        rested()
+
+
+def watch():
+    if not WATCHING:
+        WATCHING.append(True)
+        threading.Thread(target=rest, daemon=True).start()
 
 
 def ready():
@@ -239,9 +267,7 @@ def ready():
         SESSION.stop()
         SESSION.start()
     SESSION.used = time.time()
-    if not SESSION.resting:
-        SESSION.resting = True
-        threading.Thread(target=rest, daemon=True).start()
+    watch()
 
 
 def warm():
@@ -256,12 +282,12 @@ def warm():
         threading.Thread(target=start, daemon=True).start()
 
 
-def print_pdf(page, pdf):
+def print_pdf(page, pdf, light=False):
     with SESSION.lock:
         for attempt in range(2):
             try:
                 ready()
-                SESSION.print_pdf(page.as_uri(), pdf)
+                SESSION.print_pdf(page.as_uri(), pdf, light)
                 SESSION.used = time.time()
                 return
             except Exception:

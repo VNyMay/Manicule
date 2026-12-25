@@ -124,7 +124,7 @@ def font_families(path):
 
 
 @lru_cache(maxsize=1)
-def local_fonts():
+def local_fonts(stamp):
     found = {}
     for folder in FONT_FOLDERS:
         if not folder.is_dir():
@@ -144,6 +144,11 @@ def local_fonts():
 
 def find_system(family):
     """Path of an installed font file with this family name, or None."""
+    return find_installed(family, tuple(installed_stamp()))
+
+
+@lru_cache(maxsize=256)
+def find_installed(family, stamp):
     if sys.platform == "win32":
         import winreg
 
@@ -158,8 +163,47 @@ def find_system(family):
                 name, file, _ = winreg.EnumValue(fonts, i)
                 if re.split(r" \(| & ", name)[0].lower() == family.lower():
                     return Path(file) if Path(file).is_absolute() else folder / file
-    found = local_fonts().get(family.lower())
+    found = local_fonts(stamp).get(family.lower())
     return found[1] if found else None
+
+
+@lru_cache(maxsize=1)
+def folder_times(moment):
+    return [os.stat(place).st_mtime_ns for folder in FONT_FOLDERS if folder.is_dir() for place, _, _ in os.walk(folder)]
+
+
+def installed_files():
+    left = list(FONT_FOLDERS)
+    if sys.platform == "win32":
+        left = [Path(os.environ.get(name, "")) / place for name, place in (("WINDIR", "Fonts"), ("LOCALAPPDATA", "Microsoft/Windows/Fonts"))]
+    found = [installed_stamp()]
+    while left:
+        try:
+            with os.scandir(left.pop()) as items:
+                for item in items:
+                    if item.is_dir(follow_symlinks=False):
+                        left.append(item.path)
+                    else:
+                        facts = item.stat(follow_symlinks=False)
+                        found.append((item.path, facts.st_size, facts.st_mtime_ns))
+        except OSError:
+            continue
+    return found
+
+
+def installed_stamp():
+    folders = [PACKAGES.stat().st_mtime_ns] if PACKAGES.is_dir() else []
+    if sys.platform != "win32":
+        return folders + folder_times(int(time.time() / 2))
+    import winreg
+
+    for hive in [winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER]:
+        try:
+            with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") as fonts:
+                folders.append(winreg.QueryInfoKey(fonts)[2])
+        except OSError:
+            continue
+    return folders
 
 
 def system_families():
@@ -184,7 +228,7 @@ def system_families():
                     if family and not family.startswith("@"):
                         names.add(family)
     else:
-        names.update(family for family, _ in local_fonts().values())
+        names.update(family for family, _ in local_fonts(tuple(installed_stamp())).values())
     return sorted(names, key=str.lower)
 
 

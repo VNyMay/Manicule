@@ -20,6 +20,9 @@ PYTHON = [
     ("websockets", "websockets", False),
     ("docx", "python-docx", False),
     ("fontTools", "fonttools", False),
+    ("segno", "segno", False),
+    ("zxingcpp", "zxing-cpp", False),
+    ("railroad", "railroad-diagrams<4", False),
 ]
 if sys.platform == "win32":
     PYTHON.append(("webview", "pywebview", False))
@@ -45,10 +48,7 @@ def run(command, **kwargs):
 
 
 def python_packages():
-    from .kits import KIT_PIP
-
-    wanted = PYTHON + [item for item in KIT_PIP if item not in PYTHON]
-    missing = [(module, package, needed) for module, package, needed in wanted if importlib.util.find_spec(module) is None]
+    missing = [(module, package, needed) for module, package, needed in PYTHON if importlib.util.find_spec(module) is None]
     if not missing:
         return
     say(f"installing Python packages: {', '.join(package for _, package, _ in missing)}")

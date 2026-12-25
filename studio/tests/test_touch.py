@@ -55,11 +55,11 @@ PRESSES = {
     "coverpage.js": 3,
     "evidence.js": 2,
     "feel.js": 1,
-    "fields.js": 3,
+    "fields.js": 4,
     "filepicker.js": 3,
     "files.js": 4,
     "flow-blocks.js": 1,
-    "flow-view.js": 2,
+    "flow-view.js": 3,
     "furniture.js": 1,
     "hold.js": 1,
     "insert-items.js": 1,
@@ -739,8 +739,8 @@ def test_a_tap_never_leaves_a_hover_wash(app):
     look = app.js(TAPPING)
     css = (STUDIO / "touch.css").read_text(encoding="utf-8")
     check(look["tap"] and look["still"] and not look["mouse"] and not look["touch"], f"a tap should mark the page as tapped until a mouse or trackpad moves: {look}")
-    check(":where(html.tapping) :is(.pill, .round):not(:disabled, .busy):hover {\n  color: var(--b-ink);\n  background-color: var(--b-bg);" in css, "a tapped button should drop its hover wash")
-    check(":where(html.tapping) :is(.pill, .round):not(:disabled, .busy):active {" in css, "a tapped button should keep its press wash")
+    check(":where(html.tapping) .round:not(:disabled, .busy):hover {\n  color: var(--b-ink);\n  background-color: var(--b-bg);" in css, "a tapped button should drop its hover wash")
+    check(":where(html.tapping) .round:not(:disabled, .busy):active {" in css, "a tapped button should keep its press wash")
     check("html:not(.home):not(:where(.tapping)) body #statusPill:hover" in (STUDIO / "surfaces.css").read_text(encoding="utf-8"), "a tap should never lift the status pill")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 

@@ -121,6 +121,7 @@ async function checkRefresh() {
   const seq = ++CHECK.seq;
   CHECK.root.classList.add('busy');
   checkTurn();
+  const still = docStill();
   let data = null;
   try {
     data = await api('/api/check', {
@@ -134,6 +135,7 @@ async function checkRefresh() {
   }
   if (seq !== CHECK.seq || !CHECK.open) return;
   CHECK.root.classList.remove('busy');
+  if (!still()) return;
   CHECK.failed = !data || Boolean(data.error) || !Array.isArray(data.findings);
   if (!CHECK.failed) CHECK.data = data;
   checkDraw();

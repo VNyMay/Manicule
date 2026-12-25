@@ -203,5 +203,5 @@ def choose(app, base, copy, mode):
                 state.follow({str(copy): str(base)})
             if state.path is not None and Path(state.path) in (base, copy):
                 state.path = base
-                state.book(base).note(kept)
+                (state.book(base).wrote if mode == "other" else state.book(base).note)(kept)
     return {"path": str(base), **({"copy": str(target)} if mode == "both" else {})}

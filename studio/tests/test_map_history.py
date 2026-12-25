@@ -44,7 +44,7 @@ def edited(app):
 
 
 def fetch_export(app, name):
-    return urllib.request.urlopen(app.url + "export/" + urllib.request.quote(name)).read()
+    return urllib.request.urlopen(app.url + "export/" + "/".join(map(urllib.request.quote, name.split("/", 1)))).read()
 
 
 def test_map_history_is_chained_dated_and_tamper_evident(app):
@@ -110,7 +110,7 @@ def test_map_exports_are_true_vector_and_crisp(app):
         check((width, height) == (3840, 2160), f"slide PNG is 4K: {width}x{height}")
         alpha = app.js(f"(async () => {{ const img = new Image(); img.src = {json.dumps(png)}; await img.decode(); const c = Object.assign(document.createElement('canvas'), {{ width: 4, height: 4 }}); const pen = c.getContext('2d'); pen.drawImage(img, 0, 0); return pen.getImageData(1, 1, 1, 1).data[3]; }})()")
         check(alpha == 0, f"a clear background stays see-through: alpha {alpha}")
-        name = app.js("(async () => { const page = thinkPage(await thinkScene(THINK.board, { print: true }), { size: 'a4', bg: 'white' }); return (await api('/api/map_export', { format: 'pdf', name: 'Map check', pages: [{ svg: page.svg, w: page.w, h: page.h }] })).name; })()")
+        name = app.js("(async () => { const page = thinkPage(await thinkScene(THINK.board, { print: true }), { size: 'a4', bg: 'white' }); const made = await api('/api/map_export', { format: 'pdf', name: 'Map check', pages: [{ svg: page.svg, w: page.w, h: page.h }] }); return `${made.job}/${made.name}`; })()")
         import pymupdf
 
         with pymupdf.open(stream=fetch_export(app, name), filetype="pdf") as doc:
@@ -147,7 +147,7 @@ def test_map_versions_follow_real_edits_and_compare(app):
         check(app.js("THINK_PAST.to") == 1, "arrow keys walk through versions")
         app.browser.key("Escape")
         app.wait("!document.querySelector('#history')", 3, "the history to close")
-        timeline = app.js("(async () => { const r = await api('/api/map_versions', { path: THINK.path }); const payload = await thinkTimelinePages(r.versions); return (await api('/api/map_export', { format: 'pdf', name: 'Timeline check', ...payload })).name; })()")
+        timeline = app.js("(async () => { const r = await api('/api/map_versions', { path: THINK.path }); const payload = await thinkTimelinePages(r.versions); const made = await api('/api/map_export', { format: 'pdf', name: 'Timeline check', ...payload }); return `${made.job}/${made.name}`; })()")
         import pymupdf
 
         with pymupdf.open(stream=fetch_export(app, timeline), filetype="pdf") as doc:

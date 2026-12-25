@@ -75,6 +75,15 @@ jobs:
       - name: The website renews itself
         if: matrix.part == 1
         run: python studio/tests/test_site_fresh.py
+      - name: Tables say one number everywhere
+        if: matrix.part == 2
+        run: python studio/tests/test_table_truth.py
+      - name: The app and the engine read the same
+        if: matrix.part == 2
+        run: python studio/tests/test_same_reading.py
+      - name: Late answers never mix documents
+        if: matrix.part == 2
+        run: python studio/tests/test_late_answers.py
       - name: Page tests with reduced motion
         if: matrix.part == 3
         env:

@@ -401,6 +401,9 @@ function settingsFolder(store) {
   const paint = (info, fresh = false) => {
     if (!info || info.error || !info.current || info.folders === false) return;
     if (typeof STORE !== 'undefined') STORE.info = info;
+    const sign = JSON.stringify(info);
+    if (!fresh && where.shownInfo === sign) return;
+    where.shownInfo = sign;
     const cloud = Boolean(info.cloud);
     const change = h('button', { type: 'button', class: 'pill ghost small cloud-change', text: 'Change' });
     change.addEventListener('click', () => {
@@ -437,6 +440,7 @@ function settingsFolder(store) {
     }
   };
   if (typeof STORE !== 'undefined') STORE.paint = (info) => row.isConnected && paint(info, true);
+  if (typeof STORE !== 'undefined') paint(STORE.info);
   api('/api/storage')
     .then((info) => paint(info))
     .catch(() => {});

@@ -13,6 +13,32 @@ GREEK = {
 SUBSCRIPT = str.maketrans("0123456789+-=()aeoxhklmnpst", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜ")
 SUPERSCRIPT = str.maketrans("0123456789+-=()in", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁱⁿ")
 
+GENERIC_TITLES = {
+    "arabic writing task",
+    "business management ia",
+    "cas project",
+    "cas reflection",
+    "computer science ia",
+    "digital society ia",
+    "english essay",
+    "english individual oral",
+    "essay",
+    "extended essay",
+    "french writing task",
+    "lab report",
+    "maths exploration",
+    "report",
+    "science ia",
+    "title of your extended essay",
+    "title of your historical investigation",
+    "title of your report",
+    "tok essay",
+    "tok exhibition",
+    "untitled document",
+    "untitled essay",
+}
+PLACEHOLDER_TITLE = re.compile(r"\b(copy your|your|here|titre de votre)\b|^title of the\b", re.I)
+
 
 def latex_to_text(text):
     if not text or "$" not in text:

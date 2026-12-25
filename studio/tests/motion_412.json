@@ -182,7 +182,14 @@
         "width": "280ms cubic-bezier(0.22, 1, 0.36, 1)"
       },
       "plays": ""
-    }
+    },
+    "expect": {
+      "moves": {
+        "transform": "280ms cubic-bezier(0.22, 1, 0.36, 1)"
+      },
+      "plays": ""
+    },
+    "why": "the same glide with the same time and curve, moved by transform so that nothing around it is laid out again"
   },
   "theme card": {
     "412": {

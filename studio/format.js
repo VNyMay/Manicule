@@ -20,7 +20,7 @@ function attrList(text) {
   const pattern = /([A-Za-z][\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)|([A-Za-z][\w-]*)/g;
   let match = pattern.exec(text);
   while (match) {
-    list.push(match[3] ? { flag: match[3] } : { key: match[1], value: match[2].replace(/^["']|["']$/g, '') });
+    list.push(match[3] ? { flag: match[3].toLowerCase() } : { key: match[1].toLowerCase(), value: match[2].replace(/^["']|["']$/g, '') });
     match = pattern.exec(text);
   }
   return list;

@@ -81,7 +81,7 @@ const BLOCKS = {
   corollary: { ...CALLOUT, label: 'Corollary' },
   example: { ...CALLOUT, label: 'Example' },
   remark: { ...CALLOUT, label: 'Remark' },
-  spacer: { label: 'Spacer', args: 'Size', keys: {} },
+  spacer: { label: 'Space', args: 'Size', keys: {} },
   pagebreak: { label: 'Page break', keys: {} },
   map: {
     label: 'Map',
@@ -105,7 +105,10 @@ MERMAID.forEach((name) => {
 BLOCKS.image = BLOCKS.figure;
 
 const OPTION_LINE = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/;
-const IMAGE_LINE = /^!\[([^\]]*)\]\(([^)]+)\)\s*(\{.*\})?\s*$/;
+const IMAGE_LINE = /^!\[((?:\[[^[\]]*\]\([^()\s]*\)|(?!\]\().)*)\]\(([^)]+)\)\s*(\{.*\})?\s*$/;
+const IMAGE_TARGET = /^(?:<([^<>]+)>(?:\s.*)?|(.+?)\s+(?:"[^"]*"|'[^']*'))$/;
+const FENCE_LINE = /^(`{3,})([^`]*)$/;
+const MATH_ALONE = /^\$(?!\$)([^$]+?)\$(\s*\{[^{}]*\})?$/;
 const ATTR_TOKEN = /#([\w:-]+)|\.([\w-]+)|([\w-]+)=("[^"]*"|'[^']*'|[^\s{}"']+)|([\w-]+)/g;
 const FLAG_KEYS = new Set(['border', 'n', 'numbered', 'nonumber']);
 
@@ -114,23 +117,31 @@ function schemaOf(kind) {
 }
 
 function prettyKey(key) {
-  const text = key.replace(/-/g, ' ');
+  const text = key === 'src' ? 'file' : key.replace(/-/g, ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 const INLINE_KINDS = 'fig|tbl|eq|code|sec|def|thm|lem|prop|cor|ex|rem';
-const INLINE_CITE = new RegExp(`\\s*\\[((?:-?@(?!(?:${INLINE_KINDS}):)[A-Za-z][\\w:.-]*)(?:\\s*,\\s*[^\\];@]+?)?(?:\\s*;\\s*-?@[A-Za-z][\\w:.-]*(?:\\s*,\\s*[^\\];@]+?)?)*)\\](?![({])`, 'g');
+const INLINE_WORD = '\\p{L}\\p{N}_';
+const INLINE_CITE = new RegExp(`\\s*\\[((?:-?@(?!(?:${INLINE_KINDS}):)[A-Za-z][${INLINE_WORD}:.\\-]*)(?:\\s*,\\s*[^\\];@]+?)?(?:\\s*;\\s*-?@[A-Za-z][${INLINE_WORD}:.\\-]*(?:\\s*,\\s*[^\\];@]+?)?)*)\\](?![\\(\\{])`, 'gu');
 const INLINE_FORM_ATTR = '\\{((?:\\s*(?:sentence|full|title|link|by|adapted|data|courtesy|photo|unlisted|prefix="[^"{}\\n]*"))+\\s*)\\}';
-const INLINE_FORM_CITE = new RegExp(INLINE_CITE.source.replace(/\(\?!\[\(\{\]\)$/, INLINE_FORM_ATTR), 'g');
-const INLINE_NARRATIVE = new RegExp(`(?<![\\w@/.])@((?!(?:${INLINE_KINDS}):)[A-Za-z][A-Za-z0-9_-]*\\d[A-Za-z0-9_-]*)(?: ?\\[([^\\]@;\\x00]+)\\](?![({]))?`, 'g');
-const INLINE_REF = new RegExp(`@(${INLINE_KINDS}):([A-Za-z][\\w-]*)`, 'g');
+const INLINE_FORM_CITE = new RegExp(INLINE_CITE.source.replace(/\(\?!\[\\\(\\\{\]\)$/, INLINE_FORM_ATTR), 'gu');
+const INLINE_NARRATIVE = new RegExp(`(?<![${INLINE_WORD}@/.])@((?!(?:${INLINE_KINDS}):)[A-Za-z][A-Za-z0-9_\\-]*\\d[A-Za-z0-9_\\-]*)(?: ?\\[([^\\]@;\\x00]+)\\](?![\\(\\{]))?`, 'gu');
+const INLINE_REF = new RegExp(`@(${INLINE_KINDS}):([A-Za-z](?:[${INLINE_WORD}\\-]*[${INLINE_WORD}])?)`, 'gu');
 const INLINE_EMPHASIS = [
-  /\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*/g,
-  /\*\*(?=\S)(.+?)(?<=\S)\*\*/g,
-  /(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])/g,
-  /(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)/g,
-  /(?<!\w)_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)/g,
+  /\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*/gu,
+  /\*\*(?=\S)(.+?)(?<=\S)\*\*/gu,
+  /(?<![\p{L}\p{N}_*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\p{L}\p{N}_*])/gu,
+  /(?<![\p{L}\p{N}_])__(?=\S)(.+?)(?<=\S)__(?![\p{L}\p{N}_])/gu,
+  /(?<![\p{L}\p{N}_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\p{L}\p{N}_])/gu,
 ];
+const INLINE_CODE = '(?<tick>`+)(?<code>[\\s\\S]+?)(?<!`)\\k<tick>(?!`)';
+const INLINE_TOKEN = new RegExp(`(?<slash>\\\\[\\\\\`*_$#[\\]{}()|~@<>!+.\\d\\-])|${INLINE_CODE}|\\$\\$(?<shown>[\\s\\S]+?)\\$\\$|\\$(?=[^\\s$])(?<tex>(?:\\\\[\\s\\S]|[^$\\\\])+?)(?<=[^\\s\\\\])\\$(?!\\d)`, 'g');
+const INLINE_TARGET = '\\(\\s*((?:\\([^()\\s]*\\)|[^)\\s])+)(?:\\s+("[^"]*"|\'[^\']*\'))?\\s*\\)';
+const INLINE_WRAP = new RegExp(`\\[([^[\\]\\x00]*(?:\\x00\\d+\\x00[^[\\]\\x00]*)*)\\](?:\\{([^{}]*)\\}|${INLINE_TARGET})`, 'g');
+const INLINE_LINK = new RegExp(`\\[([^[\\]]*)\\]${INLINE_TARGET}`, 'g');
+const INLINE_URL = /(?<![\p{L}\p{N}_/@])https?:\/\/[^\s\x00<>]+/gu;
+const INLINE_HELD = /\x00(\d+)\x00/g;
 
 function inlineNoNotes(text) {
   let out = '';
@@ -200,28 +211,38 @@ function inlinePlain(source, { cites = false, trim = true } = {}) {
   text = text.replace(INLINE_NARRATIVE, (all, key, where) => `${inlineCiteName(key)}${where ? `, ${where.trim()}` : ''}`);
   for (let i = 0; i < 6; i += 1) {
     const before = text;
-    text = text.replace(/\[([^[\]]*)\]\([^()\s]+\)/g, '$1').replace(/\[([^[\]]*)\]\{[^{}]*\}/g, '$1');
+    text = text.replace(INLINE_LINK, '$1').replace(/\[([^[\]]*)\]\{[^{}]*\}/g, '$1');
     if (text === before) break;
   }
   text = text.replace(/\s+\{[^{}]*\}\s*$/, '');
   INLINE_EMPHASIS.forEach((pattern) => {
     text = text.replace(pattern, '$1');
   });
-  text = text.replace(/<[^>]+>/g, '');
+  text = text.replace(/<(https?:\/\/[^\s<>]+)>/g, '$1').replace(/<[^>]+>/g, '');
   if (typeof mathBare === 'function' && MATH_BARE.test(text)) text = mathBare(text);
   for (let i = 0; i < 4 && text.includes('\u0000'); i += 1) text = text.replace(/\u0000(\d+)\u0000/g, (all, n) => held[Number(n)]);
   text = text.replace(/\u0002/g, ' ').replace(/\s+/g, ' ');
   return trim ? text.trim() : text;
 }
 
+const lineIndent = (line) => line.length - line.trimStart().length;
+const optionKey = (match) => (match ? match[1].toLowerCase().replace(/_/g, '-') : '');
+
 function parseRows(lines) {
   const rows = [];
+  let base = null;
   lines.forEach((line) => {
     if (!line.trim()) return;
-    const match = line.trim().match(OPTION_LINE);
-    if (/^\s*(%%|\/\/)/.test(line)) rows.push({ raw: line });
-    else if (/^\s/.test(line) && rows.length && rows[rows.length - 1].key) rows[rows.length - 1].value += ` ${line.trim()}`;
-    else if (match) rows.push({ key: match[1].toLowerCase().replace(/_/g, '-'), value: match[2].trim() });
+    if (/^\s*(%%|\/\/)/.test(line)) {
+      rows.push({ raw: line });
+      return;
+    }
+    const indent = lineIndent(line);
+    if (base === null) base = indent;
+    const match = indent <= base ? line.trim().match(OPTION_LINE) : null;
+    const held = indent > base ? rows.findLast((row) => row.key) : null;
+    if (match) rows.push({ key: optionKey(match), value: match[2].trim() });
+    else if (held) held.value = `${held.value} ${line.trim()}`.trim();
     else rows.push({ raw: line });
   });
   return rows;
@@ -259,29 +280,23 @@ function attrText(id, rows) {
   return tokens.length ? `{${tokens.join(' ')}}` : '';
 }
 
-function splitDirective(name, inner) {
+function splitDirective(name, inner, keys = null) {
   const dash = inner.findIndex((line) => line.trim() === '---');
   if (dash >= 0) return { head: inner.slice(0, dash), body: inner.slice(dash + 1), dashes: true };
-  const schema = schemaOf(name);
-  const known = new Set(Object.keys(schema ? schema.keys : {}));
+  const schema = keys ? null : schemaOf(name);
+  const known = new Set(keys || Object.keys(schema ? schema.keys : {}));
   if (known.has('caption')) ['caption-side', 'caption-label'].forEach((key) => known.add(key));
   const first = inner.find((line) => line.trim());
   if (schema && schema.optional && !(first && /^(src|file|path)\s*:/i.test(first.trim()))) return { head: [], body: inner, dashes: false };
   let index = 0;
-  let seen = false;
+  let base = null;
   while (index < inner.length) {
     const line = inner[index];
-    if (!line.trim()) {
-      index += 1;
-      continue;
+    if (line.trim()) {
+      if (base === null) base = lineIndent(line);
+      if (lineIndent(line) <= base && !known.has(optionKey(line.trim().match(OPTION_LINE)))) break;
     }
-    const match = line.match(OPTION_LINE);
-    const indented = /^\s/.test(line);
-    if (indented && seen) index += 1;
-    else if (!indented && match && known.has(match[1].toLowerCase().replace(/_/g, '-'))) {
-      seen = true;
-      index += 1;
-    } else break;
+    index += 1;
   }
   return { head: inner.slice(0, index), body: inner.slice(index), dashes: false };
 }
@@ -291,12 +306,15 @@ function parseBlock(kind, lines) {
     const match = lines.join(' ').trim().match(IMAGE_LINE);
     if (!match) return { kind: 'raw', rows: [], body: lines.slice() };
     const attrs = parseAttrs(match[3]);
-    const rows = [{ key: 'src', value: match[2].trim() }, { key: 'caption', value: match[1] }];
+    const target = match[2].trim().match(IMAGE_TARGET);
+    const rows = [{ key: 'src', value: target ? (target[1] || target[2]).trim() : match[2].trim() }, { key: 'caption', value: match[1] }];
     if (attrs.id) rows.push({ key: 'id', value: attrs.id });
-    return { kind, rows: rows.concat(attrs.rows), body: [] };
+    const [title = ''] = match[2].match(/\s(?:"[^"]*"|'[^']*')(?=\s*$)/) || [];
+    return { kind, rows: rows.concat(attrs.rows), body: [], title };
   }
   if (kind === 'math') {
-    const match = lines.join('\n').trim().match(/^\$\$([\s\S]*?)\$\$\s*(\{[^{}]*\})?$/);
+    const whole = lines.join('\n').trim();
+    const match = whole.match(/^\$\$([\s\S]*?)\$\$\s*(\{[^{}]*\})?$/) || whole.match(MATH_ALONE);
     if (!match) return { kind: 'raw', rows: [], body: lines.slice() };
     const attrs = parseAttrs(match[2]);
     const rows = [];
@@ -305,10 +323,10 @@ function parseBlock(kind, lines) {
     return { kind, rows, body: trimBody(match[1].split('\n').map((line) => line.trim())) };
   }
   if (kind === 'fence') {
-    const info = lines[0].trim().replace(/^```/, '');
+    const [, mark, info] = lines[0].trim().match(FENCE_LINE) || ['', '```', ''];
     const attrMatch = info.match(/\s*(\{[^{}]*\})\s*$/);
     const attrs = parseAttrs(attrMatch ? attrMatch[1] : '');
-    const closed = lines.length > 1 && lines[lines.length - 1].trim().startsWith('```');
+    const closed = lines.length > 1 && lines[lines.length - 1].trim().startsWith(mark);
     const rows = attrs.id ? [{ key: 'id', value: attrs.id }] : [];
     return {
       kind,
@@ -358,7 +376,7 @@ function serializeBlock(model) {
   if (model.kind === 'image') {
     const get = (key) => (model.rows.find((row) => row.key === key) || { value: '' }).value;
     const rest = rows.filter((row) => !['src', 'caption', 'id'].includes(row.key));
-    return [`![${get('caption')}](${get('src')})${attrText(get('id'), rest)}`];
+    return [`![${get('caption')}](${get('src')}${model.title || ''})${attrText(get('id'), rest)}`];
   }
   if (model.kind === 'math') {
     const id = (rows.find((row) => row.key === 'id') || { value: '' }).value;
@@ -370,7 +388,11 @@ function serializeBlock(model) {
   if (model.kind === 'fence') {
     const id = (rows.find((row) => row.key === 'id') || { value: '' }).value;
     const attrs = attrText(id, rows.filter((row) => row.key !== 'id'));
-    return [`\`\`\`${model.args || ''}${attrs ? ` ${attrs}` : ''}`, ...body, '```'];
+    const mark = body.reduce((longest, line) => {
+      const run = line.trim().match(/^`{3,}/);
+      return run && run[0].length >= longest.length ? `${run[0]}\`` : longest;
+    }, '```');
+    return [`${mark}${model.args || ''}${attrs ? ` ${attrs}` : ''}`, ...body, mark];
   }
   if (model.kind === 'pipetable') {
     const get = (key) => (rows.find((row) => row.key === key) || { value: '' }).value;

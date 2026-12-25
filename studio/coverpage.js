@@ -187,6 +187,7 @@ function cvEnterPage(style) {
   if (headerValue('cover-style') !== 'free') setHeader('cover-style', 'free');
   if (/^(no|off|false)$/i.test(headerValue('cover'))) setHeader('cover', 'yes');
   cvSave();
+  cvFitPage(again);
   CV.mode = 'page';
   CV.sel = -1;
   CV.history = [];
@@ -195,7 +196,6 @@ function cvEnterPage(style) {
   S.sel = null;
   S.settingsOpen = true;
   S.coverOpen = false;
-  cvFitPage(again);
   $('#scroll').scrollTo({ top: 0, behavior: 'smooth' });
   cvDrawPage();
   cvTools();
@@ -206,6 +206,10 @@ function cvFitPage(again) {
   if (typeof pageScale !== 'function' || !S.pages.length || S.scale <= pageScale() + 0.001) return;
   if (CV.zoomWas === null || CV.zoomWas === undefined) CV.zoomWas = S.zoom;
   setZoom('page');
+}
+
+function cvLeave() {
+  afterPaint().then(() => cvExitPage());
 }
 
 function cvExitPage() {
@@ -284,7 +288,7 @@ function cvInspectPanel() {
   panel.classList.remove('wide');
   CV.inspector = h('div', { class: 'panel-body cv-panel rowsview' });
   panel.replaceChildren(
-    h('div', { class: 'panel-head' }, h('span', { text: cvTitle() }), h('button', { class: 'round', html: icon('close', 16), title: 'Done', onclick: cvExitPage })),
+    h('div', { class: 'panel-head' }, h('span', { text: cvTitle() }), h('button', { class: 'round', html: icon('close', 16), title: 'Done', onclick: cvLeave })),
     CV.inspector,
   );
   reveal(panel);
@@ -319,7 +323,7 @@ function cvTools() {
     layouts,
     make,
     h('span', { class: 'cv-sep' }),
-    h('button', { type: 'button', class: 'pill solid small wide', text: 'Done', onclick: cvExitPage }),
+    h('button', { type: 'button', class: 'pill solid small wide', text: 'Done', onclick: cvLeave }),
   );
   document.body.append(cvFrame);
 }

@@ -112,12 +112,19 @@ def next_cite(text, at):
     return None
 
 
+def outside(spans, spot):
+    return not any(start < spot < end for start, end in spans)
+
+
 def pull_notes(text, doc, where, keep):
     out, at = [], 0
+    codes = [found.span() for found in TOKEN.finditer(text) if found.group("code")] if "`" in text else []
     cites = hasattr(doc, "cite_style") and hasattr(doc, "add_cite") and doc.cite_style() in NOTE_STYLES and not getattr(doc, "in_note", False)
     while True:
-        ref = NOTE_REF.search(text, at)
+        ref = next((found for found in NOTE_REF.finditer(text, at) if outside(codes, found.start())), None)
         start = text.find("^[", at)
+        while start >= 0 and not outside(codes, start):
+            start = text.find("^[", start + 2)
         cite = next_cite(text, at) if cites else None
         first = min([spot for spot in (ref.start() if ref else -1, start, cite[0] if cite else -1) if spot >= 0], default=-1)
         if cite and cite[0] == first:
@@ -165,7 +172,7 @@ def curl(text, store=()):
             shown = store[int(held)] if char == "\x00" and held.isdigit() and int(held) < len(store) else "a"
             out.append(text[at : end + 1])
             if not re.fullmatch(r"<[^<>]*>", shown):
-                before = "a"
+                before = shown if len(shown) == 1 else "a"
             at = end + 1
             continue
         if char in "\"'":
@@ -195,9 +202,9 @@ def render_inline(text, doc=None, where=""):
             char = match.group("esc")[1]
             return keep(SPECIAL.get(char, char))
         if match.group("code"):
-            return keep(f'<code class="inline">{escape(match.group("cbody").strip())}</code>')
+            return keep(f'<code class="inline">{escape(match.group("cbody").replace(HARD_BREAK, " ").strip())}</code>')
         mode = doc.cfg.get("math-input", "auto") if doc is not None else "auto"
-        body = clean_math(match.group("dbody" if match.group("dm") else "mbody"), mode)
+        body = clean_math(match.group("dbody" if match.group("dm") else "mbody").replace(HARD_BREAK, "\\\\ "), mode)
         if doc is not None and hasattr(doc, "formulas"):
             doc.formulas.append((where, body))
         if match.group("dm"):
@@ -208,6 +215,7 @@ def render_inline(text, doc=None, where=""):
         text = pull_notes(text, doc, where, keep)
 
     text = TOKEN.sub(token, text)
+    text = AUTOLINK.sub(lambda match: keep(f'<a class="url" href="{attr(match.group(1))}">{escape(match.group(1))}</a>'), text)
     text = escape(text)
 
     if doc is not None and hasattr(doc, "add_cite"):
@@ -217,7 +225,8 @@ def render_inline(text, doc=None, where=""):
     def wrap(match):
         if match.group(3) is not None:
             label = re.sub(r"https?://[^\s\x00<>]+", lambda found: keep(found.group(0)), match.group(1))
-            return keep(f'<a class="url" href="{attr(match.group(3))}">') + label + keep("</a>")
+            link = attr(FRAMED.sub(r"\1", match.group(3)))
+            return keep(f'<a class="url" href="{link}">') + label + keep("</a>")
         css = style_css(match.group(2), doc, where)
         return keep(f'<span style="{css}">') + match.group(1) + keep("</span>")
 
@@ -239,11 +248,11 @@ def render_inline(text, doc=None, where=""):
 
     def bare(match):
         url, trail = match.group(0), ""
-        while url and url[-1] in ".,;:)]!?'\"":
+        while url and url[-1] in ".,;:)]!?'\"" and not ENTITY_END.search(url):
             url, trail = url[:-1], url[-1] + trail
         return keep(f'<a class="url" href="{url}">{url}</a>') + trail
 
-    text = re.sub(r"(?<![\w/@])https?://[^\s\x00<>]+", bare, text)
+    text = re.sub(r"(?<![\w/@])https?://(?:(?!&[lg]t;)[^\s\x00<>])+", bare, text)
 
     text = re.sub(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*", r"<strong><em>\1</em></strong>", text)
     text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", text)
@@ -256,9 +265,10 @@ def render_inline(text, doc=None, where=""):
 
     def reference(match):
         kind, ident = match.group(1), match.group(2).rstrip("-")
+        dashes = match.group(2)[len(ident) :]
         if doc is not None:
             doc.refs.append((kind, ident, where))
-        return f"\x01{kind}:{ident}\x01"
+        return f"\x01{kind}:{ident}\x01{dashes}"
 
     text = REF.sub(reference, text)
     if doc is None or str(doc.cfg.get("smart-quotes", "yes")).strip().lower() not in {"no", "off", "false", "0"}:
@@ -276,8 +286,12 @@ ESCAPED = re.compile(r"\\([\\`*_$#\[\]{}()|~@<>!+.\d\-])")
 CODE = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)", re.S)
 DISPLAY_MATH = re.compile(r"\$\$(.+?)\$\$", re.S)
 INLINE_MATH = re.compile(r"\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)")
-WRAPPED = re.compile(r"\[([^\[\]\x00]*(?:\x00\d+\x00[^\[\]\x00]*)*)\](?:\{([^{}]*)\}|\(([^)\s]+)\))")
-LINKED = re.compile(r"\[([^\[\]]*)\]\([^()\s]+\)")
+TARGET = r"\(\s*((?:\([^()\s]*\)|[^)\s])+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+WRAPPED = re.compile(r"\[([^\[\]\x00]*(?:\x00\d+\x00[^\[\]\x00]*)*)\](?:\{([^{}]*)\}|" + TARGET + ")")
+LINKED = re.compile(r"\[([^\[\]]*)\]" + TARGET)
+ENTITY_END = re.compile(r"&#?\w+;$")
+AUTOLINK = re.compile(r"(?<!\]\()<(https?://[^\s<>\x00]+)>")
+FRAMED = re.compile(r"^&lt;(.*)&gt;$")
 STYLED = re.compile(r"\[([^\[\]]*)\]\{[^{}]*\}")
 TRAILING_ATTRS = re.compile(r"\s+\{[^{}]*\}\s*$")
 EMPHASIS = [
@@ -380,7 +394,7 @@ def plain(text, names=None, math=None):
     text = CODE.sub(lambda match: hold(match.group(2).strip()), text)
     text = DISPLAY_MATH.sub(lambda match: hold(match.group(1).strip()), text)
     text = INLINE_MATH.sub(lambda match: hold(match.group(1)), text)
-    text = unref(text, names or {})
+    text = AUTOLINK.sub(r"\1", unref(text, names or {}))
     for _ in range(6):
         before = text
         text = STYLED.sub(r"\1", LINKED.sub(r"\1", text))

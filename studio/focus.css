@@ -9,7 +9,8 @@ html.focus-mode #focusExit {
   pointer-events: none;
 }
 
-html.focus-mode body :is(#statusPill, #dock) {
+html.focus-mode body #statusPill,
+html.focus-mode body #dock {
   transition: opacity 520ms var(--calm-ease) !important;
 }
 
@@ -31,7 +32,24 @@ html.focus-mode.focus-awake #focusExit:hover {
   opacity: 1;
 }
 
-html.focus-mode .flow-doc > * {
+html.focus-mode .flow-doc > :where(p),
+html.focus-mode .flow-doc > :where(h1),
+html.focus-mode .flow-doc > :where(h2),
+html.focus-mode .flow-doc > :where(h3),
+html.focus-mode .flow-doc > :where(h4),
+html.focus-mode .flow-doc > :where(h5),
+html.focus-mode .flow-doc > :where(h6),
+html.focus-mode .flow-doc > :where(ul),
+html.focus-mode .flow-doc > :where(ol),
+html.focus-mode .flow-doc > :where(blockquote),
+html.focus-mode .flow-doc > :where(div),
+html.focus-mode .flow-doc > :where(pre),
+html.focus-mode .flow-doc > :where(hr),
+html.focus-mode .flow-doc > :where(table),
+html.focus-mode .flow-doc > :where(figure),
+html.focus-mode .flow-doc > :where(section),
+html.focus-mode .flow-doc > :where(aside),
+html.focus-mode .flow-doc > :where(details) {
   opacity: 0.34;
   transition: opacity 420ms var(--calm-ease);
 }

@@ -279,10 +279,12 @@ function flowPrintShown(units, quotes) {
   return { src, out };
 }
 
-function flowPrintFix(tr, node, pos, quotes, wait = -1) {
-  if (!node.isTextblock || !/['"\-\u2018\u2019\u201c\u201d\u2013]/.test(node.textContent)) return;
-  const type = tr.doc.type.schema.marks.printed;
-  if (!type) return;
+function flowPrintEdits(node, pos, quotes, wait = -1) {
+  const edits = [];
+  if (!node.isTextblock || !/['"\-\u2018\u2019\u201c\u201d\u2013]/.test(node.textContent)) return edits;
+  const { schema } = node.type;
+  const type = schema.marks.printed;
+  if (!type) return edits;
   const units = flowPrintUnits(node, pos);
   const { src, out } = flowPrintShown(units, quotes);
   units.forEach((unit, index) => {
@@ -292,8 +294,34 @@ function flowPrintFix(tr, node, pos, quotes, wait = -1) {
     const marked = want !== raw;
     if (unit.ch === want && unit.marked === marked && (!marked || unit.src === raw)) return;
     const marks = unit.marks.filter((mark) => mark.type !== type);
-    tr.replaceWith(unit.at, unit.at + 1, tr.doc.type.schema.text(want, marked ? [...marks, type.create({ src: raw })] : marks));
+    edits.push([unit.at, schema.text(want, marked ? [...marks, type.create({ src: raw })] : marks)]);
   });
+  return edits;
+}
+
+function flowPrintNode(node, quotes) {
+  if (!node.isTextblock) {
+    const inside = [];
+    node.forEach((child) => inside.push(flowPrintNode(child, quotes)));
+    return inside.some((child, index) => child !== node.child(index)) ? node.copy(TT.Fragment.fromArray(inside)) : node;
+  }
+  const edits = flowPrintEdits(node, -1, quotes);
+  if (!edits.length) return node;
+  const parts = [];
+  let at = 0;
+  edits.forEach(([spot, text]) => {
+    node.content.cut(at, spot).forEach((part) => parts.push(part));
+    parts.push(text);
+    at = spot + 1;
+  });
+  node.content.cut(at).forEach((part) => parts.push(part));
+  return node.copy(TT.Fragment.fromArray(parts));
+}
+
+function flowPrintDoc(doc) {
+  const shown = flowPrintNode(doc, flowPrintQuotesOn());
+  flowWriteOver(flowChildren(doc), flowChildren(shown));
+  return shown;
 }
 
 function flowPrintTr(state, blocks, typing = false) {
@@ -301,7 +329,7 @@ function flowPrintTr(state, blocks, typing = false) {
   const quotes = flowPrintQuotesOn();
   const head = state.selection.empty ? state.selection.head - 1 : -1;
   const wait = typing && quotes && flowSmartOn() && head >= 0 && /['"]/.test(state.doc.textBetween(head, head + 1)) ? head : -1;
-  blocks.forEach(([node, pos]) => flowPrintFix(tr, node, pos, quotes, wait));
+  blocks.forEach(([node, pos]) => flowPrintEdits(node, pos, quotes, wait).forEach(([at, text]) => tr.replaceWith(at, at + 1, text)));
   if (!tr.docChanged) return null;
   return tr.setMeta(FLOW_PRINT_KEY, true).setMeta('addToHistory', false);
 }
@@ -317,10 +345,8 @@ function flowPrintAll() {
   });
   const tr = flowPrintTr(state, blocks);
   if (!tr) return;
-  const pulling = FLOW.pulling;
-  FLOW.pulling = true;
-  FLOW.editor.view.dispatch(tr);
-  FLOW.pulling = pulling;
+  flowAside(() => FLOW.editor.view.dispatch(tr));
+  flowWriteOver(flowChildren(state.doc), flowChildren(FLOW.editor.state.doc));
 }
 
 const FlowPrint = () => TT.Extension.create({

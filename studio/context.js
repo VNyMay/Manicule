@@ -104,10 +104,14 @@ function ctxFigure(event) {
   const node = pos === null ? null : FLOW.editor.state.doc.nodeAt(pos);
   if (!node || node.type.name !== 'figureBlock') return null;
   FLOW.editor.chain().setNodeSelection(pos).run();
+  const act = (run) => () => {
+    const now = flowSpotOf(node.attrs.uid);
+    if (now !== null) run(now);
+  };
   return [
-    typeof annotateCan === 'function' && annotateCan(node) && { label: 'Mark up', run: () => annotateFigure(pos) },
-    { label: 'Make a copy', run: () => flowDuplicate(pos) },
-    { label: 'Delete', danger: true, run: () => flowDelete(pos) },
+    typeof annotateCan === 'function' && annotateCan(node) && { label: 'Mark up', run: act(annotateFigure) },
+    { label: 'Make a copy', run: act(flowDuplicate) },
+    { label: 'Delete', danger: true, run: act(flowDelete) },
   ];
 }
 
@@ -178,6 +182,14 @@ function ctxThink(event) {
   ];
 }
 
+function ctxFill(event) {
+  const spot = FLOW.on && FLOW.editor && event.target.closest('.ProseMirror .sp-miss') ? FLOW.editor.view.posAtCoords({ left: event.clientX, top: event.clientY }) : null;
+  const miss = spot && flowSpellAt(spot.pos);
+  const shown = openMenu;
+  if (!miss || miss.grammar || !shown || !spellLate(miss.word)) return;
+  spellWhenReady(miss.word, () => openMenu === shown && event.target.isConnected && ctxOpen(event, ctxEditor(event)));
+}
+
 const CTX_CARDS = '#recent button.sheet[data-path], #classicHome .ch-card[data-path], #homeHero[data-path]';
 
 function ctxCard(event) {
@@ -198,6 +210,7 @@ function ctxInit() {
     const items = ctxCard(event) || (target.closest('.tk-card') && ctxThink(event)) || (target.closest('.ProseMirror') && ctxEditor(event));
     if (items) ctxOpen(event, items);
     else event.preventDefault();
+    ctxFill(event);
   });
 }
 

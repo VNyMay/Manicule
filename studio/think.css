@@ -1,3 +1,14 @@
+@property --tk-minor {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --tk-minor-line {
+  syntax: '*';
+  inherits: false;
+}
+
 :root {
   --tk-blue: var(--calm-ink-3, var(--ink3));
   --tk-gold: #946a00;
@@ -83,6 +94,8 @@ html:is(.medium, .lite) {
 }
 
 #think {
+  --tk-accent-ink: var(--clr-ink);
+  --tk-ink-3: var(--calm-ink-3);
   display: none;
 }
 
@@ -98,9 +111,24 @@ html.think-mode:not(.home) #think {
   color: var(--tk-ink);
 }
 
-html.think-mode:not(.home) :is(#scroll, #fbar, #dock, #statusbar, #statusPill, #outline) {
+html.think-mode:not(.home) #fbar,
+html.think-mode:not(.home) #dock,
+html.think-mode:not(.home) #statusbar,
+html.think-mode:not(.home) #statusPill,
+html.think-mode:not(.home) #outline {
   visibility: hidden !important;
   pointer-events: none !important;
+}
+
+html.think-mode:not(.home) #scroll:not(.mode-leaving) {
+  visibility: hidden !important;
+}
+
+@supports (content-visibility: hidden) {
+  html.think-mode:not(.home) #scroll.page-kept:not(.mode-leaving) > :is(#pages, #flow) {
+    visibility: visible;
+    content-visibility: hidden;
+  }
 }
 
 .tk-canvas {
@@ -706,7 +734,8 @@ html.phone .tk-tool.flag > span {
   height: var(--calm-field-h, 38px);
 }
 
-.tk-zoom :is(.round, .pill) {
+.tk-zoom .round,
+.tk-zoom .pill {
   --b-ink: var(--tk-ink-3);
   --b-ink-hover: var(--tk-ink);
   --b-bg-hover: var(--tk-field);
@@ -722,11 +751,6 @@ html.phone .tk-tool.flag > span {
 }
 
 #think .tk-go {
-  --b-bg: var(--tk-accent);
-  --b-bg-hover: color-mix(in srgb, var(--tk-accent) 88%, #000000);
-  --b-bg-press: color-mix(in srgb, var(--tk-accent) 80%, #000000);
-  --b-ink: var(--on-accent, #ffffff);
-  --b-ink-hover: var(--on-accent, #ffffff);
   --b-lip: 0px;
   --b-hi: rgb(255 255 255 / 0.16);
   --b-line: transparent;
@@ -1337,7 +1361,9 @@ html.phone[data-theme='contrast'] #think .tk-rail .spill.vert .tk-tool.on {
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tk-x-drop) 55%, transparent), var(--tk-paper);
 }
 
-.tk-x-dropped :is(.tk-text, .tk-sub, .tk-meta) {
+.tk-x-dropped .tk-text,
+.tk-x-dropped .tk-sub,
+.tk-x-dropped .tk-meta {
   color: color-mix(in srgb, var(--tk-x-drop) 70%, var(--tk-ink-2));
   text-decoration: line-through;
   text-decoration-color: var(--tk-x-drop);
@@ -1599,7 +1625,8 @@ html.phone[data-theme='contrast'] #think .tk-rail .spill.vert .tk-tool.on {
   min-width: 0;
 }
 
-.tk-pick :is(b, small) {
+.tk-pick b,
+.tk-pick small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1679,8 +1706,8 @@ html.phone[data-theme='contrast'] #think .tk-rail .spill.vert .tk-tool.on {
 }
 
 html:not([data-hover-still]) #think .tk-tag .tk-in:hover {
-  background: var(--tk-accent);
-  color: #ffffff;
+  background: var(--clr-fill);
+  color: var(--clr-on-fill);
 }
 
 #think .tk-tag .tk-in:active {

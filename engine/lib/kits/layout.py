@@ -59,7 +59,7 @@ class Kit:
         self.in_note = True
         body = render_inline(text, self, where)
         self.in_note = False
-        item = {"serial": serial, "number": number, "html": body}
+        item = {"serial": serial, "number": number, "html": body, "where": where}
         self.note_items.append(item)
         self.note_unflushed.append(item)
         if self.note_mode() != "footnotes":

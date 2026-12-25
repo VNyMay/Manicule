@@ -211,12 +211,12 @@ def essays_in(path):
     return [path] if essay(path) else []
 
 
-def describe(app, item, mine):
+def describe(app, item, mine, drawn=None):
     path = Path(item["path"])
     item["mine"] = mine
     if not item.get("dir") and essay(path):
         item["title"] = app.essay_title(path)
-        item["thumb"] = app.thumb_url(path)
+        item["thumb"] = app.thumb_url(path, drawn)
     return item
 
 
@@ -240,12 +240,13 @@ def listing(app, raw, peek=False, **asked):
     blocked = kept_out(app)
     fixed = set() if own else anchors(app)
     late = cloudsync.waiting(here)
+    drawn = app.thumb_names()
     items = []
     for item in answer["items"]:
         path = Path(item["path"])
         if path in blocked or sidecar(path, names):
             continue
-        items.append(describe(app, item, mine and path not in fixed))
+        items.append(describe(app, item, mine and path not in fixed, drawn))
         if item["name"] in late or essay(path) and any(f"{path.stem}{end}" in late for end in SIDECARS):
             item["waiting"] = True
     answer["items"] = items

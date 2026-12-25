@@ -77,7 +77,7 @@ def test_typed_straight_quotes_show_curled_and_save_straight(app):
     check(line.endswith("\u201cFine,\u201d she said."), f"typed quotes should show curled: {line}")
     app.wait("S.source.includes('in the record. \"Fine,\" she said.')", 10, "the typed straight quotes in the saved text")
     for _ in range(12):
-        if "Fine" not in next(text for text in shown(app) if text.startswith("See pages")):
+        if next(text for text in shown(app) if text.startswith("See pages")).endswith("in the record."):
             break
         app.js("FLOW.editor.commands.undo()")
         time.sleep(0.2)

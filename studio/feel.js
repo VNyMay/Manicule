@@ -68,24 +68,39 @@ const FEEL_EDGE = { list: null, vy: 0, movedAt: 0, zoneAt: 0, dwellRow: null, sp
 
 const FEEL_TILT = { '#think .tk-card': TILT.card };
 
-const FEEL_QUIET = '#pages, .ProseMirror, [contenteditable="true"], [contenteditable="plaintext-only"], input, textarea, select, .tk-editing';
+const FEEL_QUIET = '#pages, .pb-track, .ProseMirror, [contenteditable="true"], [contenteditable="plaintext-only"], input, textarea, select, .tk-editing';
 
-const STILL = { x: NaN, y: NaN, on: false, kind: 'mouse', item: null, held: [], replaying: false, sheets: new WeakSet() };
+const STILL = { x: NaN, y: NaN, on: false, here: null, kind: 'mouse', item: null, held: [], replaying: false, sheets: new WeakSet() };
 
 const STILL_ITEMS = 'button, a, label, li, [role="option"], [role="menuitem"], [role="tab"], [role="radio"], .fp-card, .iv-card, .iv-chip, .frow, .list-row, .home-doc, .home-tile, .tk-card';
 
 const STILL_MARK = 'data-hover-still';
 
-const STILL_GATE = `:where(:not([${STILL_MARK}] *))`;
+const STILL_HERE = 'data-hover-still-here';
+
+const STILL_BREAKS = ' >+~,';
 
 function hoverLive() {
   return !STILL.on;
 }
 
-function stillSet(on) {
+function stillPlace(target) {
+  let here = target instanceof Element && document.body.contains(target) ? target : document.body;
+  while (here !== document.body && here.parentElement !== document.body) here = here.parentElement;
+  if (STILL.here === here || STILL.here === document.body) return;
+  if (STILL.here) STILL.here.removeAttribute(STILL_HERE);
+  STILL.here = here;
+  here.setAttribute(STILL_HERE, '');
+}
+
+function stillSet(on, target = null) {
+  if (on) stillPlace(target);
   if (STILL.on === on) return;
   STILL.on = on;
   document.documentElement.toggleAttribute(STILL_MARK, on);
+  if (on || !STILL.here) return;
+  STILL.here.removeAttribute(STILL_HERE);
+  STILL.here = null;
 }
 
 function stillMouse(event) {
@@ -94,12 +109,14 @@ function stillMouse(event) {
 }
 
 function stillOver(event) {
-  if (STILL.replaying || !event.isTrusted || event.buttons || !stillMouse(event)) return;
-  if (Math.abs(event.clientX - STILL.x) >= 1 || Math.abs(event.clientY - STILL.y) >= 1) return;
+  if (STILL.replaying || !event.isTrusted) return;
+  const moved = Math.abs(event.clientX - STILL.x) >= 1 || Math.abs(event.clientY - STILL.y) >= 1;
+  if (STILL.on && !moved) stillPlace(event.target);
+  if (event.buttons || !stillMouse(event) || moved) return;
   if (!STILL.on && STILL.item && STILL.item.isConnected && STILL.item.contains(event.target)) return;
   event.stopImmediatePropagation();
   STILL.held = [...STILL.held.slice(-40), { type: event.type, target: event.target }];
-  stillSet(true);
+  stillSet(true, event.target);
 }
 
 function stillMove(event) {
@@ -137,10 +154,59 @@ function stillFollow(under, x, y) {
   if (STILL.on && STILL.item) stillWake({ target: under, clientX: x, clientY: y, screenX: 0, screenY: 0 });
 }
 
+function stillShut(text, open) {
+  let depth = 0;
+  for (let at = open; at < text.length; at += 1) {
+    if (text[at] === '(' || text[at] === '[') depth += 1;
+    if ((text[at] === ')' || text[at] === ']') && (depth -= 1) === 0) return at + 1;
+  }
+  return text.length;
+}
+
+function stillBack(text, end, stops) {
+  let at = end;
+  for (let depth = 0; at > 0; at -= 1) {
+    const char = text[at - 1];
+    if (char === ')' || char === ']') depth += 1;
+    else if ((char === '(' || char === '[') && !depth) break;
+    else if (char === '(' || char === '[') depth -= 1;
+    else if (!depth && stops.includes(char)) break;
+  }
+  return at;
+}
+
+function stillGuard(text, end) {
+  const start = stillBack(text, end, STILL_BREAKS);
+  let group = '';
+  let tag = '';
+  for (let at = start; at < end; ) {
+    if (text.startsWith('::', at)) return '*';
+    if (text[at] === '[') return text.slice(at, stillShut(text, at));
+    const name = text.slice(at, end).match(/^(?:[#.:]?[\w-]+|\*)/);
+    if (!name) return '*';
+    const next = at + name[0].length;
+    const shut = text[next] === '(' ? stillShut(text, next) : next;
+    if (/^[#.]/.test(name[0])) return name[0];
+    if (/^[\w-]/.test(name[0])) tag = name[0];
+    if (/^:(?:is|where)$/.test(name[0]) && shut <= end) group = group || text.slice(at, shut);
+    at = shut;
+  }
+  if (tag || group) return tag || group;
+  const outer = !text.slice(stillBack(text, start, ','), start).trim() && text.slice(0, stillBack(text, start, '')).match(/:(?:is|where|not)\($/);
+  return outer ? stillGuard(text, outer.index) : '*';
+}
+
+function stillText(text) {
+  return text.replace(/:hover(?![\w-])/g, (hover, at) => {
+    const guard = stillGuard(text, at);
+    return `${hover}:where(:not([${STILL_HERE}] ${guard}, ${guard}[${STILL_HERE}]))`;
+  });
+}
+
 function stillRules(rules) {
   [...rules].forEach((rule) => {
     const text = rule.selectorText;
-    if (text && text.includes(':hover') && !text.includes(STILL_MARK)) rule.selectorText = text.replace(/:hover(?![\w-])/g, `:hover${STILL_GATE}`);
+    if (text && text.includes(':hover') && !text.includes(STILL_MARK)) rule.selectorText = stillText(text);
     if (rule.cssRules && rule.cssRules.length) stillRules(rule.cssRules);
   });
 }
@@ -335,7 +401,9 @@ function feelFrame() {
   const moved = FEEL.moved;
   FEEL.moved = false;
   const calm = feelCalm();
-  const over = FEEL.x < 0 || !hoverLive() ? null : document.elementFromPoint(FEEL.x, FEEL.y);
+  const none = !moved && !FEEL.item && !FEEL.panel;
+  const over = FEEL.x < 0 || FEEL.pressed || none || !hoverLive() ? null : moved && FEEL.over && FEEL.over.isConnected ? FEEL.over : document.elementFromPoint(FEEL.x, FEEL.y);
+  FEEL.over = null;
   const quiet = !over || calm || FEEL.pressed || over.closest(FEEL_QUIET) || over.closest('.leaving, [inert]');
   const aim = (found, now) => (found === now || moved ? found : null);
   const item = quiet ? null : aim(over.closest(FEEL_ITEMS), FEEL.item);
@@ -367,6 +435,11 @@ function feelQueue() {
   requestAnimationFrame(feelFrame);
 }
 
+function feelDragging() {
+  const think = document.getElementById('think');
+  return [document.documentElement, document.body].some((node) => node.classList.contains('feel-dragging')) || Boolean(think && !think.hidden && think.querySelector('.tk-moving, .tk-ghost'));
+}
+
 function feelMove(event) {
   if (event.pointerType === 'touch') return;
   const now = performance.now();
@@ -375,8 +448,9 @@ function feelMove(event) {
   FEEL.moved = FEEL.moved || event.clientX !== FEEL.x || event.clientY !== FEEL.y;
   FEEL.x = event.clientX;
   FEEL.y = event.clientY;
+  FEEL.over = event.target instanceof Element && (!event.buttons || event.target.closest(FEEL_QUIET)) ? event.target : null;
   feelEdgeWatch(event.target);
-  FEEL.pressed = event.buttons > 0 && Boolean(document.querySelector('.tk-moving, .tk-ghost, .feel-dragging'));
+  FEEL.pressed = event.buttons > 0 && feelDragging();
   feelQueue();
 }
 
@@ -673,7 +747,8 @@ function feelSettled(done) {
     }
     if (y === null || y !== last) calmFrom = now;
     last = y;
-    const ready = placed && y !== null && now - calmFrom >= 4 * FRAME_MS - 1 && FLOW.sheet && FLOW.sheet.classList.contains('paged') && !FLOW.holding;
+    const long = !drawnAsked() && !S.pages.length && !(S.pagesGuess > 0 && S.pagesGuess < 5);
+    const ready = placed && y !== null && now - calmFrom >= 4 * FRAME_MS - 1 && FLOW.sheet && (long || FLOW.sheet.classList.contains('paged')) && !FLOW.holding;
     if (ready || performance.now() - began > 1100) {
       window.removeEventListener('flow-placed', mark);
       done();
@@ -1038,11 +1113,29 @@ function feelPlaces() {
 function feelScrolled(event) {
   const list = event.target;
   if (list && list.nodeType === 1 && list.matches(FEEL_LISTS)) feelFade(list);
-  feelReclip();
+  const lit = Object.values(FEEL.lights).flat().map((light) => light.target);
+  if ([FEEL.item, FEEL.panel, ...lit].some((target) => target && list && list.contains(target))) feelReclip();
+}
+
+function feelChanged(records) {
+  if (!FEEL.item && !FEEL.panel) return;
+  const seen = records.filter(({ target }) => target !== FEEL.tilted && !target.classList.contains('feel-light') && !target.classList.contains('menu-hl'));
+  if (seen.some(({ target }) => [FEEL.item, FEEL.panel].some((lit) => lit && target.contains(lit)))) feelReclip();
+  else if (seen.length && !FEEL.later) {
+    FEEL.later = setTimeout(() => {
+      FEEL.later = 0;
+      feelReclip();
+    }, 120);
+  }
+}
+
+function feelWheeled(event) {
+  if ([FEEL.item, FEEL.panel].some((target) => target && target.contains(event.target))) feelReclip();
 }
 
 const HAS_IDS = new Set(['outline', 'panel', 'checkSheet', 'aiHub']);
 const HAS_PARTS = '.flow-sheet, .fv-selbar, .fb, .sheet, .set-wrap, .panel-body, #outline, #panel, #checkSheet, #aiHub';
+const HAS_NO_ROOM = new Set(['with-fv-picked', 'with-fb-sheet']);
 const HAS_LIVE = { notes: document.getElementsByClassName('has-notes'), picked: document.getElementsByClassName('fv-selbar'), sheets: document.getElementsByClassName('sheet') };
 
 function hasShown(id, live = false) {
@@ -1050,7 +1143,7 @@ function hasShown(id, live = false) {
   return !!node && !node.hidden && !(live && node.classList.contains('leaving'));
 }
 
-function hasMirror() {
+function hasMirror(node = null) {
   const root = document.documentElement;
   const panel = document.getElementById('panel');
   const two = hasShown('panel') && !!panel.querySelector(':scope > .panel-body > .set-wrap.set-two');
@@ -1068,8 +1161,9 @@ function hasMirror() {
     'with-fv-picked': [...HAS_LIVE.picked].some((node) => node.classList.contains('shown')),
     'with-fb-sheet': [...HAS_LIVE.sheets].some((node) => node.parentElement && node.parentElement.classList.contains('fb')),
   };
-  for (const name in states) if (root.classList.contains(name) !== states[name]) root.classList.toggle(name, states[name]);
-  if (typeof flowRoom === 'function') flowRoom(true);
+  const turned = Object.keys(states).filter((name) => root.classList.contains(name) !== states[name]);
+  turned.forEach((name) => root.classList.toggle(name, states[name]));
+  if ((!node || turned.some((name) => !HAS_NO_ROOM.has(name)) || HAS_IDS.has(node.id)) && typeof flowRoom === 'function') flowRoom(true);
   hasLit(panel);
 }
 
@@ -1098,10 +1192,9 @@ function hasMatters(record) {
   if (record.type === 'attributes') {
     if (HAS_IDS.has(target.id)) return true;
     if (record.attributeName !== 'class') return false;
-    const now = String(target.className).match(HAS_KEYS);
-    const was = String(record.oldValue || '').match(HAS_KEYS);
-    if (!now && !was) return false;
-    return String(now) !== String(was);
+    const picked = target.classList.contains('fv-selbar');
+    const keys = (text) => (String(text || '').match(HAS_KEYS) || []).filter((word) => word !== 'shown' || picked).join(' ');
+    return keys(target.className) !== keys(record.oldValue);
   }
   for (const node of record.addedNodes) if (hasTouches(node)) return true;
   for (const node of record.removedNodes) if (hasTouches(node)) return true;
@@ -1141,14 +1234,14 @@ function feelInit() {
   window.addEventListener('scroll', feelScrolled, { passive: true, capture: true });
   window.addEventListener('wheel', (event) => feelStop(event.target.closest && event.target.closest(FEEL_LISTS)), { passive: true, capture: true });
   window.addEventListener('keydown', feelKey, { passive: true, capture: true });
-  window.addEventListener('wheel', feelReclip, { passive: true });
+  window.addEventListener('wheel', feelWheeled, { passive: true });
   window.addEventListener('resize', feelReclip, { passive: true });
   new MutationObserver(feelWatch).observe(document.body, { childList: true });
   new MutationObserver(() => {
     const root = document.documentElement;
     if (root.classList.contains('mode-in') && root.classList.contains('view-in')) feelViewDrop();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  new MutationObserver((records) => (FEEL.item || FEEL.panel) && records.some((record) => record.target !== FEEL.tilted && !record.target.classList.contains('feel-light') && !record.target.classList.contains('menu-hl')) && feelReclip()).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] });
+  new MutationObserver(feelChanged).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] });
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', feelInit);

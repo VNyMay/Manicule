@@ -7,9 +7,7 @@ const MANI_PERS = [
   { name: 'Friendly', k: 1.05, z: -0.05, amp: 1.15, time: 1, beat: 0 },
   { name: 'Dry wit', k: 0.85, z: 0.12, amp: 0.8, time: 1.12, beat: 0.28 },
 ];
-const MANI_OFTEN = [{ label: 'Rarely', gap: 15 * 60000 }, { label: 'Sometimes', gap: 6 * 60000 }, { label: 'Often', gap: 2.5 * 60000 }];
 const MANI_READS = [
-  ['cite', 'Missing sources'],
   ['milestone', 'Milestones'],
   ['limit', 'Word limit'],
 ];
@@ -21,21 +19,15 @@ const MANI_REACT = { thumbs: 'thumbs', snap: 'snap', pump: 'pump', gun: 'gun', s
 const MANI_SPARKY = ['snap', 'pump', 'gun', 'kiss', 'up', 'five', 'thumbs'];
 
 const MANI_LINES = {
-  cite: [['Source?', 'This could use a source.', 'Bold claim. Who says so?'], ['Cite this?', 'A citation here would help.', 'Readers will ask "says who?"']],
-  quote: [['Who said this?', 'Who said this?', 'Nice line. Whose is it?'], ['Whose words?', 'Whose words are these?', 'Somebody said this. Who?']],
   milestone: [['{n} words.', '{n} words. Look at you go!', '{n} words. The document has noticed.'], ['{n}.', '{n} words already!', '{n} words. Not bad at all.']],
   near: [['{n} left.', '{n} words left. Nearly there!', '{n} words to the limit.']],
   over: [['{n} over.', '{n} words over the limit.', '{n} over the limit.']],
 };
 
-const MANI_QUOTE = /["\u201C\u00AB]([^"\u201C\u201D\u00AB\u00BB]{16,}?)["\u201D\u00BB]|\u2018([^\u2018]{16,}?)\u2019(?=[\s.,;:!?)]|$)/g;
-const MANI_SOURCED = /\uFFFC|\[@|\([^()]*\b(\d{4}|n\.d\.)[^()]*\)|\[\d+\]/;
-const MANI_CLAIM = /\b(\d+(\.\d+)?\s?%|\d{2,}|studies|research|researchers|evidence|according to|it is estimated|scientists|experts|data show|statistics|proves?|survey)\b/i;
-
 const MANI = {
   layer: null, hand: null, flip: null, under: null, fx: null, card: null, hl: null, shadow: null, layers: {},
   H: null, t: 0, raf: 0, last: 0, tweens: [], fxs: [], shown: false, busyCount: 0, art: null, loading: null,
-  chain: Promise.resolve(), gen: 0, jobGen: 0, holds: new Set(), wobbleEnd: null, waiters: [], lineBags: {}, actBags: {}, lastShow: 0, typed: 0, pauseTimer: 0, miles: {}, dismissed: new Set(), idleTimer: 0, zzz: null, sleepTimer: 0,
+  chain: Promise.resolve(), gen: 0, jobGen: 0, holds: new Set(), wobbleEnd: null, waiters: [], lineBags: {}, actBags: {}, lastShow: 0, typed: 0, pauseTimer: 0, miles: {}, idleTimer: 0, zzz: null, sleepTimer: 0,
 };
 
 function maniPrefs() {
@@ -54,7 +46,7 @@ function maniParse(raw) {
     saved = {};
   }
   const reads = Object.fromEntries(MANI_READS.map(([key]) => [key, saved.reads && key in saved.reads ? Boolean(saved.reads[key]) : true]));
-  return { on: saved.on !== false, glove: saved.glove | 0, marker: saved.marker | 0, pers: Number.isInteger(saved.pers) ? saved.pers : 1, often: Number.isInteger(saved.often) ? saved.often : 1, reads };
+  return { on: saved.on !== false, glove: saved.glove | 0, marker: saved.marker | 0, pers: Number.isInteger(saved.pers) ? saved.pers : 1, reads };
 }
 
 function maniSave(change) {
@@ -677,9 +669,8 @@ function maniCardPlace(T) {
   const w = card.offsetWidth * ui;
   const ht = card.offsetHeight * ui;
   const hand = maniHandBox();
-  const avoid = [hand, ...(T ? [T] : []), ...(MANI.column ? [MANI.column] : []), ...maniAvoid()];
+  const avoid = [hand, ...(T ? [T] : []), ...maniAvoid()];
   const high = T && T.bottom < Hh * 0.3;
-  const outer = MANI.column ? (MANI.H.side < 0 ? 1 : -1) : 0;
   const floor = high ? T.bottom + 10 : 8;
   const tries = high
     ? [
@@ -687,18 +678,12 @@ function maniCardPlace(T) {
         [hand.right + 6, hand.top],
         [hand.left - w * 0.6, hand.bottom + 8],
       ]
-    : outer
-      ? [
-          [outer < 0 ? hand.left - w - 6 : hand.right + 6, hand.top],
-          [outer < 0 ? hand.right - w : hand.left, hand.bottom + 8],
-          [outer < 0 ? hand.right - w : hand.left, hand.top - ht - 8],
-        ]
-      : [
-          [hand.right + 6, hand.top - ht * 0.4],
-          [hand.left - w - 6, hand.top - ht * 0.4],
-          [hand.left - w * 0.25, hand.top - ht - 8],
-          [hand.left - w * 0.25, hand.bottom + 8],
-        ];
+    : [
+        [hand.right + 6, hand.top - ht * 0.4],
+        [hand.left - w - 6, hand.top - ht * 0.4],
+        [hand.left - w * 0.25, hand.top - ht - 8],
+        [hand.left - w * 0.25, hand.bottom + 8],
+      ];
   for (const [x, y] of tries) {
     const box = { left: x, top: y, right: x + w, bottom: y + ht };
     if (x > 8 && y > floor && x + w < W - 8 && y + ht < Hh - 8 && !avoid.some((rect) => maniHits(box, rect, 2))) {
@@ -856,7 +841,6 @@ function maniWobble(seconds, fn) {
 }
 
 async function maniExit() {
-  MANI.column = null;
   if (!MANI.shown) return;
   const H = MANI.H;
   maniHideCard();
@@ -1387,106 +1371,6 @@ function maniCaretLine() {
   }
 }
 
-function maniBlock(editor) {
-  const { $from } = editor.state.selection;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const node = $from.node(depth);
-    if (node.isTextblock) return { node, pos: $from.before(depth) };
-  }
-  return null;
-}
-
-function maniText(node, pos) {
-  let text = '';
-  const map = [];
-  node.descendants((child, offset) => {
-    if (child.isText) {
-      for (let i = 0; i < child.text.length; i += 1) {
-        text += child.text[i];
-        map.push(pos + 1 + offset + i);
-      }
-      return false;
-    }
-    if (child.isAtom || child.isLeaf) {
-      text += '\uFFFC';
-      map.push(null);
-      return false;
-    }
-    return true;
-  });
-  return { text, map };
-}
-
-function maniSpan(view, map, start, end) {
-  const from = map[start];
-  const last = map[end - 1];
-  if (from == null || last == null) return null;
-  try {
-    const a = view.coordsAtPos(from);
-    const b = view.coordsAtPos(last + 1);
-    if (Math.abs(a.top - b.top) > 4) return { left: a.left, right: a.left + 60, top: a.top, bottom: a.bottom, width: 60, height: a.bottom - a.top };
-    return { left: a.left, right: b.right, top: a.top, bottom: a.bottom, width: b.right - a.left, height: a.bottom - a.top };
-  } catch (error) {
-    return null;
-  }
-}
-
-function maniSentences(text) {
-  const out = [];
-  const re = /[^.!?\uFFFC]+[.!?]+["')\]]*|[^.!?]+$/g;
-  let match;
-  while ((match = re.exec(text))) if (match[0].trim()) out.push({ start: match.index, text: match[0] });
-  return out;
-}
-
-function maniCited() {
-  const source = typeof S !== 'undefined' ? S.source || '' : '';
-  return /\[@[\w:.-]+/.test(source);
-}
-
-function maniFind(editor, reads) {
-  const block = maniBlock(editor);
-  if (!block) return null;
-  const found = maniFindIn(block, reads);
-  if (found) found.pos = block.pos;
-  return found;
-}
-
-function maniLooseQuote(text, fresh) {
-  for (const match of text.matchAll(MANI_QUOTE)) {
-    const said = match[1] || match[2];
-    if (said.trim().split(/\s+/).length < 6) continue;
-    const end = match.index + match[0].length;
-    const tail = text.slice(end);
-    const stop = /[.!?]$/.test(said.trim()) ? 0 : tail.search(/[.!?](\s|\uFFFC|$)/);
-    const after = stop < 0 ? tail : tail.slice(0, stop + 1);
-    const next = tail.slice(after.length).match(/^\s*(\uFFFC|\([^()]*\)|\[[^\]]*\])/);
-    const lead = text.slice(0, match.index).split(/[.!?]\s+/).pop();
-    if (MANI_SOURCED.test(lead) || MANI_SOURCED.test(after) || (next && MANI_SOURCED.test(next[0]))) continue;
-    if (fresh(match.index)) return { start: match.index, end };
-  }
-  return null;
-}
-
-function maniFindIn(block, reads) {
-  const { text, map } = maniText(block.node, block.pos);
-  if (text.replace(/\uFFFC/g, '').trim().split(/\s+/).length < 6) return null;
-  const key = (kind, start) => `${kind}:${start}:${text.slice(start, start + 24)}`;
-  const fresh = (id) => !MANI.dismissed.has(id);
-  if (reads.cite) {
-    const quote = maniLooseQuote(text, (start) => fresh(key('quote', start)));
-    if (quote) return { kind: 'quote', id: key('quote', quote.start), ...quote, map, text };
-  }
-  if (reads.cite && maniCited()) {
-    for (const sentence of maniSentences(text)) {
-      if (sentence.text.includes('\uFFFC') || /\[@|\(\w+,? \d{4}/.test(sentence.text)) continue;
-      const match = MANI_CLAIM.exec(sentence.text);
-      if (match && fresh(key('cite', sentence.start))) return { kind: 'cite', id: key('cite', sentence.start), start: sentence.start + match.index, end: sentence.start + match.index + match[0].length, map, text };
-    }
-  }
-  return null;
-}
-
 function maniOkay() {
   const root = document.documentElement;
   if (!maniPrefs().on || document.hidden || root.classList.contains('home') || root.classList.contains('phone')) return false;
@@ -1498,76 +1382,6 @@ function maniOkay() {
   if (Mani.busy || MANI.shown) return false;
   return Boolean(maniEditor());
 }
-
-function maniPlaceFor(view, found, rect) {
-  let column = null;
-  try {
-    const dom = view.nodeDOM(found.pos);
-    if (dom && dom.getBoundingClientRect) column = dom.getBoundingClientRect();
-  } catch (error) {
-    column = null;
-  }
-  if (!column || !MANI.art) return rect;
-  const margin = maniMargin(rect, column);
-  if (margin) margin.column = column;
-  return margin ? { ...rect, margin } : rect;
-}
-
-async function maniOffer(found) {
-  MANI.offering = true;
-  try {
-    await maniOfferNow(found);
-  } finally {
-    MANI.offering = false;
-    MANI.away = false;
-    if (MANI.layer) MANI.layer.classList.remove('away');
-  }
-}
-
-async function maniOfferNow(found) {
-  const editor = maniEditor();
-  const view = editor.view;
-  const rect = maniSpan(view, found.map, found.start, found.end);
-  if (!rect) return;
-  await maniReady();
-  const aim = maniPlaceFor(view, found, rect);
-  MANI.dismissed.add(found.id);
-  MANI.lastShow = Date.now();
-  const mark = async () => {
-    const spot = await maniGoTo(aim);
-    MANI.column = spot.margin ? spot.column : null;
-    await maniTap(rect);
-    return spot;
-  };
-  await maniRun(async () => {
-    const spot = await mark();
-    if (MANI.away) return maniExit();
-    maniPose('think');
-    const actions = [{ label: 'Got it', primary: true, value: 'ok' }];
-    if (typeof openSourcesPanel === 'function') actions.push({ label: 'Open Sources', value: 'sources' });
-    const picked = await Promise.race([maniShowCard(maniLine(found.kind), actions, spot.T), maniWait(9000).then(() => ({ value: 'timeout' }))]);
-    MANI.hlState = null;
-    maniHideCard();
-    if (picked.value === 'sources' && !document.querySelector('.src-back, #panel:not([hidden]) .srcs-page')) openSourcesPanel();
-    if (picked.value === 'ok') await maniReactNow('ok');
-    await maniExit();
-  });
-}
-
-function maniOffPage() {
-  const root = document.documentElement;
-  return root.classList.contains('home') || (typeof modeNow === 'function' && modeNow() !== 'write');
-}
-
-function maniFollowPage() {
-  if (!MANI.offering || MANI.away || !maniOffPage()) return;
-  MANI.away = true;
-  if (MANI.layer) MANI.layer.classList.add('away');
-  MANI.hlState = null;
-  if (MANI.cardResolve) MANI.cardResolve({ value: 'timeout' });
-}
-
-new MutationObserver(maniFollowPage).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-mode'] });
 
 function maniMilestone() {
   const prefs = maniPrefs();
@@ -1603,27 +1417,38 @@ function maniPause() {
   MANI.pauseTimer = 0;
   if (!maniOkay()) return;
   if (Date.now() - MANI.typed < 2400) return maniSchedule();
-  const prefs = maniPrefs();
-  const gap = (MANI_OFTEN[prefs.often] || MANI_OFTEN[1]).gap;
-  const since = Date.now() - MANI.lastShow;
   const mile = maniMilestone();
-  if (mile && since > 60000) {
-    MANI.lastShow = Date.now();
-    maniRun(async () => {
-      const spot = maniSpot(maniCaretLine() || null, 'right');
-      await maniEnter(spot);
-      await maniReactNow(mile.pose);
-      await Promise.race([maniShowCard(maniLine(mile.kind, { n: mile.n }), [], null), maniWait(3800)]);
-      maniHideCard();
-      await maniWait(300);
-      await maniExit();
-    });
-    return;
-  }
-  if (since < gap) return;
-  const found = maniFind(maniEditor(), prefs.reads);
-  if (found) maniOffer(found);
+  if (!mile || Date.now() - MANI.lastShow <= 60000) return;
+  MANI.lastShow = Date.now();
+  MANI.telling = true;
+  maniRun(async () => {
+    const spot = maniSpot(maniCaretLine() || null, 'right');
+    await maniEnter(spot);
+    await maniReactNow(mile.pose);
+    if (!MANI.away) await Promise.race([maniShowCard(maniLine(mile.kind, { n: mile.n }), [], null), maniWait(3800)]);
+    maniHideCard();
+    if (!MANI.away) await maniWait(300);
+    await maniExit();
+  }).finally(() => {
+    MANI.telling = false;
+    MANI.away = false;
+    if (MANI.layer) MANI.layer.classList.remove('away');
+  });
 }
+
+function maniOffPage() {
+  const root = document.documentElement;
+  return root.classList.contains('home') || (typeof modeNow === 'function' && modeNow() !== 'write');
+}
+
+function maniFollowPage() {
+  if (!MANI.telling || MANI.away || !maniOffPage()) return;
+  MANI.away = true;
+  if (MANI.layer) MANI.layer.classList.add('away');
+  if (MANI.cardResolve) MANI.cardResolve({ value: 'timeout' });
+}
+
+new MutationObserver(maniFollowPage).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-mode'] });
 
 function maniSchedule() {
   clearTimeout(MANI.pauseTimer);
@@ -1671,7 +1496,7 @@ function maniLook() {
     void stage.offsetWidth;
     stage.classList.add('pop');
     look.style.setProperty('--mani-hl', MANI_MARKERS[prefs.marker] || MANI_MARKERS[0]);
-    line.textContent = [['Hi.', 'Hi there!', 'Oh. You again.'][prefs.pers], ['Source?', 'This could use a source.', 'Bold claim. Who says so?'][prefs.pers], ['500 words.', '500 words. Look at you go!', '500 words. The document has noticed.'][prefs.pers]][index % 3];
+    line.textContent = [['Hi.', 'Hi there!', 'Oh. You again.'][prefs.pers], ['500 words.', '500 words. Look at you go!', '500 words. The document has noticed.'][prefs.pers]][index % 2];
     look.classList.toggle('off', !prefs.on);
   };
   const loop = () => {
@@ -1750,11 +1575,10 @@ function settingsMani() {
   }, 'Show Mani');
   show.classList.add('set-mani-on');
   rest.append(
-    settingRow('How often Mani speaks', segmented(MANI_OFTEN.map((item, index) => ({ value: index, label: item.label })), prefs.often, (value) => maniSave({ often: value })), true),
     settingRow('Glove', maniGlovePics(prefs), true),
     setMore('mani', [
       settingRow('Personality', segmented(MANI_PERS.map((item, index) => ({ value: index, label: item.name })), prefs.pers, (value) => maniSave({ pers: value })), true),
-      settingRow('Looks out for', maniReadChips(prefs), true),
+      settingRow('Tells you about', maniReadChips(prefs), true),
       settingRow('Highlighter', h('div', { class: 'field' }, maniMarkers(prefs))),
     ]),
   );

@@ -85,15 +85,33 @@ function modeGhosts(from) {
   };
   if (from === 'write') {
     const bar = document.getElementById('fbar');
-    return [ghost(document.getElementById('scroll')), bar && bar.dataset.floating ? ghost(bar) : null].filter(Boolean);
+    const scroll = document.getElementById('scroll');
+    return [scroll.getClientRects().length ? { copy: scroll, live: true } : null, bar && bar.dataset.floating ? ghost(bar) : null].filter(Boolean);
   }
   if (from === 'think') return [ghost(THINK.root)].filter(Boolean);
   if (from === 'proof' && PROOF.root) return [{ copy: PROOF.root, keep: true }];
   return [];
 }
 
+function modeStay() {
+  clearTimeout(MODE.leaveTimer);
+  const scroll = document.getElementById('scroll');
+  if (scroll) scroll.classList.remove('mode-leaving');
+}
+
+function modeLeft(event) {
+  if (event.target === event.currentTarget && event.animationName === 'mode-ghost-out') modeStay();
+}
+
+function modeLeave(scroll) {
+  clearTimeout(MODE.leaveTimer);
+  scroll.addEventListener('animationend', modeLeft);
+  MODE.leaveTimer = setTimeout(modeStay, 600);
+}
+
 function modeLetGo(ghosts) {
-  ghosts.forEach(({ copy, top }) => {
+  ghosts.forEach(({ copy, top, live }) => {
+    if (live) return modeLeave(copy);
     copy.classList.add('mode-ghost');
     copy.inert = true;
     document.body.append(copy);
@@ -104,18 +122,22 @@ function modeLetGo(ghosts) {
   });
 }
 
-function modeSwap(mode) {
+function modeSwap(mode, calm) {
   modeCloseOthers(mode);
   thinkSetMode(mode === 'think' ? 'think' : 'write', false);
   if (mode === 'think') {
-    THINK.root.classList.add('tk-enter');
+    if (!calm) THINK.root.classList.add('tk-enter');
     thinkRender();
-    thinkStagger();
+    if (!calm) thinkStagger();
   }
   if (mode === 'proof' && !document.documentElement.classList.contains('proof-open')) openProof(true);
 }
 
-async function modeSet(mode, remember = true) {
+function modeTurn(turn, ghosts) {
+  [...document.querySelectorAll('#pages, #flow, #think .tk-world, #proof > *'), ...ghosts.map(({ copy }) => copy)].forEach((el) => el.style.setProperty('--mode-dir', turn));
+}
+
+async function modeSet(mode, remember = true, pressed = false) {
   const root = document.documentElement;
   if (!MODE_ORDER.includes(mode) || !S.name || root.classList.contains('home')) return;
   if (typeof HIST !== 'undefined' && HIST.root && typeof closeHistory === 'function') closeHistory();
@@ -129,7 +151,8 @@ async function modeSet(mode, remember = true) {
     modePaint();
     return;
   }
-  const ready = await modePrepare(mode);
+  if (pressed) await afterPaint();
+  const ready = token === MODE.token && (await modePrepare(mode));
   if (token !== MODE.token) return;
   MODE.pending = null;
   if (mode === 'proof' && !ready) {
@@ -138,25 +161,41 @@ async function modeSet(mode, remember = true) {
   }
   const calm = modeCalm();
   clearTimeout(MODE.timer);
-  root.style.setProperty('--mode-dir', MODE_ORDER.indexOf(mode) > MODE_ORDER.indexOf(modeNow()) ? 1 : -1);
+  const turn = MODE_ORDER.indexOf(mode) > MODE_ORDER.indexOf(modeNow()) ? 1 : -1;
   root.classList.remove('mode-in');
   if (THINK.root) THINK.root.classList.remove('tk-enter');
+  modeStay();
   const ghosts = calm ? [] : modeGhosts(modeNow());
-  modeSwap(mode);
+  ghosts.filter(({ live }) => live).forEach(({ copy }) => copy.classList.add('mode-leaving'));
+  modeSwap(mode, calm);
   modePaint();
   if (calm) return;
+  modeTurn(turn, ghosts);
   void root.offsetWidth;
   root.classList.add('mode-in');
   modeLetGo(ghosts);
-  if (ghosts.length) motionAfter([...document.querySelectorAll('#scroll, #fbar, #think, #proof')].filter((el) => !el.classList.contains('mode-ghost')), 70);
+  if (ghosts.length) motionAfter([...document.querySelectorAll('#scroll, #fbar, #think, #proof')].filter((el) => !el.matches('.mode-ghost, .mode-leaving')), 70);
   MODE.timer = setTimeout(() => {
     root.classList.remove('mode-in');
     if (THINK.root) THINK.root.classList.remove('tk-enter');
   }, 700);
 }
 
+function modeHold(now) {
+  const box = document.getElementById('modeSwitch');
+  const on = box && box.querySelector('.tk-mode.on');
+  if (!on || on.dataset.mode === now || !box.offsetWidth) return;
+  if (!MODE.holding) box.style.minWidth = getComputedStyle(box).width;
+  clearTimeout(MODE.holding);
+  MODE.holding = setTimeout(() => {
+    MODE.holding = 0;
+    box.style.minWidth = '';
+  }, 600);
+}
+
 function modePaint() {
   const now = MODE.pending || modeNow();
+  modeHold(now);
   document.querySelectorAll('#modeSwitch .tk-mode').forEach((button) => button.classList.toggle('on', button.dataset.mode === now));
   modeThumb();
   return now;
@@ -221,7 +260,7 @@ function modeKeys(event) {
   const mode = MODE_ORDER[index];
   event.preventDefault();
   event.stopPropagation();
-  modeSet(mode);
+  modeSet(mode, true, true);
 }
 
 function modeBuild() {
@@ -246,7 +285,7 @@ function modeBuild() {
       const button = event.target.closest('.tk-mode');
       if (!button || event.button !== 0 || event.pointerType === 'touch') return;
       MODE.downAt = performance.now();
-      modeSet(button.dataset.mode);
+      modeSet(button.dataset.mode, true, true);
     },
     true,
   );
@@ -257,7 +296,7 @@ function modeBuild() {
       if (!button || !box.contains(button)) return;
       event.stopPropagation();
       if (event.detail && performance.now() - (MODE.downAt || 0) < 1500) return;
-      modeSet(button.dataset.mode);
+      modeSet(button.dataset.mode, true, true);
     },
     true,
   );

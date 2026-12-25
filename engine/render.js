@@ -136,6 +136,8 @@ function fitPages() {
   if (turned.length) pass(turned, '--page-h', '.cover, .km-plate');
 }
 
+const DRAWN_MATHS = new Map();
+
 const FIT = `<script>${fitPages};document.body.offsetWidth;document.fonts.ready.then(fitPages)</script>\n`;
 
 function renderFile(input, output, mode, pagesFile) {
@@ -155,7 +157,7 @@ html = html.replace(/<h([12])(\s[^>]*)?>/g, (tag, level, attrs = '') => {
 const entries = [];
 html.replace(/<h([12])[^>]*\sid="([^"]+)"[^>]*>([\s\S]*?)<\/h\1>/g, (whole, level, id, inner) => {
   if (id === 'contents' || /class="[^"]*notoc/.test(whole.slice(0, whole.indexOf('>')))) return;
-  inner = inner.replace(/<span class="pn"[^>]*><\/span>/g, '');
+  inner = inner.replace(/<span class="pn"[^>]*><\/span>|<span class="mk"[^>]*>[^<]*<\/span>/g, '');
   inner = inner.replace(/(?:<!--WC-SKIP-->)?<span class="hw">[\s\S]*?<\/span>(?:<!--\/WC-SKIP-->)?/g, '');
   const match = inner.match(/^<span class="num">([^<]*)<\/span>([\s\S]*)$/);
   const counted = whole.slice(0, whole.indexOf('>')).match(/\sdata-words="(\d+)"/);
@@ -173,6 +175,7 @@ html.replace(/<h([12])[^>]*\sid="([^"]+)"[^>]*>([\s\S]*?)<\/h\1>/g, (whole, leve
 const start = entries.length && pages[entries[0].id] !== undefined ? pages[entries[0].id] : 1;
 const continuous = /<meta name="page-numbering" content="continuous"/.test(html);
 const labels = pages['@labels'];
+const isPrivate = (id) => /^(?:fig|tbl|pn|ov)-/.test(id) && pages[`.${id}`] !== undefined;
 const pageOf = (id) => (pages[id] === undefined ? '00' : labels ? labels[pages[id] - 1] || '' : continuous ? pages[id] : pages[id] - start + 1);
 
 const toc = entries
@@ -188,14 +191,14 @@ const toc = entries
   .join('\n');
 html = html.replace('<!--TOC-->', `<nav class="toc${entries.some((e) => e.num) ? '' : ' unnumbered'}">\n${toc}\n</nav>`);
 
-html = html.replace(/@PG:([\w-]+)@/g, (_, id) => pageOf(id));
+html = html.replace(/@PG:([\w-]+)@/g, (_, id) => pageOf(isPrivate(id) ? `.${id}` : id));
 html = html.replace(/<span class="ixp">([^<]*)<\/span>/g, (_, list) => `<span class="ixp">${pageRuns(list)}</span>`);
 
 if (mode === 'probe' || mode === 'both') {
-  html = html.replace(/<span class="pn" id="((?:pn|ov)-[\w-]+)"><\/span>/g, (tag, id) => `<span class="pn" id="${id}"><span class="probe">@@${id}@@</span></span>`);
-  html = html.replace(/<h([12])[^>]*\sid="([^"]+)"[^>]*>/g, (tag, _, id) => `${tag}<span class="probe">@@${id}@@</span>`);
-  html = html.replace(/<figure\b[^>]*\sid="((?:fig|tbl)-[\w-]+)"[^>]*>/g, (tag, id) => `${tag}<span class="probe">@@${id}@@</span>`);
-  html = html.replace(/<sup class="fnr" data-n="(\d+)">/g, (tag, n) => `${tag}<span class="probe">@@FN${n}@@</span>`);
+  html = html.replace(/<span class="pn" id="((?:pn|ov)-[\w-]+)"><\/span>/g, (tag, id) => `<span class="pn" id="${id}"><span class="probe" dir="ltr">@@${id}@@</span></span>`);
+  html = html.replace(/<h([12])[^>]*\sid="([^"]+)"[^>]*>/g, (tag, _, id) => `${tag}<span class="probe" dir="ltr">@@H${id}@@</span>`);
+  html = html.replace(/<figure\b[^>]*\sid="((?:fig|tbl)-[\w-]+)"[^>]*>/g, (tag, id) => `${tag}<span class="probe" dir="ltr">@@${id}@@</span>`);
+  html = html.replace(/<sup class="fnr" data-n="(\d+)">/g, (tag, n) => `${tag}<span class="probe" dir="ltr">@@FN${n}@@</span>`);
 }
 
 const VOID = new Set(['img', 'br', 'hr', 'meta', 'link', 'col', 'source', 'input', 'wbr']);
@@ -261,6 +264,12 @@ const latexNumber = (number, state) => {
 };
 
 const tex = (source, display, state) => {
+  const key = `${display}|${state.bold}|${source}`;
+  const known = DRAWN_MATHS.get(key);
+  if (known !== undefined) {
+    count += 1;
+    return known;
+  }
   let s = source.trim();
   try {
     if (s.startsWith(PLAIN)) s = fromPlain(s.slice(1));
@@ -268,12 +277,15 @@ const tex = (source, display, state) => {
     if (state.bold) s = `\\boldsymbol{${s}}`;
     count += 1;
     const label = shown(decode(source.trim().replace(new RegExp(PLAIN, 'g'), '')).replace(/\s+/g, ' '));
-    return katex.renderToString(s, {
+    const drawn = katex.renderToString(s, {
       displayMode: display,
       throwOnError: true,
       strict: 'ignore',
       output: 'html',
     }).replace(/^<span class="katex(-display)?"/, (open) => `${open} role="img" aria-label="${label}"`).replace('<span class="katex-html" aria-hidden="true">', '<span class="katex-html">');
+    if (DRAWN_MATHS.size >= 4000) DRAWN_MATHS.clear();
+    DRAWN_MATHS.set(key, drawn);
+    return drawn;
   } catch (error) {
     const message = String((error && error.message) || error).replace(/^KaTeX parse error:\s*/, '').replace(/\s+/g, ' ').trim();
     const raw = source.trim().replace(new RegExp(PLAIN, 'g'), '');
@@ -362,8 +374,8 @@ const css = fs
     const data = fs.readFileSync(path.join(dist, 'fonts', font)).toString('base64');
     return `url(data:font/woff2;base64,${data})`;
   });
-const quiet = mode === 'both' ? '<style>.probe{color:transparent !important;position:absolute;left:45%;top:3px !important;font-size:2px;line-height:1;white-space:nowrap;text-transform:none !important;letter-spacing:0 !important}</style>' : '';
-html = html.replace('</head>', `<style>${css}</style>\n<style>.katex{font-size:1.06em;direction:ltr;unicode-bidi:isolate}.tex-num{font-family:KaTeX_Main,'Times New Roman',serif;font-size:1.06em;line-height:0}.math-error{color:#c8102e;font-family:Consolas,'Courier New',monospace;font-size:.9em;background:#fdecee;border-radius:2px;padding:0 2px}.math-error.block{display:block;text-align:center;padding:4pt}</style>${quiet}\n</head>`);
+const quiet = mode === 'both' ? '<style>.probe{color:transparent !important;position:absolute;left:45%;top:3px !important;font-size:2px;line-height:1;white-space:nowrap;text-transform:none !important;letter-spacing:0 !important}.fnr .probe{left:auto;top:auto !important;font-size:.7pt}</style>' : '';
+html = html.replace('</head>', `<style>${css}</style>\n<style>.katex{font-size:1.06em;direction:ltr;unicode-bidi:isolate}.katex .vlist-t2{margin-right:0}.katex .vlist-s{min-width:0;width:0}.tex-num{font-family:KaTeX_Main,'Times New Roman',serif;font-size:1.06em;line-height:0}.math-error{color:#c8102e;font-family:Consolas,'Courier New',monospace;font-size:.9em;background:#fdecee;border-radius:2px;padding:0 2px}.math-error.block{display:block;text-align:center;padding:4pt}</style>${quiet}\n</head>`);
 
 const end = html.lastIndexOf('</body>');
 if (end >= 0) html = html.slice(0, end) + FIT + html.slice(end);

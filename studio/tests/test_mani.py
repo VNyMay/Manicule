@@ -22,11 +22,12 @@ WORDY = (
     "In order to grow, the very large mills were very, very busy and really quite loud. The growth was significant, the cost was significant and the effect was significant. "
     "The mills grew quickly across the north of the country as owners moved closer to coal, canals and growing towns, and the workers followed them from the villages into crowded streets where housing was poor and disease spread fast, but the towns kept growing because the wages were better."
 )
+CLAIM = "Studies show that 80% of the mills used steam by then, and the ratio stays at 4.67 from 1790 to 1850."
 TEXT = "flowPrintSourceBetween(FLOW.editor.state.doc, 0, FLOW.editor.state.doc.content.size)"
 
 
-def often(app, extra=""):
-    app.js(f"localStorage.setItem('studio.mani', JSON.stringify({{ on: true, often: 2{extra} }})); MANI.lastShow = 0; MANI.dismissed.clear(); 1")
+def ready(app, extra=""):
+    app.js(f"localStorage.setItem('studio.mani', JSON.stringify({{ on: true{extra} }})); MANI.lastShow = 0; 1")
 
 
 def press(app, label):
@@ -141,23 +142,24 @@ def test_hand_keeps_its_drawn_shape_and_stands_in_clear_space(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
-def test_mani_never_touches_or_judges_the_words(app):
+def test_mani_never_comments_on_the_writing(app):
     app.fresh()
-    often(app, ", reads: { filler: true, repeat: true, long: true, cite: true, milestone: true, limit: true }")
-    check(app.js("Object.keys(maniPrefs().reads).join()") == "cite,milestone,limit", f"old settings should load and the old rules be ignored: {app.js('JSON.stringify(maniPrefs())')}")
-    check(not app.js("['filler', 'order', 'repeat', 'long', 'keep', 'undo'].some((kind) => kind in MANI_LINES)"), "Mani should have no lines about wording left")
-    new_line(app, WORDY)
-    time.sleep(1.5)
-    before = app.js(TEXT)
-    check(WORDY.split(".")[0] in before.replace("\n", " "), f"the paragraph should be on the page: {before[-300:]}")
+    ready(app, ", often: 2, reads: { filler: true, repeat: true, long: true, cite: true, milestone: true, limit: true }")
+    check(app.js("Object.keys(maniPrefs().reads).join()") == "milestone,limit", f"old settings should load and the old rules be ignored: {app.js('JSON.stringify(maniPrefs())')}")
+    check(app.js("Object.keys(MANI_LINES).join()") == "milestone,near,over", f"by himself Mani may only count words: {app.js('Object.keys(MANI_LINES).join()')}")
+    check(app.js("/\\[@\\w/.test(S.source)"), "the document should hold citations, so a claim without one stands out")
     app.js("window.__cards = null; maniReady().then(() => { __cards = 0; new MutationObserver(() => { if (!MANI.card.hidden) __cards += 1; }).observe(MANI.card, { attributes: true, attributeFilter: ['hidden'] }); }); 1")
     app.wait("window.__cards === 0", 10, "Mani's card to be watched")
-    for _ in range(5):
-        app.js("MANI.lastShow = 0; MANI.typed = 0; maniPause(); 1")
-        time.sleep(1.2)
-        check(not app.js(CARD) and not shown(app), f"Mani should have nothing to say about wording: {app.js(CARD)}")
+    for text in (WORDY, QUOTE, CLAIM):
+        new_line(app, text)
+        time.sleep(1)
+        before = app.js(TEXT)
+        for _ in range(3):
+            app.js("MANI.lastShow = 0; MANI.typed = 0; MANI.miles = {}; maniPause(); 1")
+            time.sleep(1)
+            check(not app.js(CARD) and not shown(app), f"Mani should have nothing to say about the writing: {app.js(CARD)}")
+        check(app.js(TEXT) == before, "the text must stay exactly as it was written")
     check(app.js("window.__cards") == 0, "no Mani card should have flashed up")
-    check(app.js(TEXT) == before, "the text must stay exactly as it was written")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
@@ -167,26 +169,16 @@ def test_mani_has_no_way_to_edit_the_page(app):
         check(word not in code, f"mani.js must not be able to change the document, but it holds {word}")
 
 
-def test_a_quote_without_a_source_is_pointed_at(app):
-    app.fresh()
-    often(app)
-    new_line(app, QUOTE)
-    before = app.js(TEXT)
-    app.wait(f"{CARD}.length > 0", 20, "Mani to notice the quote")
-    check(app.js("[...document.querySelectorAll('.mani-card .mani-btn')].map((b) => b.textContent).join('|')") == "Got it|Open Sources", "the card should offer Got it and Open Sources")
-    check(app.js(TEXT) == before, "pointing at a quote must not change it")
-    press(app, "Open Sources")
-    app.wait("[...document.querySelectorAll('.src-back, #panel:not([hidden])')].some((el) => el.getClientRects().length)", 10, "Sources to open")
-    app.wait("!MANI.shown && !Mani.busy", 15, "Mani to leave")
-    check(app.js(TEXT) == before, "opening Sources from Mani must not change the text")
-    check(app.errors() == "[]", f"page errors: {app.errors()}")
+def pass_five_hundred(app):
+    app.js("MANI.miles = {}; S.words = 480; maniMilestone(); S.words = 512; MANI.lastShow = 0; 1")
 
 
 def test_leaving_the_page_takes_mani_along(app):
     app.fresh()
-    often(app)
-    new_line(app, QUOTE)
-    app.wait(f"{CARD}.length > 0", 20, "Mani to notice the quote after the pause")
+    ready(app)
+    pass_five_hundred(app)
+    app.js("MANI.typed = 0; maniPause(); 1")
+    app.wait(f"{CARD}.includes('500')", 20, "Mani to cheer the word count")
     for mode in ("proof", "think"):
         app.js(f"modeSet('{mode}'); 0")
         app.wait(f"modeNow() === '{mode}'", 10, f"the {mode} view")
@@ -194,23 +186,25 @@ def test_leaving_the_page_takes_mani_along(app):
         check(app.js("!MANI.shown || getComputedStyle(MANI.layer).visibility === 'hidden'"), f"Mani should not float over {mode}")
         check(app.js("!MANI.hlState"), f"the highlight should not stay over {mode}")
     app.js("modeSet('write'); 0")
-    app.wait("!MANI.shown && !MANI.offering && !MANI.layer.classList.contains('away')", 15, "Mani to be ready again")
+    app.wait("!MANI.shown && !MANI.telling && !MANI.layer.classList.contains('away')", 15, "Mani to be ready again")
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
 def test_never_while_typing_and_card_clears_the_caret_line(app):
     app.fresh()
-    often(app)
+    ready(app)
     app.caret_to_paragraph("Newcomen")
     app.browser.key("Enter")
-    sentence = QUOTE
     seen = False
-    for char in sentence:
+    pass_five_hundred(app)
+    app.js("window.__words = setInterval(() => { S.words = 512; }, 50); 1")
+    for char in QUOTE:
         app.browser.type(char)
         time.sleep(0.12)
         seen = seen or shown(app)
     check(not seen, "Mani must never appear while the writer is typing")
     app.wait(f"{CARD}.length > 0", 20, "Mani to come after the pause")
+    app.js("clearInterval(window.__words); 1")
     boxes = app.js(
         """JSON.stringify((() => { const line = maniCaretLine(); const c = document.querySelector('.mani-card').getBoundingClientRect(); const h = maniHandBox();
         return { line, card: [c.left, c.top, c.right, c.bottom], hand: [h.left, h.top, h.right, h.bottom] }; })())"""
@@ -227,8 +221,9 @@ def test_never_while_typing_and_card_clears_the_caret_line(app):
 
 def test_off_switch_and_settings_persist(app):
     app.fresh()
-    app.js("localStorage.setItem('studio.mani', JSON.stringify({ on: false, often: 2 })); MANI.lastShow = 0; MANI.dismissed.clear(); 1")
-    new_line(app, QUOTE)
+    app.js("localStorage.setItem('studio.mani', JSON.stringify({ on: false })); 1")
+    pass_five_hundred(app)
+    app.js("MANI.typed = 0; maniPause(); 1")
     time.sleep(5)
     check(not shown(app), "Mani must stay away when switched off")
     app.js("openSettings('mani'); 1")
@@ -237,37 +232,18 @@ def test_off_switch_and_settings_persist(app):
     app.js("document.querySelector('#set-page-mani .set-mani-on input').click(); 1")
     app.js("[...document.querySelectorAll('#set-page-mani button')].find((b) => b.textContent === 'Dry wit').click(); 1")
     app.js("document.querySelectorAll('#set-page-mani .set-pic')[3].click(); 1")
-    app.js("[...document.querySelectorAll('#set-page-mani .mani-read')].find((b) => b.textContent === 'Missing sources').click(); 1")
+    app.js("[...document.querySelectorAll('#set-page-mani .mani-read')].find((b) => b.textContent === 'Milestones').click(); 1")
     prefs = json.loads(app.js("JSON.stringify(maniPrefs())"))
-    check(prefs["on"] and prefs["pers"] == 2 and prefs["glove"] == 3 and prefs["reads"]["cite"] is False, f"settings should be saved: {prefs}")
+    check(prefs["on"] and prefs["pers"] == 2 and prefs["glove"] == 3 and prefs["reads"]["milestone"] is False, f"settings should be saved: {prefs}")
     app.browser.go(app.url)
     app.wait("typeof maniPrefs === 'function'", 20, "the app to load again")
     prefs = json.loads(app.js("JSON.stringify(maniPrefs())"))
-    check(prefs["on"] and prefs["pers"] == 2 and prefs["glove"] == 3 and prefs["reads"]["cite"] is False, f"settings should survive a reload: {prefs}")
+    check(prefs["on"] and prefs["pers"] == 2 and prefs["glove"] == 3 and prefs["reads"]["milestone"] is False, f"settings should survive a reload: {prefs}")
 
 
-def test_reading_rules_find_each_kind(app):
+def test_word_counts_are_only_counted(app):
     app.fresh()
-    look = "(() => { const f = maniFind(maniEditor(), { cite: true, milestone: true, limit: true }); return f ? f.kind : ''; })()"
-    app.js("localStorage.setItem('studio.mani', JSON.stringify({ on: false })); MANI.dismissed.clear(); 1")
-    cases = [
-        (QUOTE, "quote"),
-        ("The owner said \u201cwe never once stopped the wheel at night\u201d and then he left the room.", "quote"),
-        ('The owner said "we never once stopped the wheel at night" (Ashton, 1948) and left.', ""),
-        ('One owner wrote: "We never once stopped the wheel at night." (Ashton, 1948)', ""),
-        ('The workers called the engine "the old iron horse" for many years.', ""),
-        (WORDY, ""),
-    ]
-    for text, kind in cases:
-        new_line(app, text)
-        time.sleep(0.4)
-        found = app.js(look)
-        check(found == kind, f"expected '{kind}' for: {text[:70]} (got '{found}')")
-    app.js("S.source = S.source + '\\n[@ashton1948]'; 1")
-    new_line(app, "Studies show that 80% of the mills used steam by then in every large town.")
-    time.sleep(0.4)
-    found = app.js(look)
-    check(found == "cite", f"an unsourced claim in a cited document should be noticed (got {found})")
+    ready(app)
     app.js("MANI.miles = {}; S.words = 480; 1")
     check(app.js("maniMilestone() === null"), "the first look at a document should set the baseline quietly")
     app.js("S.words = 512; 1")
@@ -290,7 +266,7 @@ def blank_from_home(app):
 def test_an_empty_page_gets_mani_in_the_margin_not_the_old_hand(app):
     app.fresh()
     blank_from_home(app)
-    app.wait("MANI.shown && MANI.marking && !MANI.tweens.length", 8, "Mani to point at the empty page")
+    app.wait("MANI.shown && MANI.marking && !MANI.tweens.length && MANI.H.pose === 'point' && (clearTimeout(MANI.idleTimer), true)", 12, "Mani to point at the empty page")
     time.sleep(0.4)
     geo = json.loads(app.js("JSON.stringify((() => { const b = maniHandBox(); const col = FLOW.editor.view.dom.getBoundingClientRect(); const at = FLOW.editor.view.coordsAtPos(FLOW.editor.state.selection.from); const m = new DOMMatrix(getComputedStyle(MANI.hand).transform); return { pose: MANI.H.pose, right: b.right, top: b.top, bottom: b.bottom, col: col.left, mid: (at.top + at.bottom) / 2, ratio: Math.hypot(m.c, m.d) / Math.hypot(m.a, m.b), old: document.querySelectorAll('.home-point, img[src$=\"hand.png\"]').length }; })())"))
     check(geo["old"] == 0, "the old hand image should be gone")
@@ -310,7 +286,7 @@ def test_an_empty_page_gets_mani_in_the_margin_not_the_old_hand(app):
     check(app.errors() == "[]", f"page errors: {app.errors()}")
 
 
-TESTS = [test_api_guides_says_and_reacts, test_an_empty_page_gets_mani_in_the_margin_not_the_old_hand, test_hand_keeps_its_drawn_shape_and_stands_in_clear_space, test_reading_rules_find_each_kind, test_mani_never_touches_or_judges_the_words, test_mani_has_no_way_to_edit_the_page, test_a_quote_without_a_source_is_pointed_at, test_leaving_the_page_takes_mani_along, test_never_while_typing_and_card_clears_the_caret_line, test_off_switch_and_settings_persist]
+TESTS = [test_api_guides_says_and_reacts, test_an_empty_page_gets_mani_in_the_margin_not_the_old_hand, test_hand_keeps_its_drawn_shape_and_stands_in_clear_space, test_word_counts_are_only_counted, test_mani_never_comments_on_the_writing, test_mani_has_no_way_to_edit_the_page, test_leaving_the_page_takes_mani_along, test_never_while_typing_and_card_clears_the_caret_line, test_off_switch_and_settings_persist]
 
 
 def main():

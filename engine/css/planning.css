@@ -63,10 +63,10 @@ tr.pl-late td { font-weight: 600; }
 .pl-tt-grid { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--tbl); line-height: 1.22; border-top: 1.3pt solid var(--rule); border-bottom: 1.3pt solid var(--rule); }
 .pl-tt-grid th { padding: 4pt; font-size: 0.9em; font-weight: 700; text-align: left; border-bottom: 0.8pt solid var(--rule); }
 .pl-tt-grid th:first-child { width: 12%; }
-.pl-tt-grid td { height: 6.5mm; padding: 0; border-left: 0.5pt solid var(--hair); border-top: 0.4pt dotted #d6d6cf; vertical-align: top; }
+.pl-tt-grid td { height: 6.5mm; padding: 0; box-shadow: inset 1px 0 0 var(--hair); border-top: 0.4pt dotted #d6d6cf; vertical-align: top; }
 .pl-tt-grid tr.pl-hour td { border-top: 0.5pt solid var(--hair); }
-.pl-tt-grid td.pl-tt-time { border-left: 0; padding: 1pt 6pt 0 0; font-size: 0.84em; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; vertical-align: top; }
-.pl-tt-grid td.pl-tt-on { padding: 2.5pt 4pt 3pt 5pt; background: color-mix(in srgb, var(--accent) 11%, white); border-left: 2pt solid var(--accent); text-align: left; }
+.pl-tt-grid td.pl-tt-time { box-shadow: none; padding: 1pt 6pt 0 0; font-size: 0.84em; color: var(--mute); text-align: right; font-variant-numeric: tabular-nums; vertical-align: top; }
+.pl-tt-grid td.pl-tt-on { padding: 2.5pt 4pt 3pt 5pt; background: color-mix(in srgb, var(--accent) 11%, white); border-left: 2pt solid var(--accent); box-shadow: none; text-align: left; }
 .pl-tt-what { font-weight: 700; }
 .pl-tt-note { font-size: 0.88em; }
 .pl-tt-when { font-size: 0.8em; color: var(--mute); font-variant-numeric: tabular-nums; }

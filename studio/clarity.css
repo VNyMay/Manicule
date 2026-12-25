@@ -37,7 +37,8 @@ html body {
   --b-ink-hover: var(--clr-ink);
 }
 
-:is(.pill, .round):not(:disabled, .busy):active {
+.pill:not(:disabled, .busy):active,
+.round:not(:disabled, .busy):active {
   scale: 0.97;
 }
 
@@ -64,7 +65,13 @@ html body {
   -webkit-backdrop-filter: blur(6px) saturate(1.08);
 }
 
-html.lite :is(.fp-back, .fv-back, .an-back, .keys-back, .src-back, .sview-back, .cmd-back) {
+html.lite .fp-back,
+html.lite .fv-back,
+html.lite .an-back,
+html.lite .keys-back,
+html.lite .src-back,
+html.lite .sview-back,
+html.lite .cmd-back {
   background: rgb(var(--shadow) / 0.42);
 }
 

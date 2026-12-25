@@ -6,20 +6,22 @@ from datetime import date
 from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import unquote
 
 from . import diagrams, geo, science
-from .styling import KEYS as STYLE_KEYS, style_css
+from .styling import KEYS as STYLE_KEYS, real_size, style_css
 from .kits import FIGURE_KEYS, KIT_DIRECTIVES, KITS
 from .fonts import parse_family
+from .identity import identity
 from .inline import HARD_BREAK, REF, attr, clean_math, credit_lead, escape, is_plain, plain, plain_math, render_inline
-from .labels import latex_to_text
+from .labels import GENERIC_TITLES, PLACEHOLDER_TITLE, latex_to_text
 from .tabs import printed_lines
 from .tables import (
-    decimals_map, format_cell, is_number, merge_spans, parse_pipe, pick_columns, pick_rows,
-    read_delimited, read_file, sort_rows, widest_words,
+    decimals_map, format_cell, group_spans, is_number, merge_spans, parse_pipe, pick_columns, pick_rows,
+    plain_power, read_delimited, read_file, sort_rows, widest_words, ZERO,
 )
 from .util import (
-    MM_PX, OPTION, Bases, Options, Report, caption_state, caption_text, css_length, linked, paper_size, length_px, parse_range, read_text, resolve, slug, split_attrs, suggest,
+    MM_PX, OPTION, Bases, Options, Report, caption_state, caption_text, css_length, linked, paper_size, length_px, link_map, parse_range, picture_width, read_text, resolve, slug, split_attrs, suggest, text_lines,
 )
 
 LANGUAGES = {
@@ -163,10 +165,13 @@ NUMBER_WORDS = {"hide", "skip", "start", "restart", "numbers", "roman", "Roman",
 TEXT_KEYS = {"page", "size", "align", "style", "indent", "font", "color", "bg", "spacing", "line", "weight"}
 DIRECTIVE = re.compile(r"^:::\s*([A-Za-z][\w-]*)\s*(.*?)\s*$")
 HEAD_OPTION = re.compile(r"([A-Za-z][\w-]*)=(\"[^\"]*\"|'[^']*'|\S+)(?:\s+|\Z)")
-HEADING = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
+HEADING = re.compile(r"^(#{1,6})\s+(.+?)(?:\s+(?=##)\1)?\s*$")
+FENCE = re.compile(r"^(`{3,})([^`]*)$")
+BODY_STARTS = re.compile(r"^(?:---$|#{1,6}\s+\S|:::\s*[A-Za-z])")
 LIST_ITEM = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 NOTE_DEF = re.compile(r"^\[\^([\w-]+)\]:\s*(.*)$")
-IMAGE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)\s*(\{.*\})?\s*$")
+IMAGE = re.compile(r"^!\[((?:\[[^\[\]]*\]\([^()\s]*\)|(?!\]\().)*)\]\(([^)]+)\)\s*(\{.*\})?\s*$")
+IMAGE_TARGET = re.compile(r"<([^<>]+)>(?:\s.*)?|(.+?)\s+(?:\"[^\"]*\"|'[^']*')")
 COMMENT = re.compile(r"^\s*(%%|//(\s|$))")
 PLACEHOLDER = re.compile(r"\{\{(?!WORDS\}\})[A-Z][A-Z0-9 _/.,'-]*\}\}")
 CAPTION_SIDES = ("above", "below", "left", "right")
@@ -310,7 +315,9 @@ class Compiler(*KITS):
         self.main_lines = []
         self.report = report
         self.cfg = dict(DEFAULTS)
-        self.bases = Bases([self.path.parent], linked(self.path))
+        links = link_map(self.path)
+        tried = {links: identity(links)}
+        self.bases = Bases([self.path.parent], linked(self.path), tried=tried)
         self.refs, self.registry = [], {}
         self.counters = defaultdict(int)
         self.cited = set()
@@ -345,9 +352,9 @@ class Compiler(*KITS):
             return []
         lines = []
         if not stack and self.source_text is not None:
-            raw = self.source_text.removeprefix("\ufeff").splitlines()
+            raw = text_lines(self.source_text)
         else:
-            raw = read_text(path).splitlines()
+            raw = text_lines(read_text(path))
         if not stack:
             raw = printed_lines(raw)
             self.main_lines = raw
@@ -378,8 +385,8 @@ class Compiler(*KITS):
         match = re.match(r"^([A-Za-z][\w-]*)\s*:", lines[i].text) if i < len(lines) else None
         if not match or match.group(1).lower().replace("_", "-") not in SETTINGS:
             return lines
-        end = next((j for j in range(i, len(lines)) if lines[j].text.strip() == "---"), None)
-        if end is None:
+        end = next((j for j in range(i, len(lines)) if BODY_STARTS.match(lines[j].text.strip())), None)
+        if end is None or lines[end].text.strip() != "---":
             end = i
             while end < len(lines) and re.match(r"^([A-Za-z][\w-]*\s*:|\s+\S)", lines[end].text):
                 end += 1
@@ -488,11 +495,12 @@ class Compiler(*KITS):
                 i = j + 1
                 continue
 
-            if stripped.startswith("```"):
+            fence = FENCE.match(stripped)
+            if fence:
                 flush()
-                info = stripped[3:].strip()
+                info = fence.group(2).strip()
                 j = i + 1
-                while j < len(lines) and not lines[j].text.strip().startswith("```"):
+                while j < len(lines) and not lines[j].text.strip().startswith(fence.group(1)):
                     j += 1
                 if j >= len(lines):
                     self.report.error(line.where, "code fence ``` is never closed")
@@ -544,7 +552,7 @@ class Compiler(*KITS):
                 flush()
                 raw = heading.group(2)
                 title, attrs = (raw, {}) if re.search(r"\]\{[^{}]*\}\s*$", raw) else split_attrs(raw)
-                blocks.append(Block("heading", line, {"level": len(heading.group(1)), "text": title, "attrs": attrs}))
+                blocks.append(Block("heading", line, {"level": min(3, len(heading.group(1))), "text": title, "attrs": attrs}))
                 i += 1
                 continue
 
@@ -552,7 +560,7 @@ class Compiler(*KITS):
             if image:
                 flush()
                 _, attrs = split_attrs(image.group(3) or "")
-                blocks.append(Block("image", line, {"alt": image.group(1), "src": image.group(2).strip(), "attrs": attrs}))
+                blocks.append(Block("image", line, {"alt": image.group(1), "src": self.image_target(image.group(2).strip()), "attrs": attrs}))
                 i += 1
                 continue
 
@@ -983,14 +991,11 @@ class Compiler(*KITS):
         self.ranges.append({"id": block.line.no, "start": block.line.no, "end": last, "kind": block.data.get("name", block.kind)})
         for index in range(start, len(self.out)):
             chunk = self.out[index]
-            mark = f'<span class="mk">@@B{block.line.no}@@</span>'
-            if re.match(r"<h[1-6]\b", chunk):
-                self.out.insert(index, mark)
-                break
-            if re.match(r"<(?:p|figure|div|ul|ol|dl|blockquote|table|pre)\b", chunk):
+            mark = f'<span class="mk" dir="ltr">@@B{block.line.no}@@</span>'
+            if re.match(r"<(?:h[1-6]|p|figure|div|ul|ol|dl|blockquote|table|pre)\b", chunk):
                 cut = chunk.index(">") + 1
                 if re.match(r'<figure class="[^"]*\bwrap-(?:left|right)\b', chunk):
-                    mark += f'<span class="mk mk-end">@@E{block.line.no}@@</span>'
+                    mark += f'<span class="mk mk-end" dir="ltr">@@E{block.line.no}@@</span>'
                 self.out[index] = chunk[:cut] + mark + chunk[cut:]
                 break
 
@@ -1201,6 +1206,12 @@ class Compiler(*KITS):
         data = block.data
         body = [ln.text for ln in data["body"]]
         self.code_block(Options([], self.report, block.line.where), body, block.line, data["lang"], data["attrs"])
+
+    def image_target(self, text):
+        found = IMAGE_TARGET.fullmatch(text)
+        target = (found.group(1) or found.group(2)).strip() if found else text
+        spelled = unquote(target)
+        return spelled if spelled != target and resolve(spelled, self.bases) else target
 
     def do_image(self, block):
         attrs = block.data["attrs"]
@@ -1468,10 +1479,11 @@ class Compiler(*KITS):
         style = ["break-before:page"] if opts.flag("page") else []
         size = opts.get("size")
         if size:
-            style.append(f"font-size:{size}pt" if re.fullmatch(r"[\d.]+", size) else f"font-size:{size}")
+            bare = re.fullmatch(r"[\d.]+", size)
+            style.append(f"font-size:{real_size(size + 'pt' if bare else size)}")
         align = opts.get("align")
         if align:
-            style.append(f"text-align:{align}")
+            style.append(f"text-align:{'center' if align.strip().lower() == 'centre' else align}")
         looks = (opts.get("style") or "").lower()
         if "bold" in looks:
             style.append("font-weight:700")
@@ -1664,9 +1676,7 @@ class Compiler(*KITS):
             elif path.suffix.lower() == ".svg":
                 return
             else:
-                import pymupdf
-
-                width = pymupdf.Pixmap(str(path)).width
+                width = picture_width(path)
             dpi = width / (shown_px / 96)
             if dpi < 110:
                 self.report.warn(line.where, f"{path.name} is only {round(dpi)} dpi at this size ({width}px wide); it will look blurry in print")
@@ -1794,8 +1804,8 @@ class Compiler(*KITS):
             self.report.error(where, "table is empty")
             return
 
-        if sizes and any(opts.get(k) for k in ("transpose", "cols", "sort", "rows", "group")):
-            self.report.error(where, "merged cells cannot be combined with transpose, cols, sort, rows or group")
+        if sizes and any(opts.get(k) for k in ("transpose", "cols", "sort", "rows")):
+            self.report.error(where, "merged cells cannot be combined with transpose, cols, sort or rows")
             sizes, covered = {}, set()
         if opts.flag("transpose"):
             rows = [list(column) for column in zip(*rows)]
@@ -1823,12 +1833,25 @@ class Compiler(*KITS):
             if reach <= head_rows:
                 break
             head_rows = reach
-        digits = decimals_map(opts.get("decimals"), rows[0], self.report, where)
+        group = None
+        if opts.get("group"):
+            wanted = opts.get("group").strip().lower()
+            heads = [h.strip().lower() for h in rows[0]]
+            place = re.fullmatch(r"#(\d+)", wanted)
+            if wanted in heads:
+                group = heads.index(wanted)
+            elif place and 1 <= int(place[1]) <= width_cols:
+                group = int(place[1]) - 1
+            else:
+                self.report.error(where, f"group column '{opts.get('group')}' not found{suggest(wanted, heads)}")
+
+        digits = decimals_map(opts.get("decimals"), rows[0], self.report, where, group)
         thousands = opts.flag("thousands")
-        sci = decimals_map(opts.get("sci"), rows[0], self.report, where)
+        sci = decimals_map(opts.get("sci"), rows[0], self.report, where, group)
         grouped = int(opts.number("group-digits", 0))
+        raised = {i for i in digits if any(plain_power(row[i]) for row in rows[head_rows:])}
         for r in range(head_rows, len(rows)):
-            rows[r] = [format_cell(c, digits.get(i), thousands, sci.get(i), grouped) for i, c in enumerate(rows[r])]
+            rows[r] = ["0" if i in raised and ZERO.match(c.strip()) else format_cell(c, digits.get(i), thousands, sci.get(i), grouped) for i, c in enumerate(rows[r])]
 
         spec = (opts.get("align") or "").lower().replace(",", " ").split()
         names = {"l": "", "left": "", "c": "c", "center": "c", "r": "r", "right": "r"}
@@ -1845,7 +1868,7 @@ class Compiler(*KITS):
                 cells = [r[i] for r in rows[head_rows:] if r[i].strip()]
                 numeric = cells and sum(is_number(c) for c in cells) >= 0.8 * len(cells)
                 given = aligns[i] if aligns and i < len(aligns) and aligns[i] else None
-                classes.append(names[given] if given else "r" if numeric else "")
+                classes.append(names[given] if given else "c" if i == group else "r" if numeric else "")
 
         shares = None
         if opts.get("widths") and not (opts.flag("transpose") or opts.get("cols")):
@@ -1855,17 +1878,9 @@ class Compiler(*KITS):
             else:
                 self.report.error(where, f"widths needs one positive number for each of the {width_cols} columns")
 
-        group = None
-        if opts.get("group"):
-            wanted = opts.get("group").strip().lower()
-            heads = [h.strip().lower() for h in rows[0]]
-            if wanted in heads:
-                group = heads.index(wanted)
-            else:
-                self.report.error(where, f"group column '{opts.get('group')}' not found{suggest(wanted, heads)}")
-
         total = opts.flag("total")
         start = head_rows
+        tops = group_spans(rows, group, start, len(rows) - bool(total), sizes, covered) if group is not None else ()
         out = ["<colgroup>" + "".join(f'<col style="width:{share:.4f}%">' for share in shares) + "</colgroup>"] if shares else []
 
         def merged(r, i, tag, cls=""):
@@ -1892,32 +1907,14 @@ class Compiler(*KITS):
                 out.append("<tr>" + "".join(f"{t}{self.inline(rows[r][i], line)}</th>" for i, t in enumerate(tags) if t) + "</tr>")
             out.append("</thead>")
         out.append("<tbody>")
-        previous = None
-        runs = {}  # first row of each group -> how many rows the group spans
-        if group is not None:
-            r = start
-            while r < len(rows):
-                e = r
-                while e + 1 < len(rows) and rows[e + 1][group] == rows[r][group]:
-                    e += 1
-                runs[r] = e - r + 1
-                r = e + 1
         for r in range(start, len(rows)):
-            row = rows[r]
-            first = group is not None and (previous is None or row[group] != previous)
             cells = []
-            for i, cell in enumerate(row):
-                cls = classes[i]
-                if group is not None and i == group:
-                    if first:  # one merged cell per group, centred vertically
-                        cells.append(f'<td class="k" rowspan="{runs[r]}">{self.inline(cell, line)}</td>')
-                else:
-                    opening = merged(r, i, "td", cls)
-                    if opening:
-                        cells.append(f"{opening}{self.inline(cell, line)}</td>")
-            row_class = " ".join(c for c in ["first" if first else "", "total" if total and r == len(rows) - 1 else ""] if c)
+            for i, cell in enumerate(rows[r]):
+                opening = merged(r, i, "td", "k" if i == group and sizes.get((r, i), (1, 1))[1] == 1 else classes[i])
+                if opening:
+                    cells.append(f"{opening}{self.inline(cell, line)}</td>")
+            row_class = " ".join(c for c in ["first" if r in tops else "", "total" if total and r == len(rows) - 1 else ""] if c)
             out.append(f'<tr{f" class={chr(34)}{row_class}{chr(34)}" if row_class else ""}>{"".join(cells)}</tr>')
-            previous = row[group] if group is not None else None
         out.append("</tbody>")
 
         size = (opts.get("size") or "normal").lower()
@@ -2651,33 +2648,6 @@ class Compiler(*KITS):
             f'<meta name="hyphenate" content="{self.hyphenate()}"></head>'
         )
         return head, text, title
-
-
-GENERIC_TITLES = {
-    "arabic writing task",
-    "business management ia",
-    "cas project",
-    "cas reflection",
-    "computer science ia",
-    "digital society ia",
-    "english essay",
-    "english individual oral",
-    "essay",
-    "extended essay",
-    "french writing task",
-    "lab report",
-    "maths exploration",
-    "report",
-    "science ia",
-    "title of your extended essay",
-    "title of your historical investigation",
-    "title of your report",
-    "tok essay",
-    "tok exhibition",
-    "untitled document",
-    "untitled essay",
-}
-PLACEHOLDER_TITLE = re.compile(r"\b(copy your|your|here|titre de votre)\b|^title of the\b", re.I)
 
 
 def lead_title(lines):

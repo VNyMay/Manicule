@@ -695,6 +695,12 @@ html.flow-mode #palette.ins-vis {
   font-weight: 600;
 }
 
+:where(#palette.v-gallery) .iv-mark {
+  transition:
+    transform 340ms var(--ease-out),
+    opacity 160ms ease;
+}
+
 #palette.v-gallery .iv-mark {
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
@@ -1072,18 +1078,17 @@ body > .iv-flight:not(#scroll) {
   transition: opacity 180ms ease;
 }
 
-body.iv-dragging,
-body.iv-dragging * {
-  cursor: grabbing !important;
-  user-select: none !important;
-}
-
-html:not(.home) body.iv-dragging :is(#statusPill, #dock) {
+html:not(.home) body.iv-dragging #statusPill,
+html:not(.home) body.iv-dragging #dock {
   opacity: 0.3;
 }
 
-html:not(.home) body.iv-dragging :is(#statusPill, #dock),
-html:not(.home) body.iv-dragging :is(#statusPill, #dock) * {
+html:not(.home) body.iv-dragging #statusPill,
+html:not(.home) body.iv-dragging #dock,
+html:not(.home) body.iv-dragging :is(#statusPill, #dock) :where(button),
+html:not(.home) body.iv-dragging :is(#statusPill, #dock) :where(.sep),
+html:not(.home) body.iv-dragging :is(#statusPill, #dock) :where(.view-switch),
+html:not(.home) body.iv-dragging :is(#statusPill, #dock) :where([id]) {
   pointer-events: none !important;
 }
 

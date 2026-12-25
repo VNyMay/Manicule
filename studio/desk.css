@@ -27,24 +27,35 @@
   --shadow: 12 15 52;
 }
 
-:is([data-theme='light'], [data-theme='docs'], [data-theme='aqua'], [data-theme='notebook'], [data-theme='paper'], [data-theme='contrast']) {
+[data-theme='light'],
+[data-theme='docs'],
+[data-theme='aqua'],
+[data-theme='notebook'],
+[data-theme='paper'],
+[data-theme='contrast'] {
   --tool: color-mix(in srgb, var(--mat) 92%, rgb(var(--shadow)));
   --tool-deep: color-mix(in srgb, var(--mat) 84%, rgb(var(--shadow)));
   --tool-ink: var(--surface);
 }
 
-:is([data-theme='light'], [data-theme='docs'], [data-theme='aqua'], [data-theme='notebook']) {
+[data-theme='light'],
+[data-theme='docs'],
+[data-theme='aqua'],
+[data-theme='notebook'] {
   --tool: color-mix(in srgb, var(--mat) 90%, var(--green));
   --tool-deep: color-mix(in srgb, var(--mat) 80%, var(--green));
 }
 
-:is([data-theme='dark'], [data-theme='ink']) {
+[data-theme='dark'],
+[data-theme='ink'] {
   --tool: color-mix(in srgb, var(--mat) 88%, #ffffff);
   --tool-deep: color-mix(in srgb, var(--mat) 80%, #ffffff);
   --tool-ink: var(--surface);
 }
 
-html body :is(#scroll, #start, #bar) {
+html body #scroll,
+html body #start,
+html body #bar {
   background-color: var(--mat);
   background-image: var(--desk);
   background-size: var(--desk-size);
@@ -52,11 +63,13 @@ html body :is(#scroll, #start, #bar) {
   background-attachment: local;
 }
 
-html body :is(#start, #bar) {
+html body #start,
+html body #bar {
   background-attachment: scroll;
 }
 
-html body :is(#scroll, #start)::before {
+html body #scroll::before,
+html body #start::before {
   display: none;
 }
 
@@ -264,26 +277,32 @@ html[data-theme='periwinkle']:not(.home) body #dock .view-thumb {
     0 3px 6px -2px rgb(var(--shadow) / 0.5);
 }
 
-html:not(.home) body :is(#statusPill, #dock) {
+html:not(.home) body #statusPill,
+html:not(.home) body #dock {
   border: 0 !important;
   background-image: none !important;
   box-shadow: 0 0 0 1px var(--calm-edge), var(--lift-shadow) !important;
 }
 
-html:not(.home) body #statusPill span {
+html:not(.home) body #statusPill :where(.state),
+html:not(.home) body #statusPill :where(.part) {
   font-variant-numeric: tabular-nums;
 }
 
-html:not(.home, .phone) body #statusPill > .pill > span {
+html:not(.home, .phone) body #statusPill > .pill > :where(.state),
+html:not(.home, .phone) body #statusPill > .pill > :where(.part) {
   padding-block: 10px 8px;
 }
 
-html[data-theme='periwinkle']:not(.home) body :is(#statusPill, #dock) {
+html[data-theme='periwinkle']:not(.home) body #statusPill,
+html[data-theme='periwinkle']:not(.home) body #dock {
   color: var(--rail-ink) !important;
   background-color: var(--tool-ink) !important;
 }
 
-html[data-theme='periwinkle']:not(.home) body #statusPill :is(.state, .words, span),
+html[data-theme='periwinkle']:not(.home) body #statusPill .state,
+html[data-theme='periwinkle']:not(.home) body #statusPill .words,
+html[data-theme='periwinkle']:not(.home) body #statusPill .part,
 html[data-theme='periwinkle']:not(.home) body #dock .view-opt:not(.on) {
   color: var(--rail-ink-2);
 }
@@ -299,11 +318,15 @@ html[data-theme='periwinkle']:not(.home) body #statusPill .state {
   color: var(--rail-ink);
 }
 
-html[data-theme='periwinkle']:not(.home) body #statusPill :is(.words, span) {
+html[data-theme='periwinkle']:not(.home) body #statusPill .words,
+html[data-theme='periwinkle']:not(.home) body #statusPill .state,
+html[data-theme='periwinkle']:not(.home) body #statusPill .part {
   transition: color var(--fast) ease;
 }
 
-html[data-theme='periwinkle']:not(.home) body #statusPill :is(.words, span):hover,
+html[data-theme='periwinkle']:not(.home) body #statusPill .words:hover,
+html[data-theme='periwinkle']:not(.home) body #statusPill .state:hover,
+html[data-theme='periwinkle']:not(.home) body #statusPill .part:hover,
 html[data-theme='periwinkle']:not(.home) body #dock .view-opt:not(.on):hover {
   color: var(--rail-ink);
 }
@@ -374,19 +397,24 @@ html[data-theme='periwinkle']:not(.home) body #statusPill.bad .state::before {
   box-shadow: none;
 }
 
-html.flow-mode {
-  --pad-l: 0px;
-  --pad-r: 0px;
+@property --pad-l {
+  syntax: '*';
+  inherits: false;
+}
+
+@property --pad-r {
+  syntax: '*';
+  inherits: false;
 }
 
 html.flow-mode #flow {
   min-width: max-content;
-  padding: 0 var(--pad-r) 0 var(--pad-l);
+  padding: 0 var(--pad-r, 0px) 0 var(--pad-l, 0px);
 }
 
 html.flow-mode body #fbar[data-floating] {
-  left: calc(var(--pad-l) / var(--ui));
-  right: calc((var(--pad-r) + var(--scroll-w, 0px)) / var(--ui));
+  left: calc(var(--pad-l, 0px) / var(--ui));
+  right: calc((var(--pad-r, 0px) + var(--scroll-w, 0px)) / var(--ui));
   min-width: calc(min(var(--page-w, 0px), var(--bar-most)) / var(--ui));
   max-width: calc(var(--bar-most) / var(--ui));
   --bar-most: var(--bar-room, 100vw);
@@ -414,16 +442,19 @@ html body #bar .wbtn.close:hover {
   background: #e5484d;
 }
 
-html.focus-mode body :is(#statusPill, #dock) {
+html.focus-mode body #statusPill,
+html.focus-mode body #dock {
   opacity: 0 !important;
   transition: opacity 260ms ease;
 }
 
-html.focus-mode body :is(#statusPill, #dock):hover {
+html.focus-mode body #statusPill:hover,
+html.focus-mode body #dock:hover {
   opacity: 1 !important;
 }
 
-html:not(.home) body :is(#panel, #checkSheet) {
+html:not(.home) body #panel,
+html:not(.home) body #checkSheet {
   max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - (56px * var(--ui) + 58px) - 66px);
 }
 
@@ -438,7 +469,8 @@ html.focus-mode body #checkSheet {
     display: none;
   }
 
-  html:not(.phone) #bar :is(#designBtn, #sourcesBtn) {
+  html:not(.phone) #bar #designBtn,
+  html:not(.phone) #bar #sourcesBtn {
     padding-left: 11px !important;
     padding-right: 11px !important;
   }

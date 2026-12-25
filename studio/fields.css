@@ -174,12 +174,6 @@
   width: 64px;
 }
 
-html.nf-drag-x,
-html.nf-drag-x * {
-  cursor: ew-resize !important;
-  user-select: none !important;
-}
-
 .nf-date {
   position: relative;
   display: inline-flex;
@@ -464,7 +458,8 @@ html.nf-drag-x * {
     box-shadow 200ms var(--ease);
 }
 
-:is(.nf-day, .nf-cell)::before {
+.nf-day::before,
+.nf-cell::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -476,16 +471,19 @@ html.nf-drag-x * {
   transition: opacity 220ms ease;
 }
 
-:is(.nf-day, .nf-cell):hover:not(:disabled)::before {
+.nf-day:hover:not(:disabled)::before,
+.nf-cell:hover:not(:disabled)::before {
   opacity: 1;
   transition-duration: 120ms;
 }
 
-:is(.nf-day, .nf-cell):hover:not(:disabled) {
+.nf-day:hover:not(:disabled),
+.nf-cell:hover:not(:disabled) {
   translate: 0 -1px;
 }
 
-:is(.nf-day, .nf-cell):active:not(:disabled) {
+.nf-day:active:not(:disabled),
+.nf-cell:active:not(:disabled) {
   translate: 0 0;
   scale: 0.88;
   transition-duration: 60ms;
@@ -495,7 +493,8 @@ html.nf-drag-x * {
   color: color-mix(in srgb, var(--muted) 62%, transparent);
 }
 
-:is(.nf-day, .nf-cell):disabled {
+.nf-day:disabled,
+.nf-cell:disabled {
   opacity: 0.28;
   cursor: default;
 }
@@ -554,7 +553,8 @@ html.nf-drag-x * {
   }
 }
 
-.nf-cal.keyed :is(.nf-day, .nf-cell):focus {
+.nf-cal.keyed .nf-day:focus,
+.nf-cal.keyed .nf-cell:focus {
   box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.7);
 }
 
@@ -830,7 +830,7 @@ input:checked + .check-box.nf-box {
   color: var(--on-accent);
 }
 
-input:checked + .check-box.nf-box path {
+input[type]:checked + .check-box.nf-box path {
   stroke-dashoffset: 0;
   transition: stroke-dashoffset 300ms cubic-bezier(0.65, 0, 0.35, 1) 70ms;
 }
@@ -1045,7 +1045,11 @@ textarea.nf-rich::selection {
   color: color-mix(in srgb, var(--text) 72%, var(--green));
 }
 
-.field :where(input[type='text'], input[type='search'], input[type='url'], input[type='email'], input:not([type])),
+.field :where(input[type='text']),
+.field :where(input[type='search']),
+.field :where(input[type='url']),
+.field :where(input[type='email']),
+.field :where(input:not([type])),
 .numbox {
   transition:
     border-color var(--fast) ease,

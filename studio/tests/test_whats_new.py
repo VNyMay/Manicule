@@ -93,6 +93,18 @@ def test_it_fits_every_window(app):
     app.browser.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 760, "deviceScaleFactor": 1, "mobile": False})
 
 
+def test_the_hand_is_never_cut_off(app):
+    app.fresh()
+    for name in ("5.2", "5.1.4", "12.10.3"):
+        app.js(f"UPDATE.info = {{ current: '{name}', news: {json.dumps(NEWS)} }}; whatsNew(true); 0")
+        app.wait("!!document.querySelector('.news-point')", 5, "the hand")
+        time.sleep(2.4)
+        room = app.js("(() => { const art = document.querySelector('.news-art').getBoundingClientRect(); const hand = document.querySelector('.news-point').getBoundingClientRect(); const caret = document.querySelector('.news-caret').getBoundingClientRect(); return [art.right - hand.right, hand.left - caret.right, art.width]; })()")
+        check(room[0] >= 6 and room[1] >= 0, f"the hand beside {name} needs its room: {room}")
+        app.browser.key("Escape")
+        time.sleep(0.5)
+
+
 if __name__ == "__main__":
     app = App()
     failed = 0

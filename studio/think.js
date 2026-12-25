@@ -107,12 +107,21 @@ function thinkRemember(mode) {
   localStorage.setItem('studio.mode', JSON.stringify(all));
 }
 
+function thinkKeepPage(think) {
+  const scroll = document.getElementById('scroll');
+  const page = think && [...scroll.children].find((el) => !el.hidden);
+  const ready = Boolean(page) && S.pages.length > 0 && !FLOW.holding && !FLOW.placing && !FLOW.resuming && page.offsetHeight > 0;
+  if (ready) page.style.containIntrinsicSize = `${page.offsetWidth}px ${page.offsetHeight}px`;
+  scroll.classList.toggle('page-kept', ready);
+}
+
 function thinkSetMode(mode, remember = true) {
   const think = mode === 'think' && Boolean(S.name);
   const root = document.documentElement;
   if (remember) thinkRemember(think ? 'think' : 'write');
   if (think === root.classList.contains('think-mode')) return thinkPaintModes();
   if (!think) thinkEndEdit();
+  thinkKeepPage(think);
   root.classList.toggle('think-mode', think);
   thinkPaintModes();
   if (think) {
@@ -217,11 +226,19 @@ function thinkExportGrow() {
   return button.getAnimations().find((move) => move.playState === 'running' && move.effect && move.effect.getKeyframes().some((frame) => frame.width)) || null;
 }
 
+function thinkFitTag(tag, free, gap) {
+  if (!tag || !tag.getClientRects().length) return 0;
+  const most = Math.max(64, Math.floor(free - 240));
+  if (tag.offsetWidth > most) tag.style.maxWidth = `${most}px`;
+  return tag.offsetWidth + gap - 4;
+}
+
 function thinkFitTitle() {
   const modes = document.getElementById('modeSwitch');
   const title = $('#title');
   const bar = $('#bar');
   const root = document.documentElement;
+  const tag = document.getElementById('fileTag');
   if (bar && root.classList.contains('home')) {
     thinkFitBar(bar);
     delete bar.dataset.fit;
@@ -230,7 +247,7 @@ function thinkFitTitle() {
   const fitKey = () => {
     const shown = [...bar.querySelectorAll('.right > *')].filter((el) => el.getClientRects().length);
     const lead = shown[0];
-    return `${innerWidth}:${typeof UI !== 'undefined' ? UI.size : 1}:${title.value}:${lead ? Math.round(lead.getBoundingClientRect().left) : 0}:${shown.map((el) => `${el.id}${el.textContent.length}`).join()}`;
+    return `${innerWidth}:${typeof UI !== 'undefined' ? UI.size : 1}:${title.value}:${tag && !tag.hidden ? tag.textContent : ''}:${lead ? Math.round(lead.getBoundingClientRect().left) : 0}:${shown.map((el) => `${el.id}${el.textContent.length}`).join()}`;
   };
   const key = fitKey();
   if (bar.dataset.fit === key && bar.dataset.fitWidth) {
@@ -251,6 +268,7 @@ function thinkFitTitle() {
   const before = box.style.width;
   box.style.transition = 'none';
   box.style.width = '60px';
+  if (tag) tag.style.maxWidth = '';
   const grow = thinkExportGrow();
   const late = grow ? parseFloat(grow.effect.getKeyframes().at(-1).width) - document.getElementById('export').offsetWidth || 0 : 0;
   thinkFitBar(bar, box, modes, late);
@@ -259,12 +277,15 @@ function thinkFitTitle() {
   const right = bar.querySelector('.right');
   const shown = right ? [...right.children].filter((el) => el.getClientRects().length) : [];
   const edge = shown.length ? Math.min(...shown.map((el) => el.getBoundingClientRect().left)) : bar.getBoundingClientRect().right;
-  const seen = (edge - title.getBoundingClientRect().left) / scale - late;
+  const reach = (edge - title.getBoundingClientRect().left) / scale - late;
+  const sizes = thinkModeWidths(modes);
+  const across = parseFloat(getComputedStyle(bar).columnGap) || 0;
+  const tagged = thinkFitTag(tag, reach - sizes.normal, across);
+  const seen = reach - tagged;
   const free = (thinkFitTitle.free = seen - (matchMedia('(pointer: coarse)').matches ? 0 : 24));
   box.style.width = before;
   void box.offsetWidth;
   box.style.transition = '';
-  const sizes = thinkModeWidths(modes);
   const tight = free - sizes.normal - 40 < 160;
   if (tight !== bar.classList.contains('tk-tight')) {
     modes.classList.add('mode-snap');
@@ -283,10 +304,9 @@ function thinkFitTitle() {
     }
   }
   const shownModes = labelled ? sizes.labelled : tight ? sizes.tight : sizes.normal;
-  const across = parseFloat(getComputedStyle(bar).columnGap) || 0;
   const start = (box.getBoundingClientRect().left - bar.getBoundingClientRect().left) / scale;
-  const centred = Math.floor((bar.clientWidth - shownModes) / 2 - start - Math.max(12, 2 * across));
-  const middle = !tight && centred >= Math.min(want, 280) && (bar.clientWidth + shownModes) / 2 + 12 <= start + seen;
+  const centred = Math.floor((bar.clientWidth - shownModes) / 2 - start - tagged - Math.max(12, 2 * across));
+  const middle = !tight && centred >= Math.min(want, 280) && (bar.clientWidth + shownModes) / 2 + 12 <= start + reach;
   const room = Math.max(60, Math.min(middle ? centred : Infinity, Math.floor(free - shownModes - Math.max(12, 2 * across))));
   const wrap = title.parentNode.classList.contains('title-wrap') ? title.parentNode : title;
   const view = wrap.querySelector('.title-view');
@@ -300,7 +320,7 @@ function thinkFitTitle() {
   title.style.maxWidth = 'none';
   const two = want > room && word <= room && room >= 140;
   wrap.classList.toggle('two', two);
-  const lead = middle ? (bar.clientWidth - shownModes) / 2 - start - Math.min(want, room) - across : two ? 0 : Math.floor((Math.min(seen, free + 24) - Math.min(want, room) - 2 * across - shownModes) / 2);
+  const lead = middle ? (bar.clientWidth - shownModes) / 2 - start - tagged - Math.min(want, room) - across : two ? 0 : Math.floor((Math.min(seen, free + 24) - Math.min(want, room) - 2 * across - shownModes) / 2);
   const held = parseFloat(modes.style.marginLeft);
   const free2 = two && !middle;
   modes.style.marginLeft = free2 ? '' : `${Math.abs(held - lead) <= (middle ? 0.5 : 2) ? held : Math.max(0, lead)}px`;
@@ -812,17 +832,18 @@ function thinkPart(claim) {
   return (claim.text && thinkEssayText().parts.get(thinkName(claim))) || null;
 }
 
-function thinkUsedIn(node) {
+function thinkUsedIn(node, names = thinkClaims().map(thinkName)) {
   const { parts } = thinkEssayText();
   const key = thinkCiteKey(node);
-  const spots = key ? thinkClaims().flatMap((claim, index) => ((parts.get(thinkName(claim)) || { keys: new Set() }).keys.has(key) ? [index + 1] : [])) : [];
+  const spots = key ? names.flatMap((name, index) => (parts.has(name) && parts.get(name).keys.has(key) ? [index + 1] : [])) : [];
   if (spots.length > 2) return `${spots.length} claims`;
   if (spots.length) return `${spots.length === 1 ? 'Claim' : 'Claims'} ${spots.join(', ')}`;
   return thinkInEssay(node) ? 'In the text' : '';
 }
 
 function thinkInboxOrder() {
-  const used = new Map(THINK.board.inbox.map((id) => [id, thinkUsedIn(thinkNode(id))]));
+  const names = thinkClaims().map(thinkName);
+  const used = new Map(THINK.board.inbox.map((id) => [id, thinkUsedIn(thinkNode(id), names)]));
   THINK.used = used;
   return [...THINK.board.inbox].sort((a, b) => Boolean(used.get(a)) - Boolean(used.get(b)));
 }
@@ -1085,6 +1106,24 @@ function thinkDataSave(editing, node) {
   return true;
 }
 
+function thinkSame(old, made, built = false) {
+  made.tkHtml = made.innerHTML;
+  if (!old || made.tkHtml !== (built ? old.tkHtml : old.innerHTML) || made.querySelector('input, textarea, select')) return made;
+  if (old.className !== made.className) old.className = made.className;
+  if (old.style.cssText !== made.style.cssText) old.style.cssText = made.style.cssText;
+  return old;
+}
+
+function thinkPut(box, nodes) {
+  const keep = new Set(nodes);
+  [...box.childNodes].forEach((node) => keep.has(node) || node.remove());
+  let at = box.firstChild;
+  nodes.forEach((node) => {
+    if (node === at) at = at.nextSibling;
+    else box.insertBefore(node, at);
+  });
+}
+
 function thinkRender() {
   if (!THINK.root || !THINK.board) return;
   const editing = THINK.editing;
@@ -1095,9 +1134,9 @@ function thinkRender() {
   }
   thinkGlide();
   THINK.memo = {};
-  const made = thinkPlacedNodes().map(thinkCard);
+  const made = thinkPlacedNodes().map((node) => thinkSame(THINK.els.get(node.id), thinkCard(node)));
   THINK.memo = null;
-  THINK.cards.replaceChildren(...made);
+  thinkPut(THINK.cards, made);
   THINK.els = new Map(made.map((el) => [el.dataset.id, el]));
   thinkPaintNext();
   thinkSpin();
@@ -1671,8 +1710,9 @@ function thinkPaintInbox() {
   const focused = document.activeElement && THINK.list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
   if (!total && typeof blankArt === 'function') {
     if (!THINK.list.querySelector(':scope > .tk-blank')) THINK.list.replaceChildren(h('div', { class: 'tk-blank' }, blankArt('inbox'), h('span', { class: 'bk-text', text: 'Your sources and quotes appear here' })));
-  } else THINK.list.replaceChildren(
-    ...thinkInboxOrder().map((id) => {
+  } else {
+    const olds = new Map([...THINK.list.children].map((item) => [item.dataset.id, item]));
+    thinkPut(THINK.list, thinkInboxOrder().map((id) => {
       const node = thinkNode(id);
       const used = THINK.used.get(id);
       const kind = THINK_KINDS[node.kind];
@@ -1682,10 +1722,11 @@ function thinkPaintInbox() {
         h('div', { class: 'tk-item-text' }, mathFill(h('b'), node.text || kind.label), h('small', {}, h('span', { class: `tk-glyph tk-${kind.tone}`, html: icon(thinkRefIcon(node), 13) }), h('span', { class: 'tk-by', text: thinkRefLine(node, true) || kind.label }), used ? h('em', { class: 'tk-used', text: used }) : null)),
       );
       if (typeof evidenceItem === 'function') evidenceItem(node, item);
-      requestAnimationFrame(() => item.querySelectorAll('b, .tk-by').forEach((line) => tipIfClipped(line)));
-      return item;
-    }),
-  );
+      const same = thinkSame(olds.get(id), item, true);
+      if (same === item) requestAnimationFrame(() => item.querySelectorAll('b, .tk-by').forEach((line) => tipIfClipped(line)));
+      return same;
+    }));
+  }
   if (focused) {
     const again = THINK.list.querySelector(`.tk-item[data-id="${CSS.escape(focused)}"]`);
     if (again) again.focus({ preventScroll: true });
@@ -1695,15 +1736,16 @@ function thinkPaintInbox() {
     THINK.placed.replaceChildren();
     return;
   }
-  THINK.placed.replaceChildren(
+  const rows = new Map([...THINK.placed.children].map((row) => [row.dataset.id, row]));
+  thinkPut(THINK.placed, [
     h('div', { class: 'tk-sub-head' }, h('span', { text: 'On the board' }), h('span', { text: String(evidence.length) })),
     ...evidence.map((node) => {
       const number = thinkClaimOf(node);
       const row = h('button', { type: 'button', class: 'tk-row list-row', 'data-id': node.id, html: icon(thinkRefIcon(node), 15) }, mathFill(h('span', { class: 'tk-row-text' }), (node.ref && node.ref.startsWith('@') && thinkRefLine(node)) || node.text || THINK_KINDS[node.kind].label), h('em', { text: number ? `Claim ${number}` : '' }));
       row.addEventListener('click', () => thinkReveal(node.id));
-      return row;
+      return thinkSame(rows.get(node.id), row, true);
     }),
-  );
+  ]);
 }
 
 function thinkCameraTo(zoom, x, y, after = null, quick = false) {
@@ -2217,7 +2259,11 @@ function thinkPaintPicked() {
   if (!THINK.cards) return;
   THINK.cards.querySelectorAll('.tk-card').forEach((el) => el.classList.toggle('tk-sel', thinkIsPicked(el.dataset.id)));
   thinkWires();
-  thinkPaintInbox();
+  thinkMarkInbox();
+}
+
+function thinkMarkInbox() {
+  THINK.list.querySelectorAll('.tk-item').forEach((item) => item.classList.toggle('tk-sel', item.dataset.id === THINK.sel));
 }
 
 function thinkCopy(cut = false) {
@@ -2459,7 +2505,7 @@ function thinkDown(event) {
     if (group.length > 1) THINK.sel = id;
     else thinkPick([id], id);
     THINK.cards.querySelectorAll('.tk-card').forEach((el) => el.classList.toggle('tk-sel', thinkIsPicked(el.dataset.id)));
-    thinkPaintInbox();
+    thinkMarkInbox();
     THINK.drag = { kind: 'move', id, start: local, moved: false, from: moving.map((item) => [item, item.x, item.y]) };
     if (!thinkCalm()) group.forEach((gid) => thinkCardEl(gid) && thinkCardEl(gid).classList.add('tk-pressed'));
     return;
@@ -2813,15 +2859,20 @@ function thinkWheel(event) {
   cancelAnimationFrame(THINK.camera || 0);
   if (!thinkOn() || !THINK.board) return;
   event.preventDefault();
-  if (event.ctrlKey || event.metaKey) {
-    thinkZoomTo(THINK.zoom * Math.exp(-event.deltaY * 0.0022), thinkLocal(event));
-    return;
+  const { x, y, zoom } = THINK;
+  if (event.ctrlKey || event.metaKey) thinkZoomTo(THINK.zoom * Math.exp(-event.deltaY * 0.0022), thinkLocal(event));
+  else {
+    const scale = event.deltaMode === 1 ? 32 : 1;
+    THINK.touched = true;
+    THINK.x -= (event.shiftKey ? event.deltaY : event.deltaX) * scale;
+    THINK.y -= (event.shiftKey ? 0 : event.deltaY) * scale;
+    thinkPaintView();
   }
-  const scale = event.deltaMode === 1 ? 32 : 1;
-  THINK.touched = true;
-  THINK.x -= (event.shiftKey ? event.deltaY : event.deltaX) * scale;
-  THINK.y -= (event.shiftKey ? 0 : event.deltaY) * scale;
-  thinkPaintView();
+  const { drag } = THINK;
+  if (!drag || drag.kind === 'pinch') return;
+  if (drag.kind === 'pan') Object.assign(drag, { start: thinkLocal(event), x: THINK.x, y: THINK.y });
+  else if (drag.start) drag.start = { x: ((drag.start.x - x) / zoom) * THINK.zoom + THINK.x, y: ((drag.start.y - y) / zoom) * THINK.zoom + THINK.y };
+  thinkMove({ clientX: event.clientX, clientY: event.clientY, buttons: 1 });
 }
 
 function thinkKeys(event) {
@@ -3727,7 +3778,7 @@ function thinkWhen(at, short = false, exact = false) {
   if (Number.isNaN(date.getTime())) return '';
   const options = short ? { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' };
   if (exact) options.second = '2-digit';
-  return date.toLocaleString([], options);
+  return dateText(date, options);
 }
 
 function thinkSpan(from, to) {
@@ -3846,9 +3897,9 @@ async function thinkDeliver(format, base, make) {
       toast(String(answer.error), true);
       return;
     }
-    const url = `/export/${encodeURIComponent(answer.name)}`;
+    const url = exportUrl(answer);
     if (target) {
-      const copied = await api('/api/copy_export', { name: answer.name, path: target, kind: 'map' }).catch(() => ({ error: 'Could not save the file there' }));
+      const copied = await api('/api/copy_export', { name: answer.name, job: answer.job, path: target, kind: 'map' }).catch(() => ({ error: 'Could not save the file there' }));
       if (copied.error) toast(String(copied.error).replace(/^\w+: /, ''), true);
       else
         toast(`Saved ${String(target).split(/[\\/]/).pop()}`, 'ok', [
@@ -4187,14 +4238,16 @@ function thinkPastKeys(event) {
 async function thinkHistoryOpen() {
   if (THINK_PAST.root) return thinkHistoryClose();
   if (!THINK.path || !THINK.board) return;
+  const still = docStill();
+  const { path } = THINK;
   thinkEndEdit();
   await thinkFlush({ type: 'history' });
-  const reply = await api('/api/map_versions', { path: THINK.path }).catch(() => null);
+  const reply = await api('/api/map_versions', { path }).catch(() => null);
+  if (THINK_PAST.root || !still() || !thinkOn()) return;
   if (!reply || !Array.isArray(reply.versions)) {
     toast('Could not open version history', true);
     return;
   }
-  if (THINK_PAST.root || !thinkOn()) return;
   THINK_PAST.versions = reply.versions.filter((version) => version && version.board);
   const last = THINK_PAST.versions[THINK_PAST.versions.length - 1];
   const before = THINK_PAST.versions[THINK_PAST.versions.length - 2];

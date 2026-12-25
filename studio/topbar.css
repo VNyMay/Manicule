@@ -88,7 +88,7 @@ html:not(.phone) body #bar #filesBtn svg {
     color: var(--rail-ink, var(--on-mat));
   }
 
-  html:not(.phone, [data-hover-still]) body #bar #homeBtn + #filesBtn:hover svg {
+  html:not(.phone) body #bar #homeBtn + #filesBtn:hover svg {
     translate: 0 1.5px;
   }
 }

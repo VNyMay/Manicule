@@ -8,6 +8,7 @@ const files = ['blocks.js', 'kits.js', 'rowkinds.js', ...fs.readdirSync(STUDIO).
 const load = (name) => vm.runInContext(fs.readFileSync(path.join(STUDIO, name), 'utf8'), context, { filename: name });
 files.forEach(load);
 vm.runInContext('const CAPTION_HOME = {}; function rowGet(model, key, fallback = "") { const row = model.rows.find((item) => item.key === key); return row ? row.value : fallback; } function rowSet(model, key, value) { const at = model.rows.findIndex((row) => row.key === key); if (value === "" || value === null || value === undefined) { if (at >= 0) model.rows.splice(at, 1); return; } if (at >= 0) model.rows[at].value = String(value); else model.rows.push({ key, value: String(value) }); }', context);
+vm.runInContext(fs.readFileSync(path.join(STUDIO, 'controls.js'), 'utf8').match(/^function pipeRule[\s\S]*?^}/m)[0], context);
 load('blockdata.js');
 
 const run = (code) => vm.runInContext(code, context);

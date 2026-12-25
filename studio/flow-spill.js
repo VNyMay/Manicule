@@ -1,19 +1,17 @@
 const FLOW_SPILL_TOL = 2;
 const FLOW_SPILL_TEXT = 'p,h1,h2,h3,h4,h5,h6';
 const FLOW_NOTE_GAP = 3;
+const FLOW_SPILL_SLICE = 8;
 let FLOW_SPILL_ID = 0;
 
 function flowSpillPager() {
   const info = FLOW.pageInfo;
-  const tops = new Map();
-  const top = (p) => {
-    if (!tops.has(p)) tops.set(p, flowPageTop(p));
-    return tops.get(p);
-  };
+  const top = flowPageTop;
+  let near = info.first;
   const at = (y) => {
-    let p = info.first;
-    while (p < info.first + 999 && y >= top(p + 1)) p += 1;
-    return p;
+    while (near > info.first && y < top(near)) near -= 1;
+    while (near < info.first + 999 && y >= top(near + 1)) near += 1;
+    return near;
   };
   const box = (p) => {
     const page = flowSheetPage(p);
@@ -124,6 +122,7 @@ function flowSpillUnits(el, offset, y) {
 function flowSpillHeight(el, height) {
   el.style.height = `${height}px`;
   el.style.display = height > 0.5 ? '' : 'none';
+  flowMoved();
 }
 
 function flowSpillBad(units, pager) {
@@ -152,6 +151,7 @@ function flowSpillPieces(el, node, y, pager) {
     const next = bad ? Math.max(0, bad.shift) : 0;
     if (Math.abs(next - old) <= 0.5) return;
     gap.el.style.paddingTop = `${next}px`;
+    flowMoved();
     moved = true;
   });
   return moved;
@@ -162,10 +162,16 @@ function flowSpillAdd(place) {
   FLOW_SPILL_ID += 1;
   const el = h(place.block ? 'div' : 'span', { class: `pg-gap page-push${place.block ? '' : ' inline'}`, contenteditable: 'false' });
   flowSpillHeight(el, 0);
-  const deco = TT.Decoration.widget(place.pos, el, { side: -2, key: `sp${FLOW_SPILL_ID}`, ignoreSelection: true, spill: true, block: place.block, el });
+  const deco = TT.Decoration.widget(place.pos, () => el, { side: -2, key: `sp${FLOW_SPILL_ID}`, ignoreSelection: true, spill: true, block: place.block, el });
   const set = FLOW_PAGES_KEY.getState(view.state).add(view.state.doc, [deco]);
   view.dispatch(view.state.tr.setMeta(FLOW_PAGES_KEY, set).setMeta('addToHistory', false));
+  flowMoved();
   return { from: place.pos, el, block: place.block };
+}
+
+function flowSpillTouch(from, to) {
+  const old = FLOW.spillRange;
+  FLOW.spillRange = old ? { from: Math.min(old.from, from), to: Math.max(old.to, to) } : { from, to };
 }
 
 function flowSpillMark(tr) {
@@ -196,12 +202,13 @@ function flowSpillSpan(range) {
   return { first: Math.max(0, first - 1), last: last + 1 };
 }
 
-function flowSpill(range = null) {
+function flowSpill(range = null, moved = false) {
   const info = FLOW.pageInfo;
   if (!info || !FLOW.gaps || !FLOW.editor || !FLOW.sheet) return;
   const view = FLOW.editor.view;
   const zoom = flowSeenZoom();
-  const y = (value) => (value - FLOW.sheet.getBoundingClientRect().top) / zoom;
+  flowMoved();
+  const y = (value) => (value - flowSheetY()) / zoom;
   const pager = flowSpillPager();
   const renderer = new Map(FLOW.gaps.filter((gap) => gap.kind !== 'end').map((gap) => [gap.el, gap]));
   let spills = FLOW_PAGES_KEY.getState(view.state).find(undefined, undefined, (spec) => spec.spill).map((deco) => ({ from: deco.from, el: deco.spec.el, block: deco.spec.block }));
@@ -228,7 +235,15 @@ function flowSpill(range = null) {
     if (FLOW.spillSeen && FLOW.spillSeen.has(spill.el)) used.add(spill.el);
   });
   const done = [];
+  const began = performance.now();
+  const port = document.getElementById('scroll');
+  let far = null;
+  const away = (el) => {
+    if (far === null) far = port ? port.getBoundingClientRect().bottom + port.clientHeight : Infinity;
+    return el.getBoundingClientRect().top > far;
+  };
   let stopped = false;
+  let rest = null;
   const later = new Map();
   const leads = new Set();
   FLOW.gaps.forEach((gap) => {
@@ -240,11 +255,12 @@ function flowSpill(range = null) {
       left -= 1;
     }
   });
-  const refit = (el) => {
+  const refit = (el, whole = false) => {
     const around = new Set();
     for (let prev = el.previousElementSibling; prev && prev.classList.contains('pg-gap'); prev = prev.previousElementSibling) around.add(prev);
     const list = [...renderer.values()].filter((gap) => gap.el.isConnected && (around.has(gap.el) || gap.el === el || el.contains(gap.el) || Boolean(el.compareDocumentPosition(gap.el) & Node.DOCUMENT_POSITION_FOLLOWING)));
-    flowFitBatch(list);
+    flowFitBatch(list, whole ? null : { from: null });
+    flowMoved();
     refitDue = false;
   };
   const nodes = [];
@@ -264,9 +280,15 @@ function flowSpill(range = null) {
       keep(mine);
       return;
     }
+    if (span && index > span.last && performance.now() - began > FLOW_SPILL_SLICE && away(el)) {
+      stopped = true;
+      rest = offset;
+      keep(mine);
+      return;
+    }
     if (span) reset(mine);
     done.push(el);
-    if (refitDue) refit(el);
+    if (refitDue) refit(el, !span);
     for (let guard = 0; guard < 60 && !leads.has(el); guard += 1) {
       if (!mine.some((spill) => used.has(spill.el))) {
         const rect = el.getBoundingClientRect();
@@ -320,16 +342,20 @@ function flowSpill(range = null) {
   FLOW.spillSeen = used;
   const stale = FLOW_PAGES_KEY.getState(view.state).find(undefined, undefined, (spec) => spec.spill && !used.has(spec.el));
   if (stale.length) view.dispatch(view.state.tr.setMeta(FLOW_PAGES_KEY, FLOW_PAGES_KEY.getState(view.state).remove(stale)).setMeta('addToHistory', false));
+  flowMoved();
   FLOW.spillDone = done.length;
   done.forEach((el) => {
     if (el.isConnected) tops.set(el, y(el.getBoundingClientRect().top));
   });
   const end = FLOW.gaps.find((gap) => gap.kind === 'end');
   const was = FLOW.spillLast || 0;
-  if (end && end.el.isConnected && !stopped) {
+  const loose = moved || FLOW.spillTorn;
+  FLOW.spillTorn = rest !== null;
+  if (end && end.el.isConnected && (!stopped || loose)) {
     const reach = pager.at(y(end.el.getBoundingClientRect().top) - 1);
-    if (dirty || was || reach > end.page) {
+    if (dirty || was || loose || reach > end.page) {
       end.el.style.height = '0px';
+      flowMoved();
       const top = y(end.el.getBoundingClientRect().top);
       const page = Math.max(end.page, pager.at(top - 1));
       end.el.style.height = `${Math.max(24, pager.box(page).end - top)}px`;
@@ -339,6 +365,10 @@ function flowSpill(range = null) {
   if (changed || was !== (FLOW.spillLast || 0)) {
     if (FLOW.notes && FLOW.notes.length) flowNotesPlace();
     flowSpillFollow();
+  }
+  if (rest !== null) {
+    flowSpillTouch(rest, rest);
+    flowFitLater();
   }
 }
 

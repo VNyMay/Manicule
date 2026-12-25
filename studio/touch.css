@@ -15,7 +15,8 @@ html {
   }
 
   :is(#bar, #fbar, #dock, #statusPill, #outline, #palette, .menu, .fmenu, .ctx-menu, .fpop, .cpop, #tip, #toast),
-  :is(#bar, #fbar, #dock, #statusPill, #outline, #palette, .menu, .fmenu, .ctx-menu, .fpop, .cpop) :is(img, svg) {
+  :is(#bar, #fbar, #dock, #statusPill, #outline, #palette, .menu, .fmenu, .ctx-menu, .fpop, .cpop) img,
+  :is(#bar, #fbar, #dock, #statusPill, #outline, #palette, .menu, .fmenu, .ctx-menu, .fpop, .cpop) svg {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
@@ -26,7 +27,8 @@ html {
     user-select: text;
   }
 
-  html.kb-up.kb-tall:not(.home, .phone) body :is(#dock, #statusPill) {
+  html.kb-up.kb-tall:not(.home, .phone) body #dock,
+  html.kb-up.kb-tall:not(.home, .phone) body #statusPill {
     opacity: 0;
     translate: 0 var(--rise) !important;
     pointer-events: none !important;
@@ -102,7 +104,8 @@ html {
     min-height: calc(var(--hit) + 2px);
   }
 
-  #fbar[data-floating] .fpick.size :is(.numbox-in, .numbox-arrow) {
+  #fbar[data-floating] .fpick.size .numbox-in,
+  #fbar[data-floating] .fpick.size .numbox-arrow {
     width: var(--hit);
   }
 
@@ -150,7 +153,9 @@ html {
     z-index: 1;
   }
 
-  .page.touched :is(.page-del, .page-design, .page-tool) {
+  .page.touched .page-del,
+  .page.touched .page-design,
+  .page.touched .page-tool {
     opacity: 1;
     translate: 0 0;
   }
@@ -173,7 +178,8 @@ html {
   .page.touched .cover-toggle,
   .qz-card.touched .qz-tools,
   .qz-pick-row.touched .qz-x,
-  .rw-row.touched :is(.rw-grip, .rw-cut),
+  .rw-row.touched .rw-grip,
+  .rw-row.touched .rw-cut,
   .check-own-row.touched .check-own-drop,
   .hv-row.touched .hv-more,
   .fc-v.has-caret > .fcall-head.kick.empty:not(.stock) > .fcall-title,
@@ -217,12 +223,14 @@ html {
   }
 }
 
-:where(html.tapping) :is(.pill, .round):not(:disabled, .busy):hover {
+:where(html.tapping) .pill:not(:disabled, .busy):hover,
+:where(html.tapping) .round:not(:disabled, .busy):hover {
   color: var(--b-ink);
   background-color: var(--b-bg);
 }
 
-:where(html.tapping) :is(.pill, .round):not(:disabled, .busy):active {
+:where(html.tapping) .pill:not(:disabled, .busy):active,
+:where(html.tapping) .round:not(:disabled, .busy):active {
   color: var(--b-ink-hover);
   background-color: var(--b-bg-press);
 }

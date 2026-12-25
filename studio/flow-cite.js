@@ -330,8 +330,19 @@ function flowCiteDots() {
   FLOW.citeDots = true;
   requestAnimationFrame(() => {
     FLOW.citeDots = false;
-    if (FLOW.root) FLOW.root.querySelectorAll('.fchip.cite.cform').forEach((dom) => flowCitePaint(dom, dom.textContent));
+    if (!FLOW.root || !FLOW.editor) return;
+    const { view, state } = FLOW.editor;
+    const at = FLOW.citeDoc ? flowOnlyChanged(FLOW.citeDoc, state.doc) : null;
+    FLOW.citeDoc = state.doc;
+    const dom = at === null ? FLOW.root : at >= 0 && view.nodeDOM(flowOffsetOf(state.doc, at));
+    if (dom && dom.querySelectorAll) dom.querySelectorAll('.fchip.cite.cform').forEach((chip) => flowCitePaint(chip, chip.textContent));
   });
+}
+
+function flowOffsetOf(doc, index) {
+  let offset = 0;
+  for (let at = 0; at < index; at += 1) offset += doc.child(at).nodeSize;
+  return offset;
 }
 
 function flowCiteLabel(src, parts, fallback) {
@@ -817,37 +828,40 @@ function citeGrow(box, change) {
 function flowCiteCard(anchor, pos) {
   const node = FLOW.editor.state.doc.nodeAt(pos);
   const parts = node && flowCiteParse(node.attrs.src);
-  if (!parts) return flowCitePop(anchor, { pos, remove: () => flowCiteRemove(pos) });
+  const held = flowHold(pos);
+  const remove = () => flowCiteRemove(held.from);
+  if (!parts) return flowCitePop(anchor, { held, remove });
   const live = () => {
-    const now = FLOW.editor.state.doc.nodeAt(pos);
+    const now = held.from === null ? null : FLOW.editor.state.doc.nodeAt(held.from);
     return now && now.type.name === 'chip' && now.attrs.kind === 'cite' ? now : null;
   };
   const spot = () => {
-    const dom = live() && FLOW.editor.view.nodeDOM(pos);
+    const dom = live() && FLOW.editor.view.nodeDOM(held.from);
     return dom && dom.nodeType === 1 ? dom : anchor;
   };
   const write = () => {
     const now = live();
     if (!now) return;
     if (!parts.items.length) {
-      flowCiteRemove(pos);
+      remove();
       return;
     }
     const src = flowCiteSource(parts);
     if (src === now.attrs.src) return;
     const { selection } = FLOW.editor.state;
-    const after = selection.from === pos + 1 || selection.to === pos + 1 || (selection.from <= pos && selection.to >= pos + 1);
-    const tr = FLOW.editor.state.tr.setNodeMarkup(pos, null, { ...now.attrs, src, label: flowCiteLabel(src, parts) });
-    if (after) tr.setSelection(TT.TextSelection.create(tr.doc, pos + 1));
+    const { from } = held;
+    const after = selection.from === from + 1 || selection.to === from + 1 || (selection.from <= from && selection.to >= from + 1);
+    const tr = FLOW.editor.state.tr.setNodeMarkup(from, null, { ...now.attrs, src, label: flowCiteLabel(src, parts) });
+    if (after) tr.setSelection(TT.TextSelection.create(tr.doc, from + 1));
     FLOW.editor.view.dispatch(tr);
     if (FLOW.popFollow && FLOW.popFollow.anchor === anchor) FLOW.popFollow.anchor = spot();
   };
   const done = () => {
-    if (live()) FLOW.editor.chain().setTextSelection(pos + 1).focus().run();
+    if (live()) FLOW.editor.chain().setTextSelection(held.from + 1).focus().run();
     else FLOW.editor.commands.focus();
   };
-  const again = () => setTimeout(() => live() && flowCiteCard(spot(), pos), 0);
-  const choose = (keep) => setTimeout(() => flowCitePop(spot(), { pos, keep: (key) => {
+  const again = () => setTimeout(() => live() && flowCiteCard(spot(), held.from), 0);
+  const choose = (keep) => setTimeout(() => live() && flowCitePop(spot(), { held, keep: (key) => {
     keep(key);
     write();
     again();
@@ -855,7 +869,7 @@ function flowCiteCard(anchor, pos) {
   citeBubble(anchor, parts, 'body', {
     write,
     done,
-    remove: () => flowCiteRemove(pos),
+    remove,
     carry: (letter) => {
       done();
       citeCarry(letter);
@@ -883,7 +897,7 @@ function flowCiteKey(event) {
 
 function flowCiteRemove(pos) {
   const { state } = FLOW.editor;
-  const live = state.doc.nodeAt(pos);
+  const live = pos === null ? null : state.doc.nodeAt(pos);
   if (!live) return;
   const before = pos > 0 ? state.doc.textBetween(pos - 1, pos, '', '￼') : '';
   const after = state.doc.textBetween(pos + 1, Math.min(state.doc.content.size, pos + 2), '', '￼');
@@ -997,72 +1011,116 @@ function flowNoteText(text) {
   });
 }
 
-function flowNoteAnchor(pos) {
-  const dom = FLOW.editor.view.nodeDOM(pos);
+function flowNoteAnchor(held) {
+  const dom = held.from === null ? null : FLOW.editor.view.nodeDOM(held.from);
   return dom && dom.nodeType === 1 ? dom : flowCaretAnchor();
 }
 
-function flowNoteSet(pos, body) {
-  const live = FLOW.editor.state.doc.nodeAt(pos);
-  if (!live || live.attrs.kind !== 'note') return;
-  FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(pos, null, { ...live.attrs, src: `^[${flowNoteText(body.trim())}]` }));
+function flowNoteLive(held) {
+  const live = held.from === null ? null : FLOW.editor.state.doc.nodeAt(held.from);
+  return live && live.attrs.kind === 'note' ? live : null;
 }
 
-function flowNoteOpen(pos, body, caret = null) {
-  flowInputPop(flowNoteAnchor(pos), {
+function flowNoteSaid(held) {
+  const live = flowNoteLive(held);
+  return live ? live.attrs.src.slice(2, -1).replace(/\\\]/g, ']') : null;
+}
+
+function flowNoteSet(held, body) {
+  const live = flowNoteLive(held);
+  if (!live) return;
+  FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(held.from, null, { ...live.attrs, src: `^[${flowNoteText(body.trim())}]` }));
+}
+
+function flowNoteHost(held) {
+  return { place: 'note', anchor: () => flowNoteAnchor(held), get: () => flowNoteSaid(held), set: (body) => flowNoteSet(held, body), open: (body, caret) => flowNoteOpen(held, body, caret) };
+}
+
+function flowNoteOpen(held, body, caret = null) {
+  if (!flowNoteLive(held)) return;
+  flowInputPop(flowNoteAnchor(held), {
     value: body,
     multiline: true,
     marks: true,
     caret,
     preview: flowNotePreview,
-    cite: (text, at) => flowNoteCite(pos, text, at),
-    citeEdit: (text, at, src) => flowNoteForm(pos, text, at, src),
+    cite: (text, at) => flowFieldCite(flowNoteHost(held), text, at),
+    citeEdit: (text, at, src) => flowFieldForm(flowNoteHost(held), text, at, src),
     onDone: (text) => {
+      if (!flowNoteLive(held)) return;
       if (!text.trim()) {
-        flowCiteRemove(pos);
+        flowCiteRemove(held.from);
         return;
       }
-      flowNoteSet(pos, text);
-      FLOW.editor.chain().setTextSelection(pos + 1).focus().run();
+      flowNoteSet(held, text);
+      FLOW.editor.chain().setTextSelection(held.from + 1).focus().run();
     },
-    onRemove: () => flowCiteRemove(pos),
+    onRemove: () => flowNoteLive(held) && flowCiteRemove(held.from),
   });
 }
 
-function flowNoteForm(pos, text, at, src) {
+function flowFieldForm(host, text, at, src) {
   let body = text;
   let cite = src;
-  flowNoteSet(pos, body);
-  setTimeout(() => citeOpenFor(flowNoteAnchor(pos), src, 'note', {
+  host.set(body);
+  const open = src.startsWith('$') ? citeMath : citeOpenFor;
+  setTimeout(() => open(host.anchor(), src, host.place, {
     write: (next) => {
       if (next === cite) return;
       body = `${body.slice(0, at)}${next}${body.slice(at + cite.length)}`;
       cite = next;
-      flowNoteSet(pos, body);
+      host.set(body);
     },
     remove: () => {
       body = `${body.slice(0, at)}${body.slice(at + cite.length)}`;
-      if (body.trim()) flowNoteSet(pos, body);
-      flowNoteOpen(pos, body, at);
+      if (body.trim()) host.set(body);
+      host.open(body, at);
     },
-    done: () => flowNoteOpen(pos, body, at + cite.length),
+    done: () => host.open(body, at + cite.length),
   }), 0);
 }
 
-function flowNoteCite(pos, text, caret) {
+function flowFieldCite(host, text, caret) {
   const plainText = `${text.slice(0, caret - 1)}${text.slice(caret)}`;
-  if (plainText.trim()) flowNoteSet(pos, plainText);
+  if (plainText.trim()) host.set(plainText);
+  const kept = host.get();
   const put = (key) => {
-    const cite = flowCiteSource(citeStart('note', key));
-    const body = `${text.slice(0, caret - 1)}${cite}${text.slice(caret)}`;
-    flowNoteSet(pos, body);
-    flowNoteOpen(pos, body, caret - 1 + cite.length);
+    const said = host.get();
+    if (said === null) return;
+    const lead = said === kept ? text.slice(0, caret - 1) : said && `${said.trimEnd()} `;
+    const cite = flowCiteSource(citeStart(host.place, key));
+    const body = `${lead}${cite}${said === kept ? text.slice(caret) : ''}`;
+    host.set(body);
+    host.open(body, lead.length + cite.length);
   };
-  flowPickList(flowNoteAnchor(pos), srcPickItems(), {
+  flowPickList(host.anchor(), srcPickItems(), {
     focus: 'now',
     add: { label: 'Add a new source', run: (term) => openSourceLookup({ author: citeAuthor(term), onInsert: put }) },
-    onCancel: () => flowNoteOpen(pos, plainText, caret - 1),
+    onCancel: () => host.open(plainText, caret - 1),
     onPick: (item) => put(item.key),
+  });
+}
+
+const CITE_BLOCK = /(\$\$[^$]+\$\$(?:[ \t]*\{[^{}\n]*\})?)/;
+
+function citeMathParts(src) {
+  const [, sign, tex, tail] = src.match(/^(\$\$?)\s*([\s\S]*?)\s*\1(\s*\{[^{}]*\})?$/) || ['', '$', src, ''];
+  return { tex, block: sign === '$$', with: (next) => (sign === '$$' ? `$$ ${next} $$${tail || ''}` : `$${next}$`) };
+}
+
+function citeMath(anchor, src, place, { write, remove, done }) {
+  const math = citeMathParts(src);
+  flowInputPop(anchor, {
+    value: math.tex,
+    math: true,
+    preview: (text) => (text.trim() ? mathHtml(text) : ''),
+    onRemove: remove,
+    onCancel: done,
+    onDone: (text) => {
+      if (!text.trim()) return remove();
+      write(math.with(text.trim()));
+      done();
+    },
   });
 }
 
@@ -1140,6 +1198,12 @@ function citeFollow(area, { live, word, open }) {
 }
 
 function citePieces(text) {
+  const words = (part) => part.split(/(\\\\(?=[ \t]*\n))/).flatMap((bit, index) => (index % 2 ? [{ kind: 'line', src: bit }] : citeRuns(bit)));
+  const inline = (part) => mathRuns(part).flatMap((run) => (run.tex === undefined ? words(run.text) : [{ kind: 'math', src: `$${run.tex}$` }]));
+  return String(text || '').split(CITE_BLOCK).flatMap((part, index) => (index % 2 ? [{ kind: 'math', src: part }] : inline(part)));
+}
+
+function citeRuns(text) {
   const out = [];
   let from = 0;
   const known = (key) => Boolean((S.sources && S.sources[key]) || (S.labels && S.labels[key]));
@@ -1213,13 +1277,24 @@ function citeDress(area) {
   };
   const face = (node) => {
     const { src } = node.dataset;
+    if (node.dataset.kind === 'line') {
+      node.textContent = '\u21b5';
+      node.title = 'New line';
+      return;
+    }
+    if (node.dataset.kind === 'math') {
+      const math = citeMathParts(src);
+      node.innerHTML = mathHtml(math.tex, math.block) || citeEsc(src);
+      node.classList.toggle('block', math.block);
+      return;
+    }
     const parts = node.dataset.kind === 'cite' ? flowCiteParse(src) : null;
     node.innerHTML = parts ? citeSafe(citeHtmlOf(parts)) : citeEsc((S.labels && S.labels[src.slice(1)]) || src);
   };
   const chipOf = (piece) => {
     const node = h('span', { class: `cite-chip ${piece.kind}`, contenteditable: 'false', 'data-kind': piece.kind, 'data-src': piece.src });
     face(node);
-    if (piece.kind !== 'cite') return node;
+    if (['ref', 'line'].includes(piece.kind)) return node;
     node.addEventListener('mousedown', (event) => event.preventDefault());
     node.addEventListener('click', () => {
       if (area.citeEdit) {
@@ -1227,7 +1302,7 @@ function citeDress(area) {
         area.citeEdit(store.get.call(area), kids.slice(0, kids.indexOf(node)).reduce((sum, one) => sum + sizeOf(one), 0), node.dataset.src);
         return;
       }
-      citeOpenFor(node, node.dataset.src, place, {
+      (piece.kind === 'math' ? citeMath : citeOpenFor)(node, node.dataset.src, place, {
         write: (next) => {
           if (!node.isConnected || node.dataset.src === next) return;
           node.dataset.src = next;
@@ -1291,7 +1366,7 @@ function citeDress(area) {
   };
   const sync = () => {
     if (!area.parentElement) return;
-    const wants = citePieces(store.get.call(area)).some((piece) => piece.kind);
+    const wants = citePieces(store.get.call(area)).filter((piece) => piece.kind).length;
     if (wants && !view) {
       const focused = document.activeElement === area;
       const at = [area.selectionStart, area.selectionEnd];
@@ -1310,7 +1385,7 @@ function citeDress(area) {
         proto.focus.call(area, { preventScroll: true });
         proto.setSelectionRange.call(area, at[0], at[1]);
       }
-    } else if (view && read() !== store.get.call(area)) {
+    } else if (view && (read() !== store.get.call(area) || view.querySelectorAll('.cite-chip').length !== wants)) {
       const at = document.activeElement === view ? selected() : null;
       fill();
       if (at) aim(at[0], at[1]);
@@ -1330,6 +1405,7 @@ function citeDress(area) {
     proto.setSelectionRange.call(area, from, to, way);
     if (view && document.activeElement === view) aim(from, to);
   };
+  area.select = () => area.setSelectionRange(0, store.get.call(area).length);
   area.addEventListener('input', sync);
   queueMicrotask(sync);
 }

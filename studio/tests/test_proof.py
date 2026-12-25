@@ -85,7 +85,7 @@ def test_new_document_raises_nothing(app):
 
 def slow_reopen(app, routes, wait):
     opens = len([event for event in record_lines(app) if event["kind"] == "open"])
-    slow = json.dumps(routes)
+    slow = json.dumps([*routes, "/api/drawn"])
     app.js(f"window.__api = window.__api || api; api = (p, b) => {slow}.includes(p) ? sleep({wait}).then(() => window.__api(p, b)) : window.__api(p, b); 0")
     app.js(f"openPath({json.dumps(str(app.essay))}); 0")
     app.wait("typeof FLOW !== 'undefined' && !!FLOW.editor && FLOW.editor.state.doc.textContent.includes('Newcomen') && S.wordsOf !== S.source", 30, "the essay to reopen")

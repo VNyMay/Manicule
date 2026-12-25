@@ -426,6 +426,7 @@ def test_the_dots_stay_clear_of_the_heading(app):
         seen = app.js("flowSeenZoom()")
         for start in ("Two", "Rates", "Small two"):
             right = dots(app, start, 200)[5]
+            check(not app.js("Boolean(document.querySelector('.flow-between.on'))"), f"at {zoom} the plus lies on the words of {start}")
             left = box(app, start)[0]
             check(left - right >= 4 * seen, f"at {zoom} the dots are {left - right:.1f} px from the number of {start}")
     quiet(app)

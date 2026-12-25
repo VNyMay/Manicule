@@ -331,6 +331,7 @@ function captionHeight(text, source, width, inset = true) {
 
 function captionZone(dom, node, getPos) {
   const old = dom.querySelector(':scope > .fb-cap');
+  const open = old && FLOW.popAnchor === old;
   if (old) old.remove();
   const kind = node.attrs.kind;
   const crop = dom.querySelector('.fb-crop');
@@ -358,6 +359,11 @@ function captionZone(dom, node, getPos) {
     captionEdit(getPos(), zone);
   });
   dom.append(zone);
+  if (open) {
+    zone.classList.add('editing', 'popped');
+    FLOW.popAnchor = zone;
+    if (FLOW.popFollow) FLOW.popFollow.anchor = zone;
+  }
 }
 
 const CAPTION_COLUMN = 0.28;
@@ -371,42 +377,75 @@ function captionZoneSide(model, bare) {
   return side;
 }
 
-function captionEdit(pos, anchor) {
+function captionSaid(uid) {
+  const pos = flowSpotOf(uid);
+  const live = pos === null ? null : FLOW.editor.state.doc.nodeAt(pos);
+  const model = live && captionModel(live.attrs.src, live.attrs.kind);
+  return model ? rowGet(model, 'caption') : null;
+}
+
+function captionSet(uid, typed) {
+  const pos = flowSpotOf(uid);
+  const now = pos === null ? null : FLOW.editor.state.doc.nodeAt(pos);
+  if (!now || now.type.name !== 'figureBlock') return;
+  const fresh = captionModel(now.attrs.src, now.attrs.kind);
+  if (!fresh) return;
+  const clean = typed.replace(/\s+/g, ' ').trim();
+  if (clean === rowGet(fresh, 'caption')) return;
+  rowSet(fresh, 'caption', clean);
+  const src = serializeBlock(fresh).join('\n');
+  const old = FLOW.crops.get(now.attrs.src);
+  if (old) FLOW.crops.set(src, { ...old, stale: true });
+  FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(pos, null, { ...now.attrs, src }));
+  if (S.panel && S.panel.range && S.panel.range.uid === now.attrs.uid) {
+    const entry = FLOW.map.find((item) => item && item.uid === now.attrs.uid);
+    if (entry) openPanel(flowRangeFor(entry));
+  }
+}
+
+function captionHost(uid) {
+  const anchor = () => {
+    const dom = flowDomFor(uid);
+    return dom ? dom.querySelector(':scope > .fb-cap') || dom : flowCaretAnchor();
+  };
+  return { place: 'caption', anchor, get: () => captionSaid(uid), set: (text) => captionSet(uid, text), open: (text, caret) => captionEdit(flowSpotOf(uid), anchor(), text, caret) };
+}
+
+function captionEdit(pos, anchor, text = null, caret = null) {
   const live = pos == null ? null : FLOW.editor.state.doc.nodeAt(pos);
   if (!live || live.type.name !== 'figureBlock') return;
   const model = captionModel(live.attrs.src, live.attrs.kind);
   if (!model) return;
+  const { uid } = live.attrs;
+  const value = text === null ? rowGet(model, 'caption') : text;
+  const calm = () => {
+    if (FLOW.root) FLOW.root.querySelectorAll('.fb-cap.editing').forEach((zone) => zone.classList.remove('editing'));
+  };
   anchor.classList.add('editing');
   flowInputPop(anchor, {
-    value: rowGet(model, 'caption'),
+    value,
     placeholder: 'Caption',
+    multiline: true,
+    low: true,
+    marks: true,
+    caret: caret === null ? value.length : caret,
+    preview: flowNotePreview,
     away: () => true,
+    cite: (typed, at) => flowFieldCite(captionHost(uid), typed, at),
+    citeEdit: (typed, at, src) => flowFieldForm(captionHost(uid), typed, at, src),
     onDone: (typed) => {
-      anchor.classList.remove('editing');
-      const now = FLOW.editor.state.doc.nodeAt(pos);
-      if (!now || now.type.name !== 'figureBlock') return;
-      const fresh = captionModel(now.attrs.src, now.attrs.kind);
-      if (!fresh) return;
-      const clean = typed.replace(/\s+/g, ' ').trim();
-      if (clean === rowGet(fresh, 'caption')) return;
-      rowSet(fresh, 'caption', clean);
-      const src = serializeBlock(fresh).join('\n');
-      const old = FLOW.crops.get(now.attrs.src);
-      if (old) FLOW.crops.set(src, { ...old, stale: true });
-      FLOW.editor.view.dispatch(FLOW.editor.state.tr.setNodeMarkup(pos, null, { ...now.attrs, src }));
-      if (S.panel && S.panel.range && S.panel.range.uid === now.attrs.uid) {
-        const entry = FLOW.map.find((item) => item && item.uid === now.attrs.uid);
-        if (entry) openPanel(flowRangeFor(entry));
-      }
+      calm();
+      captionSet(uid, typed);
+      FLOW.editor.view.focus();
     },
   });
   if (FLOW.popAnchor !== anchor) {
-    anchor.classList.remove('editing');
+    calm();
     return;
   }
   const save = FLOW.popSave;
   FLOW.popSave = () => {
-    anchor.classList.remove('editing');
+    calm();
     if (save) save();
   };
 }

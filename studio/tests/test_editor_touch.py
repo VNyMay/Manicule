@@ -176,14 +176,14 @@ def test_pressing_the_grip_hides_its_tooltip(app):
     app.js("flowPopClose(); 0")
 
 
-HOVER_EASED = """((files) => {
+HOVER_EASED = r"""((files) => {
   const watched = ['color', 'background-color', 'box-shadow', 'opacity', 'transform', 'translate', 'scale', 'border-top-color'];
   const out = [];
   [...document.styleSheets].filter((sheet) => files.some((name) => (sheet.href || '').split('?')[0].endsWith('/' + name))).forEach((sheet) => {
     const walk = (rules) => [...rules].forEach((rule) => {
       if (rule.cssRules && !rule.selectorText) return walk(rule.cssRules);
       if (!rule.selectorText || !/:hover/.test(rule.selectorText)) return;
-      rule.selectorText.split(',').filter((part) => part.includes(':hover')).forEach((part) => {
+      rule.selectorText.replace(/:where\(:not\((?:[^()]|\([^()]*\))*\)\)/g, '').split(',').filter((part) => part.includes(':hover')).forEach((part) => {
         const base = part.replace(/:hover/g, '').trim();
         let els = [];
         try { els = [...document.querySelectorAll(base)].filter((el) => el.getClientRects().length); } catch (error) { return; }

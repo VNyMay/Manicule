@@ -21,6 +21,7 @@ const FP = {
   places: null,
   thumbs: new Map(),
   thumbCap: 360,
+  held: new Map(),
   queue: [],
   running: 0,
   observer: null,
@@ -201,14 +202,18 @@ function fpParentOf(path) {
   return /^[a-z]:$/i.test(parent) ? `${parent}\\` : parent;
 }
 
+function fpKey(path) {
+  const text = String(path || '').replace(/[\\/]+$/, '');
+  return KEYS_APPLE || /^(?:[a-z]:|\\)/i.test(text) ? text.toLowerCase() : text;
+}
+
 function fpSame(a, b) {
-  const clean = (value) => String(value || '').replace(/[\\/]+$/, '').toLowerCase();
-  return clean(a) === clean(b);
+  return fpKey(a) === fpKey(b);
 }
 
 function fpInside(child, parent) {
-  const c = String(child || '').toLowerCase().replace(/[\\/]+$/, '');
-  const p = String(parent || '').toLowerCase().replace(/[\\/]+$/, '');
+  const c = fpKey(child);
+  const p = fpKey(parent);
   return c === p || c.startsWith(`${p}\\`) || c.startsWith(`${p}/`);
 }
 
@@ -584,28 +589,51 @@ function fpFail(ui, retry) {
   ui.empty.replaceChildren(h('span', { class: 'fp-empty-text', text: 'Could not reach your files' }), again);
 }
 
+const FP_HELD = 24;
+
+function fpHold(state, where, answer) {
+  state.held.delete(where);
+  if (!answer || answer.error || answer.more || state.term || state.filter !== 'any') return;
+  state.held.set(answer.path || where, answer);
+  while (state.held.size > FP_HELD) state.held.delete(state.held.keys().next().value);
+}
+
+function fpHeld(state, where) {
+  return state.filter === 'any' ? state.held.get(where) || null : null;
+}
+
+function fpFirstPlace(info) {
+  const prefer = { image: 'pictures', cover: 'pictures', data: 'documents', essay: 'documents', storage: 'documents', export: 'documents', think: 'downloads' }[FP.opts.purpose] || 'documents';
+  const places = (info && info.places) || [];
+  return places.find((item) => item.id === prefer) || places[0] || ((info && info.drives) || [])[0] || null;
+}
+
 async function fpStart(start) {
-  const o = FP.opts;
-  const token = FP.seq;
-  let info = null;
-  try {
-    info = await api('/api/browse_places');
-  } catch (error) {
-    info = null;
-  }
-  if (token !== FP.seq || !FP.node) return;
+  const ui = FP.ui;
+  const known = FP.places;
+  const asked = api('/api/browse_places').catch(() => null);
+  const wanted = (info) => start || localStorage.getItem(`studio.pick.${FP.opts.purpose}`) || (fpFirstPlace(info) || {}).path || '';
+  if (known) fpSide(known);
+  const early = wanted(known);
+  const going = early ? fpGo(early, 0, true, null, true) : null;
+  const info = await asked;
+  if (!FP.node || FP.ui !== ui) return;
   if (!info || info.error) {
-    fpFail(FP.ui, () => fpStart(start));
+    if (going) await going;
+    if (FP.ui === ui && FP.node && !FP.listing && !FP.loading) fpFail(ui, () => fpStart(start));
     return;
   }
-  FP.places = info;
-  fpSide(info);
-  const remembered = localStorage.getItem(`studio.pick.${o.purpose}`) || '';
-  const prefer = { image: 'pictures', cover: 'pictures', data: 'documents', essay: 'documents', storage: 'documents', export: 'documents', think: 'downloads' }[o.purpose] || 'documents';
-  const place = (info.places || []).find((item) => item.id === prefer) || (info.places || [])[0] || (info.drives || [])[0];
-  const first = start || remembered || (place && place.path) || '';
-  if (!(await fpGo(first, 0, true)) && place && !fpSame(first, place.path)) await fpGo(place.path, 0, true);
-  if (FP.node && !FP.listing && !FP.loading) fpFail(FP.ui, () => fpStart(start));
+  if (!known || JSON.stringify(known) !== JSON.stringify(info)) {
+    FP.places = info;
+    fpSide(info);
+    if (FP.here) fpSidePaint();
+  }
+  const first = early || wanted(info);
+  const place = fpFirstPlace(info);
+  const there = await (going || fpGo(first, 0, true));
+  if (!FP.node || FP.ui !== ui || there || FP.listing || FP.loading) return;
+  if (place && !fpSame(first, place.path)) await fpGo(place.path, 0, true);
+  if (FP.node && FP.ui === ui && !FP.listing && !FP.loading) fpFail(ui, () => fpStart(start));
 }
 
 function fpPlaceButton(item, iconName) {
@@ -728,7 +756,7 @@ function fpNewFolder() {
   ui.search.value = '';
   fpApply(true);
   fpFocus(FP.shown.indexOf(item), { instant: true });
-  const card = FP.cards[FP.focus];
+  const card = fpFill(FP.cards[FP.focus]);
   const input = h('input', { type: 'text', class: 'fv-rename', value: name, spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Name' });
   const field = h('span', { class: 'fv-rename-wrap' }, input);
   card.querySelector('.fp-name').replaceChildren(field);
@@ -803,7 +831,7 @@ function fpContext(event) {
     return;
   }
   const item = card.item;
-  if (fpReachable(item)) fpFocus(Number(card.dataset.i), { select: !FP.picked.has(item) });
+  if (fpReachable(item)) fpFocus(Number(card.dataset.i), { select: !fpPicked(item) });
   ctxOpen(event, [
     item.dir ? { label: 'Open', run: () => fpOpenItem(item) } : fpUsable(item) ? { label: FP.opts.mode === 'save' ? 'Replace' : FP.opts.verb, run: () => fpOpenItem(item) } : null,
     { label: 'Show in folder', run: () => api('/api/reveal', { path: item.path }) },
@@ -811,8 +839,12 @@ function fpContext(event) {
   ]);
 }
 
-function fpBody(state, path) {
-  return { path, by: state.sort, rev: Boolean(state.rev), term: state.term };
+function fpPicked(item) {
+  return [...FP.picked].some((entry) => entry.path === item.path);
+}
+
+function fpBody(state, path, wide = state.wide) {
+  return { path, by: state.sort, rev: Boolean(state.rev), term: wide ? state.term : '' };
 }
 
 function fpWiden(state) {
@@ -837,7 +869,7 @@ function fpUnchanged(was, items) {
   return was.length === items.length && was.every((item, index) => item.path === items[index].path && item.modified === items[index].modified && item.size === items[index].size);
 }
 
-async function fpReload(told = false) {
+async function fpReload(told = false, held = false) {
   if (!FP.node || !FP.here) return;
   const token = ++FP.seq;
   let answer;
@@ -848,23 +880,23 @@ async function fpReload(told = false) {
   }
   if (token !== FP.seq || !FP.node) return;
   FP.ui.stage.classList.remove('fp-busy');
+  fpHold(FP, FP.here, answer);
   if (answer.error) {
     fpNote(FP.ui, answer.error);
+    if (held && FP.back.length) {
+      fpGo(FP.back.pop(), -1, true, null, true);
+      return;
+    }
     const place = ((FP.places && FP.places.places) || []).find((item) => !fpInside(item.path, FP.here));
     if (/not there/.test(answer.error) && place) fpGo(fpParentOf(FP.here), null, true).then((went) => went || fpGo(place.path, null, true));
     return;
   }
   if (!told && fpUnchanged(FP.listing.items || [], answer.items || [])) return;
   const paths = new Set([...FP.picked].map((item) => item.path));
-  const focused = FP.shown[FP.focus];
   FP.listing = answer;
   FP.items = fpKeepSame(FP.items, answer.items || []);
   FP.picked = new Set(FP.items.filter((item) => paths.has(item.path)));
-  if (focused) {
-    FP.shown = [FP.items.find((item) => item.path === focused.path)];
-    FP.focus = 0;
-  }
-  fpApply(true);
+  fpApply(true, true);
   fpPaintGo();
 }
 
@@ -903,16 +935,19 @@ function fpSideButtons(event) {
   else fvHistory(event.button === 3 ? -1 : 1);
 }
 
-async function fpGo(path, direction = null, quiet = false, origin = null) {
+async function fpGo(path, direction = null, quiet = false, origin = null, known = !quiet) {
   if (!path) return false;
   const token = ++FP.seq;
-  fpWait(FP, token);
-  if (!quiet) fpSidePaint(path);
-  let answer;
-  try {
-    answer = await api('/api/browse', { ...fpBody(FP, path), term: '' });
-  } catch (error) {
-    answer = { error: 'Could not reach your files' };
+  const held = known ? fpHeld(FP, path) : null;
+  let answer = held;
+  if (!held) {
+    fpWait(FP, token);
+    if (!quiet) fpSidePaint(path);
+    try {
+      answer = await api('/api/browse', { ...fpBody(FP, path), term: '' });
+    } catch (error) {
+      answer = { error: 'Could not reach your files' };
+    }
   }
   fpWaited(FP, token);
   if (token !== FP.seq || !FP.node) return false;
@@ -941,6 +976,7 @@ async function fpGo(path, direction = null, quiet = false, origin = null) {
   FP.term = '';
   FP.ui.search.value = '';
   FP.confirm = false;
+  if (!held) fpHold(FP, path, answer);
   localStorage.setItem(`studio.pick.${FP.opts.purpose}`, answer.path);
   fpCrumbs(answer);
   fpSidePaint();
@@ -949,6 +985,7 @@ async function fpGo(path, direction = null, quiet = false, origin = null) {
   fpFocus(back >= 0 ? back : fpFirst(), { scroll: true, select: back >= 0 || FP.opts.mode !== 'folder', instant: true });
   if (back >= 0) FP.picked = new Set();
   fpPaintNav();
+  if (held) fpReload(false, true);
   return true;
 }
 
@@ -1147,7 +1184,7 @@ function fpPathAsk(folder) {
 
 function fpPathList(state, folder) {
   const typing = state.typing;
-  const key = String(folder).toLowerCase();
+  const key = String(folder);
   if (typing && typing.cache.has(key)) return typing.cache.get(key);
   const asked = fpPathAsk(folder);
   if (typing) typing.cache.set(key, asked);
@@ -1568,9 +1605,10 @@ function fpObserve(state, cards, load) {
   cards.forEach((card) => !card.dataset.loaded && state.observer.observe(card));
 }
 
-function fpApply(flip) {
+function fpApply(flip, fresh = false) {
   const ui = FP.ui;
   const focused = FP.shown[FP.focus];
+  const anchored = FP.shown[FP.anchor];
   const before = flip ? fpSeen(FP) : null;
   const own = fpOwnFiles(FP.items);
   const list = fpSorted(FP.items).filter((item) => (FP.all || !own(item)) && (!FP.term || item.name.toLowerCase().includes(FP.term)));
@@ -1586,11 +1624,14 @@ function fpApply(flip) {
     card.setAttribute('aria-disabled', dim ? 'true' : 'false');
     return card;
   });
+  fpFillCards(FP, cards);
   ui.grid.replaceChildren(...cards, ui.glow);
   fpObserve(FP, cards, fpLoad);
   FP.cards = cards;
-  const index = focused ? list.indexOf(focused) : -1;
-  FP.focus = index >= 0 && fpReachable(list[index]) ? index : fpFirst(list);
+  const again = (item) => (item ? list.findIndex((entry) => entry.path === item.path) : -1);
+  const index = again(focused);
+  FP.focus = index >= 0 && fpReachable(list[index]) ? index : fresh && focused ? -1 : fpFirst(list);
+  FP.anchor = again(anchored);
   const present = new Set(list);
   FP.picked = new Set([...FP.picked].filter((item) => present.has(item)));
   fpPaintPicked();
@@ -1642,22 +1683,44 @@ function fpStatus() {
   if (ui.filter && ui.filter.fit) ui.filter.fit();
 }
 
+const FP_NOW = 36;
+
+function fpFill(card) {
+  const fill = card && card.fill;
+  if (!fill) return card;
+  card.fill = null;
+  fill();
+  return card;
+}
+
+function fpFillCards(state, cards) {
+  const token = (state.filling = (state.filling || 0) + 1);
+  cards.slice(0, FP_NOW).forEach(fpFill);
+  const rest = cards.filter((card) => card.fill);
+  if (!rest.length) return;
+  const later = window.requestIdleCallback ? (run) => requestIdleCallback(run, { timeout: 500 }) : (run) => setTimeout(run, 30);
+  const run = (idle) => {
+    if (state.filling !== token || !state.node) return;
+    const until = performance.now() + Math.max(3, Math.min(8, idle && idle.timeRemaining ? idle.timeRemaining() : 4));
+    while (rest.length && performance.now() < until) fpFill(rest.shift());
+    if (rest.length) later(run);
+  };
+  later(run);
+}
+
 function fpCard(item) {
-  const thumb = h('div', { class: `fp-thumb${item.dir ? ' folder' : ' loading'}`, 'data-kind': item.dir ? 'folder' : item.kind || 'file' });
-  if (item.dir) thumb.innerHTML = FP_FOLDER;
-  else thumb.append(fpGlyph(item));
-  const name = h('div', { class: 'fp-name', title: item.name });
-  name.textContent = item.name;
-  const meta = h('div', { class: 'fp-meta' });
-  meta.textContent = item.dir ? fpDate(item.modified) : item.w ? `${item.w} × ${item.h}` : fpSize(item.size);
-  const kind = h('div', { class: 'fp-kind', text: fpKindLabel(item) });
-  const when = h('div', { class: 'fp-when', text: fpDate(item.modified) });
-  const card = h('div', { class: `fp-card${item.dir ? ' is-dir' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' }, thumb, h('div', { class: 'fp-text' }, name, meta, h('div', { class: 'fp-size', text: item.dir ? '' : fpSize(item.size) })), kind, when);
-  if (item.cloud) {
-    card.classList.add('cloud');
-    meta.textContent = 'Online only';
-  }
+  const card = h('div', { class: `fp-card${item.dir ? ' is-dir' : ''}${item.cloud ? ' cloud' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' });
   card.item = item;
+  card.fill = () => {
+    const thumb = h('div', { class: `fp-thumb${item.dir ? ' folder' : ' loading'}`, 'data-kind': item.dir ? 'folder' : item.kind || 'file' });
+    if (item.dir) thumb.innerHTML = FP_FOLDER;
+    else thumb.append(fpGlyph(item));
+    const name = h('div', { class: 'fp-name', title: item.name, text: item.name });
+    const meta = h('div', { class: 'fp-meta', text: item.cloud ? 'Online only' : item.dir ? fpDate(item.modified) : item.w ? `${item.w} × ${item.h}` : fpSize(item.size) });
+    const kind = h('div', { class: 'fp-kind', text: fpKindLabel(item) });
+    const when = h('div', { class: 'fp-when', text: fpDate(item.modified) });
+    card.append(thumb, h('div', { class: 'fp-text' }, name, meta, h('div', { class: 'fp-size', text: item.dir ? '' : fpSize(item.size) })), kind, when);
+  };
   card.addEventListener('mousedown', (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -1741,6 +1804,7 @@ function fpLoad(card) {
   if (card.dataset.loaded) return;
   card.dataset.loaded = '1';
   if (FP.observer) FP.observer.unobserve(card);
+  fpFill(card);
   const item = card.item;
   const thumb = card.querySelector('.fp-thumb');
   if (item.dir) return;
@@ -1968,7 +2032,7 @@ function fpOpenItem(item) {
     fpChoose();
     return;
   }
-  if (fpUsable(item)) fpFinish(FP.opts.multiple && FP.picked.size > 1 && FP.picked.has(item) ? fpChosen() : [item]);
+  if (fpUsable(item)) fpFinish(FP.opts.multiple && FP.picked.size > 1 && fpPicked(item) ? fpChosen() : [item]);
 }
 
 function fpChoose() {

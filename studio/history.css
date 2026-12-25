@@ -631,7 +631,8 @@
     order: 2;
   }
 
-  .hv-bar :is(.hv-toggle, .hv-legend) {
+  .hv-bar .hv-toggle,
+  .hv-bar .hv-legend {
     order: 5;
   }
 }

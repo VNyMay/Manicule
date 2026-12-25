@@ -261,7 +261,8 @@ def colour(value, accent):
 
 
 def points(value, em=12.0, full=None):
-    match = re.fullmatch(r"\s*(-?\d*\.?\d+)\s*(pt|px|mm|cm|in|em|rem|%)?\s*", value or "")
+    value = re.sub(r"^\s*calc\((\S+) / var\(--z\)\)\s*$", r"\1", value or "")
+    match = re.fullmatch(r"\s*(-?\d*\.?\d+)\s*(pt|px|mm|cm|in|em|rem|%)?\s*", value)
     if not match:
         return None
     number, unit = float(match.group(1)), match.group(2) or "pt"
@@ -455,6 +456,29 @@ def convert_math(items, work):
     return found
 
 
+MATH_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+AFTER_SIZE = {qn(f"w:{name}") for name in ("highlight", "u", "effect", "bdr", "shd", "fitText", "vertAlign", "rtl", "cs", "em", "lang")}
+
+
+def sized_math(omml, size):
+    for run in omml.iter(f"{MATH_NS}r"):
+        look = run.find(qn("w:rPr"))
+        if look is None:
+            look = OxmlElement("w:rPr")
+            face = OxmlElement("w:rFonts")
+            for side in ("ascii", "hAnsi"):
+                face.set(qn(f"w:{side}"), "Cambria Math")
+            look.append(face)
+            first = run.find(f"{MATH_NS}rPr")
+            run.insert(0 if first is None else 1, look)
+        spot = next((index for index, item in enumerate(look) if item.tag in AFTER_SIZE), len(look))
+        for name in ("w:szCs", "w:sz"):
+            mark = OxmlElement(name)
+            mark.set(qn("w:val"), str(half(size)))
+            look.insert(spot, mark)
+    return omml
+
+
 def math_key(tex):
     return re.sub(r"\s+", " ", (tex or "").replace(DOLLAR, "$")).strip()
 
@@ -600,7 +624,7 @@ class Writer:
     def build(self, body):
         words = self.result.get("words")
         body = body.replace("{{WORDS}}", f"{words:,}" if isinstance(words, int) else "")
-        body = re.sub(r'<span class="mk mk-end">@@E\d+@@</span>', "", body.replace("&#36;", DOLLAR))
+        body = re.sub(r'<span class="mk mk-end"[^>]*>@@E\d+@@</span>', "", body.replace("&#36;", DOLLAR))
         root = lhtml.fromstring(f"<html><body><div id='essay-root'>{body}</div></body></html>")
         root = root.get_element_by_id("essay-root")
         for hint in root.xpath('//span[contains(concat(" ", normalize-space(@class), " "), " ph ")]'):
@@ -1604,10 +1628,8 @@ class Writer:
     def store_map(self):
         if not self.source_text or self.cfg.get("embed-project", "yes").strip().lower() in OFF:
             return
-        from . import util
-
         assets, files = [], {}
-        for used in sorted(util.USED):
+        for used in self.compiler.bases.used():
             named = self.beside(used)
             if named is None or not used.is_file() or used == self.essay:
                 continue
@@ -2056,6 +2078,8 @@ class Writer:
             omml = self.formula(tex, display)
             if omml is not None:
                 omml = copy.deepcopy(omml)
+                if fmt.get("size") and half(fmt["size"]) != half(self.fs):
+                    sized_math(omml, fmt["size"])
                 if display:
                     omml.set("shown", "1")
                 box.append(omml)
@@ -2301,7 +2325,7 @@ class Writer:
 
     def measure(self, value, full=None):
         found = points(value, self.base[-1].get("size") or self.fs, full)
-        return 0 if found is None else found if re.search(r"(em|%)\s*$", value) else found * self.z
+        return 0 if found is None else found if re.search(r"(em|%|var\(--z\)\))\s*$", value) else found * self.z
 
     def stroke(self, look, side):
         found = re.match(r"([\d.]+(?:pt|px|mm))\s+(solid|dashed|dotted|double)\s+(.+)", look.get(f"border-{side}", ""))

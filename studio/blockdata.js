@@ -1053,7 +1053,7 @@ DATA_KINDS.sql = {
       if (head && !query) parts.push({ mark: '#', title: head[2].trim(), named: true, kind: 'table', rows: [] });
       else if (!query && last && last.kind === 'table' && line.includes('|')) {
         const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
-        if (!(last.rows.length === 1 && cells.every((cell) => /^:?-+:?$/.test(cell)))) last.rows.push(cells);
+        if (!pipeRule(cells)) last.rows.push(cells);
       } else if (query) query.lines.push(line);
       else if (!lineBlank(line)) parts.push(query = { title: '', label: 'Query', kind: 'text', lines: [line] });
     });
@@ -1085,7 +1085,7 @@ const landscapeBase = {
     const used = rowUsed(lines);
     if (!used.length || !used.every((line) => /^\s*\|.*\|\s*$/.test(line))) return null;
     const rows = used.map((line) => dataRow(line, { lead: '|' }));
-    if (rows.length < 2 || !rows[1].every((cell) => /^:?-{2,}:?$/.test(cell))) return null;
+    if (rows.length < 2 || !pipeRule(rows[1])) return null;
     rows.splice(1, 1);
     const width = Math.max(...rows.map((row) => row.length));
     rows.forEach((row) => {

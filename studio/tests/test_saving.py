@@ -32,6 +32,8 @@ for name in ("data", "essays", "home", "trash"):
 sys.path.insert(0, str(STUDIO))
 sys.path.insert(0, str(ROOT / "engine"))
 
+import pymupdf  # noqa: E402
+
 import history  # noqa: E402
 import serve  # noqa: E402
 
@@ -127,6 +129,105 @@ def test_an_older_window_never_overwrites_a_newer_one():
     check("From the first window." in words(path.with_name(f"{answer['copy']}.txt")) and "From the second window." in words(path), "both texts must be on disk")
     answer = save(path, state["source"] + "From the second window.\nMore.\n", page="two", rev=answer.get("rev"))
     check(answer.get("ok"), f"the question must not come back: {answer}")
+
+
+def test_going_back_to_an_older_text_never_hides_the_other_window():
+    path = document("Going back")
+    state = opened(path)
+    base = state["source"]
+    first = save(path, base + "One\n", page="one", rev=state.get("rev"))
+    mine = save(path, base + "One two\n", page="one", rev=first["rev"])
+    other = opened(path)
+    check(save(path, base + "One\n", page="two", rev=other.get("rev")).get("ok"), "the second window should save its change")
+    look = post("/api/disk", {"path": str(path), "page": "one", "rev": mine["rev"]})
+    check(look.get("changed"), f"the first window should see the change, also when it wrote the same text before: {look}")
+    answer = save(path, base + "One two!\n", page="one", rev=mine["rev"])
+    check(answer.get("conflict"), f"the first window should be asked: {answer}")
+    check(words(path).endswith("One\n"), "nothing may be written before it answers")
+    left = save(path, base + "One two!\n", page="one", rev=mine["rev"], leaving=True)
+    check(left.get("copy") and words(path).endswith("One\n") and "One two!" in words(path.with_name(f"{left['copy']}.txt")), f"closing the first window should keep both texts: {left}")
+    kept = post("/api/resolve", {"mode": "both", "source": base + "One two!\n", "path": str(path), "page": "one"})
+    check(kept.get("ok") and "One two!" in words(path) and words(path.with_name(f"{kept['copy']}.txt")).endswith("One\n"), f"keeping both should keep both: {kept}")
+    check(save(path, base + "One two! Three\n", page="one", rev=kept["rev"]).get("ok"), "and the question should not come back")
+    check(save(path, base + "Late.\n", page="two", rev=other.get("rev")).get("conflict"), "now the second window is the one that is asked")
+
+
+def test_one_window_is_never_asked_about_its_own_writing():
+    path = document("Alone")
+    state = opened(path)
+    base = state["source"]
+    for number in range(40):
+        answer = save(path, base + "word " * number + "\n", page="one", rev=state.get("rev"))
+        check(answer.get("ok") and not answer.get("conflict"), f"answers that never came back are no reason to ask ({number}): {answer}")
+    now = path.stat()
+    os.utime(path, ns=(now.st_atime_ns, now.st_mtime_ns + 5_000_000_000))
+    check(not post("/api/disk", {"path": str(path), "page": "one", "rev": state.get("rev")}).get("changed"), "a new date on the same text is no change")
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+    check(save(path, base + "After the sync.\n", page="one", rev=state.get("rev")).get("ok"), "and other line ends are none either")
+    path.write_text(base + "word " * 20 + "\n", encoding="utf-8")
+    check(save(path, base + "Still writing.\n", page="one", rev=state.get("rev")).get("ok"), "a sync that puts back an older text of this window is no other writer")
+    saved = [save(path, base + f"{text}\n", page="one", rev=answer["rev"]) for text in ("Undone", "Done", "Undone", "Done again")]
+    check(all(item.get("ok") for item in saved), f"undo and redo are the same writer: {saved}")
+    drawn = post("/api/render", {"source": base + "Drawn.\n", "path": str(path), "page": "one", "rev": state.get("rev"), "stamp": time.time() * 1000})
+    check(drawn.get("pages") and not drawn.get("conflict"), "a drawing saves for the same writer")
+    opened(path)
+    check(save(path, base + "After opening it once more.\n", page="one", rev=drawn.get("rev")).get("ok"), "a second window that only reads changes nothing")
+
+
+def pages_of(data):
+    with pymupdf.open("pdf", data) as doc:
+        return [" ".join(page.get_text().split()) for page in doc]
+
+
+def fetched(made):
+    with urllib.request.urlopen(f"{BASE}/export/{made.get('job', '')}/{urllib.request.quote(made['name'])}", timeout=30) as answer:
+        return answer.read()
+
+
+def test_each_export_keeps_its_own_pages():
+    path = document("Exported", "Alpha page.\n\n:::pagebreak\n\nBeta page.")
+    twin = document("Exported", "Another essay with the same name.", TEMP / "essays" / "Elsewhere")
+    opened(path)
+    first = post("/api/export", {"pages": "1", "path": str(path)})
+    second = post("/api/export", {"pages": "2", "path": str(path)})
+    post("/api/open", {"path": str(twin)})
+    third = post("/api/export", {"path": str(twin)})
+    word = post("/api/export_docx", {"path": str(path)})
+    check(first.get("name") == second.get("name") == third.get("name") == "Exported.pdf", f"the file should still be called after its document: {first} {second} {third}")
+    shown = [pages_of(fetched(made)) for made in (first, second, third)]
+    check(len(shown[0]) == 1 and "Alpha" in shown[0][0], f"the first window should get its own pages: {shown[0]}")
+    check(len(shown[1]) == 1 and "Beta" in shown[1][0], f"and so should the second: {shown[1]}")
+    check("Another essay" in shown[2][0], f"and the other essay: {shown[2]}")
+    target = TEMP / "kept.pdf"
+    copied = post("/api/copy_export", {**first, "path": str(target)})
+    check(copied.get("ok") and "Alpha" in pages_of(target.read_bytes())[0], f"saving to a folder should save the pages of that export: {copied}")
+    check(fetched(word)[:2] == b"PK" and Path(word["essay"]) == path, f"a Word file should come from the window that asked: {word['essay']}")
+    lost = post("/api/copy_export", {"name": first["name"], "path": str(TEMP / "guess.pdf")})
+    check(lost.get("error") and not (TEMP / "guess.pdf").exists(), f"without knowing which export, nothing may be handed out: {lost}")
+
+
+def test_a_drawing_reads_the_files_beside_its_own_document():
+    folders = [TEMP / "essays" / f"Beside {name}" for name in ("A", "B")]
+    essays = [document("Same name", ":::include part.txt\n\nThe end.", folder) for folder in folders]
+    for folder, text in zip(folders, ("Part of A.", "Part of B.")):
+        (folder / "part.txt").write_text(f"{text}\n", encoding="utf-8")
+    opened(essays[1])
+    state = opened(essays[0])
+    real = serve.STATE.backup
+
+    def slow(*args, **kwargs):
+        post("/api/disk", {"path": str(essays[1]), "page": "two", "claim": True})
+        return real(*args, **kwargs)
+
+    serve.STATE.backup = slow
+    try:
+        drawn = post("/api/render", {"source": state["source"] + "\nMore.\n", "path": str(essays[0]), "page": "one", "rev": state.get("rev"), "stamp": time.time() * 1000})
+    finally:
+        serve.STATE.backup = real
+    shown = " ".join(pages_of(serve.STATE.drawings.print_of(drawn["drawing"])))
+    check("Part of A." in shown and "More." in shown and "Part of B." not in shown, f"the pages should be made of the files of their own document: {shown}")
+    check("More." in words(essays[0]) and "More." not in words(essays[1]), "and the words should be saved in it")
+    check(serve.STATE.drawings.last_of(essays[1]) != drawn["drawing"], "and never count as pages of the other one")
 
 
 def test_a_clock_set_back_never_drops_a_save():

@@ -2,7 +2,7 @@
 :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments.ready .seg-thumb,
 .ai-tabs.segments.ready .seg-thumb,
 .rowsview .segments.ready .seg-thumb {
-  transition: left var(--slow) var(--ease), width var(--slow) var(--ease);
+  transition: transform var(--slow) var(--ease);
 }
 
 :where(.menu, .fmenu, .fpop, .cpop, .chip-pop, #fbar, #appearance, #checkSheet, .set-wrap, #history, .fp-sheet, #palette, .cmd-box, #helpSheet, .keys-card, #outline) .segments button {
@@ -300,6 +300,10 @@
     transform 320ms var(--ease-swing),
     width 320ms var(--ease-out),
     height 320ms var(--ease-out);
+}
+
+#think .tk-rail .spill.vert .mode-thumb.at-end {
+  transition-timing-function: cubic-bezier(0.3, 1.14, 0.58, 1);
 }
 
 #think .tk-rail .spill.vert .mode-thumb.snap {

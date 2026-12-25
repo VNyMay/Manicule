@@ -151,7 +151,7 @@ def test_highlights_copy_the_corner_shape():
 def test_web_app_carries_the_same_stylesheets():
     if not APP.is_dir():
         return
-    stale = [path.name for path in sorted(STUDIO.glob("*.css")) if (APP / path.name).is_file() and (APP / path.name).read_bytes().replace(b"\r\n", b"\n") != path.read_bytes().replace(b"\r\n", b"\n")]
+    stale = [path.name for path in sorted(STUDIO.glob("*.css")) if (APP / path.name).is_file() and (APP / path.name).read_bytes().replace(b"\r\n", b"\n").replace(b"url('/Manicule/app/", b"url('/") != path.read_bytes().replace(b"\r\n", b"\n")]
     assert not stale, f"site/app has old copies of: {stale}"
 
 

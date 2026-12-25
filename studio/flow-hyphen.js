@@ -5,7 +5,8 @@ const FLOW_HYPH_WORD = /(?<![\p{L}\p{M}&#\\])\p{Ll}[\p{L}\p{M}]{5,}(?![\p{L}\p{M
 const FLOW_HYPH_SKIP = /[/@:\d_\\&<>]|www\.|@@/i;
 const FLOW_HYPH_RANGE = /(?<![\w.,/\-\u2212\u2013@#&:$\\])(\d{1,6})-(\d{1,6})(?![\w\-/:$]|[.,]\d)/g;
 const FLOW_HYPH_RIGID = new Set(['sup', 'sub', 'nohy', 'nw', 'nowrap', 'url', 'kbd', 'small', 'smallcaps']);
-const FLOW_HYPH = { name: undefined, split: null, loads: new Map(), seen: new Map() };
+const FLOW_TEX_NUMBER = /(?<![\w.#&\\-])\d+(?:\.\d+)?(?=(?:st|nd|rd|th)\b|\W|$)/g;
+const FLOW_HYPH = { name: undefined, split: null, digits: false, loads: new Map(), seen: new Map() };
 
 function flowHyphName() {
   const set = S.settings || {};
@@ -41,7 +42,14 @@ function flowHyphLoad(name) {
 
 function flowHyphSync() {
   const name = flowHyphName();
-  if (name === FLOW_HYPH.name) return;
+  const digits = headerValue('numbers').trim().toLowerCase() === 'latex';
+  const turned = digits !== FLOW_HYPH.digits;
+  FLOW_HYPH.digits = digits;
+  FLOW.root.classList.toggle('tex-digits', digits);
+  if (name === FLOW_HYPH.name) {
+    if (turned && FLOW.editor) FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_HYPH_KEY, 'all').setMeta('addToHistory', false));
+    return;
+  }
   FLOW_HYPH.name = name;
   FLOW_HYPH.split = null;
   FLOW_HYPH.seen = new Map();
@@ -79,10 +87,33 @@ function flowHyphRigid(node) {
   return node.marks.some((mark) => mark.type.name === 'code' || (mark.type.name === 'fmt' && attrList(mark.attrs.attrs).some((item) => FLOW_HYPH_RIGID.has(item.flag))));
 }
 
+function flowUrlSpots(text) {
+  if (!text.includes('://')) return [];
+  return [...text.matchAll(FLOW_PRINT_URL)].map((url) => [url.index, url.index + url[0].replace(/[.,;:)\]!?'"\u2019\u201d]+$/, '').length]);
+}
+
+function flowMathTight(block, index) {
+  const chip = block.child(index);
+  const marks = (node) => node.marks.filter((mark) => mark.type.name !== 'printed').map((mark) => mark.type.name + JSON.stringify(mark.attrs)).join();
+  const beside = (at, edge) => {
+    const node = at >= 0 && at < block.childCount ? block.child(at) : null;
+    return Boolean(node && node.isText && edge.test(node.text) && marks(node) === marks(chip));
+  };
+  return beside(index - 1, /[([]$/) || beside(index + 1, /^[.,;:!?)\]]/);
+}
+
 function flowHyphBlock(block, start, out, soft) {
-  block.forEach((child, offset) => {
+  block.forEach((child, offset, index) => {
+    if (child.type.name === 'chip' && child.attrs.kind === 'math' && flowMathTight(block, index)) out.push(TT.Decoration.node(start + 1 + offset, start + 2 + offset, { class: 'nw' }));
     if (!child.isText || child.marks.some((mark) => mark.type.name === 'code')) return;
     const base = start + 1 + offset;
+    const held = flowUrlSpots(child.text);
+    if (!child.marks.some((mark) => mark.type.name === 'rlink')) held.forEach(([from, to]) => out.push(TT.Decoration.inline(base + from, base + to, { class: 'web-url' })));
+    if (FLOW_HYPH.digits) {
+      for (const number of child.text.matchAll(FLOW_TEX_NUMBER)) {
+        if (!held.some(([from, to]) => number.index >= from && number.index < to)) out.push(TT.Decoration.inline(base + number.index, base + number.index + number[0].length, { class: 'tex-num' }));
+      }
+    }
     for (const range of child.text.matchAll(FLOW_HYPH_RANGE)) {
       const at = base + range.index;
       const dash = at + range[1].length;

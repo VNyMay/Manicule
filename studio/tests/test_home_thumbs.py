@@ -114,10 +114,18 @@ def test_wide_pages_still_cover_the_card():
     check(size[1] >= round(serve.THUMB_WIDTH * 297 / 210) - 1, f"a landscape page should be drawn tall enough to fill the portrait card: {size}")
 
 
+def showing(path, file):
+    number, output = serve.STATE.drawings.place()
+    shutil.copyfile(file, output)
+    serve.STATE.register(number, path, output, 144, "window")
+    serve.STATE.drawings.drop(number)
+    return number
+
+
 def test_the_hero_page_is_sharp_webp():
     path = essay("Hero")
     serve.STATE.path = path
-    serve.STATE.last_pdf = pdf("hero")
+    showing(path, pdf("hero"))
     old = legacy(path, "-at")
     url = serve.STATE.peek_page(0)["url"]
     file = serve.THUMBS / url.split("?")[0].rsplit("/", 1)[1]
@@ -132,7 +140,7 @@ def test_a_document_opened_during_a_build_keeps_its_own_picture():
     first, second = essay("Slow"), essay("Next")
     real = serve.build.studio_build
 
-    def slow(path, source, output):
+    def slow(path, source, output, go_on):
         check(Path(path) == first, f"the build should be for the document it was asked for: {path}")
         shutil.copyfile(pdf("slow"), output)
         serve.STATE.path = second
@@ -150,7 +158,6 @@ def test_a_document_opened_during_a_build_keeps_its_own_picture():
         check(bool(serve.STATE.peek_page(0)["url"]), "the first document should still have its open page")
     finally:
         serve.build.studio_build = real
-        serve.STATE.last_pdf = serve.STATE.last_of = None
 
 
 def test_old_png_thumbnails_keep_working():
@@ -235,7 +242,7 @@ def test_an_older_thumbnail_never_wins():
 def test_the_hero_page_is_quick():
     path = essay("Quick")
     serve.STATE.path = path
-    serve.STATE.last_pdf = pdf("quick", words=PROSE * 8, type_size=8)
+    showing(path, pdf("quick", words=PROSE * 8, type_size=8))
     took = []
     for _ in range(3):
         began = time.perf_counter()

@@ -653,7 +653,7 @@ function mediaSearchOpen({ onPick } = {}) {
       found = { error: 'The app could not be reached' };
     }
     insert.classList.remove('busy');
-    if (!MEDIA.root) return;
+    if (MEDIA.root !== root) return;
     if (found.error) return say(found.error, true);
     mediaSearchClose();
     if (onPick) onPick(found);

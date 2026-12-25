@@ -5,6 +5,8 @@ import math
 import re
 from pathlib import Path
 
+from .identity import identity
+
 YES = {"yes", "true", "on", "1", "y"}
 NO = {"no", "false", "off", "0", "n", "none"}
 PAPERS = {"a4": (210, 297), "a5": (148, 210), "letter": (215.9, 279.4), "legal": (215.9, 355.6)}
@@ -20,9 +22,10 @@ MM_PX = 96 / 25.4
 
 OPTION = re.compile(r"^([A-Za-z][\w-]*)\s*:\s*(.*)$")
 ATTRS = re.compile(
-    r"\s*\{((?:\s*(?:#[\w:-]+|\.[\w-]+|[\w-]+=(?:\"[^\"]*\"|'[^']*'|[^\s{}\"']+)|[\w-]+))+\s*)\}\s*$"
+    r"\s*(?<!\\)\{((?:\s*(?:#[\w:-]+(?![\w:-])|\.[\w-]+(?![\w-])|[\w-]+=(?:\"[^\"]*\"|'[^']*'|[^\s{}\"']+(?![^\s{}\"']))|[\w-]+(?![\w-])))+\s*)\}\s*$"
 )
 ATTR_TOKEN = re.compile(r"#([\w:-]+)|\.([\w-]+)|([\w-]+)=(\"[^\"]*\"|'[^']*'|[^\s\"']+)|([\w-]+)")
+ODD_BREAKS = re.compile("[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
 LENGTH = re.compile(r"^(\d+(?:\.\d+)?)\s*(%|cm|mm|in|pt|px|em)?$")
 
 
@@ -171,18 +174,21 @@ def length_px(css, full_px):
     return number * factor[unit]
 
 
-USED = set()
 LINK_FOLDERS = {"images", "data", "assets"}
 
 
 class Bases(list):
-    def __init__(self, folders, links=None, seen=None):
+    def __init__(self, folders, links=None, seen=None, tried=None):
         super().__init__(folders)
         self.links = {} if links is None else links
         self.seen = [] if seen is None else seen
+        self.tried = {} if tried is None else tried
+
+    def used(self):
+        return sorted({Path(found).resolve() for _, found in self.seen if found})
 
     def first(self, folder):
-        return Bases([folder, *self], self.links, self.seen)
+        return Bases([folder, *self], self.links, self.seen, self.tried)
 
 
 def link_key(text):
@@ -190,9 +196,13 @@ def link_key(text):
     return text[8:] if text.lower().startswith("file:///") else text
 
 
+def link_map(essay):
+    return Path(essay).with_name(f"{Path(essay).stem}.linked") / "map.json"
+
+
 def linked(essay):
     essay = Path(essay)
-    folder = essay.with_name(f"{essay.stem}.linked")
+    folder = link_map(essay).parent
     try:
         found = json.loads((folder / "map.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -224,6 +234,11 @@ def read_text(path):
     return decode_text(Path(path).read_bytes())
 
 
+def text_lines(text):
+    lines = ODD_BREAKS.sub(" ", text.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")).split("\n")
+    return lines if lines[-1] else lines[:-1]
+
+
 def resolve(text, bases):
     text = link_key(text)
     path = Path(text)
@@ -231,15 +246,31 @@ def resolve(text, bases):
     candidates = [mapped] if mapped else []
     candidates += [path] if path.is_absolute() else [base / path for base in bases]
     seen = getattr(bases, "seen", None)
+    tried = getattr(bases, "tried", None)
     for candidate in candidates:
+        if tried is not None and candidate not in tried:
+            tried[candidate] = identity(candidate)
         if candidate.is_file():
             if seen is not None:
                 seen.append((text, candidate))
-            USED.add(candidate.resolve())
             return candidate.resolve()
     if seen is not None:
         seen.append((text, None))
     return None
+
+
+WIDTHS = {}
+
+
+def picture_width(path):
+    import pymupdf
+
+    key = (identity(path) or [None])[-1]
+    if key not in WIDTHS:
+        if len(WIDTHS) > 2000:
+            WIDTHS.clear()
+        WIDTHS[key] = pymupdf.mupdf.fz_new_image_from_file(str(path)).w()
+    return WIDTHS[key]
 
 
 def suggest(word, options):

@@ -24,6 +24,10 @@ def length(value):
     return value if re.search(r"[a-z%]$", value) else f"{value}pt"
 
 
+def real_size(css):
+    return f"calc({css} / var(--z))" if re.fullmatch(r"\d+(?:\.\d+)?pt", css or "") else css
+
+
 def color(value):
     if value.lower() == "accent":
         return "var(--accent)"
@@ -44,7 +48,7 @@ def style_css(text, doc=None, where=""):
             continue
         key, value = key.lower(), raw.strip("\"'")
         if key == "size":
-            css = length(value)
+            css = real_size(length(value))
             parts.append(f"font-size:{css}") if css else problems.append(f"bad size '{value}'")
         elif key == "font":
             name = parse_family(value)[0]
