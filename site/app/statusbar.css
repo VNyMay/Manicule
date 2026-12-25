@@ -1,4 +1,5 @@
-:root {
+:root,
+body {
   --status-h: calc(38px * var(--ui));
 }
 

@@ -155,6 +155,7 @@ button,
   bottom: 4px;
   left: 0;
   width: 0;
+  transform-origin: left center;
   border-radius: 999px;
   corner-shape: round;
   background: var(--surface);
@@ -354,7 +355,7 @@ html.theme-turning::view-transition-new(root) {
   transition: scale var(--slow) var(--ease-spring), opacity var(--fast) ease;
 }
 
-.check-tick input:checked + .check-box svg {
+.check-tick input[type]:checked + .check-box svg {
   scale: 1;
   opacity: 1;
 }

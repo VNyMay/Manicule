@@ -5,6 +5,7 @@
   window.exportAs = async function (kind, extra = undefined) {
     if (!window.MANICULE_IPAD || !['pdf', 'docx'].includes(kind)) return baseExport(kind, extra);
     if (S.busyExport) return;
+    const still = docStill();
     const blocking = !S.dirty && S.issues.filter((item) => item.level === 'error').length;
     if (blocking) {
       toast(`Fix ${blocking === 1 ? 'this problem' : `these ${blocking} problems`} first`, true, [{ label: 'Show me', run: () => checkOpen() }]);
@@ -20,29 +21,34 @@
       exportBusy(true);
       setStatus('busy');
       if (kind !== 'pdf') toast(MAKING[kind]);
-      if ((await settle()) === false) {
+      const saved = await settle();
+      if (!still()) {
+        toast('Export stopped', true);
+        return;
+      }
+      if (saved === false) {
         setStatus('ok');
         saveSay();
         return;
       }
       let answer;
       if (kind === 'pdf') answer = await engine.print({ path: api.state().path, store: api.store }, { pages: extra && extra.pages ? String(extra.pages) : '' }).catch((error) => ({ error: String(error) }));
-      else answer = (await api.call('/api/export_docx', { comments: !(extra && extra.comments === false) }).catch((error) => ({ error: String(error) }))) || { error: 'Could not export' };
-      setStatus(answer.problems ? 'bad' : 'ok');
+      else answer = (await api.call('/api/export_docx', { comments: !(extra && extra.comments === false), path: S.path }).catch((error) => ({ error: String(error) }))) || { error: 'Could not export' };
+      if (still()) setStatus(answer.problems ? 'bad' : 'ok');
       if (answer.error) {
-        toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems ? [{ label: 'Show me', run: () => checkOpen() }] : []);
+        toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems && still() ? [{ label: 'Show me', run: () => checkOpen() }] : []);
         return;
       }
       if (answer.name) {
-        const made = await api.request('GET', `/export/${encodeURIComponent(answer.name)}`);
+        const made = await api.request('GET', exportUrl(answer));
         if (made.status !== 200 || !made.body) {
           toast(`Could not save ${answer.name}`, true);
           return;
         }
         const result = await device.deliver(chosen, made.body, chosen && chosen.handle ? chosen.handle.name : answer.name, made.type);
-        device.offer(result, chosen && chosen.again ? () => {
+        device.offer(result, chosen && chosen.again && still() ? () => {
           device.forget(key);
-          window.exportAs(kind, extra);
+          if (still()) window.exportAs(kind, extra);
         } : null);
       }
     } finally {
@@ -97,12 +103,18 @@
     pdExport = async function () {
       if (!device()) return basePd.apply(this, arguments);
       if (PD.busy || !PD.node) return;
+      const still = docStill();
       const parts = { ...PD.parts };
       const button = PD.node.querySelector('.pd-export');
       PD.busy = true;
       if (button) button.classList.add('busy');
       try {
-        if ((await settle()) === false) {
+        const saved = await settle();
+        if (!still()) {
+          toast('Export stopped', true);
+          return;
+        }
+        if (saved === false) {
           saveSay();
           return;
         }
@@ -111,7 +123,7 @@
           toast(String((answer && answer.error) || 'Could not export').replace(/^\w+: /, ''), true);
           return;
         }
-        pdClose();
+        if (still()) pdClose();
       } finally {
         PD.busy = false;
         if (button) button.classList.remove('busy');
@@ -139,7 +151,7 @@
           toast(String(answer.error), true);
           return;
         }
-        const made = await api.request('GET', `/export/${encodeURIComponent(answer.name)}`);
+        const made = await api.request('GET', exportUrl(answer));
         if (made.status !== 200 || !made.body) {
           toast(`Could not save ${answer.name}`, true);
           return;

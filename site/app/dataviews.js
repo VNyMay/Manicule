@@ -403,10 +403,11 @@ function gridEditor(state, emit, { spec = {}, full = false, onWide = null } = {}
     const tops = rows.map((node) => node.getBoundingClientRect());
     const k = inner.offsetWidth ? inner.getBoundingClientRect().width / inner.offsetWidth : 1;
     const y0 = event.clientY;
+    const top0 = inner.getBoundingClientRect().top;
     let to = index;
     row.classList.add('lifted');
     const move = (next) => {
-      const y = next.clientY;
+      const y = next.clientY - inner.getBoundingClientRect().top + top0;
       to = rows.filter((node, at) => at !== index && tops[at].top + tops[at].height / 2 < tops[index].top + tops[index].height / 2 + y - y0).length;
       row.style.translate = `0 ${(y - y0) / k}px`;
       rows.forEach((node, at) => {
@@ -415,7 +416,10 @@ function gridEditor(state, emit, { spec = {}, full = false, onWide = null } = {}
         node.style.translate = push ? `0 ${push}px` : '';
       });
     };
+    const off = grabFollow(move);
     const up = (last) => {
+      off();
+      if (to !== index) move(last);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
@@ -607,6 +611,7 @@ function pairView(state, emit, { editor, model }) {
       emit(false);
     });
     const area = growArea({ class: 'data-text', rows: '3', placeholder: 'Type here', 'aria-label': name }, state.parts[index]);
+    citeDress(area);
     area.addEventListener('input', () => {
       state.parts[index] = area.value;
       emit(false);
@@ -618,6 +623,7 @@ function pairView(state, emit, { editor, model }) {
 
 function textView(state, emit, { editor, model, title }) {
   const area = growArea({ class: `data-text${editor.exact ? ' exact' : ''}`, rows: '3', placeholder: 'Type here', 'aria-label': editor.label || title }, state.text);
+  if (!editor.exact) citeDress(area);
   area.addEventListener('input', () => {
     state.text = area.value;
     emit(false);
@@ -902,6 +908,7 @@ function partsView(state, emit, { editor }) {
       if (part.rows) field = gridEditor(part, () => emit(false), { spec: { row: 'Row', col: part.named ? 'Column' : '', lockHead: !part.named } });
       else {
         field = growArea({ class: 'data-text', rows: '2', placeholder: 'Type here', 'aria-label': part.title || part.label || '' }, part.text);
+        citeDress(field);
         field.addEventListener('input', () => {
           part.text = field.value;
           emit(false);

@@ -1,7 +1,8 @@
 import { EngineClient } from '../worker/engine-client.js';
 import { pageRunners } from '../runners/runners.js';
 import { internals } from './api.js';
-import { layoutPages, keptFrame, keepShots } from './pages.js';
+import { layoutPages, keptFrame, pinShots } from './pages.js';
+import { createDrawn } from './drawn.js';
 import { fixFirst } from './exports.js';
 
 const HERE = new URL('./', import.meta.url);
@@ -22,6 +23,7 @@ const BUNDLED_FONTS = new Set(['arimo', 'caladea', 'carlito', 'cousine', 'gelasi
 const SKIP = /(^|\/)\.|(^|\/)(backups|__pycache__)(\/|$)/;
 const LIMIT = 24 * 1024 * 1024;
 const THUMB_AFTER = 2500;
+const WARM_AFTER = 1200;
 const ROOT = '/Manicule';
 const SHARED = new Set(['images', 'data', 'assets', 'code', 'media']);
 
@@ -39,6 +41,10 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
   const last = { path: null, pages: [], frame: null, version: 0, thumbPath: null, thumbTimer: 0 };
   const routes = new Map();
   const drawn = new Map();
+  const drawings = createDrawn();
+  const book = new Map();
+  let numbers = 0;
+  let warming = null;
   let lookups = null;
   let turns = 0;
   const timings = { boot: null, renders: [] };
@@ -95,7 +101,10 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     const other = (file) => file.path !== essay && rest(file).length === 1 && /\.txt$/i.test(file.path);
     const own = `${essay.slice(folder.length + 1).replace(/\.[^.]*$/, '')}.linked`;
     const shared = (file) => folder !== ROOT || rest(file).length === 1 || SHARED.has(rest(file)[0]) || rest(file)[0] === own;
-    const files = (await walk(store, folder)).filter((file) => file.size <= LIMIT && !other(file) && shared(file));
+    const all = await walk(store, folder);
+    const there = new Set(all.map(({ path }) => path));
+    const gone = [...synced.keys()].filter((path) => path.startsWith(`${folder}/`) && !there.has(path));
+    const files = all.filter((file) => file.size <= LIMIT && !other(file) && shared(file));
     const send = [];
     for (const file of files) {
       if (file.path === essay) continue;
@@ -107,7 +116,18 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
       send.push({ path: file.path, data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
     }
     send.push({ path: essay, data: source });
-    await client.files(send);
+    await client.files(send, gone);
+    gone.forEach((path) => synced.delete(path));
+  }
+
+  function numbered(path, pages, shown = 0) {
+    const held = book.get(Number(shown));
+    book.clear();
+    if (held) book.set(Number(shown), held);
+    numbers += 1;
+    book.set(numbers, { path, pages });
+    pinShots([...book.values()].flatMap((drawing) => drawing.pages.map(({ url }) => url)));
+    return numbers;
   }
 
   function fixFonts(css) {
@@ -121,7 +141,22 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     return client.compile(essay, source, studio);
   }
 
+  function settleOf(made) {
+    if (!made.settle) return null;
+    return async (book) => {
+      if (!made.lifted && !book.holes.some((hole) => hole[3])) return null;
+      const page = await client.python(`import ipad, json\nipad.settle_page(${JSON.stringify(made.settle)}, json.loads(${JSON.stringify(JSON.stringify(book.holes))}), ${book.pages})`);
+      return page ? (await client.page(page)).html : null;
+    };
+  }
+
   async function render(body, ctx) {
+    await warming;
+    clearTimeout(last.warmTimer);
+    return draw(body, ctx);
+  }
+
+  async function draw(body, ctx) {
     const essay = ctx.path;
     if (!essay) return { fatal: 'No document is open', internal: true };
     const t0 = performance.now();
@@ -129,7 +164,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     const t1 = performance.now();
     await sync(ctx.store, essay, body.source);
     const made = await client.preview(essay, body.source, true);
-    if (made.skipped) return { stale: true };
+    if (made.skipped || ctx.newer?.()) return { dropped: true };
     const t2 = performance.now();
     const fontCss = fixFonts(made.fontCss);
     const fontStamp = stampOf(fontCss);
@@ -156,13 +191,15 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     };
     if (fontStamp !== body.have) result.fontCss = fontCss;
     if (!made.html) return result;
+    const uses = (made.tried || []).map((path) => [path, synced.get(path) || null]);
     let laid;
     try {
-      laid = await layoutPages(made.html, { paginator: PAGINATOR });
+      laid = await layoutPages(made.html, { paginator: PAGINATOR, settle: settleOf(made), newer: ctx.newer });
     } catch (error) {
       if (result.errors.length) return result;
       return { ...result, fatal: `Page layout failed: ${error.message}`, internal: true };
     }
+    if (!laid) return { dropped: true };
     const labels = (laid.book && laid.book.labels) || [];
     laid.pages.forEach((page, index) => {
       if (labels[index]) page.label = labels[index];
@@ -173,14 +210,42 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     last.path = essay;
     last.pages = laid.pages;
     last.source = body.source;
+    last.laid = body.source;
     result.pages = laid.pages;
     result.regions = laid.regions;
+    result.overlays = laid.overlays;
+    result.drawing = numbered(essay, laid.pages, body.shown);
     const t3 = performance.now();
-    const timing = { wait: Math.round(t1 - t0), engine: Math.round(t2 - t1), engineMs: made.ms, passes: made.passes, jobs: made.jobs, paginate: laid.ms.paginate, images: laid.ms.images, layout: laid.ms, total: Math.round(t3 - t0), pages: laid.pages.length };
+    const timing = { wait: Math.round(t1 - t0), engine: Math.round(t2 - t1), engineMs: made.ms, steps: made.timing, passes: made.passes, jobs: made.jobs, paginate: laid.ms.paginate, images: laid.ms.images, layout: laid.ms, total: Math.round(t3 - t0), pages: laid.pages.length };
     timings.renders.push(timing);
     if (timings.renders.length > 50) timings.renders.shift();
-    if (laid.pages.length) thumbLater(essay, laid.pages[0]);
+    if (laid.pages.length) {
+      thumbLater(essay, laid.pages[0]);
+      const sound = !result.errors.length && !result.warnings.length && ![...laid.frame.contentDocument.fonts].some((face) => face.status === 'error');
+      drawings.later({ path: essay, source: body.source, result: { ...result, fontCss }, uses: sound ? uses : null, store: ctx.store });
+    }
     return result;
+  }
+
+  async function redrawn(body, ctx) {
+    const essay = ctx.path;
+    const source = String(body.source || '');
+    const found = !essay || (body.path && body.path !== essay) ? null : await drawings.find(essay, source, ctx.store);
+    if (!found) return {};
+    const { result, same } = found;
+    if (last.path !== essay) Object.assign(last, { path: essay, pages: result.pages, source, laid: null });
+    if (same && last.laid !== source) warm(source, ctx);
+    return { ...result, drawing: numbered(essay, result.pages), same };
+  }
+
+  function warm(source, ctx) {
+    clearTimeout(last.warmTimer);
+    last.warmTimer = setTimeout(() => {
+      if (last.path !== ctx.path) return;
+      warming = draw({ source, shown: Math.max(...book.keys()) }, ctx).catch(() => null).finally(() => {
+        warming = null;
+      });
+    }, WARM_AFTER);
   }
 
   async function thumbOf(page) {
@@ -212,7 +277,7 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
   }
 
   async function printMade(made, title, range = '') {
-    const laid = await layoutPages(made.html, { paginator: PAGINATOR, images: false });
+    const laid = await layoutPages(made.html, { paginator: PAGINATOR, images: false, settle: settleOf(made) });
     const doc = laid.frame.contentDocument;
     const sheets = [...doc.querySelectorAll('.mp-page')];
     const picked = range ? pickPages(range, sheets.length) : null;
@@ -273,7 +338,6 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     if (!built.html) return { error: (built.errors && built.errors[0]) || 'The pages could not be drawn', ...info };
     const laid = await layoutPages(built.html, { paginator: PAGINATOR, reuse: false });
     laid.frame.remove();
-    keepShots(last.pages.map((page) => page.url));
     return { pages: laid.pages.map(({ url, w, h }) => ({ url, w, h })), ...info };
   }
 
@@ -474,9 +538,8 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     await sync(ctx.store, ctx.path, await textOf(ctx.store, ctx.path));
     const built = await client.compile(ctx.path, body.source, true);
     if (!built.html) return { error: 'This version could not be drawn' };
-    const laid = await layoutPages(built.html, { paginator: PAGINATOR, reuse: false });
+    const laid = await layoutPages(built.html, { paginator: PAGINATOR, reuse: false, settle: settleOf(built) });
     laid.frame.remove();
-    keepShots(last.pages.map((page) => page.url));
     const pages = await Promise.all(laid.pages.map(async ({ url, w, h }) => ({ url: URL.createObjectURL(await (await fetch(url)).blob()), w, h })));
     const made = { pages, regions: laid.regions, ranges: built.ranges || [], source: body.source };
     drawn.set(key, made);
@@ -491,12 +554,14 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
 
   async function route(name, body, ctx) {
     if (name === '/api/render') return render(body, ctx);
+    if (name === '/api/drawn') return redrawn(body, ctx);
     if (LOOKUPS.test(name)) return lookUp(name, body, ctx);
     if (name === '/api/version_pages') return versionPages(body, ctx);
     if (routes.has(name)) return routes.get(name)(body, ctx);
-    if (name === '/api/sharpen') return { pages: [] };
+    if (name === '/api/sharpen') return { pages: [], drawing: body.drawing };
     if (name === '/api/peek_page') {
-      const page = last.path === ctx.path ? last.pages[Number(body.page) || 0] : null;
+      const drawing = book.get(Number(body.drawing)) || last;
+      const page = drawing.path === ctx.path ? drawing.pages[Number(body.page) || 0] : null;
       if (!page) return { url: '' };
       if (!api || typeof api.setPeek !== 'function') return { url: '' };
       const shot = await thumbOf(page).catch(() => null);
@@ -542,6 +607,8 @@ export function createEngine({ base = new URL('../worker/dist/', import.meta.url
     asPng,
     print: (ctx, options) => print(ctx, options),
     compile,
+    settleOf,
+    forget: drawings.forget,
     attach(handle) {
       api = handle;
     },

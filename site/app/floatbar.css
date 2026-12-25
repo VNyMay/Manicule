@@ -70,7 +70,8 @@ html.flow-mode:not(.focus-mode) #scroll {
   margin-left: 2px;
 }
 
-#fbar[data-floating] :is(.fsplit, .fseg) {
+#fbar[data-floating] .fsplit,
+#fbar[data-floating] .fseg {
   position: relative;
   flex: none;
   display: flex;
@@ -227,6 +228,7 @@ html.flow-mode:not(.focus-mode) #scroll {
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
   cursor: pointer;
   transition:
+    color var(--fast) ease,
     transform 220ms var(--ease-spring),
     box-shadow 200ms var(--ease-out);
   animation: fdot-in 340ms var(--ease-swing) backwards;
@@ -289,4 +291,19 @@ html.flow-mode #ffind {
 #fbar.in-cell :is(.fpick.style, .fseg, .fbtn[data-cmd='note']) {
   opacity: 0.35;
   pointer-events: none;
+}
+
+html.flow-mode:not(.focus-mode, .phone) #flow {
+  background: inherit;
+  background-position: 0 0, 0 0, -1px -27px, -1px -27px, -1px -27px, -1px -27px;
+}
+
+html.flow-mode:not(.focus-mode, .phone) .flow-zoom::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: #fff;
+  transform: translateZ(0);
 }

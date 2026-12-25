@@ -440,7 +440,7 @@ function chartGridKind(sample) {
       if (used.some((line) => rowComment(line))) return null;
       if (!used.length) return [['', ''], ['', '']];
       if (!used.every((line) => line.includes('|'))) return null;
-      return used.map(cells).filter((row, index) => !(index === 1 && row.every((cell) => /^:?-{2,}:?$/.test(cell))));
+      return used.map(cells).filter((row) => !pipeRule(row));
     },
     write(rows) {
       const kept = rows.filter((row) => row.some((cell) => String(cell).trim()));

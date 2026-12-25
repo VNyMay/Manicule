@@ -401,7 +401,7 @@ export function installExports(engine) {
     const source = await prepare(ctx);
     const made = await engine.client.compile(essay, source.replace(/^watermark\s*:.*$/gim, '%%'), true);
     if (made.errors && made.errors.length) return { error: fixFirst(made.errors.length), problems: made.errors.length };
-    const laid = await layoutPages(made.html, { paginator: PAGINATOR });
+    const laid = await layoutPages(made.html, { paginator: PAGINATOR, settle: engine.settleOf(made) });
     const reader = pageReader(laid, (path) => engine.client.bytes(path));
     const name = `${stemOf(essay)}.docx`;
     const out = `/export/${name}`;
@@ -421,9 +421,9 @@ export function installExports(engine) {
         }
         if (reply.error) return { error: reply.error };
         const bytes = await engine.client.bytes(out);
-        ctx.api.setExport(name, bytes, DOCX);
+        const job = ctx.api.setExport(name, bytes, DOCX);
         await engine.client.files([], [out]);
-        return { name, essay, pages: laid.pages.length, words: made.words };
+        return { name, job, essay, pages: laid.pages.length, words: made.words };
       }
       return { error: 'No Word document was made. Try again' };
     } finally {

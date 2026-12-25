@@ -269,16 +269,17 @@ function histSheets(data, marks) {
 async function histPagesOf(item) {
   if (item.current && !item.name) return { pages: S.pages, regions: S.regions, ranges: S.ranges };
   if (!HIST.pages) HIST.pages = {};
-  if (!HIST.pages[item.name]) {
+  const { pages } = HIST;
+  if (!pages[item.name]) {
     const answer = await api('/api/version_pages', { name: item.name, dpi: S.dpi || 144 });
     if (answer.error) throw new Error(answer.error);
-    HIST.pages[item.name] = answer;
+    pages[item.name] = answer;
   }
-  return HIST.pages[item.name];
+  return pages[item.name];
 }
 
 function histClock(seconds) {
-  return new Date(seconds * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return dateText(new Date(seconds * 1000), { hour: 'numeric', minute: '2-digit' });
 }
 
 function histDay(seconds) {
@@ -290,7 +291,7 @@ function histDay(seconds) {
   if (Math.round((start - that) / 86400000) === 1) return 'Yesterday';
   const options = { weekday: 'short', day: 'numeric', month: 'short' };
   if (date.getFullYear() !== today.getFullYear()) options.year = 'numeric';
-  return date.toLocaleDateString([], options);
+  return dateText(date, options);
 }
 
 function histWhen(item) {
@@ -481,8 +482,12 @@ async function histNaming(run) {
 
 function histNameCurrent(label) {
   return histNaming(async () => {
+    const { root } = HIST;
+    const still = docStill();
     if (typeof saveNow === 'function') await saveNow();
+    if (!still()) return;
     const answer = await api('/api/version_name', { label, current: S.source });
+    if (HIST.root !== root) return;
     if (answer.error) {
       toast(answer.error, true);
       return;
@@ -497,7 +502,9 @@ function histNameCurrent(label) {
 
 function histSaveName(item, label) {
   return histNaming(async () => {
+    const { root } = HIST;
     const answer = await api('/api/version_name', { name: item.name, label });
+    if (HIST.root !== root) return;
     if (answer.error) {
       toast(answer.error, true);
       return;
@@ -644,12 +651,13 @@ function histView() {
 
 async function histText(item) {
   if (item.current && !item.name) return S.source;
-  if (HIST.texts[item.name] === undefined) {
+  const { texts } = HIST;
+  if (texts[item.name] === undefined) {
     const answer = await api('/api/version', { name: item.name });
     if (answer.error) throw new Error(answer.error);
-    HIST.texts[item.name] = answer.source;
+    texts[item.name] = answer.source;
   }
-  return HIST.texts[item.name];
+  return texts[item.name];
 }
 
 function histCount(segments, kind) {
@@ -778,8 +786,11 @@ async function histShow() {
 }
 
 async function histRestore(item) {
+  const still = docStill();
   if (typeof saveNow === 'function') await saveNow();
+  if (!still()) return;
   const answer = await api('/api/version_restore', { name: item.name, current: S.source, page: PING_ID });
+  if (!still()) return;
   if (answer.error || typeof answer.source !== 'string') {
     toast(answer.error || 'This version could not be restored', true);
     return;
@@ -801,19 +812,25 @@ function histUnrestore() {
 }
 
 async function histCopy(item) {
+  const { root } = HIST;
+  const still = docStill();
+  const here = () => still() && HIST.root === root;
   if (typeof settle === 'function') await settle();
+  if (!here()) return;
   const state = await api('/api/version_copy', { name: item.name });
+  if (!here()) return;
   if (state.error) {
     toast(state.error, true);
     return;
   }
   closeHistory();
-  S.library = null;
+  libraryLost();
   load(state);
   toast('Copy opened');
 }
 
 async function histLoad(versions) {
+  const { root } = HIST;
   const items = (versions || []).map((item) => ({ ...item }));
   if (items.length) {
     try {
@@ -823,6 +840,7 @@ async function histLoad(versions) {
       items.shift();
     }
   }
+  if (HIST.root !== root) return;
   if (!items.length || !items[0].current) items.unshift({ name: '', current: true, time: Date.now() / 1000, words: Number(S.words) || histWordsOf(S.source), added: 0, removed: 0 });
   HIST.items = items;
   if (!HIST.items.some((one) => (one.name || 'current') === HIST.picked)) {
@@ -862,8 +880,12 @@ async function openHistory() {
   if (!S.name) return;
   if (S.settingsOpen && typeof closeSettings === 'function') closeSettings();
   if (typeof closeEditor === 'function' && S.edit) closeEditor(true);
+  const { token } = MODE;
+  const still = docStill();
+  const here = () => still() && MODE.token === token;
   if (typeof saveNow === 'function') await saveNow();
-  const answer = await api('/api/versions');
+  const answer = here() ? await api('/api/versions') : null;
+  if (!here()) return;
   if (answer.error) {
     toast(answer.error, true);
     return;
@@ -876,6 +898,7 @@ async function openHistory() {
   HIST.turning = false;
   HIST.again = false;
   await histLoad(answer.versions);
+  if (!here()) return;
   if (!HIST.root) {
     HIST.mode = 'changes';
     HIST.root = h(

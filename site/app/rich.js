@@ -7,7 +7,7 @@ const UNICODE_MATH = {
 };
 const SPECIAL_CHARS = /[\\*$[\]`]/g;
 const INLINE_MIME = 'application/x-essay-inline';
-const BREAK =' ';
+const BREAK = '\u0002';
 const NAMED_SIZES = { tiny: '0.7em', small: '0.85em', large: '1.25em', xl: '1.6em', xxl: '2.2em', huge: '3em' };
 
 let savedRange = null;
@@ -37,11 +37,18 @@ function mathKeep(value) {
   return read(apart) === read(tex) ? tex : apart;
 }
 
+const MATH_HTML = new Map();
+
 function mathHtml(source, displayMode = false) {
   const clean = source.trim();
   const plain = !MATH_TEX.test(clean);
+  const key = `${displayMode}|${typeof window.AsciiMath}|${clean}`;
+  if (MATH_HTML.has(key)) return MATH_HTML.get(key);
   try {
-    return window.katex.renderToString(plain ? plainToTex(clean) : clean, { displayMode, throwOnError: false, output: 'html' });
+    const html = window.katex.renderToString(plain ? plainToTex(clean) : clean, { displayMode, throwOnError: false, output: 'html' });
+    if (MATH_HTML.size > 400) MATH_HTML.clear();
+    MATH_HTML.set(key, html);
+    return html;
   } catch (error) {
     return null;
   }
@@ -63,15 +70,17 @@ function fmtStyle(list) {
       else if (item.flag === 'highlight') css.push(`background-color:#fff3a3;${FMT_MARKED}`);
       else if (item.flag === 'bold') css.push('font-weight:700');
       else if (item.flag === 'italic') css.push('font-style:italic');
+      else if (item.flag === 'nowrap') css.push('white-space:nowrap');
       return;
     }
     const value = item.value;
     if (item.key === 'size') css.push(NAMED_SIZES[value] ? `font-size:${NAMED_SIZES[value]}` : /^[\d.]+$/.test(value) ? `font-size:calc(${value} * var(--pt))` : `font-size:${value}`);
     else if (item.key === 'font') css.push(`font-family:"${value.replace(/"/g, '')}",serif`);
-    else if (item.key === 'color') css.push(`color:${value === 'accent' ? 'var(--green)' : value}`);
+    else if (item.key === 'color') css.push(`color:${value === 'accent' ? 'var(--flow-accent,var(--green))' : value}`);
     else if (item.key === 'bg' || item.key === 'highlight') css.push(`background-color:${value};${FMT_MARKED}`);
     else if (item.key === 'spacing') css.push(`letter-spacing:${/^[\d.]+$/.test(value) ? `${value}pt` : value}`);
     else if (item.key === 'weight') css.push(`font-weight:${value}`);
+    else if (item.key === 'line') css.push(`line-height:${value}`);
   });
   if (decorations.length) css.push(`text-decoration:${decorations.join(' ')}`);
   return css.join(';');
@@ -90,7 +99,13 @@ function chip(kind, source, label) {
   return node;
 }
 
-const RICH_FORM_CITE = new RegExp(`^${INLINE_FORM_CITE.source.replace(/^\\s\*/, '')}`);
+const RICH_FORM_CITE = new RegExp(INLINE_FORM_CITE.source.replace(/^\\s\*/, ''), 'gu');
+const RICH_CITE = new RegExp(INLINE_CITE.source.replace(/^\\s\*/, ''), 'gu');
+const RICH_CITE_LEFT = new RegExp(RICH_CITE.source.replace(/\(\?!\[\\\(\\\{\]\)$/, ''), 'gu');
+const RICH_NOTE = /(?<!\\)\[\^[\p{L}\p{N}_-]+\]/gu;
+const RICH_AUTOLINK = /(?<!\]\()<(https?:\/\/[^\s<>\x00]+)>/g;
+const RICH_MARKED = /[\\`*_$[@&<>^]|https?:/;
+const RICH_EMPHASIS = [['***', '<b><i>', '</i></b>'], ['**', '<b>', '</b>'], ['*', '<i>', '</i>'], ['__', '<b>', '</b>'], ['_', '<i>', '</i>']];
 
 function wrappedAt(text, start) {
   if (text[start] !== '[') return null;
@@ -116,132 +131,201 @@ function wrappedAt(text, start) {
   return null;
 }
 
-function inlineNodes(text) {
-  const frag = document.createDocumentFragment();
-  let buffer = '';
-  let i = 0;
-  const flush = () => {
-    if (buffer) frag.append(document.createTextNode(buffer));
-    buffer = '';
-  };
-  while (i < text.length) {
-    const rest = text.slice(i);
-    let m;
-    if (text[i] === '\\' && i + 1 < text.length) {
-      buffer += text[i + 1];
-      i += 2;
-    } else if (text[i] === BREAK) {
-      flush();
-      frag.append(document.createElement('br'));
-      i += 1;
-    } else if ((m = rest.match(/^\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/))) {
-      flush();
-      frag.append(chip('math', m[0], m[1]));
-      i += m[0].length;
-    } else if ((m = rest.match(/^\[\^([\w-]+)\]/))) {
-      flush();
-      frag.append(chip('note', m[0], '†'));
-      i += m[0].length;
-    } else if ((m = rest.match(/^\^\[([^\]]*)\]/))) {
-      flush();
-      frag.append(chip('note', m[0], '\u2020'));
-      i += m[0].length;
-    } else if ((m = rest.match(/^`([^`]+)`/))) {
-      flush();
-      const code = document.createElement('code');
-      code.textContent = m[1];
-      frag.append(code);
-      i += m[0].length;
-    } else if ((m = rest.match(RICH_FORM_CITE))) {
-      flush();
-      const label = (S.cites && S.cites[m[0]]) || (typeof flowCiteGuess === 'function' ? flowCiteGuess(m[0]) : m[0]);
-      frag.append(chip('cite', m[0], label.endsWith('.') && rest[m[0].length] === '.' ? label.slice(0, -1) : label));
-      i += m[0].length;
-    } else if ((m = rest.match(/^\[(-?@[^\]]+)\](?![({])/))) {
-      flush();
-      frag.append(chip('cite', m[0], S.cites && S.cites[m[0]] ? S.cites[m[0]] : `(${m[1].replace(/^-?@/, '')})`));
-      i += m[0].length;
-    } else if ((m = wrappedAt(text, i))) {
-      flush();
-      const span = document.createElement('span');
-      if (m.url === undefined) {
-        span.className = 'fmt';
-        span.dataset.attrs = m.attrs;
-        span.style.cssText = fmtStyle(attrList(m.attrs));
-      } else {
-        span.className = 'rlink';
-        span.dataset.url = m.url;
-      }
-      span.append(inlineNodes(m.inner));
-      frag.append(span);
-      i += m.length;
-    } else if ((m = rest.match(/^\*\*\*((?:\\.|[^\\\n])+?)\*\*\*/))) {
-      flush();
-      const strong = document.createElement('b');
-      const em = document.createElement('i');
-      em.append(inlineNodes(m[1]));
-      strong.append(em);
-      frag.append(strong);
-      i += m[0].length;
-    } else if ((m = rest.match(/^\*\*((?:\\.|[^\\\n])+?)\*\*/))) {
-      flush();
-      const strong = document.createElement('b');
-      strong.append(inlineNodes(m[1]));
-      frag.append(strong);
-      i += m[0].length;
-    } else if ((m = rest.match(/^\*(?!\s)((?:\\.|[^\\\n])+?)(?<!\s)\*/))) {
-      flush();
-      const em = document.createElement('i');
-      em.append(inlineNodes(m[1]));
-      frag.append(em);
-      i += m[0].length;
-    } else if ((m = rest.match(new RegExp(`^@(${REF_KINDS}):([A-Za-z][\\w-]*)`)))) {
-      flush();
-      const label = S.labels && S.labels[`${m[1]}:${m[2]}`];
-      frag.append(chip('ref', m[0], label || `${m[1]} ${m[2]}`));
-      i += m[0].length;
-    } else if ((m = rest.match(/^@([A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*)/)) && S.cites && S.cites[m[0]]) {
-      flush();
-      frag.append(chip('cite', m[0], S.cites[m[0]]));
-      i += m[0].length;
-    } else {
-      buffer += text[i];
-      i += 1;
-    }
-  }
-  flush();
-  return frag;
+function richHtml(text) {
+  return text.replace(/&(?!#?[\p{L}\p{N}_]+;)/gu, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function escapeText(text) {
-  return text.replace(/ /g, ' ').replace(SPECIAL_CHARS, (c) => `\\${c}`);
+function richAttr(text) {
+  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+function richNoteEnd(text, start) {
+  let depth = 0;
+  for (let at = start; at < text.length; at += 1) {
+    if (text[at] === '[') depth += 1;
+    else if (text[at] === ']') {
+      depth -= 1;
+      if (!depth) return at;
+    }
+  }
+  return -1;
+}
+
+function richNotes(text, keep) {
+  if (!text.includes('[^') && !text.includes('^[')) return text;
+  const codes = [...text.matchAll(INLINE_TOKEN)].filter((found) => found.groups.code).map((found) => [found.index, found.index + found[0].length]);
+  const free = (at) => !codes.some(([from, to]) => at > from && at < to);
+  const spots = [...text.matchAll(RICH_NOTE)].map((found) => ({ from: found.index, to: found.index + found[0].length }));
+  for (let at = text.indexOf('^['); at >= 0; at = text.indexOf('^[', at + 2)) {
+    const end = at && text[at - 1] === '\\' ? -1 : richNoteEnd(text, at + 1);
+    if (end >= 0) spots.push({ from: at, to: end + 1 });
+  }
+  let out = '';
+  let at = 0;
+  spots.filter((spot) => free(spot.from)).sort((a, b) => a.from - b.from).forEach(({ from, to }) => {
+    if (from < at) return;
+    out += text.slice(at, from) + keep(text.slice(from, to));
+    at = to;
+  });
+  return out + text.slice(at);
+}
+
+function inlineNodes(raw, quiet = false) {
+  const source = raw.replace(/\x00/g, '');
+  if (!RICH_MARKED.test(source)) {
+    const plain = document.createDocumentFragment();
+    source.split(BREAK).forEach((part, index) => plain.append(...(index ? [document.createElement('br')] : []), ...(part ? [part] : [])));
+    return plain;
+  }
+  const held = [];
+  const nodes = [];
+  const made = (kind, src, label) => {
+    if (!quiet) return chip(kind, src, label);
+    const spot = document.createElement('span');
+    spot.className = `chip ${kind}`;
+    spot.dataset.src = src;
+    spot.textContent = label;
+    return spot;
+  };
+  const keep = (src, put) => {
+    held.push({ src, put });
+    return `\x00${held.length - 1}\x00`;
+  };
+  const written = (part) => {
+    let out = part;
+    for (let i = 0; i < 9 && out.includes('\x00'); i += 1) out = out.replace(INLINE_HELD, (all, n) => held[Number(n)].src);
+    return out.split(BREAK).join('\\\\\n');
+  };
+  const cites = S.cites || {};
+  const cite = (label) => (all, ...more) => {
+    const src = written(all);
+    const next = more[more.length - 1][more[more.length - 2] + all.length];
+    const shown = cites[src] || label(src);
+    return keep(all, () => made('cite', src, shown.endsWith('.') && next === '.' ? shown.slice(0, -1) : shown));
+  };
+  let text = richNotes(source, (src) => keep(src, () => made('note', written(src), '\u2020')));
+  text = text.replace(INLINE_TOKEN, (all, ...more) => {
+    const { slash, code, shown, tex } = more[more.length - 1];
+    if (slash) return keep(all, slash[1] === '@' ? '<span class="fmt" data-attrs="">@</span>' : richHtml(slash[1]));
+    if (code) return keep(all, `<code>${richHtml(code.split(BREAK).join(' ').trim())}</code>`);
+    return keep(all, () => made('math', written(all), written(shown || tex)));
+  });
+  text = text.replace(RICH_AUTOLINK, (all, url) => keep(all, `<span class="rlink" data-url="${richAttr(url)}">${richHtml(url)}</span>`));
+  text = text.replace(RICH_FORM_CITE, cite((src) => (typeof flowCiteGuess === 'function' ? flowCiteGuess(src) : src)));
+  text = text.replace(RICH_CITE, cite((src) => `(${src.slice(1, -1).replace(/^-?@/, '')})`));
+  for (let i = 0, before = ''; i < 8 && before !== text; i += 1) {
+    before = text;
+    text = text.replace(INLINE_WRAP, (all, inner, attrs, url, title) => {
+      if (url === undefined) return `${keep('[', `<span class="fmt" data-attrs="${richAttr(written(attrs))}" style="${richAttr(fmtStyle(attrList(written(attrs))))}">`)}${inner}${keep(`]{${attrs}}`, '</span>')}`;
+      const said = title ? ` data-title="${richAttr(written(title))}"` : '';
+      return `${keep('[', `<span class="rlink" data-url="${richAttr(written(url).replace(/^<(.*)>$/, '$1'))}"${said}>`)}${inner}${keep(`](${url}${title ? ` ${title}` : ''})`, '</span>')}`;
+    });
+  }
+  text = text.replace(RICH_CITE_LEFT, cite((src) => `(${src.slice(1, -1).replace(/^-?@/, '')})`));
+  text = text.replace(INLINE_NARRATIVE, (all, key, where) => {
+    const src = where ? `@${key} [${written(where).trim()}]` : all;
+    return keep(all, cites[src] || where ? () => made('cite', src, cites[src] || all) : richHtml(all));
+  });
+  text = text.replace(INLINE_URL, (all) => {
+    const url = all.replace(/[.,;:)\]!?'"]+$/, '');
+    return keep(url, richHtml(url)) + all.slice(url.length);
+  });
+  INLINE_EMPHASIS.forEach((pattern, index) => {
+    const [sign, open, close] = RICH_EMPHASIS[index];
+    text = text.replace(pattern, (all, inner) => `${keep(sign, open)}${inner}${keep(sign, close)}`);
+  });
+  text = text.replace(INLINE_REF, (src, kind, ident) => keep(src, () => made('ref', src, (S.labels && S.labels[`${kind}:${ident}`]) || `${kind} ${ident}`)));
+  let html = richHtml(text);
+  for (let i = 0; i < 9 && html.includes('\x00'); i += 1) {
+    html = html.replace(INLINE_HELD, (all, n) => {
+      const { put } = held[Number(n)];
+      if (typeof put === 'string') return put;
+      nodes.push(put);
+      return `<i data-held="${nodes.length - 1}"></i>`;
+    });
+  }
+  const box = document.createElement('template');
+  box.innerHTML = html.split(BREAK).join('<br>');
+  box.content.querySelectorAll('i[data-held]').forEach((spot) => spot.replaceWith(nodes[Number(spot.dataset.held)]()));
+  const out = document.createDocumentFragment();
+  out.append(box.content);
+  return out;
+}
+
+const TEXT_ENTITY = /&(?=#?[\p{L}\p{N}_]+;)/gu;
+const TEXT_URL = /(?<![\p{L}\p{N}_/@])https?:\/\/[^\s<>]+/gu;
+
+function escapeText(text, firm = false) {
+  const plain = firm ? text.replace(/\u00a0(?= )|(?<= )\u00a0/g, ' ') : text.replace(/\u00a0/g, ' ');
+  const safe = (part) => part.replace(SPECIAL_CHARS, (c) => `\\${c}`).replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\_').replace(TEXT_ENTITY, '&amp;');
+  let out = '';
+  let at = 0;
+  for (const found of plain.matchAll(TEXT_URL)) {
+    out += safe(plain.slice(at, found.index)) + found[0].replace(/[\\$[\]`]/g, (c) => `\\${c}`).replace(TEXT_ENTITY, '&amp;');
+    at = found.index + found[0].length;
+  }
+  return out + safe(plain.slice(at));
+}
+
+function codeMd(text) {
+  const runs = (text.match(/`+/g) || []).map((run) => run.length);
+  let size = 1;
+  while (runs.includes(size)) size += 1;
+  const pad = /^`|`$/.test(text) ? ' ' : '';
+  return `${'`'.repeat(size)}${pad}${text.replace(TEXT_ENTITY, '&amp;')}${pad}${'`'.repeat(size)}`;
 }
 
 function wrapEmphasis(inner, mark) {
   const lead = inner.match(/^\s*/)[0];
   const trail = inner.match(/\s*$/)[0];
   const core = inner.trim();
-  return core ? `${lead}${mark}${core}${mark}${trail}` : inner;
+  if (!core) return inner;
+  return mark[0] === '{' ? lead + wrapMd(core, mark) + trail : `${lead}${mark}${core}${mark}${trail}`;
 }
 
-function styledMd(node, inner) {
+function wrapMd(inner, tail) {
+  if (!inner.trim()) return inner;
+  return `[${/^\^[\p{L}\p{N}_-]+$/u.test(inner) ? '[]{}' : ''}${inner}]${tail}`;
+}
+
+function styledMd(node, inner, signs) {
   const style = node.style;
   const tag = node.tagName;
   let out = inner;
   if (!style || !out.trim()) return out;
-  if (/^(bold|bolder|[6-9]00)$/.test(style.fontWeight) && tag !== 'B' && tag !== 'STRONG') out = wrapEmphasis(out, '**');
-  if (style.fontStyle === 'italic' && tag !== 'I' && tag !== 'EM') out = wrapEmphasis(out, '*');
-  if (/underline/.test(style.textDecorationLine || style.textDecoration || '') && tag !== 'U') out = `[${out}]{underline}`;
+  if (/^(bold|bolder|[6-9]00)$/.test(style.fontWeight) && tag !== 'B' && tag !== 'STRONG') out = wrapEmphasis(out, signs.bold);
+  if (style.fontStyle === 'italic' && tag !== 'I' && tag !== 'EM') out = wrapEmphasis(out, signs.italic);
+  if (/underline/.test(style.textDecorationLine || style.textDecoration || '') && tag !== 'U') out = wrapMd(out, '{underline}');
   return out;
 }
 
-function nodesToMd(parent) {
+const MD_SIGNS = { bold: '**', italic: '*' };
+const MD_WORDS = { bold: '{bold}', italic: '{italic}' };
+
+const PRINTED_SIGNS = { '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '\u2013': '-' };
+
+function richTrace(node, bold, italic) {
+  if (node.nodeType === 3) return [...node.nodeValue.replace(/[\u2018\u2019\u201c\u201d\u2013]/g, (char) => PRINTED_SIGNS[char])].map((char) => (/\s/.test(char) ? '' : char + (bold ? 'b' : '') + (italic ? 'i' : ''))).join('');
+  if (node.nodeType === 1 && node.classList.contains('chip')) return `\x00${bold ? 'b' : ''}${italic ? 'i' : ''}`;
+  if (node.nodeType === 1 && node.tagName === 'BR') return '\n';
+  const own = node.nodeType === 1 ? node.style : null;
+  const heavy = bold || /^(B|STRONG)$/.test(node.tagName) || Boolean(own && /^(bold|bolder|[6-9]00)$/.test(own.fontWeight));
+  const slant = italic || /^(I|EM)$/.test(node.tagName) || Boolean(own && own.fontStyle === 'italic');
+  return [...node.childNodes].map((child) => richTrace(child, heavy, slant)).join('');
+}
+
+function nodesToMd(parent, firm = false) {
+  const md = mdOf(parent, firm, MD_SIGNS);
+  if (!md.includes('*')) return md;
+  const read = inlineNodes(md.replace(/\\\\\n/g, BREAK).replace(/\n/g, ' '), true);
+  return richTrace(read, false, false) === richTrace(parent, false, false) ? md : mdOf(parent, firm, MD_WORDS);
+}
+
+function mdOf(parent, firm, signs) {
   let out = '';
   parent.childNodes.forEach((node) => {
     if (node.nodeType === 3) {
-      const before = node.previousSibling;
-      if (/^\d/.test(node.nodeValue) && before && before.nodeType === 1 && before.classList.contains('math')) out += '\\';
-      out += escapeText(node.nodeValue).replace(/\r?\n/g, '\\\\\n');
+      out += textMd(node, firm);
       return;
     }
     if (node.nodeType !== 1) return;
@@ -250,28 +334,49 @@ function nodesToMd(parent) {
     if (node.dataset.printed !== undefined) {
       const src = node.dataset.printed;
       const forms = { "'": '\u2018\u2019', '"': '\u201c\u201d', '-': '\u2013' }[src] || '';
-      for (const ch of node.textContent) out += forms.includes(ch) ? src : escapeText(ch);
+      for (const ch of node.textContent) out += forms.includes(ch) ? src : escapeText(ch, firm);
       return;
     }
     if (node.classList.contains('chip')) {
-      out += node.dataset.src;
+      const src = node.dataset.src;
+      const stuck = /^@/.test(src) ? (/^@\w+:/.test(src) ? /https?:\/\/[^\s<>]*$/ : /[\p{L}\p{N}_@/.]$/u) : /\\$/;
+      out += /^[@[^]/.test(src) && stuck.test(out) ? `[]{}${src}` : src;
       return;
     }
-    const inner = node.classList.contains('fmt') || node.classList.contains('rlink') ? nodesToMd(node) : styledMd(node, nodesToMd(node));
+    const inner = node.classList.contains('fmt') || node.classList.contains('rlink') ? mdOf(node, firm, signs) : styledMd(node, mdOf(node, firm, signs), signs);
     if (tag === 'BR') out += '\\\\\n';
-    else if (tag === 'B' || tag === 'STRONG') out += wrapEmphasis(inner, '**');
-    else if (tag === 'I' || tag === 'EM') out += wrapEmphasis(inner, '*');
-    else if (tag === 'U') out += inner.trim() ? `[${inner}]{underline}` : inner;
-    else if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') out += inner.trim() ? `[${inner}]{strike}` : inner;
-    else if (tag === 'SUP') out += inner.trim() ? `[${inner}]{sup}` : inner;
-    else if (tag === 'SUB') out += inner.trim() ? `[${inner}]{sub}` : inner;
-    else if (tag === 'CODE') out += `\`${node.textContent}\``;
-    else if (node.classList.contains('fmt')) out += inner.trim() && node.dataset.attrs ? `[${inner}]{${node.dataset.attrs}}` : inner;
-    else if (node.classList.contains('rlink')) out += inner.trim() ? `[${inner}](${node.dataset.url})` : inner;
+    else if (tag === 'B' || tag === 'STRONG') out += wrapEmphasis(inner, signs.bold);
+    else if (tag === 'I' || tag === 'EM') out += wrapEmphasis(inner, signs.italic);
+    else if (tag === 'U') out += wrapMd(inner, '{underline}');
+    else if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') out += wrapMd(inner, '{strike}');
+    else if (tag === 'SUP') out += wrapMd(inner, '{sup}');
+    else if (tag === 'SUB') out += wrapMd(inner, '{sub}');
+    else if (tag === 'CODE') out += node.textContent.trim() ? codeMd(node.textContent) : node.textContent;
+    else if (node.classList.contains('fmt') && !node.dataset.attrs) out += inner === '@' ? '\\@' : inner;
+    else if (node.classList.contains('fmt')) out += wrapMd(inner, `{${node.dataset.attrs}}`);
+    else if (node.classList.contains('rlink')) out += wrapMd(inner, `(${node.dataset.url.replace(/\s/g, '%20')}${node.dataset.title ? ` ${node.dataset.title}` : ''})`);
     else if (tag === 'DIV' || tag === 'P') out += inner + (node.nextSibling ? '\\\\\n' : '');
     else out += inner;
   });
   return out;
+}
+
+function textMd(node, firm) {
+  const host = node.parentNode;
+  const bare = !node.previousSibling && host.nodeType === 1 && host.classList.contains('fmt') && !host.dataset.attrs;
+  const before = (bare ? host : node).previousSibling;
+  const after = before && before.nodeType === 1 && before.classList.contains('chip') ? before : null;
+  const text = node.nodeValue;
+  let lead = '';
+  let rest = text;
+  if (after && after.classList.contains('math') && /^\d/.test(text)) lead = '\\';
+  else if (after && after.classList.contains('cite') && /^[({]/.test(text)) lead = '\\';
+  else if (after && /^@/.test(after.dataset.src) && /^[\p{L}\p{N}_-]/u.test(text)) {
+    const word = text.match(/^[\p{L}\p{N}_-]+/u)[0];
+    lead = `[${escapeText(word, firm)}]{}`;
+    rest = text.slice(word.length);
+  }
+  return lead + escapeText(rest, firm).replace(/\r?\n/g, '\\\\\n');
 }
 
 function currentRange() {
@@ -290,8 +395,8 @@ function restoreSelection() {
   selection.addRange(savedRange);
 }
 
-function bodyMd(el) {
-  return nodesToMd(el).replace(/(?:\\\\\n[ \t]*)+$/, '').replace(/\n$/, '');
+function bodyMd(el, firm = false) {
+  return nodesToMd(el, firm).replace(/(?:\\\\\n[ \t]*)+$/, '').replace(/\n$/, '');
 }
 
 function commitRich() {

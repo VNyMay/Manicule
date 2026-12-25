@@ -14,7 +14,7 @@ WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 OPTION = re.compile(r"^[a-z][\w-]*:\s")
 ATTRS = re.compile(r"\{[^{}]*\}")
 CITE = re.compile(r"\[[^\[\]]*@[^\[\]]*\]")
-HEADING = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
+HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 SPECIAL = re.compile(r"([\\`*_$#\[\]{}|~@<>])")
 BIG_CUT = 150
 SHORT = 90
@@ -673,16 +673,12 @@ def preview(state, parts=None, dpi=144):
     old = target.read_text(encoding="utf-8-sig") if target.is_file() else ""
     source = build(essay, old, parts=parts)
     key = hashlib.sha1(f"{essay}|{source}".encode("utf-8")).hexdigest()[:16]
-    output = state.work / f"pd{key}.pdf"
-    if not output.is_file():
-        try:
-            engine.studio_build(target, source, output)
-        except SystemExit as error:
-            return {"error": str(error), **info(essay)}
-    if not output.is_file():
+    try:
+        pages, _ = state.beside(key, max(72, min(200, int(dpi or 144))), lambda output: engine.studio_build(target, source, output) and None)
+    except SystemExit as error:
+        return {"error": str(error), **info(essay)}
+    if not pages:
         return {"error": "The pages could not be drawn", **info(essay)}
-    with state.lock:
-        pages, _ = state.rasterise(output, f"pd{key}", max(72, min(200, int(dpi or 144))))
     return {"pages": pages, **info(essay)}
 
 
@@ -698,8 +694,7 @@ def export(state, parts=None, path=""):
     folder.mkdir(exist_ok=True)
     draft = folder / target.name
     draft.write_text(build(essay, old, parts=parts), encoding="utf-8", newline="\n")
-    output = state.work / "export" / f"{target.stem}.pdf"
-    output.parent.mkdir(exist_ok=True)
+    job, output = state.export_job(f"{target.stem}.pdf")
     try:
         engine.build(draft, output)
     except SystemExit as error:
@@ -714,4 +709,4 @@ def export(state, parts=None, path=""):
             shutil.copyfile(output, chosen)
         except OSError:
             return {"error": f"Could not save {chosen.name}. Is it open in another app?"}
-    return {"name": output.name, "path": path}
+    return {"name": output.name, "job": job, "path": path}

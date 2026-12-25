@@ -189,7 +189,7 @@ function segmented(options, value, onPick) {
       html: `${option.icon ? icon(option.icon, 16) : ''}${option.label ? `<span>${option.label}</span>` : ''}`,
       onclick: () => {
         if (option.disabled) return;
-        motionRemember(box, { left: thumb.style.left, width: thumb.style.width });
+        motionRemember(box, { transform: getComputedStyle(thumb).transform, width: thumb.style.width });
         box.querySelectorAll('button').forEach((item) => item.classList.remove('on'));
         button.classList.add('on');
         placeThumb();
@@ -209,16 +209,28 @@ function segmented(options, value, onPick) {
       return;
     }
     const at = pillBox(active, box);
-    thumb.style.left = `${at.x}px`;
-    thumb.style.width = `${at.w}px`;
+    const width = motionCalm() ? at.w : parseFloat(thumb.style.width) || at.w;
+    thumb.style.width = `${width}px`;
+    thumb.style.transform = `translateX(${at.x}px) scaleX(${at.w / width})`;
   };
+  const restThumb = () => {
+    const active = box.querySelector('button.on');
+    if (!active || !active.offsetWidth) return;
+    const at = pillBox(active, box);
+    thumb.style.transition = 'none';
+    thumb.style.width = `${at.w}px`;
+    thumb.style.transform = `translateX(${at.x}px)`;
+    void thumb.offsetWidth;
+    thumb.style.transition = '';
+  };
+  thumb.addEventListener('transitionend', (event) => event.propertyName === 'transform' && restThumb());
   let first = true;
   const settle = () => {
     const ready = box.isConnected && box.offsetWidth > 0;
     const before = first && ready && motionRecall(box);
     if (ready) first = false;
     if (before && before.width && before.width !== '0px' && !box.classList.contains('ready')) {
-      thumb.style.left = before.left;
+      thumb.style.transform = before.transform;
       thumb.style.width = before.width;
       void thumb.offsetWidth;
       box.classList.add('ready');
@@ -227,6 +239,7 @@ function segmented(options, value, onPick) {
       return;
     }
     placeThumb();
+    if (!box.classList.contains('ready')) restThumb();
     if (thumb.style.width !== '0px') requestAnimationFrame(() => box.classList.add('ready'));
   };
   if (typeof ResizeObserver === 'function') new ResizeObserver(settle).observe(box);
@@ -277,7 +290,7 @@ function slider({ min, max, step = 1, value, unit = '', onInput, auto = false, d
 }
 
 function cards(options, value, onPick, columns = 3) {
-  const box = h('div', { class: `cards${options.length > columns ? ' multi' : ''}`, style: `grid-template-columns:repeat(${columns},1fr)` });
+  const box = h('div', { class: `cards${options.length > columns ? ' multi' : ''}${columns > 4 ? ' many' : ''}`, style: `grid-template-columns:repeat(${columns},${columns > 4 ? 'minmax(max-content, 1fr)' : '1fr'})` });
   options.forEach((option) => {
     const card = h('button', {
       type: 'button',
@@ -419,10 +432,11 @@ function fileChooser({ value, accept = '', onPick, label = 'Choose file' }) {
     class: 'pill ghost small',
     html: `${icon('upload', 15)}<span>${name ? 'Change' : label}</span>`,
     onclick: async () => {
+      const home = S.path;
       const [file] = (await chooseFiles({ accept, title: label, bytes: true })) || [];
       if (!file) return;
       const path = await upload(file);
-      if (path) onPick(path);
+      if (path && S.path === home) onPick(path);
     },
   });
   return h('div', { class: 'chooser' }, thumb, h('div', { class: 'chooser-text' }, h('span', { class: 'chooser-name', text: name || 'No file', title: value || '' }), change));
@@ -464,8 +478,19 @@ function columnPicker({ path, value, onPick, none = 'Automatic' }) {
 }
 
 function splitPipeLine(text) {
-  const inner = text.trim().replace(/^\|/, '').replace(/\|$/, '');
+  const inner = text.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
   return inner.split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+function pipeRule(cells) {
+  const marks = cells.map((cell) => cell.replace(/ /g, '')).filter(Boolean);
+  return marks.length > 0 && marks.every((mark) => /^:?-+:?$/.test(mark)) && marks.some((mark) => mark.includes(':') || mark.includes('--'));
+}
+
+function pipeWord(text) {
+  if (MERGE_MARKS.has(text)) return `[${text}]{}`;
+  const bare = text.replace(/ /g, '');
+  return bare.length > 1 && /^:?-+:?$/.test(bare) ? text.replace('-', '\\-') : text;
 }
 
 function parseGrid(lines) {
@@ -480,9 +505,10 @@ function parseGrid(lines) {
   let sep = null;
   used.forEach((item) => {
     const cells = splitPipeLine(item);
-    if (rows.length === 1 && !sep && cells.every((cell) => /^:?-{2,}:?$/.test(cell))) sep = cells;
+    if (pipeRule(cells)) sep = cells.map((cell) => cell.replace(/ /g, '') || '---');
     else rows.push(cells);
   });
+  if (!rows.length) rows.push(sep.map(() => ''));
   return { rows, sep, csv: false };
 }
 
@@ -537,6 +563,7 @@ const LOOK_ART = {
   classic: art('<path d="M6 6h42M6 12h42M6 30h42" /><path d="M6 18h42M6 24h42" style="stroke:var(--line-strong)"/>'),
   grid: art('<rect x="6" y="6" width="42" height="24" rx="2"/><path d="M6 14h42M6 22h42M20 6v24M34 6v24" style="stroke:var(--line-strong)"/>'),
   striped: art('<rect x="6" y="6" width="42" height="7" style="fill:var(--line);stroke:none"/><rect x="6" y="20" width="42" height="7" style="fill:var(--line);stroke:none"/><path d="M6 6h42M6 30h42"/>'),
+  grouped: art('<path d="M6 6h42M6 12h42M6 30h42M11 16.5h2M11 25.5h2"/><path d="M6 21h42M18 12v18" style="stroke:var(--line-strong)"/><path d="M23 16.5h21M23 25.5h21" style="stroke:var(--line)"/>'),
   minimal: art('<path d="M6 12h42" /><path d="M6 6h42M6 18h42M6 24h42M6 30h42" style="stroke:var(--line-strong)"/>'),
 };
 

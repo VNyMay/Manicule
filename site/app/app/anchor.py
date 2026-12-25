@@ -193,7 +193,7 @@ def assess(items, ok=True, outside=()):
     count = len(items)
     where = {event.get("hash"): index for index, event in enumerate(items)}
     found = [(index, event["detail"]["stamp"]) for index, event in enumerate(items) if record.stamped(event)] + [(count, item) for item in outside if isinstance(item, dict)]
-    pool = [cert for _, item in found for cert in unpack(item)[1]]
+    pool = list(dict.fromkeys(cert for _, item in found for cert in unpack(item)[1]))
     good, bad = [], 0
     for at, item in found:
         token = unpack(item)[0]

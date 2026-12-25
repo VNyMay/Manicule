@@ -92,7 +92,7 @@ function coverWanted() {
 function coverPick(value) {
   if (value === COVER_NONE) return setHeader('cover', 'no');
   if (!coverWanted()) setHeader('cover', 'yes');
-  if (value === 'free') return openCoverFree();
+  if (value === 'free') return afterPaint().then(() => openCoverFree());
   return setHeader('cover-style', value === 'classic' ? '' : value);
 }
 
@@ -107,7 +107,7 @@ function settingsCover() {
   }, 3);
   const wordCount = /^(no|off|false|none)$/i.test(headerValue('word-count'));
   if (!on) return { label: 'Cover', icon: 'cover', kids: [pics, coverText('Title', 'title'), coverText('Subject', 'subject')] };
-  const edit = h('button', { type: 'button', class: 'pill ghost set-wide', html: `${icon('shapes', 16)}<span>Edit on the page</span>`, onclick: () => openCoverFree(style === 'free' ? null : style) });
+  const edit = h('button', { type: 'button', class: 'pill ghost set-wide', html: `${icon('shapes', 16)}<span>Edit on the page</span>`, onclick: () => afterPaint().then(() => openCoverFree(style === 'free' ? null : style)) });
   const colours = [
     settingRow('Colour', h('div', { class: 'field' }, colourButton(headerValue('cover-color'), (value) => setHeader('cover-color', value)))),
     settingRow('Text colour', h('div', { class: 'field' }, colourButton(headerValue('cover-text'), (value) => setHeader('cover-text', value)))),

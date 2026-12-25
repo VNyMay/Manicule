@@ -8,6 +8,9 @@ const TABLE_CODES = {
   18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'short h:mm', 37: '#,##0;(#,##0)', 38: '#,##0;(#,##0)', 39: '#,##0.00;(#,##0.00)', 40: '#,##0.00;(#,##0.00)',
   45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 48: '0.0E+0',
 };
+const TABLE_GREEK = new Set('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega'.split(' '));
+const TABLE_GREEK_BIG = new Set('Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega'.split(' '));
+const TABLE_SMALL = new Set('max min avg mean med eff net tot total sum ref obs exp crit rms std init final'.split(' '));
 const TABLE_LANGS = { 1: 'ar', 7: 'de', 9: 'en', 10: 'es', 12: 'fr' };
 
 function tableFile(file) {
@@ -95,16 +98,57 @@ function tableTidy(rows) {
   return { rows: kept.slice(0, most).map((row) => Array.from({ length: width }, (_, c) => row[first + c] ?? '')), total: kept.length, columns };
 }
 
+function tableHeading(text, numeric, coded) {
+  if (!/^\p{L}[\p{L}\d]*(?:_[\p{L}\d]+)*$/u.test(text)) return null;
+  const [first, ...rest] = text.split('_');
+  const greek = (part) => TABLE_GREEK.has(part) || TABLE_GREEK_BIG.has(part);
+  const sign = (part) => (greek(part) ? `\\${part}` : part);
+  const symbol = numeric && coded && (greek(first) || /^[A-Za-z]$/.test(first));
+  if (!rest.length) return symbol ? `$${sign(first)}$` : null;
+  if (symbol && rest.length === 1) {
+    const [low] = rest;
+    if (/^[A-Za-z]$/.test(low)) return `$${sign(first)}_${low}$`;
+    if (greek(low) || /^\d+$/.test(low)) return `$${sign(first)}_{${sign(low)}}$`;
+    if (TABLE_SMALL.has(low)) return `$${sign(first)}_{\\text{${low}}}$`;
+  }
+  const words = [symbol ? `$${sign(first)}$` : first, ...rest].join(' ');
+  return symbol || first !== first.toLowerCase() ? words : words[0].toUpperCase() + words.slice(1);
+}
+
+function tableHeadings(rows) {
+  const [head, ...body] = rows;
+  const number = (cell) => SHEET_NUMBER.test(String(cell).trim());
+  const names = head.map((cell) => String(cell).trim());
+  if (!body.length || names.some(number)) return [];
+  const coded = names.some((name) => /^[\p{L}\d]+(?:_[\p{L}\d]+)+$/u.test(name) || TABLE_GREEK.has(name));
+  return names.map((name, c) => {
+    const cells = body.map((row) => row[c]).filter((cell) => String(cell || '').trim());
+    return tableHeading(name, cells.length > 0 && cells.filter(number).length >= 0.8 * cells.length, coded);
+  });
+}
+
+function tableLines(rows, { flat, names }) {
+  const heads = names && rows.length ? tableHeadings(rows) : [];
+  return serializeGrid({ rows: rows.map((row, r) => row.map((cell, c) => (r === 0 && heads[c]) || tableCell(cell, flat))), sep: null });
+}
+
+function tableNamed(model) {
+  return ['cols', 'sort', 'group', 'decimals', 'sci'].some((key) => /[^\d\s,]/.test(rowGet(model, key).replace(/#\d+(?:=\d+)?/g, '')));
+}
+
+function tableHeadless(model) {
+  return /^(no|off|false)$/i.test(rowGet(model, 'header').trim());
+}
+
 function tableCell(value, flat = false) {
   const text = String(value);
   if (text[0] === TABLE_MERGED) return flat ? '' : text.slice(1);
+  const power = text.trim().replace(/−/g, '-').match(/^([-+]?\d+(?:\.\d+)?)e([-+]?)0*(\d+)$/i);
+  if (power && (power[1].includes('.') || power[2])) return Number(power[1]) ? `$${power[1]}\\times 10^{${power[2] === '-' ? '-' : ''}${power[3]}}$` : '0';
   const line = text.replace(/[\u0000-\u0008\u000e-\u001f\u007f\u200b\ufeff]/g, '').replace(/\s*[\r\n\u000b\u000c\u0085\u2028\u2029]\s*/g, ' ').replace(/\t/g, ' ').trim();
-  if (MERGE_MARKS.has(line)) return `[${line}]{}`;
-  if (/^:?-+:?$/.test(line) && line.length > 1) return line.replace('-', '\\-');
-  return escapeText(line)
+  return pipeWord(escapeText(line)
     .replace(/\|/g, '\\|')
-    .replace(/(?<![\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, (run) => '\\_'.repeat(run.length))
-    .replace(/(?<![\w@/.])@(?=[A-Za-z])/g, '\\@');
+    .replace(/(?<![\w@/.])@(?=[A-Za-z])/g, '\\@'));
 }
 
 async function tableZip(file) {
@@ -348,12 +392,12 @@ async function tableSheets(file) {
   return made.rows.length ? [{ name: file.name, read: async () => ({ ...made, total: cut ? 0 : made.total }) }] : [];
 }
 
-async function tableTake(file, anchor, done, { ready = null, sheet = null, flat = false } = {}) {
+async function tableTake(file, anchor, done, { ready = null, sheet = null, flat = false, names = true } = {}) {
   const fail = (error) => toast(error && error.said ? error.message : `Could not read ${file.name}`, true);
   const use = async (one) => {
     try {
       const made = await one.read();
-      done({ ...made, body: serializeGrid({ rows: made.rows.map((row) => row.map((cell) => tableCell(cell, flat))), sep: null }) });
+      done({ ...made, body: tableLines(made.rows, { flat, names }) });
     } catch (error) {
       fail(error);
     }
@@ -418,9 +462,9 @@ function tablePut(range, made, drop, said = '') {
   drop.forEach((key) => rowSet(model, key, '', range));
   model.body = made.body;
   commitPanel(150);
-  renderPanel();
   if (SHEET.root) refreshSheet();
   else openSheet(range);
+  afterPress(() => S.panel && S.panel.model === model && renderPanel());
   sheetSeal();
   if (SHEET.root && !SHEET.touch) sheetFocus(0, 0);
   const text = tableCount(made) || (words ? said : '');
@@ -451,8 +495,8 @@ async function tableFill(range) {
   const [file] = (await chooseFiles({ accept: '.csv,.tsv,.xlsx,.xlsm', title: 'Table from a file', bytes: true })) || [];
   if (!file || !tableOpenHere(range)) return;
   await tableTake(file, () => $('#panel .table-from-file') || tableSpot(innerWidth / 2, innerHeight / 2), (made) => {
-    if (tableOpenHere(range)) tablePut(S.panel.range, made, ['sheet', 'widths', 'header-rows', ...TABLE_PICKS, ...['align', 'decimals', 'sci'].filter(named)], 'Table replaced');
-  }, { flat: Boolean(rowGet(S.panel.model, 'transpose')) });
+    if (tableOpenHere(range)) tablePut(S.panel.range, made, ['sheet', 'widths', 'header-rows', ...TABLE_PICKS.filter((key) => !/^#1$/.test(rowGet(S.panel.model, key).trim())), ...['align', 'decimals', 'sci'].filter(named)], 'Table replaced');
+  }, { flat: Boolean(rowGet(S.panel.model, 'transpose')), names: !tableHeadless(S.panel.model) });
 }
 
 async function tableEditData(model, range) {
@@ -468,5 +512,5 @@ async function tableEditData(model, range) {
   }
   await tableTake(file, null, (made) => {
     if (tableOpenHere(range)) tablePut(S.panel.range, made, ['src', 'sheet']);
-  }, { sheet: rowGet(model, 'sheet'), flat: ['transpose', ...TABLE_PICKS].some((key) => rowGet(model, key)) });
+  }, { sheet: rowGet(model, 'sheet'), flat: ['transpose', 'cols', 'rows', 'sort'].some((key) => rowGet(model, key)), names: !tableNamed(model) && !tableHeadless(model) });
 }

@@ -531,7 +531,7 @@ html.home #homeBtn .word::before {
   box-shadow: 0 6px 14px -6px rgb(var(--shadow) / 0.35);
 }
 
-.page-add:hover span {
+.page-add:hover .page-add-word {
   max-width: 120px;
 }
 
@@ -1794,6 +1794,8 @@ html.kbd .cpop-dot:focus-visible {
   gap: 10px;
   min-height: 38px;
   padding: 6px 10px;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 22px;
   border-radius: var(--corner-l);
   corner-shape: var(--corner-shape);
   text-align: left;
@@ -2634,7 +2636,7 @@ div.sheet {
   outline: none;
 }
 
-.sheet.picking .sheet-table td.picked ::selection {
+.sheet.picking .sheet-table td.picked::selection {
   background: transparent;
 }
 

@@ -147,9 +147,9 @@ function menuFit(node, limit = Infinity) {
   const edge = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
   const rows = [...node.children].filter((row) => row.matches('.frow, button') && row.offsetHeight);
   let fit = 0;
-  rows.forEach((row, index) => {
-    const peek = row.offsetTop + Math.round(row.offsetHeight / 2) + edge;
-    if (index && peek <= cap) fit = peek;
+  rows.forEach((row) => {
+    const bottom = row.offsetTop + row.offsetHeight + edge;
+    if (bottom <= cap) fit = bottom;
   });
   if (!fit) return null;
   node.style.maxHeight = `${fit}px`;
@@ -239,13 +239,13 @@ function shellDock() {
   const dock = document.getElementById('dock');
   if (!dock || dock.querySelector('.view-switch')) return;
   const thumb = h('span', { class: 'view-thumb' });
-  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Edit', html: `${icon('paragraph', 15)}<span>Edit</span>` });
-  const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'Print view (Ctrl+Shift+P)', html: `${icon('page', 15)}<span>Print view</span>` });
+  const write = h('button', { type: 'button', class: 'view-opt', 'data-view': 'write', title: 'Edit', html: `${icon('paragraph', 15)}<span class="view-word">Edit</span>` });
+  const look = h('button', { type: 'button', class: 'view-opt', 'data-view': 'preview', title: 'Print view (Ctrl+Shift+P)', html: `${icon('page', 15)}<span class="view-word">Print view</span>` });
   const toggle = h('div', { class: 'view-switch', role: 'group', 'aria-label': 'View' }, thumb, write, look);
-  write.addEventListener('click', () => !FLOW.on && flowShow(true));
-  look.addEventListener('click', () => FLOW.on && flowShow(false));
+  write.addEventListener('click', () => flowTurn(true));
+  look.addEventListener('click', () => flowTurn(false));
   const paint = () => {
-    const on = document.documentElement.classList.contains('flow-mode') ? write : look;
+    const on = FLOW.turn || (FLOW.turn !== false && document.documentElement.classList.contains('flow-mode')) ? write : look;
     write.classList.toggle('on', on === write);
     look.classList.toggle('on', on === look);
     write.setAttribute('aria-pressed', String(on === write));
@@ -266,6 +266,7 @@ function shellDock() {
     FLOW.editor.chain().focus(null, { scrollIntoView: true }).insertContent(event.key).run();
   });
   new MutationObserver(() => requestAnimationFrame(paint)).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  document.addEventListener('flow-turn', paint);
   requestAnimationFrame(paint);
   setTimeout(paint, 600);
   document.addEventListener('keydown', (event) => {
@@ -494,13 +495,17 @@ function shellRefit() {
   let watched = null;
   const watch = new ResizeObserver(() => {
     const dom = watched;
-    if (!dom || !FLOW.fitSize || !FLOW.on || !FLOW.pageInfo || FLOW.fitSize === `${dom.offsetWidth}x${dom.offsetHeight}`) {
+    if (!dom || !FLOW.fitSize || !FLOW.on || !FLOW.pageInfo) {
       again(false);
+      return;
+    }
+    if (FLOW.fitSize === `${dom.offsetWidth}x${dom.offsetHeight}`) {
+      if (FLOW.fitLoose) flowFitSettle();
       return;
     }
     if (!flowSeen()) return;
     watch.unobserve(dom);
-    flowFitPages();
+    flowFitGrown();
     requestAnimationFrame(() => {
       if (dom === watched) watch.observe(dom);
     });
@@ -562,14 +567,24 @@ function shellBetween() {
   let frame = 0;
   const hide = () => {
     spot = null;
-    plus.classList.remove('on');
+    if (plus.classList.contains('on')) plus.classList.remove('on');
   };
   const blocks = () => {
     const dom = FLOW.editor && FLOW.editor.view.dom;
     return dom ? [...dom.children].filter((el) => !el.classList.contains('pg-gap') && el.offsetParent) : [];
   };
-  const check = (x, y) => {
-    if (!FLOW.on || !FLOW.editor || FLOW.pop || FLOW.slash || document.querySelector('#palette:not([hidden])')) return hide();
+  const onBlock = (el, y) => {
+    const box = el.getBoundingClientRect();
+    return y >= box.top - 4 && y <= box.bottom + 4;
+  };
+  const deep = (target, y) => {
+    const block = FLOW.editor && target instanceof Element ? flowTopBlock(target) : null;
+    if (!block || block.classList.contains('wraps')) return false;
+    const box = block.getBoundingClientRect();
+    return y > box.top + 10 && y < box.bottom - 10;
+  };
+  const check = (x, y, target) => {
+    if (!FLOW.on || deep(target, y) || !FLOW.editor || FLOW.pop || FLOW.slash || document.querySelector('#palette:not([hidden])')) return hide();
     const list = blocks();
     const sheet = FLOW.sheet && FLOW.sheet.getBoundingClientRect();
     if (!sheet || x < sheet.left || x > sheet.right) return hide();
@@ -578,13 +593,15 @@ function shellBetween() {
       const r = el.getBoundingClientRect();
       return r.width && y >= r.top - 6 && y <= r.bottom + 6 && x >= r.left - 6 && x <= r.right + 6;
     });
-    if (busy) return hide();
+    if (busy || list.some((el) => el.classList.contains('fb') && el.offsetHeight < 40 && onBlock(el, y))) return hide();
     for (let i = 0; i < list.length - 1; i += 1) {
       const a = list[i].getBoundingClientRect();
       const b = list[i + 1].getBoundingClientRect();
       if (b.top - a.bottom > 140 || b.top < a.bottom - 2) continue;
       const mid = (a.bottom + b.top) / 2;
-      if (Math.abs(y - mid) <= Math.max(7, (b.top - a.bottom) / 2 + 3)) {
+      const half = (b.top - a.bottom) / 2;
+      const reach = Math.min(Math.max(7, half + 3), half + (y < mid ? a : b).height * 0.3);
+      if (Math.abs(y - mid) <= reach) {
         spot = list[i + 1];
         if (!plus.isConnected) document.body.append(plus);
         const zoom = parseFloat(getComputedStyle(plus).zoom) || 1;
@@ -593,6 +610,7 @@ function shellBetween() {
         plus.style.left = `${left / zoom}px`;
         plus.style.width = `${Math.max(40, width) / zoom}px`;
         plus.style.top = `${mid / zoom}px`;
+        plus.style.setProperty('--near', Math.min(1, flowSeenZoom()));
         plus.classList.add('on');
         return;
       }
@@ -602,7 +620,7 @@ function shellBetween() {
   scroll.addEventListener('mousemove', (event) => {
     if (event.buttons || UI.touch) return hide();
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => check(event.clientX, event.clientY));
+    frame = requestAnimationFrame(() => check(event.clientX, event.clientY, event.target));
   });
   scroll.addEventListener('mouseleave', (event) => {
     if (event.relatedTarget !== plus && !plus.contains(event.relatedTarget)) hide();

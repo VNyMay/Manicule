@@ -5,6 +5,7 @@ import locale
 import os
 import re
 import stat
+import threading
 import time
 import zlib
 from pathlib import Path
@@ -14,6 +15,7 @@ MARKS = (b"\xff\xfe", b"\xfe\xff")
 PAUSE = 0.05
 LONGEST_NAME = 240
 LONGEST_PATH = 240
+WRITING = {}
 
 
 def wide(path):
@@ -55,9 +57,13 @@ def swap(temp, path):
 
 
 def write(path, data):
-    path, temp = wide(path), beside(path)
     if isinstance(data, str):
         data = sound(data).encode("utf-8")
+    with WRITING.setdefault(key(path), threading.Lock()):
+        put(wide(path), beside(path), data)
+
+
+def put(path, temp, data):
     there = path.exists()
     if there and os.name == "nt" and not os.access(path, os.W_OK):
         raise PermissionError(errno.EACCES, "Read-only", str(path))

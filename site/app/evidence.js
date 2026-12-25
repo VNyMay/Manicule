@@ -561,7 +561,7 @@ function evClose() {
 function evWhen(stamp) {
   const at = new Date(stamp);
   if (Number.isNaN(at.getTime())) return '';
-  return at.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return dateText(at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function evPanel() {

@@ -141,7 +141,16 @@ button {
   background: none;
 }
 
-:where(.fbtn, .round, .wbtn, .numbox-arrow, .swatch, .swatch-dot, .tab-emo, .tab-twist, .tab-more, .tk-zoom-btn) {
+:where(.fbtn),
+:where(.round),
+:where(.wbtn),
+:where(.numbox-arrow),
+:where(.swatch),
+:where(.swatch-dot),
+:where(.tab-emo),
+:where(.tab-twist),
+:where(.tab-more),
+:where(.tk-zoom-btn) {
   padding: 0;
 }
 
@@ -1324,7 +1333,8 @@ html.native #title {
 }
 
 html.home #bar #title,
-html.home #bar .right > :not(#winctl),
+html.home #bar .right > :where(button):not(#winctl),
+html.home #bar .right > :where([id]):not(#winctl),
 html.home .home-arrow {
   display: none;
 }
@@ -1530,12 +1540,14 @@ html.native #bar #winctl {
 
 #fileTag {
   flex: none;
-  margin: 0 auto 0 -4px;
+  margin: 0 0 0 -4px;
   padding: 2px 9px;
+  overflow: hidden;
   border-radius: 999px;
   corner-shape: round;
-  background: rgb(var(--accent-rgb) / 0.12);
-  color: var(--deep);
+  background: color-mix(in srgb, var(--on-mat, var(--deep)) 16%, transparent);
+  color: var(--rail-ink, var(--on-mat, var(--deep)));
+  text-overflow: ellipsis;
   font-weight: 600;
   font-size: var(--type-small);
   line-height: 1.5;

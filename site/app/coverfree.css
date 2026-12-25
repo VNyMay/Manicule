@@ -389,7 +389,9 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.cv-face > :is(.colours, .segments, .dropdown) {
+.cv-face > .colours,
+.cv-face > .segments,
+.cv-face > .dropdown {
   width: 100%;
 }
 

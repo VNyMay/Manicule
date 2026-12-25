@@ -2,6 +2,14 @@
   width: 396px;
 }
 
+html:not(.phone) #panel.wide:has(> .rowsview > .rows-main > .sec > .mf-holder) {
+  width: 488px;
+}
+
+.rowsview .mf-field {
+  font-size: var(--type-title);
+}
+
 .panel-body {
   gap: 14px;
 }
@@ -168,6 +176,29 @@ input[type='range']::-webkit-slider-thumb {
   transition: border-color var(--fast) ease;
 }
 
+.places {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.places .drop {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.places .drop-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.places :is(.num, .nf-num) {
+  flex: none;
+  width: 92px;
+}
+
 .num::-webkit-inner-spin-button {
   appearance: none;
 }
@@ -234,7 +265,9 @@ input[type='range']::-webkit-slider-thumb {
 }
 
 .card .cap {
-  max-width: 100%;
+  max-width: calc(100% + 4px);
+  margin: 0 -2px;
+  padding: 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -784,7 +817,14 @@ html.map-aim .fb:has(.fb-map, svg[data-geo]) {
 }
 
 .rowsview .line > :first-child:not(label),
-.rowsview .line > :first-child:not(label) ~ * {
+.rowsview .line > :first-child:not(label) ~ :where(.field),
+.rowsview .line > :first-child:not(label) ~ :where(.segments),
+.rowsview .line > :first-child:not(label) ~ :where(.drop),
+.rowsview .line > :first-child:not(label) ~ :where(.pill),
+.rowsview .line > :first-child:not(label) ~ :where(.cards),
+.rowsview .line > :first-child:not(label) ~ :where(.chips),
+.rowsview .line > :first-child:not(label) ~ :where(.numbox),
+.rowsview .line > :first-child:not(label) ~ :where(.width-box) {
   grid-column: 2;
 }
 
@@ -886,6 +926,14 @@ html.map-aim .fb:has(.fb-map, svg[data-geo]) {
   height: 22px;
 }
 
+.rowsview .card .art svg[viewBox='0 0 54 36'] {
+  stroke-width: 2.2;
+}
+
+.rowsview .card.on .art {
+  color: inherit;
+}
+
 .rowsview .chooser {
   gap: 10px;
 }
@@ -952,6 +1000,10 @@ html.map-aim .fb:has(.fb-map, svg[data-geo]) {
 .rowsview .card {
   padding-inline: 1px;
   font-size: var(--type-tiny);
+}
+
+.rowsview .cards.many > .card {
+  padding-inline: 4px;
 }
 
 .rowsview .rows-more {
@@ -1064,8 +1116,9 @@ html.map-aim .fb:has(.fb-map, svg[data-geo]) {
   color: var(--calm-ink-3, var(--muted));
 }
 
-.rowsview .segments button.on {
-  color: var(--calm-ink, var(--text));
+.rowsview .segments button.on,
+.rowsview .segments button.on svg {
+  color: var(--clr-on-fill);
 }
 
 .rowsview .segments .seg-thumb {
@@ -1073,8 +1126,8 @@ html.map-aim .fb:has(.fb-map, svg[data-geo]) {
   bottom: 3px;
   border-radius: var(--corner-m);
   corner-shape: var(--corner-shape);
-  background: var(--calm-surface, var(--surface));
-  box-shadow: 0 0 0 1px rgb(var(--calm-shadow, var(--shadow)) / 0.06), 0 2px 6px -4px rgb(var(--calm-shadow, var(--shadow)) / 0.4);
+  background: var(--clr-fill);
+  box-shadow: 0 2px 5px -3px rgb(var(--calm-shadow) / 0.4);
 }
 
 .rowsview .segments.ready .seg-thumb {

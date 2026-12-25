@@ -33,6 +33,17 @@ async function backupSeen(back) {
   if (state && state !== 'off') STORE.watch = setTimeout(backupTick, state === 'busy' ? 1000 : state === 'ok' ? 60000 : 10000);
 }
 
+function backupLook() {
+  if (STORE.looking && performance.now() - STORE.lookedAt < 2000) return STORE.looking;
+  STORE.lookedAt = performance.now();
+  STORE.looking = api('/api/backup_info')
+    .then((back) => {
+      if (back && !back.error) STORE.backup = back;
+    })
+    .catch(() => {});
+  return STORE.looking;
+}
+
 function backupLost(back) {
   return back && back.state === 'off' && !back.count && (back.found || [])[0];
 }
@@ -158,7 +169,7 @@ function backupPaint(line) {
     return;
   }
   line.dataset.sign = sign;
-  line.replaceChildren(h('span', { class: 'storage-icon', html: icon(view.mark, 16) }), text, ...pills.map((item) => h('button', { type: 'button', class: 'storage-link pill quiet small', text: item.text, onclick: item.run })));
+  line.replaceChildren(h('span', { class: 'storage-icon', html: icon(view.mark, 16) }), text, ...pills.map((item) => h('button', { type: 'button', class: 'storage-link pill quiet small', text: item.text, onclick: item.run, onpointerenter: backupLook })));
 }
 
 function backupRow() {
@@ -169,14 +180,19 @@ function backupRow() {
     const { info, backup } = STORE;
     if (!info || !backup) return;
     const view = backupView(info, backup);
+    const pills = backupPills(info, backup, false);
+    const sign = JSON.stringify([view.tone, view.title, view.short, backup.folder, backup.ready, backup.state, pills.map((item) => item.text)]);
+    row.hidden = false;
+    if (where.dataset.sign === sign) return;
+    where.dataset.sign = sign;
     where.replaceChildren(
       h('span', { class: `cloud-mark${view.tone === 'safe' && (backup.ready || backup.state === 'ok') ? ' on' : ''}`, html: icon(backup.folder ? 'cloud' : 'folder', 18) }),
       h('span', { class: 'cloud-main' }, h('b', { text: view.title }), h('span', { text: view.short, title: view.short })),
-      ...backupPills(info, backup, false).map((item) => h('button', { type: 'button', class: 'pill ghost small cloud-change', text: item.text, onclick: item.run })),
+      ...pills.map((item) => h('button', { type: 'button', class: 'pill ghost small cloud-change', text: item.text, onclick: item.run, onpointerenter: backupLook })),
     );
-    row.hidden = false;
   };
   STORE.paintBackup = () => row.isConnected && paint();
+  paint();
   Promise.all([STORE.info || api('/api/storage'), api('/api/backup_info')])
     .then(([info, back]) => {
       STORE.info = STORE.info || info;
@@ -198,8 +214,7 @@ async function backupMenu(event, home) {
     ]);
     return;
   }
-  const fresh = await Promise.race([api('/api/backup_info').catch(() => null), new Promise((done) => setTimeout(done, 700, null))]);
-  if (fresh && !fresh.error) STORE.backup = fresh;
+  await soonest(backupLook());
   const back = STORE.backup;
   const plain = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const file = { label: 'Save a backup file', run: () => backupFile() };
@@ -291,7 +306,7 @@ async function backupFile() {
   toast('Making the backup', false, [], 600000);
   await saveNow();
   const made = await api('/api/backup_zip', { hold: true }).catch(() => ({ error: 'Could not make the backup' }));
-  const bytes = made.error ? null : await fetch(`/Manicule/app/export/${encodeURIComponent(made.name)}`).then((reply) => reply.blob());
+  const bytes = made.error ? null : await fetch(exportUrl(made)).then((reply) => reply.blob());
   if (!bytes) {
     toast(made.error, true);
     return;
@@ -383,7 +398,7 @@ async function backupBring(from) {
     return;
   }
   backupCame(answer, from);
-  S.library = null;
+  libraryLost();
   const state = await fetch('/api/state').then((reply) => reply.json()).catch(() => null);
   if (state && !state.open) showStart(state);
   backupAgain();
@@ -601,7 +616,8 @@ function cloudWord(item) {
 }
 
 async function cloudConnect() {
-  const info = await api('/api/storage').catch(() => null);
+  const asked = api('/api/storage').catch(() => null);
+  const info = await (STORE.info ? soonest(asked, STORE.info) : asked);
   if (!info || info.error) return;
   STORE.info = info;
   const open = (info.services || []).filter((item) => !item.used);
@@ -853,7 +869,7 @@ async function copiesKeep(found, mode) {
     toast(String((answer && answer.error) || 'Could not do that').replace(/^\w+: /, ''), true);
     return null;
   }
-  S.library = null;
+  libraryLost();
   return async () => {
     if (mode === 'both') {
       const other = here === 'this' ? answer.copy : answer.path;
@@ -970,9 +986,13 @@ async function diskTake() {
 }
 
 async function diskCheck() {
-  if (!S.name || document.documentElement.classList.contains('home') || STORE.asking || STORE.checking) return;
+  if (!S.name || S.closing || document.documentElement.classList.contains('home') || STORE.asking || STORE.checking) return;
   const still = () => !S.dirty && S.source === savedSource && !editsWaiting() && !(typeof FLOW !== 'undefined' && FLOW.pop);
-  if (!still()) return;
+  clearTimeout(STORE.checkAgain);
+  if (!still()) {
+    STORE.checkAgain = setTimeout(diskCheck, 3000);
+    return;
+  }
   STORE.checking = true;
   const path = S.path;
   try {

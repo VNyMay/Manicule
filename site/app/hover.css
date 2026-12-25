@@ -56,7 +56,8 @@
   }
 
   .has-glide:has(> .on:hover) > .glide-hl,
-  :is(.flow-outline, .hv-list):has(> :is(.ol, .tab-row, .hv-row):is(.now, .on):hover) > :is(.ol-mark, .hv-mark) {
+  :is(.flow-outline, .hv-list):has(> :is(.ol, .tab-row, .hv-row):is(.now, .on):hover) > .ol-mark,
+  :is(.flow-outline, .hv-list):has(> :is(.ol, .tab-row, .hv-row):is(.now, .on):hover) > .hv-mark {
     filter: brightness(0.96) saturate(1.08);
   }
 

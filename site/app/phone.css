@@ -9,9 +9,13 @@ html.phone {
   --phone-row: 56px;
   --phone-tools: 56px;
   --phone-kb: calc(var(--kb, 0px) / var(--ui));
+  overflow-x: hidden;
+}
+
+html.phone #flow,
+html.phone #fbar {
   --pad-l: 0px !important;
   --pad-r: 0px !important;
-  overflow-x: hidden;
 }
 
 html.phone body {
@@ -46,7 +50,8 @@ html.phone body #bar #homeBtn {
   box-shadow: none;
 }
 
-html.phone:not(.home) body #bar #homeBtn :is(.logo, .word) {
+html.phone:not(.home) body #bar #homeBtn .logo,
+html.phone:not(.home) body #bar #homeBtn .word {
   display: none !important;
 }
 
@@ -160,7 +165,9 @@ html.phone:not(.home) body #dock {
   corner-shape: var(--corner-shape);
 }
 
-html.phone:not(.home) body #dock > :not(.view-switch) {
+html.phone:not(.home) body #dock > :where(button):not(.view-switch),
+html.phone:not(.home) body #dock > :where(.sep):not(.view-switch),
+html.phone:not(.home) body #dock > :where([id]):not(.view-switch) {
   display: none !important;
 }
 
@@ -195,19 +202,23 @@ html.phone:not(.home) body #statusPill > .pill:nth-child(n + 3) {
   display: none;
 }
 
-html.phone:not(.home) body #statusPill > .pill > span {
+html.phone:not(.home) body #statusPill > .pill > :where(.state),
+html.phone:not(.home) body #statusPill > .pill > :where(.part) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-html.phone:not(.home) body #statusPill > .pill:first-child:not(:only-child) > span {
+html.phone:not(.home) body #statusPill > .pill:first-child:not(:only-child) > :where(.state),
+html.phone:not(.home) body #statusPill > .pill:first-child:not(:only-child) > :where(.part) {
   font-size: 0;
   padding-inline: 8px;
 }
 
-html.phone.phone-edit body :is(#dock, #statusPill),
-html.phone.kb-up body :is(#dock, #statusPill) {
+html.phone.phone-edit body #dock,
+html.phone.phone-edit body #statusPill,
+html.phone.kb-up body #dock,
+html.phone.kb-up body #statusPill {
   display: none !important;
 }
 
@@ -245,7 +256,14 @@ html.phone.phone-edit body #fbar[data-floating]::-webkit-scrollbar {
   display: none;
 }
 
-html.phone.phone-edit body #fbar[data-floating] > * {
+html.phone.phone-edit body #fbar[data-floating] > :where(button),
+html.phone.phone-edit body #fbar[data-floating] > :where(div),
+html.phone.phone-edit body #fbar[data-floating] > :where(.fpick),
+html.phone.phone-edit body #fbar[data-floating] > :where(.fsep),
+html.phone.phone-edit body #fbar[data-floating] > :where(.fsplit),
+html.phone.phone-edit body #fbar[data-floating] > :where(.fseg),
+html.phone.phone-edit body #fbar[data-floating] > :where(.fkept),
+html.phone.phone-edit body #fbar[data-floating] > :where(.fgrow) {
   flex: none;
 }
 
@@ -341,7 +359,9 @@ html.phone :is(#phoneSheet, #checkSheet, #outline, #panel, #appearance, #palette
 }
 
 html.phone :is(#phoneSheet, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu, .keys-back > .keys-card, .cmd-back > .cmd-box, .fp-back > .fp-sheet).leaving,
-html.phone .leaving > :is(.keys-card, .cmd-box, .fp-sheet) {
+html.phone .leaving > .keys-card,
+html.phone .leaving > .cmd-box,
+html.phone .leaving > .fp-sheet {
   animation: phone-sink 220ms var(--ease-in) forwards !important;
   pointer-events: none;
 }
@@ -350,7 +370,9 @@ html.phone .leaving:is(.keys-back, .cmd-back, .fp-back) {
   animation: phone-fade 220ms ease forwards !important;
 }
 
-html.phone :is(.keys-back, .cmd-back, .fp-back) {
+html.phone .keys-back,
+html.phone .cmd-back,
+html.phone .fp-back {
   background: rgb(10 14 30 / 0.34);
 }
 
@@ -489,7 +511,8 @@ html.phone body > .fmenu .frow {
   min-height: 48px;
 }
 
-html.phone body > :is(.menu, .fmenu) {
+html.phone body > .menu,
+html.phone body > .fmenu {
   overflow-y: auto !important;
 }
 
@@ -550,7 +573,8 @@ html.phone #palette.ins-vis .palette-head {
   padding-inline: 14px;
 }
 
-html.phone #palette.ins-vis :is(.iv-fams, .iv-famwrap) {
+html.phone #palette.ins-vis .iv-fams,
+html.phone #palette.ins-vis .iv-famwrap {
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
@@ -693,7 +717,8 @@ html.phone #start .home-hero .home-info {
   margin-bottom: 0;
 }
 
-html.phone #start .home-hero :is(.home-last, .home-foot) {
+html.phone #start .home-hero .home-last,
+html.phone #start .home-hero .home-foot {
   clear: left;
 }
 
@@ -743,7 +768,8 @@ html.phone #start #recentBox .recent-head {
   gap: 6px;
 }
 
-html.phone #start #recentBox .recent-head :is(button, input) {
+html.phone #start #recentBox .recent-head button,
+html.phone #start #recentBox .recent-head input {
   min-height: 44px;
 }
 
@@ -757,7 +783,9 @@ html.phone #start:not(.home-all) #recent {
   gap: 18px 14px;
 }
 
-html.phone:not(.phone-wide) #start:not(.home-all) #recent > :nth-child(n + 4) {
+html.phone:not(.phone-wide) #start:not(.home-all) #recent > :where(.stacked):nth-child(n + 4),
+html.phone:not(.phone-wide) #start:not(.home-all) #recent > :where(.home-tile):nth-child(n + 4),
+html.phone:not(.phone-wide) #start:not(.home-all) #recent > :where(.home-links):nth-child(n + 4) {
   display: none;
 }
 
@@ -863,7 +891,7 @@ html.phone.phone-wide :is(#phoneSheet, #checkSheet, #outline, #panel, #appearanc
   inset: auto max(0px, calc(50vw / var(--ui) - 320px)) var(--phone-kb) !important;
 }
 
-html.phone:not(.home) body #dock .view-opt:not(.on) span {
+html.phone:not(.home) body #dock .view-opt:not(.on) :where(.view-word) {
   display: none;
 }
 
@@ -871,7 +899,8 @@ html.phone:not(.home) body #dock .view-opt:not(.on) {
   padding: 0 11px;
 }
 
-html.phone .fp-back .fp-main :is(.fp-bar, .fp-tools) {
+html.phone .fp-back .fp-main .fp-bar,
+html.phone .fp-back .fp-main .fp-tools {
   flex-wrap: wrap;
   row-gap: 6px;
   min-width: 0;
@@ -1021,13 +1050,16 @@ html.phone.flow-mode body #flow .flow-doc {
   min-height: 0;
 }
 
-html.phone.flow-mode body #flow .flow-doc :is(p, li) {
+html.phone.flow-mode body #flow .flow-doc p,
+html.phone.flow-mode body #flow .flow-doc li {
   text-align: start;
   hyphens: auto;
   -webkit-hyphens: auto;
 }
 
-html.phone.flow-mode body #flow .flow-doc :is(h1, h2, h3) {
+html.phone.flow-mode body #flow .flow-doc h1,
+html.phone.flow-mode body #flow .flow-doc h2,
+html.phone.flow-mode body #flow .flow-doc h3 {
   hyphens: manual;
   overflow-wrap: anywhere;
 }
@@ -1080,7 +1112,7 @@ html.phone.flow-mode body #scroll .note-rail {
   pointer-events: none;
 }
 
-html.phone.flow-mode body #scroll .note-rail > :not(.note-card) {
+html.phone.flow-mode body #scroll .note-rail > :where(.note-legend):not(.note-card) {
   display: none !important;
 }
 
@@ -1144,7 +1176,8 @@ html.phone.flow-mode body #scroll .note-rail .note-in {
   padding: 4px 14px 6px 16px;
 }
 
-html.phone.flow-mode body #scroll .note-rail :is(.note-done, .note-del) {
+html.phone.flow-mode body #scroll .note-rail .note-done,
+html.phone.flow-mode body #scroll .note-rail .note-del {
   width: 44px;
   height: 44px;
   opacity: 1;
@@ -1155,7 +1188,8 @@ html.phone.flow-mode body #scroll .note-rail .note-quote {
   opacity: 1 !important;
 }
 
-html.phone.flow-mode body #scroll .note-rail :is(.note-body, .note-reply-box) {
+html.phone.flow-mode body #scroll .note-rail .note-body,
+html.phone.flow-mode body #scroll .note-rail .note-reply-box {
   min-height: 44px;
   font-size: var(--type-lead);
 }
@@ -1175,7 +1209,9 @@ html.phone.flow-mode body #flow .flow-doc .note-mark {
   }
 
   html.phone :is(#phoneSheet, #checkSheet, #outline, #panel, #appearance, #palette, body > .menu, body > .fmenu, .keys-back > .keys-card, .cmd-back > .cmd-box, .fp-back > .fp-sheet).leaving,
-  html.phone .leaving > :is(.keys-card, .cmd-box, .fp-sheet) {
+  html.phone .leaving > .keys-card,
+  html.phone .leaving > .cmd-box,
+  html.phone .leaving > .fp-sheet {
     animation: fade-out 120ms ease forwards !important;
   }
 }
@@ -1223,7 +1259,8 @@ html.phone:not(.home) body #dock .view-thumb {
   bottom: 0;
 }
 
-html.phone.phone-note body :is(#dock, #statusPill) {
+html.phone.phone-note body #dock,
+html.phone.phone-note body #statusPill {
   display: none !important;
 }
 
@@ -1241,11 +1278,13 @@ html.phone.flow-mode body #scroll .note-rail .note-dot::after {
   corner-shape: round;
 }
 
-html.phone.flow-mode body #scroll .note-rail :is(.note-quote, .note-when) {
+html.phone.flow-mode body #scroll .note-rail .note-quote,
+html.phone.flow-mode body #scroll .note-rail .note-when {
   font-size: var(--type-body);
 }
 
-html.phone:not(.home) body :is(#dock, #statusPill) {
+html.phone:not(.home) body #dock,
+html.phone:not(.home) body #statusPill {
   transform-origin: 50% 100%;
   animation: phone-row 300ms var(--ease) backwards;
 }
@@ -1348,7 +1387,8 @@ html.phone.phone-wide body .tour > .tour-note.phone {
   width: min(100%, 640px);
 }
 
-html.phone.phone-edit body #fbar[data-floating] :is(.fsep, .fgrow) {
+html.phone.phone-edit body #fbar[data-floating] .fsep,
+html.phone.phone-edit body #fbar[data-floating] .fgrow {
   display: none;
 }
 
@@ -1547,7 +1587,9 @@ html.phone.phone-wide #start:not(.home-all) #recent {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-html.phone.phone-wide #start:not(.home-all) #recent > :nth-child(n + 5) {
+html.phone.phone-wide #start:not(.home-all) #recent > :where(.stacked):nth-child(n + 5),
+html.phone.phone-wide #start:not(.home-all) #recent > :where(.home-tile):nth-child(n + 5),
+html.phone.phone-wide #start:not(.home-all) #recent > :where(.home-links):nth-child(n + 5) {
   display: none;
 }
 

@@ -616,7 +616,9 @@ function cvDown(event, index) {
     cvGuides(guides);
     cvBadge(`X ${cvMmOf(x, 'x')}  Y ${cvMmOf(y, 'y')} mm`);
   };
+  const off = grabFollow(move);
   const up = () => {
+    off();
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
@@ -878,11 +880,17 @@ function cvTextBox(text, extra = {}) {
   return { kind: 'text', p: { x: '15', y: '40', w: '70', size: '24', align: 'center', ...extra }, text };
 }
 
+function cvStill() {
+  const { history } = CV;
+  return () => CV.mode === 'page' && CV.history === history;
+}
+
 function cvAddImage() {
+  const still = cvStill();
   chooseFiles({ accept: 'image/*', title: 'Add a picture', purpose: 'cover', action: 'Add', bytes: true }).then(async ([file] = []) => {
     if (!file) return;
     const path = await upload(file);
-    if (path) cvAdd({ kind: 'image', p: { x: '25', y: '20', w: '50', h: '30', fit: 'cover' }, text: path });
+    if (path && still()) cvAdd({ kind: 'image', p: { x: '25', y: '20', w: '50', h: '30', fit: 'cover' }, text: path });
   });
 }
 
@@ -1058,10 +1066,11 @@ function cvImageRows(box) {
         class: 'pill soft wide',
         html: `${icon('upload', 16)}<span>Change image</span>`,
         onclick: async () => {
+          const still = cvStill();
           const [file] = (await chooseFiles({ accept: 'image/*', title: 'Change image', purpose: 'cover', bytes: true })) || [];
           if (!file) return;
           const path = await upload(file);
-          if (path) {
+          if (path && still()) {
             cvSnapshot();
             box.text = path;
             cvSave();

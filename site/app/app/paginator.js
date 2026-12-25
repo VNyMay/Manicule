@@ -24,7 +24,9 @@
   const AFTER = /[-\u2010\u2013\u2014/]/;
   const EDGES = ["margin", "padding", "border"];
   const NOTE_SEL = "section.fnm, .fnb";
+  const SIDES = ["left", "centre", "right"];
   const FENCE = "style, link";
+  const HEADS = new Set(["COLGROUP", "THEAD", "CAPTION"]);
 
   const toRoman = (n) => {
     let out = "";
@@ -59,6 +61,31 @@
     if (!m) return null;
     const unit = (m[2] || "px").toLowerCase();
     return unit in UNITS ? parseFloat(m[1]) * UNITS[unit] : null;
+  }
+
+  let known = null;
+
+  const SLICE = 12;
+  const line = new MessageChannel();
+  const waiting = [];
+  let until = 0;
+  line.port1.onmessage = () => waiting.shift()();
+
+  async function breathe() {
+    if (performance.now() < until) return;
+    await new Promise((resolve) => {
+      waiting.push(resolve);
+      line.port2.postMessage(0);
+    });
+    until = performance.now() + SLICE;
+  }
+
+  function perSheets(name, make) {
+    const sheets = [...document.styleSheets];
+    const same = known && known.sheets.length === sheets.length && known.sheets.every((sheet, i) => sheet === sheets[i]);
+    if (!same) known = { sheets, made: {} };
+    if (!(name in known.made)) known.made[name] = make();
+    return known.made[name];
   }
 
   function readPageRules() {
@@ -151,12 +178,36 @@
     return ["{n}", style, convert];
   }
 
+  function numberStart(cfg) {
+    const text = String(cfg["page-number-start"] || "1").trim();
+    return /^[+-]?\d+$/.test(text) ? Math.max(0, parseInt(text, 10)) : 1;
+  }
+
+  function numberSpot(cfg) {
+    let value = String(cfg["page-number-position"] || "").trim().toLowerCase().replace("center", "centre");
+    if (SIDES.includes(value)) value = `bottom-${value}`;
+    if (value === "top" || value === "bottom") value = `${value}-centre`;
+    const [zone, side] = /^(top|bottom)-(left|centre|right)$/.test(value) ? value.split("-") : ["bottom", "centre"];
+    return [zone === "top" ? "header" : "footer", side];
+  }
+
+  function zones(cfg, pattern) {
+    const header = String(cfg.header || "").trim();
+    const footer = String(cfg.footer || "").trim();
+    if (OFF.has(String(cfg["page-numbers"] || "yes").trim().toLowerCase()) || header.includes("{page}") || footer.includes("{page}")) return [header, footer, false];
+    const [zone, side] = numberSpot(cfg);
+    if (zone === "footer" && side === "centre" && !footer) return [header, footer, true];
+    if (zone === "header" ? header : footer) return [header, footer, false];
+    const text = SIDES.map((name) => (name === side ? pattern.replaceAll("{n}", "{page}") : "")).join(" | ").trim();
+    return zone === "header" ? [text, footer, false] : [header, text, false];
+  }
+
   function pagePlan(total, first, continuous, cover, cfg, rules) {
     let [, style, convert] = pageFormat(cfg["page-number-format"]);
     let begin = continuous ? (cover ? 1 : 0) : first;
     const starts = Object.keys(rules).filter((i) => rules[i].includes("start")).map(Number);
     if (starts.length) begin = Math.min(...starts);
-    let value = 1 - (continuous ? 0 : first);
+    let value = numberStart(cfg) - (continuous ? 0 : first);
     const plan = [];
     for (let i = 0; i < total; i += 1) {
       const words = rules[i] || [];
@@ -224,6 +275,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .mp-notes .fnote { background: transparent !important; break-after: auto; }
 .mp-rule { position: absolute; left: 0; height: 0; border-top-style: solid; border-top-color: rgb(89, 89, 89); }
 .mp-furn { position: absolute; top: 0; white-space: nowrap; line-height: normal; font-weight: 400; font-style: normal; letter-spacing: 0; text-transform: none; }
+#mp-source[data-mp-fit], #mp-source[data-mp-fit] [data-mp-fit] { display: block !important; }
+#mp-source[data-mp-fit="way"] > :not([data-mp-fit]), [data-mp-fit="way"] > :not([data-mp-fit]) { display: none !important; }
 .mp-strut { display: inline-block; width: 0; height: 0; }
 .mp-mark { position: absolute; left: 50%; top: 50%; white-space: nowrap; line-height: 1; color: rgba(128, 128, 128, 0.12); pointer-events: none; }
 .mp-over { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -251,6 +304,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       this.root = null;
       this.anchor = null;
       this.probe = null;
+      this.until = 0;
     }
 
     pathOf(node) {
@@ -319,11 +373,12 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     restore(cp, prior) {
       this.pages = prior.slice();
       const el = cp.snap.cloneNode(true);
+      el.classList.toggle("mp-plain", this.s.plain);
       this.s.book.insertBefore(el, this.anchor);
       const area = el.firstElementChild;
       const flow = area.firstElementChild;
       const notes = flow.nextElementSibling;
-      const page = { el, area, flow, notes, box: cp.box, name: cp.pageName, used: cp.used, forced: cp.forced, onlyCarried: cp.onlyCarried, noteKey: "", reserve: 0 };
+      const page = { el, area, flow, notes, box: cp.box, name: cp.pageName, used: cp.used, forced: cp.forced, onlyCarried: cp.onlyCarried, noteKey: "", asked: new Set(), apart: new Set(), reserve: 0 };
       this.pages.push(page);
       this.cur = page;
       const nodes = [];
@@ -348,24 +403,15 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       this.pendingSide = cp.pendingSide;
       const target = cp.kind === "begin" || cp.kind === "end" ? null : this.nodeAt(cp.path);
       if (target && cp.targetPlaced) this.placed.add(target);
-      const relax = this.s.relax;
-      const matches = (selector) => {
-        try {
-          return Boolean(cp.snap.querySelector(selector));
-        } catch (error) {
-          return true;
-        }
-      };
-      if (relax && !relax.undo && ((target && relax.hot.has(target)) || relax.selectors.some(matches))) relax.undo = relaxPretty();
       return target;
     }
 
-    resume(cp, prior) {
+    *resume(cp, prior) {
       if (cp.kind === "begin") {
         this.pages = prior.slice();
         this.makePage("", true);
         this.mark("begin", null, "");
-        this.loop(this.root, 0, "");
+        yield* this.loop(this.root, 0, "");
         this.finish();
         return this.pages;
       }
@@ -376,7 +422,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
         return this.pages;
       }
       const cs = this.style(target);
-      if (cp.kind === "el") this.placeElement(target, cs, cp.name);
+      if (cp.kind === "el") yield* this.placeElement(target, cs, cp.name);
       else if (cp.kind === "text") {
         this.dest().append(target.cloneNode());
         this.cur.used = true;
@@ -386,18 +432,21 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       const entries = this.chain.slice();
       for (let level = entries.length - 1; level >= 0; level -= 1) {
         const entry = entries[level];
-        this.loop(entry.src, cp.path[level + 1] + 1, entry.name);
+        yield* this.loop(entry.src, cp.path[level + 1] + 1, entry.name);
         this.close(entry);
         this.tail(entry.src);
       }
-      this.loop(this.root, cp.path[0] + 1, "");
+      yield* this.loop(this.root, cp.path[0] + 1, "");
       this.finish();
       return this.pages;
     }
 
-    loop(parent, from, name) {
+    *loop(parent, from, name) {
       const kids = [...parent.childNodes];
-      for (let i = from; i < kids.length; i += 1) this.place(kids[i], name);
+      for (let i = from; i < kids.length; i += 1) {
+        yield* this.place(kids[i], name);
+        if (performance.now() > this.until) yield;
+      }
     }
 
     tail(el) {
@@ -473,7 +522,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       const k = this.s.k;
       const box = this.box(name, this.pages.length);
       const el = document.createElement("div");
-      el.className = "mp-page";
+      el.className = this.s.plain ? "mp-page mp-plain" : "mp-page";
       el.dataset.name = name || "";
       el.style.width = `${box.w * k}px`;
       el.style.height = `${box.h * k}px`;
@@ -490,7 +539,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       area.append(flow, notes);
       el.append(area);
       this.s.book.insertBefore(el, this.anchor);
-      const page = { el, area, flow, notes, box, name: name || "", used: false, forced, onlyCarried: false, noteKey: "", reserve: 0 };
+      const page = { el, area, flow, notes, box, name: name || "", used: false, forced, onlyCarried: false, noteKey: "", asked: new Set(), apart: new Set(), reserve: 0 };
       this.pages.push(page);
       this.cps[this.pages.length - 1] = null;
       this.cur = page;
@@ -501,12 +550,18 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       return this.chain.length ? this.chain[this.chain.length - 1].dest : this.cur.flow;
     }
 
+    headOnly(el) {
+      if (el.tagName !== "TABLE" || [...el.children].some((child) => !HEADS.has(child.tagName))) return false;
+      const src = this.srcOf.get(el);
+      return Boolean(src && src.tBodies.length && src.tHead);
+    }
+
     hasContent(el) {
       for (const node of el.childNodes) {
         if (node.nodeType === 3 && node.data.trim()) return true;
         if (node.nodeType === 1) {
           if (this.wrappers.has(node)) {
-            if (this.hasContent(node)) return true;
+            if (!this.headOnly(node) && this.hasContent(node)) return true;
           } else if (!this.out.has(node) && !/^(STYLE|SCRIPT|TEMPLATE)$/.test(node.tagName)) {
             return true;
           }
@@ -549,10 +604,89 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       rule.style.top = `${-3 * PT * k}px`;
       rule.style.width = "28%";
       rule.style.borderTopWidth = `${0.5 * PT * k}px`;
-      page.notes.append(rule, ...found.map((note) => note.cloneNode(true)));
-      const bands = new Set(ids.map((id) => this.s.bands.get(id) ?? id)).size;
+      const copies = found.map((note) => note.cloneNode(true));
+      page.notes.append(rule, ...copies);
+      const spare = copies.map((note) => {
+        const tall = note.getBoundingClientRect().height;
+        this.s.talls.set(note.dataset.n, this.snapped(tall));
+        return this.s.talls.get(note.dataset.n) - tall;
+      });
+      copies.forEach((note, i) => {
+        note.style.marginBottom = `${spare[i] * k}px`;
+      });
+      const bands = new Set(ids.map((id) => this.bandKey(page, id))).size;
       page.notes.style.bottom = `${(bands - 1) * 6 * PT * k}px`;
       page.reserve = page.notes.getBoundingClientRect().height + BAND_GAP * bands;
+    }
+
+    bandKey(page, id) {
+      const mark = page.flow.querySelector(`sup.fnr[data-n="${id}"]`);
+      const unit = mark && (mark.closest("li") || mark.closest("p"));
+      let block = unit;
+      while (block && !block.parentElement.matches("section, .mp-flow")) block = block.parentElement;
+      return block !== unit && (page.apart.has(id) || block.classList.contains("mp-cont")) ? unit : this.s.bands.get(id) ?? id;
+    }
+
+    snapped(tall) {
+      const start = (parseFloat(this.s.cfg.margin) || 25) * MM;
+      return Math.round(start + tall) - Math.round(start);
+    }
+
+    noteTall(id) {
+      const { notes, talls } = this.s;
+      if (!talls.has(id)) {
+        const note = notes.get(id).cloneNode(true);
+        this.cur.notes.append(note);
+        talls.set(id, this.snapped(note.getBoundingClientRect().height));
+        note.remove();
+      }
+      return talls.get(id);
+    }
+
+    bandOf(el) {
+      const band = el.previousElementSibling;
+      if (!band || !band.classList.contains("fnb")) return [];
+      const ids = (band.dataset.n || "").split(/\s+/).filter((id) => this.s.notes.has(id));
+      ids.forEach((id) => this.cur.asked.add(id));
+      return ids;
+    }
+
+    notesOf(el) {
+      if (el.tagName === "P") return this.bandOf(el);
+      if (el.tagName !== "LI") return [];
+      const ids = this.marksIn(el, [...this.s.notes.keys()]);
+      ids.forEach((id) => this.cur.asked.add(id));
+      return ids;
+    }
+
+    marksIn(node, band) {
+      const seen = new Set([...node.querySelectorAll("sup.fnr[data-n]")].map((mark) => mark.dataset.n));
+      return band.filter((id) => seen.has(id));
+    }
+
+    owed(head, { band, wanted }) {
+      const seen = this.marksIn(head, band);
+      const sum = (ids) => ids.reduce((all, id) => all + this.noteTall(id), 0);
+      return sum(wanted.filter((id) => !seen.includes(id))) - sum(seen.filter((id) => !wanted.includes(id))) + BAND_GAP * (Number(wanted.length > 0) - Number(seen.length > 0));
+    }
+
+    holdsNotes(el, band, last = band[band.length - 1]) {
+      const head = el.cloneNode(true);
+      const range = document.createRange();
+      range.selectNodeContents(head);
+      range.setStartAfter(head.querySelector(`sup.fnr[data-n="${last}"]`));
+      range.deleteContents();
+      this.trim(head, "bottom");
+      this.dest().append(head);
+      const ok = this.fits(this.owed(head, { band, wanted: band }));
+      head.remove();
+      return ok;
+    }
+
+    setApart(el, band) {
+      let held = band.length;
+      while (held && !this.holdsNotes(el, band, band[held - 1])) held -= 1;
+      band.slice(held).forEach((id) => this.cur.apart.add(id));
     }
 
     limit() {
@@ -564,32 +698,32 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       for (const prop of EDGES) el.style.setProperty(`${prop}-${side}${prop === "border" ? "-width" : ""}`, "0px", "important");
     }
 
-    fits() {
+    fits(owed = 0) {
       const t = performance.now();
       this.measures += 1;
-      const limit = this.limit();
+      const limit = this.limit() - owed;
       const ok = this.bottom() <= limit + TOLERANCE;
       this.clock.fits += performance.now() - t;
       return ok;
     }
 
-    lead(parent) {
+    lead(parent, flowing = false) {
       for (let node = parent.firstElementChild; node; node = node.nextElementSibling) {
         if (this.out.has(node)) continue;
-        const position = this.style(node).position;
-        if (position !== "absolute" && position !== "fixed") return node;
+        const { position, float } = this.style(node);
+        if (position !== "absolute" && position !== "fixed" && !(flowing && float !== "none")) return node;
       }
       return null;
     }
 
     truncateTop() {
       if (this.cur.forced) return;
-      let node = this.lead(this.cur.flow);
+      let node = this.lead(this.cur.flow, true);
       while (node) {
         node.style.setProperty("margin-top", "0px", "important");
         const cs = this.style(node);
         if (parseFloat(cs.paddingTop) || parseFloat(cs.borderTopWidth) || this.isAtomic(node, cs)) break;
-        node = this.lead(node);
+        node = this.lead(node, true);
       }
     }
 
@@ -663,9 +797,12 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       if (old) this.syncNotes();
       for (let i = this.chain.length - 1; i >= 0; i -= 1) {
         const entry = this.chain[i];
-        if (this.hasContent(entry.dest)) {
+        const bare = this.headOnly(entry.dest);
+        entry.heads = null;
+        if (!bare && this.hasContent(entry.dest)) {
           entry.cont = true;
         } else {
+          if (bare && !entry.cont) entry.heads = [...entry.dest.children].map((child) => this.srcOf.get(child)).filter(Boolean);
           entry.loose = this.loose(entry.dest);
           entry.dest.remove();
         }
@@ -683,8 +820,14 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       for (const entry of this.chain) {
         const clone = entry.cont ? this.contClone(entry) : this.openClone(entry.src);
         parent.append(clone);
+        for (const head of entry.heads || []) {
+          const copy = head.cloneNode(true);
+          clone.append(copy);
+          this.srcOf.set(copy, head);
+          this.whole.add(copy);
+        }
         if (entry.loose) clone.append(...entry.loose);
-        entry.loose = null;
+        entry.loose = entry.heads = null;
         entry.dest = clone;
         parent = clone;
       }
@@ -708,63 +851,76 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       let level = this.chain.length - 1;
       let host = this.dest();
       let skip = null;
-      while (level >= 0 && !this.hasContent(host) && !this.chain[level].cont) {
+      const climb = () => {
         need = need || this.isAvoid(this.chain[level].cs.breakBefore);
         skip = host;
         level -= 1;
         host = level >= 0 ? this.chain[level].dest : this.cur.flow;
-      }
-      const items = [];
-      let prev = skip ? skip.previousSibling : host.lastChild;
-      while (prev) {
-        if (prev.nodeType !== 1) {
-          if (prev.nodeType === 3 && prev.data.trim()) break;
-          prev = prev.previousSibling;
-          continue;
-        }
-        if (this.out.has(prev)) {
+      };
+      const groups = [];
+      const marks = [];
+      for (;;) {
+        while (level >= 0 && !this.chain[level].cont && (!this.hasContent(host) || this.headOnly(host))) climb();
+        const items = [];
+        let prev = skip ? skip.previousSibling : host.lastChild;
+        while (prev) {
+          if (prev.nodeType !== 1) {
+            if (prev.nodeType === 3 && prev.data.trim()) break;
+            prev = prev.previousSibling;
+            continue;
+          }
+          if (this.out.has(prev)) {
+            items.unshift(prev);
+            prev = prev.previousSibling;
+            continue;
+          }
+          if (!this.whole.has(prev)) break;
+          const own = this.srcOf.get(prev);
+          if (!(need || this.isAvoid(this.style(own).breakAfter))) break;
           items.unshift(prev);
+          need = this.isAvoid(this.style(own).breakBefore);
           prev = prev.previousSibling;
-          continue;
         }
-        if (!this.whole.has(prev)) break;
-        const own = this.srcOf.get(prev);
-        if (!(need || this.isAvoid(this.style(own).breakAfter))) break;
-        items.unshift(prev);
-        need = this.isAvoid(this.style(own).breakBefore);
-        prev = prev.previousSibling;
+        if (!items.length) break;
+        const back = items.map((item) => [item, item.nextSibling, item.parentNode]);
+        marks.unshift(...back.reverse());
+        for (const item of items) item.remove();
+        groups.push({ level, sources: items.map((item) => this.srcOf.get(item)), loose: items.map((item) => this.out.has(item)) });
+        if (level < 0 || this.chain[level].cont || this.hasContent(host)) break;
       }
-      if (!items.length) return null;
-      const marks = items.map((item) => [item, item.nextSibling, item.parentNode]);
-      for (const item of items) item.remove();
+      if (!groups.length) return null;
       if (!this.hasContent(this.cur.flow)) {
-        for (const [item, next, parent] of marks.reverse()) parent.insertBefore(item, next);
-        return null;
+        for (const [item, next, parent] of marks) parent.insertBefore(item, next);
+        return false;
       }
-      const sources = items.map((item) => this.srcOf.get(item));
-      const loose = items.map((item) => this.out.has(item));
-      for (const own of sources) this.placed.delete(own);
-      return { level, sources, loose };
+      for (const { sources } of groups) for (const own of sources) this.placed.delete(own);
+      return groups;
     }
 
     moveOn(src, name) {
       const carried = src ? this.carryBack(src) : null;
+      if (carried === false) {
+        this.cur.onlyCarried = true;
+        return;
+      }
       this.breakTo(name, false);
       if (!carried) return;
-      const host = carried.level >= 0 ? this.chain[carried.level].dest : this.cur.flow;
-      const before = carried.level + 1 < this.chain.length ? this.chain[carried.level + 1].dest : null;
-      carried.sources.forEach((own, i) => {
-        const clone = own.cloneNode(true);
-        host.insertBefore(clone, before);
-        if (!carried.loose[i]) {
-          this.commit(own, clone, true);
-          return;
-        }
-        this.srcOf.set(clone, own);
-        this.out.add(clone);
-      });
+      for (const { level, sources, loose } of carried) {
+        const host = level >= 0 ? this.chain[level].dest : this.cur.flow;
+        const before = level + 1 < this.chain.length ? this.chain[level + 1].dest : null;
+        sources.forEach((own, i) => {
+          const clone = own.cloneNode(true);
+          host.insertBefore(clone, before);
+          if (!loose[i]) {
+            this.commit(own, clone, true);
+            return;
+          }
+          this.srcOf.set(clone, own);
+          this.out.add(clone);
+        });
+      }
       this.truncateTop();
-      if (carried.loose.includes(false)) this.cur.onlyCarried = true;
+      if (carried.some(({ loose }) => loose.includes(false))) this.cur.onlyCarried = true;
     }
 
     isAvoid(value) {
@@ -812,16 +968,16 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       return found;
     }
 
-    run(source) {
+    *run(source) {
       this.root = source;
       this.makePage("", true);
       this.mark("begin", null, "");
-      this.loop(source, 0, "");
+      yield* this.loop(source, 0, "");
       this.finish();
       return this.pages;
     }
 
-    place(node, name) {
+    *place(node, name) {
       if (node.nodeType === 3) return this.placeText(node, name);
       if (node.nodeType !== 1) return;
       const el = node;
@@ -852,9 +1008,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       this.pending = false;
       this.pendingSide = null;
       if (broke) this.mark("el", el, own, null, false, null, true);
-      const relax = this.s.relax;
-      if (relax && !relax.undo && relax.hot.has(el)) relax.undo = relaxPretty();
-      this.placeElement(el, cs, own);
+      yield* this.placeElement(el, cs, own);
       this.tail(el);
     }
 
@@ -891,9 +1045,9 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       this.cur.used = true;
     }
 
-    placeElement(el, cs, name) {
-      if (this.s.split.has(el)) {
-        this.placeChildren(el, cs, name);
+    *placeElement(el, cs, name) {
+      if (this.s.split.has(el) || (el.tagName === "SECTION" && !this.isAtomic(el, cs) && !this.isAvoid(cs.breakInside) && !this.isLineBox(el, cs))) {
+        yield* this.placeChildren(el, cs, name);
         return;
       }
       const clone = el.cloneNode(true);
@@ -919,7 +1073,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
         }
         this.moveOn(el, name);
         this.mark("el", el, name);
-        this.placeElement(el, cs, name);
+        yield* this.placeElement(el, cs, name);
         return;
       }
       if (split) {
@@ -932,11 +1086,21 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
         if (!this.fits()) this.warnings.push(`overflow: ${el.tagName.toLowerCase()}.${el.className}`);
         return;
       }
+      const band = el.tagName === "P" ? [] : this.bandOf(el);
+      if (band.length && !this.holdsNotes(el, band)) {
+        if (this.cur.used && !this.cur.onlyCarried) {
+          this.moveOn(el, name);
+          this.mark("el", el, name);
+          yield* this.placeElement(el, cs, name);
+          return;
+        }
+        this.setApart(el, band);
+      }
       if (this.isLineBox(el, cs)) {
         this.splitLines(el, cs, name);
         return;
       }
-      this.placeChildren(el, cs, name);
+      yield* this.placeChildren(el, cs, name);
     }
 
     splitter(el, cs) {
@@ -1121,8 +1285,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
           }
           const own = this.style(cell);
           let k = low;
-          if (k > 0 && lines.length - k < (parseInt(own.widows, 10) || 2)) k = lines.length - (parseInt(own.widows, 10) || 2);
-          if (k > 0 && k < (parseInt(own.orphans, 10) || 2)) k = 0;
+          k = this.stayLines(k, lines.length, own, true);
           return { k, lines };
         });
         if (!cuts.some((c) => c.k > 0)) {
@@ -1143,14 +1306,14 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       }, "splitRow", start);
     }
 
-    placeChildren(el, cs, name) {
+    *placeChildren(el, cs, name) {
       const clone = this.openClone(el);
       this.dest().append(clone);
       if (!this.cur.used) this.truncateTop();
       const entry = { src: el, dest: clone, cs, cont: false, name };
       this.chain.push(entry);
       this.placed.add(el);
-      this.loop(el, 0, name);
+      yield* this.loop(el, 0, name);
       this.close(entry);
     }
 
@@ -1207,6 +1370,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
               space = true;
               continue;
             }
+            if (node.classList.contains("mk") || /^(absolute|fixed)$/.test(this.style(node).position)) continue;
             if (deep && this.descend(node)) {
               space = true;
               walk(node);
@@ -1314,20 +1478,52 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       if (rest.tagName === "LI") rest.classList.add("mp-cont-li");
     }
 
-    trial(piece, at, cs) {
+    stayLines(fit, total, cs, first) {
+      const orphans = parseInt(cs.orphans, 10) || 2;
+      const widows = parseInt(cs.widows, 10) || 2;
+      if (fit < (first ? orphans : Math.max(orphans, widows))) return 0;
+      return total - fit < widows ? Math.max(total - widows, Math.min(total, orphans)) : fit;
+    }
+
+    trial(piece, at, cs, room) {
       const head = piece.cloneNode(true);
       this.cut(head, at);
       this.styleHead(head, cs);
       this.dest().append(head);
-      const ok = this.fits();
+      const ok = this.fits(room ? this.owed(head, room) : 0);
       head.remove();
       return ok;
     }
 
+    most(piece, lines, cs, first, room = null) {
+      let low = 0;
+      let high = lines.length - 1;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (this.trial(piece, lines[mid], cs, room)) low = mid;
+        else high = mid - 1;
+      }
+      return this.stayLines(low, lines.length, cs, first);
+    }
+
+    withNotes(piece, lines, cs, band) {
+      const most = (wanted) => this.most(piece, lines, cs, true, { band, wanted });
+      const marks = (k) => {
+        const head = piece.cloneNode(true);
+        this.cut(head, lines[k]);
+        return this.marksIn(head, band);
+      };
+      const all = most(band);
+      if (all <= 0) return 0;
+      const stay = marks(all);
+      if (stay.length === band.length) return all;
+      const more = most(stay);
+      const seen = marks(more);
+      return seen.length > stay.length ? most(seen) : more;
+    }
+
     splitLines(el, cs, name, start = el) {
       const rtl = cs.direction === "rtl";
-      const orphans = parseInt(cs.orphans, 10) || 2;
-      const widows = parseInt(cs.widows, 10) || 2;
       let piece = start;
       for (let guard = 0; guard < 400; guard += 1) {
         const first = piece === el;
@@ -1342,17 +1538,8 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
         const lines = this.lineStarts(clone, rtl);
         this.clock.lines += performance.now() - t;
         clone.remove();
-        const total = lines.length;
-        let low = 0;
-        let high = total - 1;
-        while (low < high) {
-          const mid = Math.ceil((low + high) / 2);
-          if (this.trial(piece, lines[mid], cs)) low = mid;
-          else high = mid - 1;
-        }
-        let k = low;
-        if (k > 0 && total - k < widows) k = total - widows;
-        if (k > 0 && k < orphans) k = 0;
+        const band = first && this.cur.used && !this.cur.onlyCarried ? this.notesOf(el) : [];
+        const k = band.length ? this.withNotes(piece, lines, cs, band) : this.most(piece, lines, cs, first);
         if (k <= 0) {
           if (this.cur.used && !this.cur.onlyCarried) {
             this.moveOn(first ? el : null, name);
@@ -1379,11 +1566,14 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     }
   }
 
+  const keyOf = (node) => (/^(?:fig|tbl|pn|ov)-/.test(node.id) && !/^H[1-6]$/.test(node.tagName) ? `.${node.id}` : node.id);
+
   function idMap(pages, filter) {
     const map = {};
     pages.forEach((page, i) => {
       for (const node of page.flow.querySelectorAll("[id]")) {
-        if (!(node.id in map) && (!filter || filter(node))) map[node.id] = i + 1;
+        const key = keyOf(node);
+        if (!(key in map) && (!filter || filter(node))) map[key] = i + 1;
       }
     });
     return map;
@@ -1411,20 +1601,21 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
 
   function headingText(node) {
     const copy = node.cloneNode(true);
-    for (const drop of copy.querySelectorAll(".num, .probe, .hw, .pn")) drop.remove();
+    for (const drop of copy.querySelectorAll(".num, .probe, .hw, .pn, .mk")) drop.remove();
     return copy.textContent.replace(/\s+/g, " ").trim();
   }
 
   function numberingRules(map) {
     const rules = {};
     for (const [key, page] of Object.entries(map)) {
-      const match = /^pn-\d+-([\w-]+)$/.exec(key);
+      const match = /^\.pn-\d+-([\w-]+)$/.exec(key);
       if (match) (rules[page - 1] = rules[page - 1] || []).push(...match[1].split("-"));
     }
     return rules;
   }
 
-  function bodyStart(pages) {
+  function bodyStart(pages, front, cover) {
+    if (!front) return cover ? 1 : 0;
     const heads = idMap(pages, (node) => /^H[12]$/.test(node.tagName) && !FRONT.has(node.id));
     const values = Object.values(heads);
     return values.length ? Math.min(...values) - 1 : 0;
@@ -1436,20 +1627,16 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     const rules = numberingRules(map);
     const continuous = String(cfg["page-numbering"] || "body").toLowerCase() === "continuous";
     const cover = !OFF.has(String(cfg.cover || "yes").toLowerCase());
-    const plan = pagePlan(pages.length, bodyStart(pages), continuous, cover, cfg, rules);
-    return { map, rules, plan, continuous, cover };
+    const front = [...FRONT].some((key) => key in map);
+    const plan = pagePlan(pages.length, bodyStart(pages, front, cover), continuous, cover, cfg, rules);
+    return { map, plan };
   }
 
   function fillNumbers(state, pages, roots = [state.source, state.book]) {
-    const { map, rules, plan, continuous } = numbering(state, pages);
-    const labels = Object.keys(rules).length ? plan.map((entry) => (entry ? entry.text : "")) : null;
-    const entries = [...state.source.querySelectorAll("h1[id], h2[id]")].filter((node) => node.id !== "contents" && !node.classList.contains("notoc"));
-    const start = entries.length && map[entries[0].id] !== undefined ? map[entries[0].id] : 1;
-    const pageOf = (id) => {
-      if (map[id] === undefined) return "00";
-      if (labels) return labels[map[id] - 1] || "";
-      return String(continuous ? map[id] : map[id] - start + 1);
-    };
+    const { map, plan } = numbering(state, pages);
+    const labels = plan.map((entry) => (entry ? entry.text : ""));
+    const pageOf = (id) => (map[id] === undefined ? "00" : labels[map[id] - 1] || "");
+    const own = (id) => (map[`.${id}`] === undefined ? id : `.${id}`);
     const touched = new Set();
     let changed = false;
     const keep = (slot) => {
@@ -1465,14 +1652,14 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       };
       for (const link of root.querySelectorAll(".toc a[href^='#']")) {
         const slot = link.querySelector(".pg");
-        if (slot) mark(slot, setNumber(keep(slot), pageOf(decodeURIComponent(link.getAttribute("href").slice(1)))));
+        if (slot) mark(slot, setNumber(keep(slot), pageOf(slot.dataset.ref ? own(slot.dataset.ref) : decodeURIComponent(link.getAttribute("href").slice(1)))));
       }
       for (const slot of root.querySelectorAll("[data-ref]")) {
         if (slot.closest(".toc a[href^='#']")) continue;
-        mark(slot, setNumber(keep(slot), pageOf(slot.dataset.ref)));
+        mark(slot, setNumber(keep(slot), pageOf(own(slot.dataset.ref))));
       }
       for (const slot of root.querySelectorAll(".ixp[data-refs]")) {
-        const value = pageRuns(slot.dataset.refs.split(",").filter(Boolean).map(pageOf));
+        const value = pageRuns(slot.dataset.refs.split(",").filter(Boolean).map((id) => pageOf(own(id))));
         if (slot.textContent !== value) {
           keep(slot).textContent = value;
           mark(slot, true);
@@ -1482,43 +1669,113 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     return { changed, touched };
   }
 
-  function relaxPretty() {
-    const undo = [];
-    const visit = (list) => {
-      for (const rule of list) {
-        if (rule.type === 1) {
-          for (const prop of ["text-wrap", "text-wrap-style"]) {
-            const value = rule.style.getPropertyValue(prop);
-            if (/pretty/.test(value)) {
-              const priority = rule.style.getPropertyPriority(prop);
-              rule.style.setProperty(prop, prop === "text-wrap" ? "wrap" : "auto", priority);
-              undo.push(() => rule.style.setProperty(prop, value, priority));
-            }
-          }
-        } else if (rule.cssRules && rule.type !== 7) {
-          visit(rule.cssRules);
-        }
-      }
-    };
-    for (const sheet of document.styleSheets) {
-      try {
-        visit(sheet.cssRules);
-      } catch (error) {
-        continue;
-      }
-    }
-    return () => undo.forEach((step) => step());
-  }
-
-  function verify(layout) {
+  async function verify(layout) {
     const bad = [];
     const keep = layout.cur;
     for (const page of layout.pages) {
       layout.cur = page;
       if (!layout.fits()) bad.push(layout.pages.indexOf(page) + 1);
+      await breathe();
     }
     layout.cur = keep;
     return bad;
+  }
+
+  const SAME_BLOCK = 1.52;
+  const UNSEEN = ".mk, .probe, .pn, .katex-mathml, style, script, template";
+
+  function textLines(root, z) {
+    const lines = [];
+    const range = document.createRange();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let line = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!node.data.trim() || parent.closest(UNSEEN)) continue;
+      const turn = parent.getScreenCTM ? parent.getScreenCTM() : null;
+      if (turn && Math.abs(turn.b) > 0.01) continue;
+      const size = parseFloat(getComputedStyle(parent).fontSize) * (turn ? turn.a : z);
+      for (const word of node.data.matchAll(/\S+\s*/g)) {
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].trimEnd().length);
+        const rects = range.getClientRects();
+        [...rects].forEach((rect) => {
+          if (!rect.width) return;
+          if (!line || Math.abs(rect.bottom - line.bottom) > size * 0.6 || rect.left - line.right > size * 3 || rect.left < line.left - 1) {
+            line = { left: rect.left, right: rect.right, bottom: rect.bottom, size, chars: 0 };
+            lines.push(line);
+          }
+          line.right = Math.max(line.right, rect.right);
+          line.bottom = Math.max(line.bottom, rect.bottom);
+          line.chars += word[0].length / rects.length;
+        });
+      }
+    }
+    return lines;
+  }
+
+  function painted(flow, most) {
+    let low = 0;
+    const skip = new Set();
+    for (const node of flow.querySelectorAll("*")) {
+      if (node.parentElement && skip.has(node.parentElement)) {
+        skip.add(node);
+        continue;
+      }
+      if (node.matches("svg, .katex, .mk")) skip.add(node);
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom <= low || rect.height > most || !rect.width) continue;
+      if (node.matches(".katex, img, svg, hr")) low = rect.bottom;
+      else if (!node.matches(".mk")) {
+        const cs = getComputedStyle(node);
+        if (parseFloat(cs.borderBottomWidth) || !/^rgba\(.*, 0\)$|^transparent$/.test(cs.backgroundColor)) low = rect.bottom;
+      }
+    }
+    return low;
+  }
+
+  const middle = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+
+  function firstFigure(layout, flow) {
+    let node = layout.lead(flow);
+    while (node && node.tagName !== "FIGURE" && !layout.isLineBox(node, layout.style(node)) && node.namespaceURI === HTML_NS) node = layout.lead(node);
+    return node && /^(fig|tbl)-/.test(node.id) ? node : null;
+  }
+
+  const rooms = new WeakMap();
+
+  function roomUnder(page, state) {
+    const tall = page.box.h / PT;
+    const top = page.el.getBoundingClientRect().top;
+    const lines = textLines(page.flow, state.z);
+    const low = Math.max(painted(page.flow, page.box.h * 0.6), ...lines.map((line) => line.bottom));
+    const blank = tall - ((parseFloat(state.cfg.margin) || 25) * 72) / 25.4 - (low - top) / PT;
+    if (blank < tall * 0.04) return null;
+    const steps = [];
+    lines.forEach((line, at) => {
+      const step = at ? line.bottom - lines[at - 1].bottom : 0;
+      if (step > 0.05 && step < line.size * SAME_BLOCK) steps.push(step / PT);
+    });
+    if (!steps.length) return null;
+    const widest = Math.max(...lines.map((line) => line.right - line.left));
+    const full = lines.filter((line) => line.right - line.left > widest * 0.9).map((line) => Math.round(line.chars));
+    return [blank, Math.floor(blank / middle(steps)) * (full.length ? middle(full) : 80), blank >= tall * 0.12];
+  }
+
+  async function holes(layout, state, pages) {
+    if (state.bands.size) return [];
+    const found = [];
+    for (let i = 1; i < pages.length; i += 1) {
+      const figure = firstFigure(layout, pages[i].flow);
+      if (!figure) continue;
+      const before = pages[i - 1];
+      if (!rooms.has(before)) {
+        await breathe();
+        rooms.set(before, roomUnder(before, state));
+      }
+      if (rooms.get(before)) found.push([figure.id, ...rooms.get(before)]);
+    }
+    return found;
   }
 
   function fitParts(parts, measure, room, gap) {
@@ -1584,10 +1841,8 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       return ascent[size];
     };
     const margin = (parseFloat(cfg.margin) || 25) * 72 / 25.4;
-    const header = String(cfg.header || "").trim();
-    const footer = String(cfg.footer || "").trim();
-    const numbered = !OFF.has(String(cfg["page-numbers"] || "yes").toLowerCase());
     const [pattern, , convert] = pageFormat(cfg["page-number-format"]);
+    const [header, footer, plain] = zones(cfg, pattern);
     const shownPages = plan.map((entry, i) => (entry && entry.shown ? i : -1)).filter((i) => i >= 0);
     const last = Math.max(1, ...plan.filter(Boolean).map((entry) => entry.n));
     const sections = [...state.source.querySelectorAll("h1[id]")]
@@ -1596,6 +1851,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       .sort((a, b) => a[0] - b[0]);
     const values = { title: cfg.title || document.title, author: String(cfg.author || "").trim(), date: cfg.date || "", pages: convert(last) };
     const fill = (text) => text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? values[key] : whole));
+    const firstOff = (kind) => OFF.has(String(cfg[`${kind}-on-first`] || "yes").trim().toLowerCase());
     const stamp = (page, text, side, y, size, colour) => {
       if (!text) return;
       const widthPt = page.box.w / PT;
@@ -1621,13 +1877,13 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       const bottom = heightPt - Math.min(34, margin * 0.48);
       const room = page.box.w / PT - 2 * margin;
       for (const [text, kind, y] of [[header, "header", top], [footer, "footer", bottom]]) {
-        const skip = i === shownPages[0] && OFF.has(String(cfg[`${kind}-on-first`] || "yes").toLowerCase());
+        const skip = i === shownPages[0] && firstOff(kind);
         if (text && !skip) {
           const parts = fitParts(partsOf(text).map(fill), measure(9.5), room, 18);
           parts.forEach((part, j) => stamp(page, part, ["left", "centre", "right"][j], y, 9.5, "rgb(97, 97, 97)"));
         }
       }
-      if (numbered && !footer) {
+      if (plain && !(i === shownPages[0] && firstOff("footer"))) {
         const shown = pattern.replace(/\{(\w+)\}/g, (whole, key) => ({ n: plan[i].text, pages: values.pages })[key] ?? whole);
         stamp(page, shown, "centre", bottom, 10.5, "rgb(69, 69, 69)");
       }
@@ -1655,7 +1911,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       page.el.append(node);
     });
     for (const template of state.source.querySelectorAll("template.ovt[data-id]")) {
-      const target = map[template.dataset.id];
+      const target = map[`.${template.dataset.id}`];
       if (!target) continue;
       const page = pages[target - 1];
       const layer = document.createElement("section");
@@ -1708,7 +1964,35 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     }
   }
 
-  function prepare() {
+  let looks = new WeakMap();
+
+  function lookOf(node) {
+    let look = looks.get(node);
+    if (!look) {
+      const cs = getComputedStyle(node);
+      look = { page: cs.page, before: cs.breakBefore, after: cs.breakAfter, float: cs.float };
+      looks.set(node, look);
+    }
+    return look;
+  }
+
+  function forgetLooks(adopted, source) {
+    if (!adopted.patched || !source) {
+      looks = new WeakMap();
+      return;
+    }
+    for (const region of adopted.regions) {
+      let node = source;
+      for (const i of region.atNew) {
+        node = node && node.childNodes[i];
+        if (node) looks.delete(node);
+      }
+      const kids = node ? [...node.childNodes].filter((kid, i) => i >= region.pNew - 4 && i < region.newEnd + 4) : [];
+      for (const kid of kids) looks.delete(kid);
+    }
+  }
+
+  async function prepare(adopted) {
     const body = document.body;
     let source = document.getElementById("mp-source");
     let book = document.querySelector(".mp-book");
@@ -1727,20 +2011,21 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       if (!document.getElementById("mp-style")) {
         const style = document.createElement("style");
         style.id = "mp-style";
-        style.textContent = STYLE_TEXT;
+        style.textContent = `${STYLE_TEXT}.mp-plain :is(${prettySelectors().join(", ")}) { text-wrap: wrap !important; text-wrap-style: auto !important; }\n`;
         document.head.append(style);
       }
     } else if (!source.isConnected) {
       body.prepend(source);
     }
+    forgetLooks(adopted, source);
     const z = parseFloat(getComputedStyle(body).zoom) || 1;
     const notes = new Map();
     const skip = new Set();
     for (const holder of source.querySelectorAll("section.fnm")) {
       skip.add(holder);
       holder.querySelectorAll(".fnote").forEach((note) => {
-        const number = note.querySelector(".fnn");
-        notes.set(number ? number.textContent.trim() : String(notes.size + 1), note);
+        note.dataset.n = String(notes.size + 1);
+        notes.set(note.dataset.n, note);
       });
     }
     const bands = new Map();
@@ -1755,15 +2040,15 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       acceptNode: (node) => (node.namespaceURI !== HTML_NS || node.classList.contains("katex") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const cs = getComputedStyle(node);
-      const named = cs.page && cs.page !== "auto";
-      if (named || FORCED.has(cs.breakBefore) || FORCED.has(cs.breakAfter)) {
+      await breathe();
+      const { page, before, after } = lookOf(node);
+      if ((page && page !== "auto") || FORCED.has(before) || FORCED.has(after)) {
         let depth = 0;
         for (let up = node.parentElement; up && up !== source; up = up.parentElement) {
           split.add(up);
           depth += 1;
         }
-        if (!node.closest(NOTE_SEL)) breaks.push(`${node.tagName}.${node.className}.${depth}.${cs.page}.${cs.breakBefore}.${cs.breakAfter}`);
+        if (!node.closest(NOTE_SEL)) breaks.push(`${node.tagName}.${node.className}.${depth}.${page}.${before}.${after}`);
       }
     }
     const spans = new Map();
@@ -1791,18 +2076,18 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     }
     const floats = new Set();
     for (const node of source.querySelectorAll("figure, .wrap, [class*='wrap-'], aside, div, table")) {
-      if (getComputedStyle(node).float !== "none") {
+      if (lookOf(node).float !== "none") {
         floats.add(node);
         node.setAttribute("data-mp-fl", "");
       }
     }
     const rtl = getComputedStyle(document.documentElement).direction === "rtl";
     const cfg = readConfig();
-    const rules = readPageRules();
+    const rules = perSheets("page", readPageRules);
     const attrs = [...body.attributes].map((attr) => `${attr.name}=${attr.value}`).join(" ");
     const splitKey = [...split].filter((node) => !node.closest(NOTE_SEL)).map((node) => `${node.tagName}.${node.className}`);
     const key = JSON.stringify([cfg, rules, z, rtl, breaks, attrs, splitKey]);
-    return { source, book, z, k: 1 / z, rtl, notes, noteHtml, bands, skip, floats, split, spans, cols, cfg, rules, key };
+    return { source, book, z, k: 1 / z, rtl, notes, talls: new Map(), noteHtml, bands, skip, floats, split, spans, cols, cfg, rules, key };
   }
 
   let last = null;
@@ -1871,10 +2156,22 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     return path.reverse();
   }
 
+  function marksOf(pristine) {
+    return [...pristine.querySelectorAll(".mk")].map((node) => {
+      const mark = { text: node.textContent, path: pathFrom(pristine, node) };
+      node.textContent = "";
+      return mark;
+    });
+  }
+
   function adopt(pristine) {
-    const marks = [...pristine.querySelectorAll(".mk")].map((node) => ({ node, text: node.textContent, path: pathFrom(pristine, node) }));
-    for (const mark of marks) mark.node.textContent = "";
+    const marks = marksOf(pristine);
     const prev = last;
+    if (prev && prev.later) {
+      prev.pristine = prev.later();
+      prev.marks = marksOf(prev.pristine);
+      prev.later = null;
+    }
     const out = adoptTree(pristine);
     const source = document.getElementById("mp-source");
     const live = [...source.querySelectorAll(".mk")];
@@ -1885,7 +2182,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     [...source.querySelectorAll(".mk")].forEach((node, i) => {
       if (node.textContent !== marks[i].text) node.textContent = marks[i].text;
     });
-    out.marks = marks.map(({ text, path }) => ({ text, path }));
+    out.marks = marks;
     out.markMap = new Map();
     if (prev && prev.marks && out.regions) {
       const byPath = new Map(out.marks.map((mark) => [mark.path.join("."), mark.text]));
@@ -1979,6 +2276,51 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     return { regions, patched: true };
   }
 
+  const WIDE = "table, svg, img, pre, code, a, .katex, [dir]";
+
+  function fitWhole() {
+    document.documentElement.style.display = "";
+    global.fitted = false;
+    if (typeof global.fitPages === "function") global.fitPages();
+  }
+
+  function fitNew(adopted) {
+    const source = document.getElementById("mp-source");
+    if (typeof global.fitPages !== "function" || !source) return;
+    const blocks = new Set();
+    for (const region of adopted.patched ? adopted.regions : []) {
+      let node = source;
+      for (const i of region.atNew) node = node && node.childNodes[i];
+      if (!node || node.nodeType !== 1) return;
+      const own = (el) => el === source || (el.tagName === "SECTION" && el.parentNode === source);
+      if (own(node)) for (let i = region.pNew; i < region.newEnd; i += 1) blocks.add(node.childNodes[i]);
+      else {
+        while (!own(node.parentNode)) node = node.parentNode;
+        blocks.add(node);
+      }
+    }
+    const wide = [...blocks].filter((el) => el && el.nodeType === 1 && (el.matches(WIDE) || el.querySelector(WIDE) || /\S{40}/.test(el.textContent)));
+    if (adopted.patched && !wide.length) return;
+    const marked = [source];
+    source.dataset.mpFit = adopted.patched ? "way" : "all";
+    for (const block of wide) {
+      if (block.parentNode !== source) {
+        block.parentNode.dataset.mpFit = "way";
+        marked.push(block.parentNode);
+      }
+      block.dataset.mpFit = "all";
+      marked.push(block);
+    }
+    Object.defineProperty(document, "body", { configurable: true, value: source });
+    try {
+      global.fitted = false;
+      global.fitPages();
+    } finally {
+      delete document.body;
+      for (const node of marked) node.removeAttribute("data-mp-fit");
+    }
+  }
+
   function where(path, region, side, margin) {
     const at = side === "old" ? region.atOld : region.atNew;
     for (let l = 0; l < at.length; l += 1) {
@@ -2031,16 +2373,6 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     return found;
   }
 
-  function hotSet(state, selectors) {
-    const hot = new Set();
-    for (const selector of selectors) {
-      for (const node of state.source.querySelectorAll(selector)) {
-        for (let up = node; up && up !== state.source; up = up.parentElement) hot.add(up);
-      }
-    }
-    return hot;
-  }
-
   const samePath = (a, b) => (a === null && b === null) || (Boolean(a) && Boolean(b) && a.length === b.length && a.every((v, i) => v === b[i]));
 
   function sameState(old, item) {
@@ -2084,7 +2416,16 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     return out;
   }
 
-  function incremental(state, options, step) {
+  async function inSlices(layout, steps) {
+    for (;;) {
+      layout.until = until;
+      const { done, value } = steps.next();
+      if (done) return value;
+      await breathe();
+    }
+  }
+
+  async function incremental(state, options, step) {
     const prev = last;
     if (prev && prev.key !== state.key) {
       const a = JSON.parse(prev.key);
@@ -2109,7 +2450,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     const changed = new Set();
     for (const id of new Set([...prev.noteHtml.keys(), ...state.noteHtml.keys()])) if (prev.noteHtml.get(id) !== state.noteHtml.get(id)) changed.add(id);
     for (const id of new Set([...prev.bands.keys(), ...state.bands.keys()])) if (prev.bands.get(id) !== state.bands.get(id)) changed.add(id);
-    const noted = prev.pages.map((page) => Boolean(page.noteKey) && page.noteKey.split(",").some((id) => changed.has(id)));
+    const noted = prev.pages.map((page) => [...page.noteKey.split(","), ...page.asked].some((id) => changed.has(id)));
     const firstNote = noted.includes(true) ? noted.indexOf(true) : Infinity;
     const lastNote = noted.lastIndexOf(true);
     const moved = prev.cps.map((item) => moveCheckpoint(item, regions, state));
@@ -2136,8 +2477,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       index.get(key).push(j);
     });
     const sided = state.blanks || Object.keys(state.rules.rules).some((key) => /:(left|right)/.test(key));
-    const selectors = prettySelectors();
-    state.relax = { selectors, hot: hotSet(state, selectors), undo: null };
+    state.plain = true;
     const begin = performance.now();
     const pages = [];
     const cps = [];
@@ -2179,7 +2519,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
         };
         let stopped = null;
         try {
-          layout.resume(cp, pages);
+          await inSlices(layout, layout.resume(cp, pages));
         } catch (error) {
           if (!error || error.stop === undefined) throw error;
           stopped = error;
@@ -2212,8 +2552,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
         }
       }
     } catch (error) {
-      if (state.relax.undo) state.relax.undo();
-      state.relax = null;
+      state.plain = false;
       throw error;
     }
     if (state.markMap.size) {
@@ -2230,20 +2569,22 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     layout.cur = pages[pages.length - 1];
     layout.measures = measures;
     layout.clock = clock;
-    const relaxed = Boolean(state.relax.undo);
     step("run");
+    await breathe();
     const { touched } = fillNumbers(state, pages, [state.book]);
     step("numbers");
-    if (state.relax.undo) state.relax.undo();
-    state.relax = null;
+    state.plain = false;
+    for (const page of fresh) page.el.classList.remove("mp-plain");
     const bad = [];
     let verified = 0;
-    pages.forEach((page, i) => {
-      if (!fresh.has(page) && !touched.has(page.el)) return;
+    for (const [i, page] of pages.entries()) {
+      if (!fresh.has(page) && !touched.has(page.el)) continue;
+      rooms.delete(page);
+      await breathe();
       verified += 1;
       layout.cur = page;
       if (!layout.fits()) bad.push(i + 1);
-    });
+    }
     layout.cur = pages[pages.length - 1];
     step("verify");
     if (bad.length) return refuse(`overflow ${bad.join(",")}`);
@@ -2251,7 +2592,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       for (const node of [...page.el.children]) if (node !== page.area) node.remove();
     }
     const timing = Object.fromEntries(Object.entries(clock).map(([key, value]) => [key, Math.round(value)]));
-    const pass = { ms: Math.round(performance.now() - begin), pages: pages.length, measures, changed: false, relaxed, overflow: bad, clock: timing, regions: regions.length, made, kept, verified, windows };
+    const pass = { ms: Math.round(performance.now() - begin), pages: pages.length, measures, changed: false, relaxed: true, overflow: bad, clock: timing, regions: regions.length, made, kept, verified, windows };
     return { layout, pass };
   }
 
@@ -2266,9 +2607,14 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     };
     const adopted = options.pristine && options.swap ? adopt(options.pristine) : { regions: null, patched: false, marks: null, markMap: new Map() };
     await ready();
+    await breathe();
     const loaded = performance.now();
     tick = loaded;
-    const state = prepare();
+    if (options.fit) fitWhole();
+    else if (options.pristine && options.swap) fitNew(adopted);
+    step("fit");
+    await breathe();
+    const state = await prepare(adopted);
     state.regions = adopted.regions;
     state.markMap = adopted.markMap;
     state.undo = new Map();
@@ -2283,7 +2629,7 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     if (fast && options.pristine && options.incremental !== false && last) {
       why = "";
       try {
-        quick = incremental(state, options, step);
+        quick = await incremental(state, options, step);
       } catch (error) {
         why = String((error && error.stack) || error).slice(0, 600);
         quick = null;
@@ -2297,17 +2643,18 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
     for (let pass = 0; !quick && pass < (options.maxPasses || 4); pass += 1) {
       const begin = performance.now();
       const relaxed = fast && pass < 2;
-      const restore = relaxed ? relaxPretty() : () => {};
+      state.plain = relaxed;
       state.book.textContent = "";
       layout = new Layout(state);
       layout.root = state.source;
       step("relax");
-      layout.run(state.source);
+      await inSlices(layout, layout.run(state.source));
       step("run");
       const { changed } = fillNumbers(state, layout.pages);
       step("numbers");
-      restore();
-      const bad = verify(layout);
+      state.plain = false;
+      for (const page of layout.pages) page.el.classList.remove("mp-plain");
+      const bad = await verify(layout);
       step("verify");
       const clock = Object.fromEntries(Object.entries(layout.clock).map(([key, value]) => [key, Math.round(value)]));
       passes.push({ ms: Math.round(performance.now() - begin), pages: layout.pages.length, measures: layout.measures, changed, relaxed, overflow: bad, clock });
@@ -2323,8 +2670,10 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       }
     });
     step("outline");
+    await breathe();
     numbers = furniture(state, pages);
     step("furniture");
+    await breathe();
     if (options.print !== false) printStyle(state, pages);
     if (options.keepSource !== true) state.source.remove();
     await Promise.all(
@@ -2334,16 +2683,18 @@ li.mp-cont-li::before, li.mp-cont-li::after { content: none !important; }
       }))),
     );
     step("images");
-    const keepable = options.pristine && passes.length === 1 && options.keepSource === true && options.print === false;
+    const keepable = passes.length === 1 && options.keepSource === true && options.print === false;
     for (const [slot, html] of state.undo) if (slot.innerHTML !== html) slot.innerHTML = html;
     state.undo = null;
-    last = keepable && adopted.marks ? { pristine: options.pristine, marks: adopted.marks, source: state.source, pages, cps: layout.cps, book: state.book, key: state.key, noteHtml: state.noteHtml, bands: state.bands } : null;
+    last = keepable && (adopted.marks || options.later) ? { pristine: options.pristine, later: adopted.marks ? null : options.later, marks: adopted.marks, source: state.source, pages, cps: layout.cps, book: state.book, key: state.key, noteHtml: state.noteHtml, bands: state.bands } : null;
     const map = idMap(pages);
+    const gaps = options.holes ? await holes(layout, state, pages) : [];
     return {
       pages: pages.length,
       sizes: pages.map((page) => [Math.round((page.box.w / MM) * 10) / 10, Math.round((page.box.h / MM) * 10) / 10]),
       names: pages.map((page) => page.name),
-      labels: numbers.plan.map((entry) => (entry ? entry.text : "")),
+      labels: numbers.plan.map((entry, i) => (entry && entry.n > 0 ? entry.text : toRoman(i + 1))),
+      holes: gaps,
       pageLabels: numbers.labels,
       ids: map,
       outline,

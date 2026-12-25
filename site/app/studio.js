@@ -50,7 +50,7 @@ async function api(path, body) {
   const response = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...(S.name && document.hasFocus() ? { of: S.path } : {}), ...(body || {}) }),
+    body: JSON.stringify({ ...(S.name && !S.closing && document.hasFocus() ? { of: S.path } : {}), ...(body || {}) }),
   });
   return followRenames(await response.json());
 }
@@ -70,8 +70,13 @@ function followRenames(state) {
         } catch (error) {}
       });
   });
-  if (moved.length) S.library = null;
+  if (moved.length) libraryLost();
   return state;
+}
+
+function libraryLost() {
+  S.library = null;
+  if (typeof HOME === 'object') HOME.turn += 1;
 }
 
 function folderOf(path) {
@@ -170,7 +175,7 @@ function updatePill(kind) {
   if (wordPart) parts.push(wordPart);
   const pageTotal = S.pages && S.pages.length ? S.pages.length : Number(S.pagesGuess) || 0;
   if (pageTotal) parts.push(`${pageTotal} ${pageTotal === 1 ? 'page' : 'pages'}`);
-  const html = parts.map((part, index) => `<button type="button" class="pill quiet small"><span class="${index === 0 ? 'state' : ''}">${part}</span></button>`).join('');
+  const html = parts.map((part, index) => `<button type="button" class="pill quiet small"><span class="${index === 0 ? 'state' : 'part'}">${part}</span></button>`).join('');
   const sign = `${state}|${limit}|${picked}|${html}`;
   if (pill.paintSign === sign && pill.childElementCount) return;
   pill.paintSign = sign;
@@ -384,13 +389,16 @@ async function keptRestore(path, kept) {
     if (await saveNow()) keptAnswer(path);
     return;
   }
+  const still = docStill();
   await savePart();
+  if (!still()) return;
   const state = await api('/api/restore_copy', { source: kept.source, at: Math.round(kept.at) }).catch(() => null);
   if (!state || state.error || !state.open) {
     toast((state && state.error) || 'Could not restore it', true);
     return;
   }
   await keptAnswer(path);
+  if (!still()) return;
   load(state);
   toast('Restored as a copy');
 }
@@ -442,6 +450,7 @@ function gatherEdits(leaving = false) {
   const at = document.activeElement;
   if (leaving && at && /^(INPUT|TEXTAREA)$/.test(at.tagName)) at.blur();
   if (leaving && typeof FLOW !== 'undefined' && FLOW.pop) flowPopClose();
+  if (typeof FLOW !== 'undefined' && FLOW.on && FLOW.editor && FLOW.doc !== FLOW.editor.state.doc) flowCommit();
   if (typeof sheetFlush === 'function') sheetFlush();
   if (typeof SRC !== 'undefined' && SRC.next) srcFlush();
   if (typeof notesFlush === 'function') notesFlush(leaving);
@@ -558,9 +567,11 @@ function saveSay() {
 }
 
 async function saveCopy() {
+  const still = docStill();
   gatherEdits(true);
   if (typeof flowQuiet === 'function') flowQuiet(true);
   const state = await api('/api/save_copy', { source: S.source, path: S.path }).catch(() => null);
+  if (!still()) return;
   if (!state || state.error || !state.open) {
     if (typeof flowQuiet === 'function') flowQuiet(false);
     toast((state && state.error) || 'Could not save a copy', true, [{ label: 'Try again', run: saveCopy }]);
@@ -612,11 +623,16 @@ function saveOnLeave(event) {
 }
 
 function schedule(delay = 700) {
+  designFollow();
   saveSoon();
   S.dirty = true;
   setStatus(S.source !== savedSource ? 'busy' : 'idle');
   clearTimeout(S.timer);
   S.timer = setTimeout(run, delay);
+}
+
+function drawPause() {
+  return Math.round(Math.max(450, Math.min(2000, (S.drawTook || 0) * 0.4)));
 }
 
 function lockHits() {
@@ -637,22 +653,38 @@ async function run() {
   }
   commitHistory();
   S.building = true;
+  S.asked = (S.asked || 0) + 1;
+  const { asked } = S;
   const sent = S.source;
   const sentPath = S.path;
+  const turn = S.loads;
   const stamp = saveStamp();
   sentSource = sent;
+  const shown = await drawnBefore(sent, sentPath);
+  if (shown || S.loads !== turn || S.source !== sent || S.path !== sentPath || !S.name) {
+    S.building = false;
+    const still = S.loads === turn && S.path === sentPath && S.source === sent;
+    if (S.name && !(still && shown === 'same' && savedSource === sent)) schedule(still && shown ? 1200 : 250);
+    return;
+  }
   let result;
+  const began = performance.now();
   try {
-    result = await api('/api/render', { source: sent, have: S.fontStamp || '', dpi: wantedDpi(), stamp, path: sentPath, page: PING_ID, rev: S.rev });
+    result = await api('/api/render', { source: sent, have: S.fontStamp || '', dpi: wantedDpi(), stamp, path: sentPath, page: PING_ID, rev: S.rev, shown: S.drawing });
   } catch (error) {
     result = { fatal: String(error), internal: true };
   }
+  if (!result || !result.dropped) S.drawTook = performance.now() - began;
   S.building = false;
   if (S.path !== sentPath || !S.name) return;
+  if (S.loads !== turn) {
+    schedule(250);
+    return;
+  }
   if (result && result.stale) {
     S.stale = (S.stale || 0) + 1;
     await api('/api/disk', { path: sentPath, page: PING_ID, claim: true }).catch(() => null);
-    if (S.path !== sentPath || !S.name) return;
+    if (S.path !== sentPath || !S.name || S.asked !== asked) return;
     if (S.stale < 4) {
       schedule(250);
       return;
@@ -661,12 +693,34 @@ async function run() {
   } else S.stale = 0;
   if (result && result.rev) saveLanded(sentPath, sent, result.rev, stamp);
   else if (result && result.unsaved) saveTrouble(sentPath, result.unsaved);
+  if (result && result.dropped) {
+    schedule(250);
+    return;
+  }
   if (!result || (!result.fatal && !Array.isArray(result.pages) && !(result.errors && result.errors.length))) result = { fatal: String((result && result.error) || 'No pages came back'), internal: true };
   if (S.source !== sent) {
     schedule(250);
     return;
   }
   await applyResult(result, sent);
+}
+
+function drawnAsked() {
+  return S.drawnOnce && S.drawnTold !== S.loads;
+}
+
+async function drawnBefore(sent, path) {
+  const turn = S.loads;
+  if (S.drawnTurn === turn) return false;
+  S.drawnTurn = turn;
+  const kept = await api('/api/drawn', { path, source: sent, page: PING_ID }).catch(() => null);
+  if (!kept || !kept.pages || !kept.pages.length || S.loads !== turn || S.path !== path || S.source !== sent) {
+    S.drawnTold = turn;
+    return false;
+  }
+  await applyResult(kept, sent);
+  S.drawnTold = turn;
+  return S.loads === turn && (kept.same ? 'same' : true);
 }
 
 function parseIssues(result) {
@@ -703,10 +757,92 @@ function renderIssues() {
 function loadImage(url) {
   return new Promise((resolve) => {
     const image = new Image();
-    image.onload = resolve;
-    image.onerror = resolve;
+    image.onload = image.onerror = () => resolve(image);
     image.src = url;
   });
+}
+
+const SHOTS = { have: new Map(), loads: new Map(), waits: new Map(), rest: [], turn: 0, timer: 0, typed: 0, lost: 0, watch: null };
+
+function shotLoad(url) {
+  if (SHOTS.have.has(url)) return Promise.resolve();
+  const { loads } = SHOTS;
+  if (!loads.has(url)) {
+    loads.set(url, loadImage(url).then((image) => {
+      loads.delete(url);
+      if (loads !== SHOTS.loads) return;
+      if (!image.naturalWidth) return shotsLost(url);
+      SHOTS.have.set(url, image);
+      const waits = SHOTS.waits.get(url) || new Map();
+      SHOTS.waits.delete(url);
+      waits.forEach((show, node) => {
+        SHOTS.watch.unobserve(node);
+        show();
+      });
+    }));
+  }
+  return loads.get(url);
+}
+
+function shotsLost(url) {
+  if (!S.pages.some((page) => page.url === url) || SHOTS.lost > 2 || S.building || S.timer) return;
+  SHOTS.lost += 1;
+  schedule(300);
+}
+
+function shotsDrop(dead) {
+  SHOTS.waits.forEach((nodes, url) => {
+    nodes.forEach((show, node) => {
+      if (!dead(node)) return;
+      SHOTS.watch.unobserve(node);
+      nodes.delete(node);
+    });
+    if (!nodes.size) SHOTS.waits.delete(url);
+  });
+}
+
+function shotShow(node, url, show) {
+  if (node.shotUrl && node.shotUrl !== url) shotsDrop((other) => other === node);
+  if (SHOTS.have.has(url)) return show();
+  if (!SHOTS.watch) {
+    SHOTS.watch = new IntersectionObserver((seen) => seen.forEach((entry) => entry.isIntersecting && shotLoad(entry.target.shotUrl)), { root: $('#scroll'), rootMargin: '100% 0px' });
+  }
+  if (!SHOTS.waits.has(url)) SHOTS.waits.set(url, new Map());
+  SHOTS.waits.get(url).set(node, show);
+  node.shotUrl = url;
+  SHOTS.watch.observe(node);
+}
+
+function shotsFor(pages, near = 0) {
+  const urls = new Set(pages.map((page) => page.url));
+  [...SHOTS.have.keys()].forEach((url) => urls.has(url) || SHOTS.have.delete(url));
+  shotsDrop((node) => !urls.has(node.shotUrl) || !node.isConnected);
+  SHOTS.turn += 1;
+  if (!pages.length) Object.assign(SHOTS, { lost: 0, loads: new Map() });
+  SHOTS.rest = pages.map((page, index) => [Math.abs(index - near), page.url]).filter(([, url]) => !SHOTS.have.has(url)).sort((a, b) => a[0] - b[0]).map(([, url]) => url);
+  shotsRest(150);
+}
+
+function shotsRest(wait) {
+  clearTimeout(SHOTS.timer);
+  if (!SHOTS.rest.length) return;
+  SHOTS.timer = setTimeout(async () => {
+    if (S.building || S.dirty || performance.now() - SHOTS.typed < 1500) return shotsRest(600);
+    const { turn } = SHOTS;
+    await shotLoad(SHOTS.rest.shift());
+    if (turn === SHOTS.turn) shotsRest(20);
+  }, wait);
+}
+
+window.addEventListener('keydown', () => {
+  SHOTS.typed = performance.now();
+}, { capture: true, passive: true });
+
+function shotsNear(result) {
+  const last = result.pages.length - 1;
+  const spot = S.pages.length && typeof flowViewSpot === 'function' ? flowViewSpot($('#scroll')) : null;
+  const at = spot ? spot.page : 0;
+  return [at - 1, at, at + 1, at + 2].filter((page) => page >= 0 && page <= last);
 }
 
 function redrawSoon() {
@@ -720,6 +856,7 @@ function redrawSoon() {
 }
 
 async function applyResult(result, sent) {
+  const { loads: turn, asked } = S;
   if (result && result.conflict && typeof conflictAsk === 'function') conflictAsk();
   if (result.fatal && result.internal) {
     S.dirty = false;
@@ -744,7 +881,9 @@ async function applyResult(result, sent) {
   }
   if (result.fontCss !== undefined) applyFontCss(result.fontCss);
   S.fontStamp = result.fontStamp || S.fontStamp;
-  await Promise.all(result.pages.map((page) => loadImage(page.url)));
+  const near = shotsNear(result);
+  await Promise.all(near.map((page) => shotLoad(result.pages[page].url)));
+  if (S.loads !== turn || !S.name || S.asked !== asked) return null;
   if (sent !== undefined && S.source !== sent) {
     schedule(250);
     return false;
@@ -765,12 +904,15 @@ async function applyResult(result, sent) {
   if (typeof FLOW !== 'undefined' && FLOW.citeWaiting && FLOW.citeWaiting()) FLOW.citeWaiting = null;
   if (typeof srcHomeSync === 'function') srcHomeSync();
   S.pages = result.pages;
+  S.drawing = result.drawing;
+  shotsFor(S.pages, near[0]);
   S.dpi = result.dpi || 144;
   S.regions = result.regions;
   S.overlays = result.overlays || {};
   S.ranges = result.ranges.map((range) => ({ ...range }));
   S.front = result.front;
   S.settings = result.settings;
+  S.design = designRead(S.source);
   S.words = result.words || 0;
   S.wordsOf = typeof sent === 'string' ? sent : S.source;
   S.title = result.title;
@@ -818,7 +960,7 @@ function applyFontCss(css) {
     tag = h('style', { id: 'doc-fonts' });
     document.head.append(tag);
   }
-  tag.textContent = css;
+  if (tag.textContent !== css) tag.textContent = css;
 }
 
 function fitScale() {
@@ -857,13 +999,16 @@ function layout() {
     div.style.height = `${page.h * S.scale}px`;
     const image = div.firstChild;
     if (image.getAttribute('src') !== page.url) {
-      if (image.getAttribute('src') && image.complete) {
-        const ghost = image.cloneNode();
-        ghost.className = 'page-ghost';
-        div.append(ghost);
-        setTimeout(() => ghost.remove(), 260);
-      }
-      image.src = page.url;
+      shotShow(div, page.url, () => {
+        if (image.getAttribute('src') === page.url) return;
+        if (image.getAttribute('src') && image.complete) {
+          const ghost = image.cloneNode();
+          ghost.className = 'page-ghost';
+          div.append(ghost);
+          setTimeout(() => ghost.remove(), 260);
+        }
+        image.src = page.url;
+      });
     }
     div.querySelectorAll('.hit, .tool, .ins, .grip, .ins-marker, .reflow, .mask, .page-add, .page-del, .page-tool, .page-num, .page-design, .cover-toggle, .page-switches').forEach((node) => node.remove());
     if (S.arrivePage === i && S.pages.length) {
@@ -873,7 +1018,12 @@ function layout() {
       div.classList.add('arrive');
       setTimeout(() => div.classList.remove('arrive'), 900);
     }
-    const gap = div.getBoundingClientRect().left - $('#scroll').getBoundingClientRect().left;
+  });
+  const edge = $('#scroll').getBoundingClientRect().left;
+  const gaps = S.pages.map((page, i) => box.children[i].getBoundingClientRect().left - edge);
+  S.pages.forEach((page, i) => {
+    const div = box.children[i];
+    const gap = gaps[i];
     div.classList.toggle('tight', gap < 56);
     div.style.setProperty('--inset', `${Math.max(10, 10 - gap)}px`);
     const coverOn = !/^(no|off|false)$/i.test(S.settings.cover || 'yes');
@@ -913,7 +1063,7 @@ function layout() {
     div.append(h('button', {
       type: 'button',
       class: `page-add${last ? ' last' : ''}`,
-      html: `${icon('plus', last ? 22 : 16)}<span>New page</span>`,
+      html: `${icon('plus', last ? 22 : 16)}<span class="page-add-word">New page</span>`,
       onclick: (event) => {
         event.stopPropagation();
         addPageAfter(i);
@@ -977,11 +1127,11 @@ function restyleBlock(block, kind, key, value) {
   const base = parseFloat(S.settings['font-size']) || 12;
   const pickValue = (current) => (typeof value === 'function' ? value(current) : value);
   if (kind === 'heading') {
-    const match = block[0].match(/^(#{1,3}\s+)(.*?)((?<!\])\s*\{([^{}]*)\})?\s*$/);
+    const match = block[0].match(/^(#{1,6}\s+)(.*?)((?<!\])\s*\{([^{}]*)\})?\s*$/);
     if (!match) return block;
     const tokens = (match[4] || '').trim().split(/\s+/).filter(Boolean);
     const own = tokens.find((item) => item.startsWith(`${key}=`));
-    const level = match[1].trim().length;
+    const level = Math.min(3, match[1].trim().length);
     const current = own ? parseFloat(own.split('=')[1]) : [20, 14, 12][level - 1];
     const next = pickValue(current);
     const kept = tokens.filter((item) => !item.startsWith(`${key}=`));
@@ -1227,8 +1377,8 @@ function docFont() {
 function editorStyle(range) {
   const size = parseFloat(S.settings['font-size']) || 11;
   const zoom = size / 12;
-  const first = (linesOf(range)[0] || '').match(/^(#{1,3})\s/);
-  if (range.kind === 'heading' && first) return headingLook(first[1].length, zoom);
+  const first = (linesOf(range)[0] || '').match(/^(#{1,6})\s/);
+  if (range.kind === 'heading' && first) return headingLook(Math.min(3, first[1].length), zoom);
   const spacing = parseFloat(S.settings['line-spacing']);
   return { size: size * S.scale, weight: 400, italic: false, height: spacing > 0 ? spacing : 1.8 };
 }
@@ -1453,6 +1603,11 @@ function closePanel() {
   spotSoon();
 }
 
+function linesHeld(all) {
+  if (!S.front) flowHeaderHold(all, 0);
+  return all.join('\n');
+}
+
 function remove(range) {
   if (!range) return;
   const all = lines();
@@ -1464,7 +1619,7 @@ function remove(range) {
     count += 1;
   }
   all.splice(from, count);
-  S.source = all.join('\n');
+  S.source = linesHeld(all);
   S.ranges.splice(S.ranges.indexOf(range), 1);
   shiftAfter(range.end, -count);
   if (S.sel === range) {
@@ -1510,7 +1665,7 @@ function move(direction) {
   const gap = all.slice(first.end, second.start - 1);
   const b = all.slice(second.start - 1, second.end);
   all.splice(first.start - 1, second.end - first.start + 1, ...b, ...gap, ...a);
-  S.source = all.join('\n');
+  S.source = linesHeld(all);
   const begin = first.start;
   second.start = begin;
   second.end = begin + b.length - 1;
@@ -2009,8 +2164,15 @@ function toBase64(file) {
   });
 }
 
+function docStill() {
+  const turn = S.loads;
+  return () => Boolean(S.name) && S.loads === turn;
+}
+
 async function upload(file) {
+  const still = docStill();
   const answer = await api('/api/upload', { name: file.name, data: await toBase64(file) });
+  if (!still()) return null;
   if (answer.error) {
     toast(answer.error, true);
     return null;
@@ -2181,11 +2343,8 @@ function citationTitle(style) {
 
 function frontRange(source) {
   const all = String(source || '').replace(/^\ufeff/, '').split('\n');
-  let first = 0;
-  while (first < all.length && (!all[first].trim() || /^\s*%%/.test(all[first]))) first += 1;
-  if (first >= all.length || !/^(title|subject|author|name|date|cover|contents|word-limit|paper|font|citations|course|school|teacher|session|candidate|design|style|language|numbering|section-breaks)\s*:/i.test(all[first])) return null;
-  const end = all.findIndex((line, at) => at > first && line.trim() === '---');
-  return end < 0 ? null : [first + 1, end + 1];
+  const cut = flowHeaderCut(all);
+  return cut < 0 ? null : [flowHeaderFirst(all) + 1, cut + 1];
 }
 
 function pagesGuess(source, peek) {
@@ -2207,6 +2366,45 @@ function headerSettings(source) {
 }
 
 const HEADER_MEMO = { source: null, start: 0, end: 0, map: null };
+
+const DESIGN_BASE = {
+  font: 'Cambria', 'font-size': '11', paper: 'A4', margins: '25', accent: '#1f4e79', cover: 'yes', contents: 'yes', 'line-spacing': '1.8', 'paragraph-indent': '', 'paragraph-spacing': '', justify: 'yes',
+  'heading-style': '', 'heading-size': '', 'heading-color': '', 'heading-align': '', 'heading-case': '', 'heading-font': '', 'h2-size': '', 'h3-size': '', 'heading-numbers': 'yes', 'section-breaks': 'yes',
+  citations: '', 'contents-words': '', 'heading-words': '', language: '', 'table-size': '',
+};
+const DESIGN_LOOKS = {
+  document: { 'font-size': '12', 'heading-style': 'underline', 'paragraph-indent': '1.3em', justify: 'no', 'line-spacing': '1.25', 'paragraph-spacing': '14', 'heading-numbers': 'no', cover: 'no', contents: 'no' },
+  compact: { 'font-size': '11', 'line-spacing': '1.4', 'paragraph-spacing': '7', 'section-breaks': 'no', 'heading-numbers': 'yes', 'heading-style': 'accent', 'heading-size': '15', justify: 'no', 'table-size': '10.5', cover: 'no', contents: 'no' },
+  classic: { font: 'Calibri', 'font-size': '11', 'line-spacing': '1.25', 'paragraph-spacing': '9', margins: '25.4', 'heading-style': 'bold', 'heading-numbers': 'no', justify: 'no', 'section-breaks': 'no', cover: 'no', contents: 'no' },
+};
+const DESIGN_UNITS = { margins: { '': 1, mm: 1, cm: 10, in: 25.4 }, 'font-size': { '': 1, pt: 1 } };
+
+function designRead(source) {
+  const range = frontRange(source);
+  const head = range ? source.split('\n').slice(0, range[1]).join('\n') : '';
+  const given = headerSettings(`${head}\n---`);
+  const values = { ...DESIGN_BASE, ...DESIGN_LOOKS[String(given.look || '').toLowerCase()] };
+  Object.keys(DESIGN_BASE).forEach((key) => {
+    if (key in given) values[key] = given[key];
+  });
+  Object.entries(DESIGN_UNITS).forEach(([key, units]) => {
+    const found = values[key].toLowerCase().match(/^(\d+(?:\.\d+)?)\s*([a-z]*)$/);
+    values[key] = found && found[2] in units ? String(Number((found[1] * units[found[2]]).toPrecision(6))) : DESIGN_BASE[key];
+  });
+  return { head, values };
+}
+
+function designFollow() {
+  const was = S.design;
+  if (!was || (was.head ? S.source.startsWith(was.head) : !S.front)) return;
+  S.design = designRead(S.source);
+  const next = S.design.values;
+  const changed = Object.keys(next).filter((key) => next[key] !== was.values[key]);
+  if (!changed.length) return;
+  S.settings = { ...S.settings, ...Object.fromEntries(changed.map((key) => [key, next[key]])) };
+  if (typeof flowRestyle === 'function') flowRestyle();
+  if (typeof settingsFresh === 'function') afterPaint().then(settingsFresh);
+}
 
 function headerMap() {
   const [start, end] = S.front;
@@ -2291,7 +2489,7 @@ function setHeader(key, value) {
     range.end += delta;
   });
   lockHits();
-  schedule(500);
+  schedule(key in DESIGN_BASE || key === 'look' ? 120 : 500);
   if (key === 'language' && typeof spellRefresh === 'function') spellRefresh();
 }
 
@@ -2300,8 +2498,12 @@ function settingRow(label, field, stack = false) {
 }
 
 async function makeCopy() {
-  if (!(await settle())) return saveSay();
+  const still = docStill();
+  const saved = await settle();
+  if (!still()) return;
+  if (!saved) return saveSay();
   const state = await api('/api/copy');
+  if (!still()) return;
   if (state.error) {
     toast(state.error, true);
     return;
@@ -2409,10 +2611,10 @@ function headingList() {
   return S.ranges
     .filter((range) => range.kind === 'heading')
     .map((range) => {
-      const first = (linesOf(range)[0] || '').match(/^(#{1,3})\s+(.*)$/);
+      const first = (linesOf(range)[0] || '').trim().match(FLOW_HEADING);
       if (!first) return null;
       const text = inlinePlain(first[2]);
-      return { range, level: first[1].length, text: text || 'Untitled' };
+      return { range, level: Math.min(3, first[1].length), text: text || 'Untitled' };
     })
     .filter(Boolean);
 }
@@ -2640,11 +2842,14 @@ async function goHome() {
   if (await savePart()) await Promise.race([settle(), sleep(1500)]);
   else await settle();
   let state;
+  S.closing = true;
   try {
     state = await api('/api/close');
   } catch (error) {
     toast('Could not reach home. Try again.', true);
     return;
+  } finally {
+    S.closing = false;
   }
   clearTimeout(S.timer);
   S.timer = null;
@@ -2653,6 +2858,7 @@ async function goHome() {
   S.sel = null;
   S.source = '';
   S.pages = [];
+  shotsFor([]);
   S.ranges = [];
   $('#pages').replaceChildren();
   showStart(state);
@@ -2713,12 +2919,16 @@ async function exportAs(kind, extra = undefined) {
   }
 }
 
-async function exportKeep(answer, target, kind, extra) {
-  const copied = await api('/api/copy_export', { name: answer.name, essay: answer.essay, path: target, kind }).catch(() => ({ error: 'Could not save the file there' }));
+function exportUrl(answer) {
+  return `/Manicule/app/export/${answer.job ? `${answer.job}/` : ''}${encodeURIComponent(answer.name)}`;
+}
+
+async function exportKeep(answer, target, kind, extra, still = docStill()) {
+  const copied = await api('/api/copy_export', { name: answer.name, job: answer.job, essay: answer.essay, path: target, kind }).catch(() => ({ error: 'Could not save the file there' }));
   if (copied.error) {
     toast(String(copied.error).replace(/^\w+: /, ''), true, [
-      { label: 'Try again', run: () => exportKeep(answer, target, kind, extra) },
-      { label: 'Save elsewhere', run: () => exportAs(kind, extra) },
+      { label: 'Try again', run: () => exportKeep(answer, target, kind, extra, still) },
+      ...(still() ? [{ label: 'Save elsewhere', run: () => still() && exportAs(kind, extra) }] : []),
     ]);
     return;
   }
@@ -2730,6 +2940,7 @@ async function exportKeep(answer, target, kind, extra) {
 }
 
 async function exportRun(kind, extra) {
+  const still = docStill();
   const format = EXPORTS[kind] || EXPORTS.pdf;
   const base = `${String(S.title || S.name || 'Document').replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Document'}${format.suffix || ''}`;
   let handle = null;
@@ -2762,20 +2973,25 @@ async function exportRun(kind, extra) {
   exportBusy(true);
   setStatus('busy');
   toast(format.making || (kind === 'docx' ? 'Making your Word file\u2026' : 'Making your PDF\u2026'));
-  if (!(await settle())) {
+  const saved = await settle();
+  if (!still()) {
+    toast('Export stopped', true);
+    return;
+  }
+  if (!saved) {
     setStatus('ok');
     saveSay();
     return;
   }
-  const answer = (await api(format.route, format.body ? format.body() : extra).catch(() => ({ error: 'Could not export' }))) || { error: 'Could not export' };
-  setStatus(answer.problems ? 'bad' : 'ok');
+  const answer = (await api(format.route, { ...((format.body ? format.body() : extra) || {}), path: S.path }).catch(() => ({ error: 'Could not export' }))) || { error: 'Could not export' };
+  if (still()) setStatus(answer.problems ? 'bad' : 'ok');
   if (answer.error) {
-    toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems ? [{ label: 'Show me', run: () => checkOpen() }] : []);
+    toast(String(answer.error).replace(/^\w+: /, ''), true, answer.problems && still() ? [{ label: 'Show me', run: () => checkOpen() }] : []);
     return;
   }
-  const url = `/Manicule/app/export/${encodeURIComponent(answer.name)}`;
+  const url = exportUrl(answer);
   if (target) {
-    await exportKeep(answer, target, kind, extra);
+    await exportKeep(answer, target, kind, extra, still);
     return;
   }
   if (handle) {
@@ -3145,16 +3361,21 @@ async function sharpen() {
   const dpi = wantedDpi();
   if (!S.pages.length || S.building || (S.dpi || 144) >= dpi || S.sharpening === dpi) return;
   S.sharpening = dpi;
+  const { loads, drawing } = S;
+  const other = () => S.loads !== loads || S.drawing !== drawing || S.dirty || S.building;
   try {
-    const answer = await api('/api/sharpen', { dpi });
-    if (S.sharpening !== dpi || !answer.pages || answer.pages.length !== S.pages.length || S.dirty || S.building) return;
-    await Promise.all(answer.pages.map((page) => loadImage(page.url)));
-    if (S.dirty || S.building || answer.pages.length !== S.pages.length) return;
+    const answer = await api('/api/sharpen', { dpi, drawing });
+    if (S.sharpening !== dpi || other() || !answer.pages || answer.pages.length !== S.pages.length) return;
+    const near = shotsNear(answer);
+    await Promise.all(near.map((page) => shotLoad(answer.pages[page].url)));
+    if (other()) return;
     S.pages = S.pages.map((page, index) => ({ ...page, url: answer.pages[index].url }));
+    shotsFor(S.pages, near[0]);
     S.dpi = answer.dpi;
     [...$('#pages').children].forEach((div, index) => {
       const image = div.firstChild;
-      if (image && S.pages[index] && image.getAttribute('src') !== S.pages[index].url) image.src = S.pages[index].url;
+      const { url } = S.pages[index] || {};
+      if (image && url && image.getAttribute('src') !== url) shotShow(div, url, () => (image.src = url));
     });
   } finally {
     if (S.sharpening === dpi) S.sharpening = 0;
@@ -3194,7 +3415,7 @@ async function openDeviceFile(file) {
     toast(String((state && state.error) || 'Could not open that file').replace(/^\w+: /, ''), true);
     return null;
   }
-  S.library = null;
+  libraryLost();
   if (typeof FV !== 'undefined' && FV.node && typeof filesClose === 'function') filesClose(true);
   load(state);
   return state;
@@ -3258,8 +3479,20 @@ function bindTilt(box, selector, spread = TILT.other) {
   });
 }
 
+const LISTED = { library: null, count: 0, paths: null };
+
+function essayListed(path) {
+  const library = S.library || [];
+  if (LISTED.library !== library || LISTED.count !== library.length) {
+    const paths = new Map();
+    library.forEach((item) => paths.has(item.path) || paths.set(item.path, item));
+    Object.assign(LISTED, { library, count: library.length, paths });
+  }
+  return LISTED.paths.get(path);
+}
+
 function essayInfo(state, path) {
-  return (state.details && state.details[path]) || (S.library || []).find((item) => item.path === path) || {};
+  return (state.details && state.details[path]) || essayListed(path) || {};
 }
 
 function timeAgo(seconds) {
@@ -3272,6 +3505,8 @@ function timeAgo(seconds) {
 }
 
 function showStart(state) {
+  const listed = document.documentElement.classList.contains('home') && $('#start').classList.contains('home-all');
+  const down = listed ? $('#start').scrollTop : 0;
   if (S.startState !== state || !document.documentElement.classList.contains('home')) keptHome(state.unsaved);
   S.startState = state;
   reveal($('#start'));
@@ -3282,20 +3517,23 @@ function showStart(state) {
   updatePill();
   renderOutline();
   const query = (S.recentQuery || '').trim().toLowerCase();
-  if (S.showAll && !S.library && !S.libraryLoading) {
+  if ((S.showAll || query) && !S.library && !S.libraryLoading) {
     S.libraryLoading = true;
-    api('/api/library')
-      .then((answer) => {
-        S.library = answer.items || [];
-        if (document.documentElement.classList.contains('home')) showStart(state);
+    homeAsk()
+      .then((items) => {
+        homeListed(items);
+        if (!document.documentElement.classList.contains('home')) return;
+        flipKeyed('#recent > .sheet-slot', 'data-doc', () => showStart(S.startState));
+        homeOpenFound();
       })
       .catch(() => toast('Could not list your documents', true))
       .finally(() => {
         S.libraryLoading = false;
       });
   }
-  const everything = (S.showAll || query) && S.library;
-  const pool = everything ? S.library.filter((item) => !query || `${item.name} ${item.folder} ${String(item.path).split(/[\\/]/).pop()}`.toLowerCase().includes(query)).map((item) => item.path) : state.recent || [];
+  const listing = S.library || (query && (state.recent || []).map((path) => ({ path, folder: '', name: homeName(state, path) })));
+  const everything = (S.showAll || query) && listing;
+  const pool = everything ? listing.filter((item) => !query || `${item.name} ${item.folder} ${String(item.path).split(/[\\/]/).pop()}`.toLowerCase().includes(query)).map((item) => item.path) : state.recent || [];
   const picked = query ? pool.slice(0, 60) : everything ? pool : pool.slice(0, 8);
   const order = localStorage.getItem('studio.recentSort') || 'opened';
   const nameOf = (path) => String(essayInfo(state, path).title || (path.split(/[\\/]/).pop() || '').replace(/\.txt$/i, '')).toLowerCase();
@@ -3307,13 +3545,19 @@ function showStart(state) {
   viewButton.title = listView ? 'Grid view' : 'List view';
   viewButton.onclick = () => {
     localStorage.setItem('studio.recentView', listView ? 'grid' : 'list');
-    flipKeyed('#recent [data-path]', 'data-path', () => showStart(state));
+    const slots = '#recent > .sheet-slot:not(.far)';
+    flipKeyed(slots, 'data-doc', () => showStart(state), '.home-stack');
+    if (motionCalm()) return;
+    const from = listView ? 'translateY(12px)' : 'translateX(20px)';
+    document.querySelectorAll(`${slots} :is(.sheet-title, .sheet-where)`).forEach((label) => {
+      label.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: 380, delay: listView ? 150 : 250, easing: MOTION_EASE, fill: 'backwards' });
+    });
   };
   const sortButton = $('#recentSort');
   sortButton.innerHTML = `<span>${{ opened: 'Last opened', edited: 'Last edited', name: 'Name' }[order]}</span>${icon('chevron', 14)}`;
   sortButton.onclick = () => showMenu(sortButton, [{ value: 'opened', label: 'Last opened' }, { value: 'edited', label: 'Last edited' }, { value: 'name', label: 'Name' }], order, (value) => {
     localStorage.setItem('studio.recentSort', value);
-    flipKeyed('#recent [data-path]', 'data-path', () => showStart(state));
+    flipKeyed('#recent > .sheet-slot', 'data-doc', () => showStart(state));
   });
   const heading = document.querySelector('#recentBox .recent-title');
   heading.textContent = S.showAll && !query ? 'All documents' : query ? 'Search' : 'Recent';
@@ -3333,8 +3577,10 @@ function showStart(state) {
   const search = $('#recentSearch');
   search.oninput = async () => {
     S.recentQuery = search.value;
-    if (search.value.trim() && !(await homeLibrary())) return;
-    flipKeyed('#recent [data-path]', 'data-path', () => showStart(state));
+    HOME.opens = '';
+    const turn = (HOME.seeking = {});
+    await afterPaint();
+    if (HOME.seeking === turn) homeSought();
   };
   search.onkeydown = (event) => {
     if (event.key === 'Escape') {
@@ -3355,37 +3601,13 @@ function showStart(state) {
   $('#homeHero').hidden = true;
   bindTilt($('#recent'), 'button.sheet');
   $('#recent').classList.remove('busy');
-  $('#recent').replaceChildren(
-    ...(query && !items.length ? [h('div', { class: 'recent-empty', text: 'No documents match' })] : []),
-    ...items.map((path, index) => {
-      const card = essayCard(state, path, index);
-      card.classList.toggle('picked', Boolean(S.recentPick && S.recentPick.has(path)));
-      card.onclick = (event) => {
-        if (S.recentPick || event.ctrlKey || event.shiftKey || event.metaKey) {
-          if (!S.recentPick) S.recentPick = new Set();
-          if (S.recentPick.has(path)) S.recentPick.delete(path);
-          else S.recentPick.add(path);
-          card.classList.toggle('picked', S.recentPick.has(path));
-          paintRecentBar(state);
-          return;
-        }
-        homeOpenCard(card, path);
-      };
-      card.onkeydown = (event) => essayCardKeys(event, card, path, state);
-      const more = h('button', { type: 'button', class: 'sheet-more round small', title: 'More', 'aria-label': 'More', html: icon('more', 18) });
-      more.addEventListener('click', (event) => {
-        event.stopPropagation();
-        const items = essayCardActions(card, path, state, true);
-        showMenu(more, items.map((item, at) => ({ value: String(at), label: item.label, rule: item.rule, danger: item.danger })), '', (value) => items[Number(value)].run());
-      });
-      return h('div', { class: 'sheet-slot' }, card, more);
-    }),
-  );
+  shelfShow(items, query && !items.length && S.library ? 'No documents match' : '', down);
   $('#recentSelect').onclick = () => {
     S.recentPick = S.recentPick ? null : new Set();
     showStart(state);
   };
   paintRecentBar(state);
+  if (!listed || !HOME.listedAt) homeCheck();
 }
 
 function deletedToast(text, tokens) {
@@ -3396,7 +3618,7 @@ function deletedToast(text, tokens) {
       toast(back.error.replace(/^\w+: /, ''), true);
       return;
     }
-    S.library = null;
+    homeStale();
     showStart(back);
     toast(tokens.length > 1 ? 'Documents brought back' : 'Document brought back');
   };
@@ -3408,23 +3630,26 @@ function homeSwap(change) {
   const start = $('#start');
   flipKeyed('#recent [data-path]:not(.stacked)', 'data-path', change);
   if (motionCalm()) return;
-  start.classList.remove('home-swap');
-  void start.offsetWidth;
-  start.classList.add('home-swap');
+  replayClass(start, 'home-swap');
   clearTimeout(homeSwap.timer);
   homeSwap.timer = setTimeout(() => start.classList.remove('home-swap'), 800);
 }
 
 function startCards() {
-  return [...document.querySelectorAll('#start [data-path]')].filter((item) => item.getClientRects().length);
+  return [...document.querySelectorAll('#start [data-path]')].filter((item) => !item.closest('.far') && item.getClientRects().length);
 }
 
 function focusCard(card) {
   if (card) (card.matches('button') ? card : card.querySelector('button')).focus({ preventScroll: true });
 }
 
+function cardOf(path) {
+  shelfReach(path);
+  return startCards().find((item) => item.dataset.path === path);
+}
+
 function settleCard(path) {
-  const card = [...document.querySelectorAll('#start [data-path]')].find((item) => item.dataset.path === path);
+  const card = cardOf(path);
   if (card) card.classList.add('settle');
 }
 
@@ -3453,17 +3678,19 @@ function essayCard(state, path, index) {
 function essayCardActions(card, path, state, full = false) {
   const stem = (path.split(/[\\/]/).pop() || '').replace(/\.txt$/i, '');
   const gone = async (route) => {
-    const at = card.contains(document.activeElement) ? startCards().indexOf(card) : -1;
+    const near = startCards();
+    const at = near.indexOf(card);
+    const back = card.contains(document.activeElement) ? [card, near[at + 1], near[at - 1]].filter(Boolean).map((item) => item.dataset.path) : [];
     card.classList.add('gone');
     await new Promise((resolve) => setTimeout(resolve, 320));
     try {
       const next = await api(route, { path });
       if (next.error) throw new Error(next.error.replace(/^\w+: /, ''));
-      S.library = null;
+      homeStale(route === '/api/trash' ? [path] : []);
       if (route === '/api/trash') deletedToast('Document deleted', next.undo);
       else toast('Removed from Recent');
       showStart(next);
-      if (at >= 0) focusCard(startCards()[at] || startCards()[at - 1]);
+      focusCard(back.map(cardOf).find(Boolean));
     } catch (error) {
       card.classList.remove('gone');
       toast(error.message || 'Could not do that', true);
@@ -3480,7 +3707,7 @@ function essayCardActions(card, path, state, full = false) {
           toast(next.error.replace(/^\w+: /, ''), true);
           return;
         }
-        S.library = null;
+        homeStale();
         toast(`Made ${String(next.made || '').split(/[\\/]/).pop().replace(/\.txt$/i, '')}`);
         showStart(next);
       },
@@ -3529,7 +3756,7 @@ function renameEssayCard(card, path, stem, state) {
     if (!save || !name || name === stem) {
       showStart(state);
       settleCard(path);
-      if (keyed) focusCard(startCards().find((item) => item.dataset.path === path));
+      if (keyed) focusCard(cardOf(path));
       return;
     }
     const next = await api('/api/rename_file', { path, name });
@@ -3538,7 +3765,7 @@ function renameEssayCard(card, path, stem, state) {
       showStart(state);
       return;
     }
-    S.library = null;
+    homeStale([], { [path]: next.renamed });
     const dropped = [...new Set(name.match(/[\\/:*?"<>|]/g) || [])];
     if (dropped.length) toast(`File names can't use ${dropped.join(' ')} so ${dropped.length === 1 ? 'it was' : 'they were'} left out`);
     if (next.renamed && next.renamed !== path) {
@@ -3558,7 +3785,7 @@ function renameEssayCard(card, path, stem, state) {
     toast(`Renamed to ${name}`);
     showStart(next);
     settleCard(next.renamed || path);
-    if (keyed) focusCard(startCards().find((item) => item.dataset.path === (next.renamed || path)));
+    if (keyed) focusCard(cardOf(next.renamed || path));
   };
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
@@ -3595,7 +3822,7 @@ function paintRecentBar(state) {
     await new Promise((resolve) => setTimeout(resolve, 320));
     const next = await api(route, { paths });
     S.recentPick = null;
-    S.library = null;
+    homeStale(route === '/api/trash' && !next.error && !next.failed ? paths : []);
     if (next.error) {
       toast(next.error.replace(/^\w+: /, ''), true);
       showStart(state);
@@ -3617,12 +3844,18 @@ function paintRecentBar(state) {
   reveal(bar);
 }
 
+const PEEKED = { text: null, all: {} };
+
 function peekAll() {
+  const text = localStorage.getItem('studio.peek') || '{}';
+  if (text === PEEKED.text) return PEEKED.all;
   try {
-    return JSON.parse(localStorage.getItem('studio.peek') || '{}');
+    PEEKED.all = JSON.parse(text) || {};
   } catch (error) {
-    return {};
+    PEEKED.all = {};
   }
+  PEEKED.text = text;
+  return PEEKED.all;
 }
 
 function peekRead(path) {
@@ -3631,7 +3864,7 @@ function peekRead(path) {
 
 function peekSave(path, data) {
   if (!path) return;
-  const all = peekAll();
+  const all = { ...peekAll() };
   delete all[path];
   all[path] = data;
   const keys = Object.keys(all);
@@ -3713,7 +3946,9 @@ function load(state) {
   S.front = frontRange(state.source);
   S.title = '';
   S.settings = headerSettings(state.source || '');
+  S.design = designRead(state.source || '');
   S.pagesGuess = pagesGuess(state.source, peek);
+  S.drawnOnce = Number(peek.pages) > 0;
   S.words = Number.isFinite(peek.words) ? peek.words : null;
   S.wordsOf = null;
   S.savedAt = null;
@@ -3730,6 +3965,8 @@ function load(state) {
   closeSettings();
   $('#pages').replaceChildren();
   S.pages = [];
+  S.drawing = 0;
+  shotsFor([]);
   syncTitle();
   lockHits();
   schedule(0);

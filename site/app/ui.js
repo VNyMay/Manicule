@@ -86,7 +86,7 @@ function reveal(node) {
   node.classList.remove('leaving');
   node.inert = false;
   node.hidden = false;
-  if (typeof hasMirror === 'function') hasMirror();
+  if (typeof hasMirror === 'function') hasMirror(node);
   if (leaving) {
     node.style.animationName = 'none';
     void node.offsetWidth;
@@ -134,14 +134,14 @@ function conceal(node, remove = false) {
   }
   node.classList.add('leaving');
   node.inert = true;
-  if (typeof hasMirror === 'function') hasMirror();
+  if (typeof hasMirror === 'function') hasMirror(node);
   clearTimeout(node.leaveTimer);
   node.leaveTimer = setTimeout(() => {
     node.classList.remove('leaving');
     node.inert = false;
     if (remove) node.remove();
     else node.hidden = true;
-    if (typeof hasMirror === 'function') hasMirror();
+    if (typeof hasMirror === 'function') hasMirror(node);
   }, leaveTime(node));
 }
 
@@ -243,6 +243,90 @@ function motionSettle(runs, done) {
     return;
   }
   Promise.allSettled(live.map((run) => run.finished)).then(() => motionSettle(runs, done));
+}
+
+function replayClass(node, name) {
+  if (node.classList.contains(name)) {
+    node.classList.remove(name);
+    void node.offsetWidth;
+  }
+  node.classList.add(name);
+}
+
+function soonest(answer, known, wait = 90) {
+  return Promise.race([answer, new Promise((done) => setTimeout(done, wait, known))]);
+}
+
+const DATE_FORMS = new Map();
+
+function dateText(date, options) {
+  if (Number.isNaN(date.getTime())) return '';
+  const key = JSON.stringify(options);
+  if (!DATE_FORMS.has(key)) DATE_FORMS.set(key, new Intl.DateTimeFormat([], options));
+  return DATE_FORMS.get(key).format(date);
+}
+
+function afterPaint() {
+  return new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+}
+
+const GRAB = { cover: null };
+
+function grabWheel(event) {
+  const { cover } = GRAB;
+  if (!cover || event.ctrlKey) return;
+  const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? window.innerHeight : 1;
+  let box = grabUnder(() => document.elementFromPoint(event.clientX, event.clientY));
+  while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (box) box.scrollBy({ top: event.deltaY * unit, behavior: Math.abs(event.deltaY * unit) < 50 || motionCalm() ? 'auto' : 'smooth' });
+}
+
+function grabCover(on) {
+  if (on === Boolean(GRAB.cover)) return;
+  if (!on) {
+    GRAB.cover.remove();
+    GRAB.cover = null;
+    return;
+  }
+  GRAB.cover = h('div', { class: 'grab-cover', 'aria-hidden': 'true' });
+  GRAB.cover.addEventListener('wheel', grabWheel, { passive: true });
+  document.body.append(GRAB.cover);
+}
+
+function grabUnder(look) {
+  if (!GRAB.cover) return look();
+  GRAB.cover.style.pointerEvents = 'none';
+  try {
+    return look();
+  } finally {
+    GRAB.cover.style.pointerEvents = '';
+  }
+}
+
+function grabFollow(move, event = null) {
+  let last = event;
+  const hear = (next) => {
+    last = next;
+  };
+  const again = () => last && move(last);
+  window.addEventListener('pointermove', hear, { capture: true, passive: true });
+  window.addEventListener('scroll', again, { capture: true, passive: true });
+  return () => {
+    window.removeEventListener('pointermove', hear, { capture: true });
+    window.removeEventListener('scroll', again, { capture: true });
+  };
+}
+
+function afterPress(run) {
+  let due = true;
+  const go = (event) => {
+    if (!due) return;
+    due = false;
+    window.removeEventListener('keydown', go, true);
+    run(event);
+  };
+  window.addEventListener('keydown', go, true);
+  afterPaint().then(() => go(null));
 }
 
 const FRAME_MS = 1000 / 60;
@@ -398,18 +482,25 @@ function glideScroll(scroller, top, target = null) {
   scroller.glideFrame = requestAnimationFrame(step);
 }
 
-function flipKeyed(selector, key, change) {
-  const before = new Map([...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length).map((node) => [node.getAttribute(key), node.getBoundingClientRect()]));
+function flipNear(box) {
+  return Boolean(box) && box.bottom > -300 && box.top < window.innerHeight + 300;
+}
+
+function flipKeyed(selector, key, change, part) {
+  const targets = () => [...document.querySelectorAll(selector)].map((item) => [part ? item.querySelector(part) : item, item.getAttribute(key)]).filter(([node]) => node);
+  const items = targets();
+  const before = new Map(items.map(([node, id]) => [id, node.getBoundingClientRect()]).filter(([, rect]) => rect.width));
+  if (part) items.forEach(([node]) => node.flipRun?.cancel());
   change();
   if (motionCalm()) return;
-  const nodes = [...document.querySelectorAll(selector)].map((node) => [node, node.getBoundingClientRect()]);
-  const moved = nodes.some(([node, now]) => {
-    const rect = now.width && before.get(node.getAttribute(key));
+  const nodes = targets().map(([node, id]) => [node, node.getBoundingClientRect(), before.get(id)]);
+  const moved = nodes.some(([, now, rect]) => {
+    if (!now.width) return false;
     return rect && Math.abs(rect.left - now.left) + Math.abs(rect.top - now.top) >= 1;
   });
-  nodes.forEach(([node, now], index) => {
+  nodes.forEach(([node, now, rect], index) => {
     if (!now.width) return;
-    const rect = before.get(node.getAttribute(key));
+    if (!flipNear(now) && !flipNear(rect)) return;
     if (!rect) {
       node.animate([{ opacity: 0, transform: 'translateY(8px) scale(0.98)' }, { opacity: 1, transform: 'none' }], { duration: 320, delay: (moved ? 120 : 0) + Math.min(index, 8) * 18, easing: MOTION_EASE, fill: 'backwards' });
       return;
@@ -418,7 +509,21 @@ function flipKeyed(selector, key, change) {
     const dy = rect.top - now.top;
     const sx = rect.width / now.width;
     if (Math.abs(dx) + Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01) return;
-    node.animate([{ transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${rect.height / now.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 380, easing: MOTION_EASE });
+    const zoom = part ? UI.size : 1;
+    const move = (left) => `translate(${dx * left / zoom}px, ${dy * left / zoom}px)`;
+    const frames = [{ transform: `${move(1)} scale(${sx}, ${part ? sx : rect.height / now.height})` }];
+    if (part) {
+      const at = sx > 1 ? 0.75 : 0.25;
+      frames.push({ offset: at, transform: `${move(1 - at)} scale(${Math.min(1, sx)})` });
+    }
+    frames.push({ transform: 'none' });
+    const run = node.animate(frames, { duration: 380, easing: MOTION_EASE });
+    const rest = () => {
+      if (node.flipRun === run) node.style.transformOrigin = '';
+    };
+    node.flipRun = run;
+    node.style.transformOrigin = '0 0';
+    run.finished.then(rest, rest);
   });
 }
 
@@ -834,7 +939,7 @@ function showMenu(button, choices, current, onPick, up) {
     if (item.tool) {
       const tool = h('button', {
         type: 'button',
-        class: `menu-tool${item.on ? ' on' : ''}`,
+        class: `menu-tool${item.on ? ' on' : ''}${item.swatch ? ' inked' : ''}`,
         role: 'menuitemcheckbox',
         'aria-checked': String(Boolean(item.on)),
         'aria-label': item.label,
@@ -1079,21 +1184,39 @@ function numberBox({ value = '', choices = [], onPick, min = 1, max = 400, base 
   return box;
 }
 
+const SIZE_VARS = ['--ui', '--status-h', '--home-w'];
+
+function sizeGlide(size) {
+  const page = typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.view.dom;
+  if (page && !page.style.getPropertyValue('--ui')) {
+    const now = getComputedStyle(page);
+    SIZE_VARS.map((name) => [name, now.getPropertyValue(name)]).forEach(([name, value]) => page.style.setProperty(name, value));
+  }
+  document.body.style.setProperty('--ui', String(size));
+}
+
+function sizeLand() {
+  const page = typeof FLOW !== 'undefined' && FLOW.editor && FLOW.editor.view.dom;
+  if (page) SIZE_VARS.forEach((name) => page.style.removeProperty(name));
+  document.body.style.removeProperty('--ui');
+  applyAppearance();
+  if (typeof srcSteadySoon === 'function') srcSteadySoon();
+}
+
 function tweenSize(target) {
   const from = UI.size;
   UI.size = target;
   localStorage.setItem('studio.size', String(target));
-  const root = document.documentElement;
   const begin = performance.now();
   const span = 320;
   cancelAnimationFrame(tweenSize.frame);
   const step = (now) => {
     const t = Math.max(0, Math.min(1, (now - begin) / span));
     const eased = 1 - (1 - t) ** 4;
-    root.style.setProperty('--ui', String(from + (target - from) * eased));
+    sizeGlide(from + (target - from) * eased);
     if (t < 1) tweenSize.frame = requestAnimationFrame(step);
     else {
-      applyAppearance();
+      sizeLand();
       if (typeof layout === 'function' && S.pages.length) layout();
     }
   };

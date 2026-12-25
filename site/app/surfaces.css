@@ -249,7 +249,8 @@
 
 html.bar-hold #bar #title,
 html.bar-hold #bar #fileTag,
-html.bar-hold #bar .right > :not(#winctl),
+html.bar-hold #bar .right > :where(button):not(#winctl),
+html.bar-hold #bar .right > :where([id]):not(#winctl),
 html.bar-hold .home-arrow,
 html.bar-hold #outlineBtn,
 html.bar-hold #searchBtn,
@@ -269,12 +270,15 @@ html.bar-hold button.brand {
   z-index: 1;
 }
 
-html.bar-in :is(#outlineBtn, #searchBtn, #title, #fileTag) {
+html.bar-in #outlineBtn,
+html.bar-in #searchBtn,
+html.bar-in #title,
+html.bar-in #fileTag {
   animation: bar-left-in 400ms var(--ease-out) backwards;
   animation-delay: calc(var(--b, 0) * 45ms);
 }
 
-html.bar-in :is(#modeSwitch, #bar .right > :not(#winctl)) {
+html.bar-in :is(#modeSwitch, #bar .right > :where(button, [id]):not(#winctl)) {
   animation: bar-rise-in 440ms var(--ease-out) backwards;
   animation-delay: calc(110ms + var(--b, 0) * 40ms);
 }
@@ -287,11 +291,12 @@ html.bar-in #statusbar {
   animation: bar-foot-in 440ms var(--ease-out) 140ms backwards;
 }
 
-html.bar-in :is(#statusPill, #dock) {
+html.bar-in #statusPill,
+html.bar-in #dock {
   animation: bar-fade-in 360ms ease 260ms backwards;
 }
 
-html.bar-out :is(#outlineBtn, #searchBtn, #title, #fileTag, #modeSwitch, #bar .right > :not(#winctl), .home-arrow) {
+html.bar-out :is(#outlineBtn, #searchBtn, #title, #fileTag, #modeSwitch, #bar .right > :where(button, [id]):not(#winctl), .home-arrow) {
   animation: bar-item-out 150ms var(--ease-in) forwards;
   pointer-events: none;
 }
@@ -300,7 +305,8 @@ html.bar-out #statusbar {
   animation: bar-foot-out 170ms var(--ease-in) forwards;
 }
 
-html.bar-out :is(#statusPill, #dock) {
+html.bar-out #statusPill,
+html.bar-out #dock {
   animation: bar-fade-out 120ms ease forwards;
 }
 
@@ -611,7 +617,8 @@ button.colour-swatch {
   animation: cv-sel-in 220ms var(--ease-out) backwards;
 }
 
-.cvsel.cv-fresh :is(.cvh, .cvrot) {
+.cvsel.cv-fresh .cvh,
+.cvsel.cv-fresh .cvrot {
   animation: cv-handle-in 300ms var(--ease-spring) 40ms backwards;
 }
 
@@ -632,7 +639,8 @@ html:not(.home):not(.focus-mode) body #scroll {
   bottom: var(--kb, 0px) !important;
 }
 
-html:not(.home) body :is(#statusPill, #dock) {
+html:not(.home) body #statusPill,
+html:not(.home) body #dock {
   bottom: calc(12px + var(--kb, 0px) / var(--ui)) !important;
   height: 40px !important;
   border-radius: var(--corner-xl) !important;
@@ -667,7 +675,8 @@ html:not(.home):not(:where(.tapping)) body #statusPill:hover {
   translate: 0 -2px !important;
 }
 
-html:is(.think-mode, .proof-open):not(.home) body :is(#statusPill, #dock) {
+html:is(.think-mode, .proof-open):not(.home) body #statusPill,
+html:is(.think-mode, .proof-open):not(.home) body #dock {
   translate: 0 calc(100% + 28px) !important;
   opacity: 0 !important;
   pointer-events: none !important;
@@ -701,7 +710,12 @@ html:is(.think-mode, .proof-open):not(.home) body :is(#statusPill, #dock) {
   z-index: 1;
 }
 
-.list-hl :is(.ol, .tab-row, .hv-row, .tk-row, .help-q, .check-row):hover {
+.list-hl .ol:hover,
+.list-hl .tab-row:hover,
+.list-hl .hv-row:hover,
+.list-hl .tk-row:hover,
+.list-hl .help-q:hover,
+.list-hl .check-row:hover {
   background-color: transparent;
 }
 
@@ -799,11 +813,11 @@ html:is(.think-mode, .proof-open):not(.home) body :is(#statusPill, #dock) {
     animation: none !important;
   }
 
-  html.bar-in :is(#outlineBtn, #searchBtn, #title, #fileTag, #modeSwitch, #bar .right > :not(#winctl), .home-arrow, #statusbar) {
+  html.bar-in :is(#outlineBtn, #searchBtn, #title, #fileTag, #modeSwitch, #bar .right > :where(button, [id]):not(#winctl), .home-arrow, #statusbar) {
     animation: fade-in 200ms ease backwards !important;
   }
 
-  html.bar-out :is(#outlineBtn, #searchBtn, #title, #fileTag, #modeSwitch, #bar .right > :not(#winctl), .home-arrow, #statusbar) {
+  html.bar-out :is(#outlineBtn, #searchBtn, #title, #fileTag, #modeSwitch, #bar .right > :where(button, [id]):not(#winctl), .home-arrow, #statusbar) {
     animation: fade-out 120ms ease forwards !important;
   }
 }

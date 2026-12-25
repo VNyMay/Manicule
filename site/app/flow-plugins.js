@@ -74,14 +74,23 @@ const FlowFind = () => TT.Extension.create({
           const meta = tr.getMeta(FLOW_FIND_KEY);
           if (!meta && !tr.docChanged) return old;
           const next = { ...old, ...(meta || {}) };
-          next.matches = flowFindMatches(state.doc, next.term, next.cs, next.word, next.rx);
+          const same = !tr.docChanged && ['term', 'cs', 'word', 'rx'].every((name) => next[name] === old[name]);
+          if (!same) next.matches = flowFindMatches(state.doc, next.term, next.cs, next.word, next.rx);
           if (meta && typeof meta.from === 'number') {
             const ahead = next.matches.findIndex((match) => match.from >= meta.from);
             next.index = ahead >= 0 ? ahead : 0;
           }
           delete next.from;
           if (next.index >= next.matches.length) next.index = 0;
-          next.deco = TT.DecorationSet.create(state.doc, next.matches.map((match, i) => (match.chip ? TT.Decoration.node : TT.Decoration.inline)(match.from, match.to, { class: `${i === next.index ? 'find-hit now' : 'find-hit'}${match.chip ? ' find-chip' : ''}` })));
+          const mark = (at) => {
+            const match = next.matches[at];
+            return (match.chip ? TT.Decoration.node : TT.Decoration.inline)(match.from, match.to, { class: `${at === next.index ? 'find-hit now' : 'find-hit'}${match.chip ? ' find-chip' : ''}` }, { at });
+          };
+          if (!same) next.deco = TT.DecorationSet.create(state.doc, next.matches.map((_, at) => mark(at)));
+          else if (next.index !== old.index) {
+            const turned = [old.index, next.index];
+            next.deco = old.deco.remove(turned.flatMap((at) => old.deco.find(next.matches[at].from, next.matches[at].to, (spec) => spec.at === at))).add(state.doc, turned.map(mark));
+          }
           return next;
         },
       },
@@ -233,6 +242,24 @@ const FlowPages = () => TT.Extension.create({
 const FLOW_RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
 const FLOW_STRONG = /[A-Za-zÀ-ɏͰ-ϿЀ-ӿ]|[֐-ࣿיִ-﷿ﹰ-﻿]/;
 
+function flowOnlyChanged(was, now) {
+  if (was.childCount !== now.childCount) return null;
+  let at = -1;
+  for (let i = 0; i < now.childCount; i += 1) {
+    if (was.child(i) === now.child(i)) continue;
+    if (at >= 0) return null;
+    at = i;
+  }
+  return at;
+}
+
+function flowTypedIn(tr) {
+  const at = flowOnlyChanged(tr.before, tr.doc);
+  if (at === null || at < 0) return null;
+  const node = tr.doc.child(at);
+  return node.type.name === 'paragraph' && tr.before.child(at).type === node.type ? { at, node } : null;
+}
+
 function flowDirDeco(doc) {
   if (!FLOW_RTL.test(doc.textContent)) return TT.DecorationSet.empty;
   const deco = [];
@@ -254,7 +281,11 @@ const FlowDir = () => TT.Extension.create({
       key,
       state: {
         init: (_, state) => flowDirDeco(state.doc),
-        apply: (tr, old) => (tr.docChanged ? flowDirDeco(tr.doc) : old),
+        apply(tr, old) {
+          if (!tr.docChanged) return old;
+          const typed = old === TT.DecorationSet.empty ? flowTypedIn(tr) : null;
+          return typed && !FLOW_RTL.test(typed.node.textContent) ? old : flowDirDeco(tr.doc);
+        },
       },
       props: {
         decorations: (state) => key.getState(state),
@@ -306,6 +337,7 @@ function flowHeadingNumbers(doc) {
   const on = !/^(no|off|false)$/i.test(String(set['heading-numbers'] || 'yes'));
   const out = [];
   const start = tabsCounters();
+  FLOW.counted = start;
   let h1 = start.h1;
   let h2 = start.h2;
   let numbered = start.numbered;
@@ -342,7 +374,12 @@ const FlowNumbers = () => TT.Extension.create({
       key: FLOW_NUM_KEY,
       state: {
         init: (_, state) => flowNumberDeco(state.doc),
-        apply: (tr, old, _, state) => (tr.docChanged || tr.getMeta(FLOW_NUM_KEY) ? flowNumberDeco(state.doc) : old),
+        apply(tr, old, _, state) {
+          if (tr.getMeta(FLOW_NUM_KEY)) return flowNumberDeco(state.doc);
+          if (!tr.docChanged) return old;
+          const typed = flowTypedIn(tr);
+          return typed && !FLOW.wordsShown && !flowInReferences(state.doc, typed.at) ? old.map(tr.mapping, state.doc) : flowNumberDeco(state.doc);
+        },
       },
       props: {
         decorations(state) {
@@ -353,7 +390,30 @@ const FlowNumbers = () => TT.Extension.create({
   },
 });
 
+const FLOW_REF_HEAD = /^\s*(references|bibliography|works cited|sources)/i;
+const FLOW_REF_YEAR = /\b(?:1[5-9]\d\d|20\d\d)[a-z]?\b|\bn\.\s?d\./i;
+
+function flowReferenceDecos(doc) {
+  const out = [];
+  let on = false;
+  doc.forEach((node, offset) => {
+    if (node.type.name === 'heading' && node.attrs.level === 1) on = FLOW_REF_HEAD.test(node.textContent);
+    else if (on && node.type.name === 'paragraph' && !(node.attrs.opts || []).length && FLOW_REF_YEAR.test(node.textContent)) out.push(TT.Decoration.node(offset, offset + node.nodeSize, { class: 'ref-entry' }));
+  });
+  return out;
+}
+
+function flowInReferences(doc, index) {
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const node = doc.child(at);
+    if (node.type.name === 'heading' && node.attrs.level === 1) return FLOW_REF_HEAD.test(node.textContent);
+  }
+  return false;
+}
+
 function flowNumberDeco(doc) {
+  const words = flowHeadingWordDecos(doc);
+  FLOW.wordsShown = words.length > 0;
   return TT.DecorationSet.create(doc, flowHeadingNumbers(doc).map((item) => {
     const parent = doc.resolve(item.pos).parent;
     const first = parent && parent.firstChild;
@@ -368,7 +428,7 @@ function flowNumberDeco(doc) {
       if (size) span.style.cssText = size;
       return span;
     }, { side: -1, key: `n${item.text}${size}` });
-  }).concat(flowHeadingWordDecos(doc)));
+  }).concat(words, flowReferenceDecos(doc)));
 }
 
 function flowHeadingWordDecos(doc) {
@@ -443,12 +503,67 @@ const FlowUndoSteps = () => TT.Extension.create({
   },
 });
 
+function flowHushKept(trs, was, now) {
+  const { doc, schema } = now;
+  const most = Math.min(was.childCount, doc.childCount);
+  let head = 0;
+  let at = 0;
+  while (head < most && was.child(head) === doc.child(head)) {
+    at += was.child(head).nodeSize;
+    head += 1;
+  }
+  let tail = 0;
+  while (tail < most - head && was.child(was.childCount - 1 - tail) === doc.child(doc.childCount - 1 - tail)) tail += 1;
+  const lost = [];
+  for (let i = head, from = at; i < was.childCount - tail; i += 1) {
+    const node = was.child(i);
+    if (node.attrs.hush) lost.push({ hush: node.attrs.hush, words: node.textContent, from, to: from + node.nodeSize });
+    from += node.nodeSize;
+  }
+  if (!lost.length) return null;
+  const had = new Set(lost.map((item) => item.hush));
+  const tr = now.tr;
+  const put = [];
+  for (let i = head, from = at; i < doc.childCount - tail; i += 1) {
+    const node = doc.child(i);
+    const kept = lost.findIndex((item) => item.hush === (node.attrs.hush || node.attrs.src));
+    if (kept >= 0) lost.splice(kept, 1);
+    else if (node.attrs.hush && had.has(node.attrs.hush)) tr.setNodeMarkup(from, null, { ...node.attrs, hush: null });
+    const inside = from + 1;
+    put.push({ from, words: node.textContent });
+    node.descendants((child, pos) => {
+      if (child.attrs.hush) tr.setNodeMarkup(inside + pos, null, { ...child.attrs, hush: null });
+    });
+    from += node.nodeSize;
+  }
+  const map = (pos, side) => trs.reduce((spot, one) => one.mapping.map(spot, side), pos);
+  lost.reverse().forEach(({ hush, words, from, to }) => {
+    const spot = map(from, -1);
+    const cut = map(to, 1) <= spot;
+    const home = cut && words ? put.find((item) => item.words.includes(words)) : null;
+    if (cut && !home && was.childCount - tail - head > 1) return;
+    const $spot = doc.resolve(home ? home.from : spot);
+    tr.insert(tr.mapping.map($spot.depth ? $spot.before(1) : $spot.pos, -1), schema.nodes.figureBlock.create({ kind: 'raw', src: hush, uid: flowNextUid() }));
+  });
+  return tr.docChanged ? tr : null;
+}
+
+const FlowHush = () => TT.Extension.create({
+  name: 'flowHush',
+  addProseMirrorPlugins() {
+    return [new TT.Plugin({
+      appendTransaction: (trs, was, now) => (FLOW.pulling || was.doc === now.doc ? null : flowHushKept(trs, was.doc, now)),
+    })];
+  },
+});
+
 function flowExtensions() {
   return [
     TT.StarterKit.configure({
       heading: false,
       paragraph: false,
       blockquote: false,
+      code: false,
       codeBlock: false,
       horizontalRule: false,
       link: false,
@@ -457,7 +572,9 @@ function flowExtensions() {
       dropcursor: { color: 'var(--flow-accent, #1f7a3d)', width: 3 },
     }),
     FlowUndoSteps(),
+    FlowHush(),
     FlowCaret(),
+    FlowCode(),
     FlowListItem(),
     FlowParagraph(),
     FlowHeading(),
@@ -547,7 +664,7 @@ function flowMount() {
       },
       handlePaste: (view, event, slice) => flowStepAside(view) || flowPasteLink(view, event) || flowPasteFiles(event) || flowPasteRich(view, event) || flowPastePlain(view, event) || flowPasteIntoList(view, slice),
       transformPastedText: (text, plain, view) => (view && view.state.selection.$from.parent.type.spec.code ? text : flowSmartText(text)),
-      transformPasted: (slice, view) => (view && view.dragging ? slice : flowPastedIds(slice)),
+      transformPasted: (slice, view) => flowPastedLists(view && view.dragging ? slice : flowPastedIds(slice)),
       transformPastedHTML: (html) => flowPasteCode(flowPasteTables(flowWordLists(flowPasteClean(html))))
         .replace(/<(\/?)h[4-6]\b/gi, '<$1h3')
         .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (whole, attrs, inner) => `<a${attrs.replace(/text-decoration(-line)?\s*:\s*underline[^;"']*;?/gi, '')}>${inner.replace(/text-decoration(-line)?\s*:\s*underline[^;"']*;?/gi, '').replace(/<\/?u>/gi, '')}</a>`)
@@ -555,24 +672,20 @@ function flowMount() {
       handleDrop: (view, event) => flowDropFiles(view, event),
     },
     onUpdate: ({ transaction }) => {
+      const past = transaction && transaction.getMeta('history$');
+      flowCommit(Boolean(past && !past.redo));
       if (FLOW.handlePos != null && transaction) FLOW.handlePos = transaction.mapping.map(FLOW.handlePos, 1);
       flowSpillMark(transaction);
-      flowCommit();
       swipeFlowSoon(true);
       flowSlashCheck(transaction);
       flowFindCount();
       if (typeof flowCiteDots === 'function') flowCiteDots();
       if (FLOW.outlineSoon) FLOW.outlineSoon();
       if (FLOW.notes && FLOW.notes.length) requestAnimationFrame(() => flowStill(flowNotesPlace));
-      if (!FLOW.fitQueued) {
-        FLOW.fitQueued = true;
-        requestAnimationFrame(() => {
-          FLOW.fitQueued = false;
-          flowFitPages(true);
-        });
-      }
+      flowFitLater();
     },
-    onTransaction: ({ transaction }) => {
+    onTransaction: ({ transaction, appendedTransactions = [] }) => {
+      [transaction, ...appendedTransactions].forEach(flowHoldsFollow);
       flowMoveFollow(transaction);
       if (typeof caretSoon === 'function') caretSoon();
       flowPaintSoon();
@@ -586,6 +699,8 @@ function flowMount() {
       swipeFlowSoon(true);
     },
   });
+  const look = document.querySelector('style[data-tiptap-style]');
+  if (look) look.textContent = look.textContent.replace(/\.ProseMirror-hideselection[^}]*}/g, '');
   swipeFlowMount(host);
   FLOW.bar = flowToolbar();
   (document.getElementById('bar') || document.body.lastChild).after(FLOW.bar);

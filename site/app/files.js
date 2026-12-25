@@ -18,6 +18,7 @@ const FV = {
   back: [],
   ahead: [],
   places: null,
+  held: new Map(),
   root: '',
   clip: null,
   seq: 0,
@@ -106,10 +107,10 @@ function fvBin() {
   return FV.loc === FV_DELETED;
 }
 
-function fvAsk(loc) {
+function fvAsk(loc, wide = FV.wide) {
   if (fvVirtual(loc)) return { virtual: loc === FV_RECENT ? 'recent' : 'deleted' };
-  const group = FP_GROUPS.find(([label]) => label === FV.filter);
-  return { ...fpBody(FV, loc), ...(group ? { only: group[1] } : {}) };
+  const group = wide && FP_GROUPS.find(([label]) => label === FV.filter);
+  return { ...fpBody(FV, loc, wide), ...(group ? { only: group[1] } : {}) };
 }
 
 function fvHereMine() {
@@ -274,7 +275,6 @@ function fvBuild(origin) {
   FV.origin = origin;
   document.documentElement.classList.add('fv-open');
   document.body.append(ui.root);
-  setTimeout(fvLibrary, 0);
   fvGrow(origin);
   setTimeout(() => FV.node === ui.root && !ui.sheet.contains(document.activeElement) && ui.grid.focus({ preventScroll: true }), 30);
 }
@@ -395,25 +395,47 @@ function filesClose(quick = false) {
 }
 
 async function fvStart(start) {
-  const token = FV.seq;
-  const info = await fvApi('/api/files_places');
-  if (token !== FV.seq || !FV.node) return;
+  const ui = FV.ui;
+  const known = FV.places;
+  const asked = fvApi('/api/files_places');
+  const beside = fvApi('/api/browse_places');
+  const info = known ? { ...known, open: S.name && !document.documentElement.classList.contains('home') ? S.path : '' } : await asked;
+  if (!FV.node || FV.ui !== ui) return;
   if (info.error || !info.root) {
-    fpFail(FV.ui, () => fvStart(start));
+    fpFail(ui, () => fvStart(start));
     return;
   }
-  const pc = await fvApi('/api/browse_places');
-  if (token !== FV.seq || !FV.node) return;
-  info.drives = pc.drives || [];
+  const open = info.open || '';
+  const first = start || (open ? fpParentOf(open) : localStorage.getItem('studio.files.here') || info.root);
   FV.places = info;
   FV.root = info.root;
-  if (info.take && !FV.ui.take.isConnected) FV.ui.bar.insertBefore(FV.ui.take, FV.ui.make);
-  fvSide(info);
-  const open = info.open || '';
-  const remembered = localStorage.getItem('studio.files.here') || '';
-  const first = start || (open ? fpParentOf(open) : remembered || FV.root);
-  if (!(await fvGo(first, { quiet: true, mark: open && !start ? open : '' })) && !fpSame(first, FV.root)) await fvGo(FV.root, { quiet: true });
-  if (FV.node && !FV.listing && !FV.loading) fpFail(FV.ui, () => fvStart(start));
+  if (info.take && !ui.take.isConnected) ui.bar.insertBefore(ui.take, ui.make);
+  const going = fvGo(first, { quiet: true, mark: open && !start ? open : '', known: true });
+  if (!known) info.drives = ((await Promise.race([beside, new Promise((done) => setTimeout(done, 300))])) || {}).drives || [];
+  if (!FV.node || FV.ui !== ui) return;
+  fvSide(FV.places);
+  if (FV.loc) fvSidePaint();
+  fvPlacesTold(asked, beside, ui);
+  const there = await going;
+  if (!FV.node || FV.ui !== ui) return;
+  if (!there && !FV.listing && !FV.loading) {
+    if (!fpSame(first, FV.root)) await fvGo(FV.root, { quiet: true });
+    if (FV.node && FV.ui === ui && !FV.listing && !FV.loading) fpFail(ui, () => fvStart(start));
+  }
+  if (FV.node && FV.ui === ui) fvLibrary();
+}
+
+async function fvPlacesTold(asked, beside, ui, idle = true) {
+  const [info, pc] = await Promise.all([asked, beside]);
+  if (info.error || !FV.node || FV.ui !== ui) return;
+  info.drives = pc.drives || [];
+  if (idle && JSON.stringify(info) === FV.placed) return;
+  const root = FV.root;
+  FV.places = info;
+  FV.root = info.root;
+  fvSide(info, false);
+  fvSidePaint();
+  if (root && !fpSame(root, info.root) && fpSame(FV.loc, root)) fvGo(info.root, { quiet: true });
 }
 
 function fvPlace(where, name, art, { mine = false, kind = '', title = '' } = {}) {
@@ -454,6 +476,7 @@ function fvPinName(path) {
 
 function fvSide(info, enter = true) {
   const ui = FV.ui;
+  FV.placed = JSON.stringify(info);
   const head = (text) => h('div', { class: 'fp-side-head fv-side-head', text });
   const places = (info.places || []).map((item) => (item.id === 'recent' ? fvPlace(FV_RECENT, item.name, icon('clock', 17)) : fvPlace(item.path, item.name, fpIcon(FV_PLACE_ICONS[item.id] || 'folder', 17), { mine: item.id === 'essays' })));
   places.push(fvPlace(FV_DELETED, 'Recently deleted', icon('trash', 17), { kind: 'fv-bin' }));
@@ -521,17 +544,8 @@ async function fvCloudOff(kind, path) {
   if (fvReal(FV.loc) && fpInside(FV.loc, path)) await fvGo(FV.root, { quiet: true });
 }
 
-async function fvPlacesAgain(idle = false) {
-  const info = await fvApi('/api/files_places');
-  if (info.error || !FV.node) return;
-  const pc = await fvApi('/api/browse_places');
-  if (!FV.node) return;
-  info.drives = pc.drives || [];
-  if (idle && JSON.stringify(info) === JSON.stringify(FV.places)) return;
-  FV.places = info;
-  FV.root = info.root;
-  fvSide(info, false);
-  fvSidePaint();
+function fvPlacesAgain(idle = false) {
+  return fvPlacesTold(fvApi('/api/files_places'), fvApi('/api/browse_places'), FV.ui, idle);
 }
 
 async function fvLink(button) {
@@ -567,14 +581,15 @@ function fvSidePaint(loc = FV.loc) {
   fpSideGlide(FV.ui.places, best);
 }
 
-async function fvGo(where, { direction = null, quiet = false, select = '', mark = '', keepHistory = false, origin = null } = {}) {
+async function fvGo(where, { direction = null, quiet = false, select = '', mark = '', keepHistory = false, origin = null, known = !quiet && !select } = {}) {
   if (!where) return false;
   const token = ++FV.seq;
-  fpWait(FV, token);
+  const held = known && !(FV.term && !FV.loc) ? fpHeld(FV, where) : null;
+  if (!held) fpWait(FV, token);
   if (FV.pend) fvPendDrop();
   if (FV.ask) FV.ask.finish(false);
-  if (!quiet) fvSidePaint(where);
-  const answer = await fvApi('/api/files_list', { ...fvAsk(where), ...(FV.loc ? { term: '' } : {}) });
+  if (!quiet && !held) fvSidePaint(where);
+  const answer = held || (await fvApi('/api/files_list', { ...fvAsk(where, true), ...(FV.loc ? { term: '' } : {}) }));
   fpWaited(FV, token);
   if (token !== FV.seq || !FV.node) return false;
   if (answer.error) {
@@ -598,7 +613,7 @@ async function fvGo(where, { direction = null, quiet = false, select = '', mark 
   const from = real(previous) && real(loc) && fpInside(previous, loc) && !fpSame(previous, loc) ? previous : '';
   FV.loc = loc;
   FV.listing = answer;
-  FV.wide = Boolean(answer.more);
+  FV.wide = Boolean(answer.more) || FV.filter !== 'any' || (!previous && Boolean(FV.term));
   FV.items = answer.items || [];
   FV.picked = new Set();
   FV.anchor = -1;
@@ -607,6 +622,7 @@ async function fvGo(where, { direction = null, quiet = false, select = '', mark 
     FV.term = '';
     FV.ui.search.value = '';
   } else FV.term = FV.ui.search.value.trim().toLowerCase();
+  if (!held) fpHold(FV, loc, answer);
   if (real(loc)) localStorage.setItem('studio.files.here', loc);
   fvCrumbs(answer);
   fvSidePaint();
@@ -621,6 +637,7 @@ async function fvGo(where, { direction = null, quiet = false, select = '', mark 
   if (index >= 0) FV.anchor = index;
   fvPaintNav();
   if (FV.typing && !FV.typing.edited) FV.ui.path.value = fvPathShown();
+  if (held) fvReload({ focus: index < 0 ? goal : '', idle: true, held: true });
   return true;
 }
 
@@ -732,6 +749,7 @@ function fvWanted(item) {
 function fvApply({ flip = false, stagger = false, moved = null } = {}) {
   const ui = FV.ui;
   const focused = FV.shown[FV.focus];
+  const anchored = FV.shown[FV.anchor];
   const before = flip ? fpSeen(FV) : null;
   const list = (fvVirtual(FV.loc) ? FV.items : fvSorted(FV.items)).filter(fvWanted);
   FV.shown = list;
@@ -749,11 +767,12 @@ function fvApply({ flip = false, stagger = false, moved = null } = {}) {
     }
     return card;
   });
+  fpFillCards(FV, cards);
   ui.grid.replaceChildren(...cards, ui.glow, ...(FV.band && FV.band.el ? [FV.band.el] : []));
   fpObserve(FV, cards, fvLoad);
   FV.cards = cards;
-  const keep = focused ? list.findIndex((item) => item.path === focused.path) : -1;
-  FV.focus = keep;
+  FV.focus = focused ? fvAt(fvMapped(moved, focused.path) || focused.path) : -1;
+  FV.anchor = anchored ? fvAt(fvMapped(moved, anchored.path) || anchored.path) : -1;
   const present = new Set(list.map((item) => item.path));
   FV.picked = new Set([...FV.picked].filter((path) => present.has(path)));
   fvPaintPicked();
@@ -762,6 +781,10 @@ function fvApply({ flip = false, stagger = false, moved = null } = {}) {
   fpHeadPaint(FV);
   fvPreview();
   if (before) fpFlip(FV, cards, before, moved ? Object.fromEntries(Object.entries(moved).map(([a, b]) => [b, a])) : {});
+}
+
+function fvAt(path) {
+  return FV.shown.findIndex((item) => item.path === path);
 }
 
 function fvSign(item) {
@@ -776,6 +799,22 @@ function fvEmpty() {
 }
 
 function fvCard(item) {
+  const card = h('div', { class: `fp-card fv-card${item.dir ? ' is-dir' : ''}${fvIsEssay(item) ? ' is-essay' : ''}${item.cloud ? ' cloud' : ''}${item.deleted ? ' fv-gone-item' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' });
+  card.dataset.sign = fvSign(item);
+  if (FV.places && fpSame(FV.places.open, item.path)) card.classList.add('fv-current');
+  if (item.deleted) card.title = item.origin;
+  card.item = item;
+  card.fill = () => fvCardFill(card, item);
+  liftPress(card, (event) => fvPress(event, card), true);
+  card.addEventListener('dblclick', (event) => {
+    if (event.target.closest('.fv-rename') || FV.selecting) return;
+    clearTimeout(fvPointerUp.timer);
+    fvActivate(card.item, card);
+  });
+  return card;
+}
+
+function fvCardFill(card, item) {
   const thumb = h('div', { class: `fp-thumb${item.dir ? ' folder' : ' loading'}`, 'data-kind': item.dir ? 'folder' : item.kind || 'file' });
   if (item.dir) thumb.innerHTML = FP_FOLDER;
   else thumb.append(fpGlyph(item));
@@ -787,33 +826,16 @@ function fvCard(item) {
   meta.textContent = item.dir ? fpDate(item.modified) : fvIsEssay(item) ? fpDate(item.modified) : item.w ? `${item.w} × ${item.h}` : fpSize(item.size);
   const kind = h('div', { class: 'fp-kind', text: fvIsEssay(item) ? 'Document' : fpKindLabel(item) });
   const when = h('div', { class: 'fp-when', text: fpDate(item.modified) });
-  const card = h('div', { class: `fp-card fv-card${item.dir ? ' is-dir' : ''}${fvIsEssay(item) ? ' is-essay' : ''}`, role: 'option', tabindex: '-1', 'data-path': item.path, 'aria-selected': 'false' }, thumb, h('div', { class: 'fp-text' }, name, meta, h('div', { class: 'fp-size', text: item.dir ? '' : fpSize(item.size) })), kind, when);
-  card.dataset.sign = fvSign(item);
-  if (FV.places && fpSame(FV.places.open, item.path)) {
-    card.classList.add('fv-current');
-    meta.textContent = 'Open now';
-  }
-  if (item.cloud) {
-    card.classList.add('cloud');
-    meta.textContent = 'Online only';
-  } else if (item.waiting) meta.textContent = 'Not uploaded yet';
+  if (card.classList.contains('fv-current')) meta.textContent = 'Open now';
+  if (item.cloud) meta.textContent = 'Online only';
+  else if (item.waiting) meta.textContent = 'Not uploaded yet';
   if (item.deleted) {
     const from = fvFolderName(item.from);
-    card.classList.add('fv-gone-item');
-    card.title = item.origin;
     meta.textContent = `${from} \u00b7 ${fpDate(item.modified)}`;
     kind.textContent = from;
     kind.title = item.from;
-    card.querySelector('.fp-size').textContent = item.dir ? '' : fpSize(item.size);
   }
-  card.item = item;
-  liftPress(card, (event) => fvPress(event, card), true);
-  card.addEventListener('dblclick', (event) => {
-    if (event.target.closest('.fv-rename') || FV.selecting) return;
-    clearTimeout(fvPointerUp.timer);
-    fvActivate(card.item, card);
-  });
-  return card;
+  card.append(thumb, h('div', { class: 'fp-text' }, name, meta, h('div', { class: 'fp-size', text: item.dir ? '' : fpSize(item.size) })), kind, when);
 }
 
 function fvFolderName(path) {
@@ -825,6 +847,7 @@ function fvLoad(card) {
   if (card.dataset.loaded) return;
   card.dataset.loaded = '1';
   if (FV.observer) FV.observer.unobserve(card);
+  fpFill(card);
   if (card.item.dir || card.item.pending) return;
   FV.queue.push({ card, token: FV.seq });
   fvPump();
@@ -920,10 +943,10 @@ function fvPreview() {
 function fvNewest() {
   if (!FV.listing || !FV.ui.preview.getClientRects().length) return [];
   const here = FV.items.filter((item) => !item.dir && !item.pending && !item.cloud);
-  const docs = new Map(here.filter(fvIsEssay).map((item) => [item.path.toLowerCase(), item]));
+  const docs = new Map(here.filter(fvIsEssay).map((item) => [fpKey(item.path), item]));
   if (!fvVirtual(FV.loc)) {
     (FV.library || []).forEach((item) => {
-      const key = item.path.toLowerCase();
+      const key = fpKey(item.path);
       if (!docs.has(key) && fpInside(item.path, FV.loc)) docs.set(key, { path: item.path, name: `${item.file}.txt`, title: item.title, ext: 'txt', kind: 'essay', modified: item.modified, size: 0 });
     });
   }
@@ -933,9 +956,14 @@ function fvNewest() {
 
 async function fvLibrary() {
   const node = FV.node;
-  const answer = await api('/api/library').catch(() => null);
-  if (!answer || !node || node !== FV.node) return;
-  FV.library = answer.items || [];
+  if (S.library && document.documentElement.classList.contains('home')) {
+    FV.library = S.library;
+    fvPreview();
+    return;
+  }
+  const items = await homeAsk().catch(() => null);
+  if (!items || !node || node !== FV.node) return;
+  FV.library = items;
   fvPreview();
 }
 
@@ -1084,7 +1112,7 @@ async function fvOpenEssay(item) {
       fvNote(fvErr(state));
       return;
     }
-    S.library = null;
+    libraryLost();
     filesClose(true);
     load(state);
     if (writing && typeof feelOpen === 'function' && !fvCalm()) feelOpen(null);
@@ -1179,7 +1207,7 @@ function fvShiftStore(moved) {
 }
 
 async function fvSynced(moved = null) {
-  S.library = null;
+  libraryLost();
   if (moved) fvShiftStore(moved);
   let state = null;
   try {
@@ -1201,22 +1229,29 @@ function fvLater() {
   if (later) requestAnimationFrame(() => fvReload(later));
 }
 
-async function fvReload({ focus = '', moved = null, flip = true, idle = false } = {}) {
+async function fvReload({ focus = '', moved = null, flip = true, idle = false, held = false } = {}) {
   if (!FV.node || !FV.loc) return;
   const token = ++FV.seq;
   let answer;
   try {
     answer = await api('/api/files_list', fvAsk(FV.loc));
   } catch (error) {
-    answer = { error: 'Could not open that folder' };
+    answer = { error: 'Could not reach your files', far: true };
   }
   if (token !== FV.seq || !FV.node) return;
   FV.ui.stage.classList.remove('fp-busy');
-  if (answer.error) {
-    fvGo(FV.root, { quiet: true });
+  if (held && answer.far) {
+    fvNote(answer.error);
     return;
   }
-  if (idle && fpUnchanged(FV.listing.items || [], answer.items || [])) return;
+  fpHold(FV, FV.loc, answer);
+  if (answer.error) {
+    if (held) fvNote(fvErr(answer));
+    if (held && FV.back.length) fvGo(FV.back.pop(), { direction: -1, quiet: true, known: true });
+    else fvGo(FV.root, { quiet: true });
+    return;
+  }
+  if (idle && (held ? JSON.stringify(FV.listing) === JSON.stringify(answer) : fpUnchanged(FV.listing.items || [], answer.items || []))) return;
   if (FV.ui.grid.querySelector('.fp-card.renaming .fv-rename:not([readonly])')) {
     FV.later = { moved: FV.later && FV.later.moved ? { ...FV.later.moved, ...(moved || {}) } : moved, flip };
     return;
@@ -1229,6 +1264,10 @@ async function fvReload({ focus = '', moved = null, flip = true, idle = false } 
   fvApply({ flip, moved });
   const index = focus ? FV.shown.findIndex((item) => fpSame(item.path, focus)) : -1;
   if (index < 0) return;
+  if (held) {
+    fvFocus(index, { scroll: true, instant: true });
+    return;
+  }
   const keep = FV.picked.has(FV.shown[index].path);
   if (keep) FV.anchor = index;
   fvFocus(index, { select: !keep, scroll: true });
@@ -1323,6 +1362,7 @@ function fvShake(el) {
 
 function fvRename(card) {
   if (!card || !card.isConnected || card.classList.contains('renaming')) return;
+  fpFill(card);
   const item = card.item;
   if (!item.pending && !fvGuard([item])) return;
   const { stem, ext } = fvSplitName(item);
@@ -1392,7 +1432,7 @@ function fvRename(card) {
       FV.picked = new Set([answer.path]);
       await fvSynced(answer.moved);
       await fvReload({ focus: answer.path, moved: answer.moved });
-      const fresh = FV.cards.find((entry) => fpSame(entry.dataset.path, answer.path));
+      const fresh = fpFill(FV.cards.find((entry) => fpSame(entry.dataset.path, answer.path)));
       if (fresh && !fvCalm()) fresh.querySelector('.fp-name').animate([{ opacity: 0, translate: '0 4px' }, { opacity: 1, translate: '0 0' }], { duration: 300, easing: FV_EASE });
     }
   };
@@ -1484,7 +1524,9 @@ async function fvTrash(items) {
   if (!items.length || !fvGuard(items)) return;
   const paths = items.map((item) => item.path);
   const cards = FV.cards.filter((card) => paths.includes(card.dataset.path));
-  const at = Math.max(0, Math.min(...items.map((item) => FV.shown.indexOf(item)).filter((index) => index >= 0)));
+  const at = Math.max(0, Math.min(...paths.map(fvAt).filter((index) => index >= 0)));
+  const stay = (item) => !paths.includes(item.path);
+  const next = FV.shown.slice(at).find(stay) || FV.shown.slice(0, at).reverse().find(stay);
   if (S.name && items.some((item) => fpSame(item.path, S.path) || fpInside(S.path, item.path))) {
     fvNote('Close this document before deleting it');
     return;
@@ -1501,7 +1543,7 @@ async function fvTrash(items) {
   FV.picked = new Set([...FV.picked].filter((path) => !paths.includes(path)));
   if (!FV.picked.size) fvSelecting(false);
   await fvReload();
-  if (FV.node && FV.shown.length && !FV.picked.size) fvFocus(Math.min(at, FV.shown.length - 1), { select: true, scroll: true });
+  if (FV.node && next && !FV.picked.size) fvFocus(fvAt(next.path), { select: true, scroll: true });
   cards.filter((card) => card.isConnected).forEach((card) => card.getAnimations().forEach((anim) => anim.cancel()));
   const count = answer.failed ? tokens.length : items.length;
   const text = count === 1 && !answer.failed ? `${items[0].dir ? 'Folder' : fvIsEssay(items[0]) ? 'Document' : 'File'} deleted` : `${count} items deleted`;
@@ -1516,7 +1558,7 @@ async function fvUndo(tokens, paths) {
     toast(fvErr(back), true);
     return;
   }
-  S.library = null;
+  libraryLost();
   if (FV.node) {
     FV.picked = new Set(back.restored || paths);
     await fvReload({ focus: (back.restored || paths)[0] });
@@ -1719,7 +1761,7 @@ function fvPress(event, card) {
   const mod = event.ctrlKey || event.metaKey;
   const toggle = FV.selecting && !mouse;
   if (toggle) {
-    FV.press = { x: event.clientX, y: event.clientY, card, item, index, single: false, slow: false, toggle, id: event.pointerId, at: event.timeStamp };
+    FV.press = { x: event.clientX, y: event.clientY, card, item, single: false, slow: false, toggle, id: event.pointerId, at: event.timeStamp };
     return true;
   }
   if (event.shiftKey && FV.anchor >= 0) fvRange(index, mod);
@@ -1733,7 +1775,7 @@ function fvPress(event, card) {
   else fvFocus(index);
   const slow = mouse && wasPicked && FV.picked.size === 1 && !mod && !event.shiftKey && event.target.closest('.fp-name') && performance.now() - (card.pickedAt || 0) > 600;
   if (!wasPicked) card.pickedAt = performance.now();
-  FV.press = { x: event.clientX, y: event.clientY, card, item, index, single: wasPicked && !mod && !event.shiftKey, unpick: wasPicked && mod && !event.shiftKey, slow, id: event.pointerId, at: event.timeStamp, mouse };
+  FV.press = { x: event.clientX, y: event.clientY, card, item, single: wasPicked && !mod && !event.shiftKey, unpick: wasPicked && mod && !event.shiftKey, slow, id: event.pointerId, at: event.timeStamp, mouse };
   return true;
 }
 
@@ -1775,15 +1817,17 @@ function fvPointerUp(event) {
     return;
   }
   if (FV.drag) {
+    fvDragAim(event);
     fvDrop(event);
     return;
   }
   const press = FV.press;
   FV.press = null;
-  if (!press) return;
+  const at = press ? fvAt(press.item.path) : -1;
+  if (at < 0) return;
   if (press.toggle) {
     if (typeof HOLD !== 'undefined' && HOLD.held && HOLD.held.id === press.id) return;
-    fvToggle(press.index);
+    fvToggle(at);
     if (!FV.picked.size) fvSelecting(false);
     return;
   }
@@ -1795,14 +1839,14 @@ function fvPointerUp(event) {
   }
   if (press.unpick) {
     FV.picked.delete(press.item.path);
-    FV.anchor = press.index;
-    fvFocus(press.index);
+    FV.anchor = at;
+    fvFocus(at);
     return;
   }
   if (press.slow && event.detail < 2) {
     clearTimeout(fvPointerUp.timer);
-    fvPointerUp.timer = setTimeout(() => FV.node && FV.picked.size === 1 && FV.picked.has(press.item.path) && fvRename(press.card), 420);
-  } else if (press.single && FV.picked.size > 1) fvFocus(press.index, { select: true });
+    fvPointerUp.timer = setTimeout(() => FV.node && FV.picked.size === 1 && FV.picked.has(press.item.path) && fvRename(FV.cards[fvAt(press.item.path)]), 420);
+  } else if (press.single && FV.picked.size > 1) fvFocus(at, { select: true });
 }
 
 function fvBandStart(event) {
@@ -1817,7 +1861,7 @@ function fvBandStart(event) {
   const grid = FV.ui.grid;
   const box = grid.getBoundingClientRect();
   const k = box.width / Math.max(1, grid.offsetWidth) || 1;
-  FV.band = { id: event.pointerId, x: (event.clientX - box.left) / k, y: (event.clientY - box.top) / k, cx: event.clientX, cy: event.clientY, sx: event.clientX, sy: event.clientY, base: new Set(FV.picked), toggle: mod, live: false, el: null, frame: 0, last: -1 };
+  FV.band = { id: event.pointerId, x: (event.clientX - box.left) / k, y: (event.clientY - box.top) / k, cx: event.clientX, cy: event.clientY, sx: event.clientX, sy: event.clientY, base: new Set(FV.picked), toggle: mod, live: false, el: null, frame: 0, last: -1, off: grabFollow(fvBandPaint) };
 }
 
 function fvBandMove(event) {
@@ -1897,6 +1941,7 @@ function fvBandEnd() {
   const band = FV.band;
   if (!band) return;
   FV.band = null;
+  band.off();
   cancelAnimationFrame(band.frame);
   if (!FV.node) return;
   FV.ui.sheet.classList.remove('fv-banding');
@@ -1918,7 +1963,7 @@ function fvDragStart(event, press, items) {
   const cards = FV.cards.filter((card) => items.some((item) => item.path === card.dataset.path));
   const source = press.card;
   const box = source.getBoundingClientRect();
-  const thumb = source.querySelector('.fp-thumb').cloneNode(true);
+  const thumb = fpFill(source).querySelector('.fp-thumb').cloneNode(true);
   const ghost = h('div', { class: 'fv-ghost', 'aria-hidden': 'true' }, thumb, h('div', { class: 'fv-ghost-name', text: fvLabel(press.item) }));
   if (items.length > 1) {
     ghost.classList.add('many');
@@ -1934,6 +1979,7 @@ function fvDragStart(event, press, items) {
   cards.forEach((card) => card.classList.add('fv-lifted'));
   document.documentElement.classList.add('feel-dragging', 'fv-dragging');
   clearTimeout(fvPointerUp.timer);
+  FV.drag.off = grabFollow(fvDragAim, event);
   fvDragMove(event);
   if (!fvCalm()) ghost.animate([{ transform: `${ghost.style.transform} scale(0.9) rotate(0deg)`, opacity: 0.4 }, { opacity: 1 }], { duration: 220, easing: FV_EASE });
 }
@@ -1964,6 +2010,11 @@ function fvDragMove(event) {
   const tilt = Math.max(-3, Math.min(3, (event.clientX - (drag.lastX || event.clientX)) * 0.3));
   drag.lastX = event.clientX;
   drag.ghost.style.transform = `translate(${x}px, ${y}px) rotate(${tilt.toFixed(2)}deg)`;
+  fvDragAim(event);
+}
+
+function fvDragAim(event) {
+  const drag = FV.drag;
   const target = fvDropTarget(event);
   const same = target && drag.target && target.el === drag.target.el;
   if (!same) {
@@ -2014,6 +2065,7 @@ function fvDragEnd(quick = false) {
   const drag = FV.drag;
   if (!drag) return;
   FV.drag = null;
+  drag.off();
   clearTimeout(drag.spring);
   if (drag.target) drag.target.el.classList.remove('fv-target', 'fv-refuse', 'fv-spring');
   document.documentElement.classList.remove('feel-dragging', 'fv-dragging');

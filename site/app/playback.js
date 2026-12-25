@@ -36,6 +36,10 @@ const PB = {
   busy: false,
   watch: null,
   drawn: {},
+  items: null,
+  part: false,
+  at: null,
+  tipTo: null,
 };
 
 const PB_SPEEDS = [0, 1, 2, 4, 8];
@@ -50,6 +54,7 @@ const PB_NAMES = { p: 'Pasted', c: 'Pasted and cited', x: 'Outside Manicule', b:
 const PB_OBJECTS = { fence: 'Code', math: 'Equation', image: 'Image', pipetable: 'Table' };
 const PB_PARAS = [6, 4, 7, 5, 8, 3, 6, 5];
 const PB_PER_LINE = 12;
+const PB_FEW = 12;
 
 Object.assign(ICON_SET, {
   pbPlay: '<path d="M8.5 5.6v12.8a.6.6 0 0 0 .92.5l9.9-6.4a.6.6 0 0 0 0-1L9.42 5.1a.6.6 0 0 0-.92.5z"/>',
@@ -336,7 +341,7 @@ function pbSafe(src, at) {
   const to = stop < 0 ? src.length : stop;
   const line = src.slice(from, to);
   if (line.startsWith(':::')) return from ? from - 1 : Math.min(src.length, to + 1);
-  const lead = /^\s*(?:#{1,3}\s+|(?:[-*+]|\d+[.)])\s+|>\s?)/.exec(line);
+  const lead = /^\s*(?:#{1,6}\s+|(?:[-*+]|\d+[.)])\s+|>\s?)/.exec(line);
   return lead && at - from < lead[0].length ? Math.min(to, from + lead[0].length) : at;
 }
 
@@ -477,7 +482,7 @@ function pbItems(state) {
 function pbPaint(state, now) {
   const known = state.text !== null;
   PB.view.classList.toggle('pb-unknown', !known);
-  const items = known ? pbItems(state) : [];
+  const items = PB.part && PB.items ? PB.items : known ? pbItems(state) : [];
   const old = PB.blocks;
   let head = 0;
   while (head < old.length && head < items.length && old[head].key === items[head].key) head += 1;
@@ -485,18 +490,23 @@ function pbPaint(state, now) {
   while (tail < old.length - head && tail < items.length - head && old[old.length - 1 - tail].key === items[items.length - 1 - tail].key) tail += 1;
   const before = tail ? old[old.length - tail].el : null;
   const gone = old.slice(head, old.length - tail);
-  const fresh = items.slice(head, items.length - tail).map((item, index) => {
+  const wanted = items.slice(head, items.length - tail);
+  PB.part = wanted.length > PB_FEW * 2;
+  PB.items = PB.part ? items : null;
+  const fresh = wanted.slice(0, PB.part ? PB_FEW : wanted.length).map((item, index) => {
     const el = pbBlock(item, now);
     if (index < gone.length) gone[index].el.replaceWith(el);
     else {
       el.classList.add('pb-in');
       PB.doc.insertBefore(el, before);
     }
-    return { key: item.key, el };
+    return { key: item.key, el, at: item.caret < 0 ? null : el.querySelector('.pb-at') };
   });
-  gone.slice(fresh.length).forEach((item) => item.el.remove());
-  PB.blocks = [...old.slice(0, head), ...fresh, ...old.slice(old.length - tail)];
-  PB.measure = true;
+  const spare = gone.slice(fresh.length);
+  if (!PB.part) spare.forEach((item) => item.el.remove());
+  PB.blocks = [...old.slice(0, head), ...fresh, ...(PB.part ? spare : []), ...old.slice(old.length - tail)];
+  PB.at = (PB.blocks.find((block) => block.at) || {}).at || null;
+  PB.measure = !PB.part;
   PB.pace = now - PB.movedAt;
   PB.movedAt = now;
 }
@@ -527,7 +537,7 @@ function pbLines(words) {
 
 function pbMeasure() {
   PB.measure = false;
-  const at = PB.doc.querySelector('.pb-at');
+  const { at } = PB;
   const box = PB.sheet.getBoundingClientRect();
   const zoom = pbZoom(PB.sheet, box);
   PB.zoom = zoom;
@@ -623,9 +633,12 @@ function pbDraw(now, dt) {
       }
     }
     PB.done = state.done;
-    PB.shown = state.key;
+    if (state.key !== PB.partOf) PB.part = false;
+    PB.partOf = state.key;
     pbPaint(state, now);
+    PB.shown = PB.part ? '' : state.key;
   }
+  if (PB.rows.length < PB.moments.length) pbRows(PB_FEW);
   if (PB.measure) pbMeasure();
   pbGlide(now, dt);
   const passed = pbFind(PB.moments, PB.T, (moment) => moment.t);
@@ -642,7 +655,7 @@ function pbDraw(now, dt) {
 
 function pbResting(now) {
   const caret = !PB.caretTo || (PB.caret && Math.abs(PB.caret.x - PB.caretTo.x) < 0.05 && Math.abs(PB.caret.y - PB.caretTo.y) < 0.05);
-  return !PB.playing && !PB.seek && !PB.scrub && !PB.measure && caret && PB.sy === PB.syTo && now - PB.movedAt > 700 && now > PB.free;
+  return !PB.playing && !PB.seek && !PB.scrub && !PB.measure && !PB.part && PB.rows.length === PB.moments.length && caret && PB.sy === PB.syTo && now - PB.movedAt > 700 && now > PB.free;
 }
 
 function pbWake() {
@@ -656,6 +669,7 @@ function pbFrame(now) {
   if (!PB.root) return;
   const dt = pbClamp(now - PB.last, 0, 120);
   PB.last = now;
+  if (PB.tipTo !== null) pbTip(PB.tipTo);
   if (PB.scrub) {
     const pull = 1 - Math.exp(-dt / 42);
     PB.x += (PB.scrub.to - PB.x) * pull;
@@ -732,6 +746,8 @@ function pbShare(event) {
 
 function pbTip(share) {
   const T = PB.axis.t(share);
+  PB.tipTo = null;
+  PB.track.classList.add('hover');
   PB.tipEl.replaceChildren(h('b', { text: proofCount(pbWords(T), 'word') }), h('span', { text: `${proofDay(T)}, ${proofTime(T)}` }));
   PB.tipEl.classList.add('on');
   const px = PB.pad + share * (PB.wide - PB.pad * 2);
@@ -749,14 +765,14 @@ function pbTrackBind() {
     PB.free = 0;
     PB.scrub = { to: pbShare(event) };
     track.classList.add('scrubbing');
-    pbTip(PB.scrub.to);
+    PB.tipTo = PB.scrub.to;
     pbWake();
   });
   track.addEventListener('pointermove', (event) => {
     const share = pbShare(event);
     if (PB.scrub) PB.scrub.to = share;
-    track.classList.add('hover');
-    pbTip(share);
+    PB.tipTo = share;
+    pbWake();
   });
   const lift = () => {
     if (!PB.scrub) return;
@@ -769,13 +785,14 @@ function pbTrackBind() {
   track.addEventListener('pointerup', lift);
   track.addEventListener('pointercancel', lift);
   track.addEventListener('pointerleave', () => {
+    PB.tipTo = null;
     track.classList.remove('hover');
     PB.tipEl.classList.remove('on');
   });
 }
 
-function pbTrackDraw() {
-  const wide = Math.max(200, PB.track.clientWidth);
+function pbTrackDraw(room) {
+  const wide = Math.max(200, room);
   const tall = 78;
   const top = 10;
   const plot = 40;
@@ -823,6 +840,8 @@ function pbLayout() {
   const read = (name) => (page && page.getPropertyValue(name)) || '';
   const full = parseFloat(read('--sheet-w')) || 794;
   const wide = pbClamp(PB.view.clientWidth - 64, 300, full);
+  const track = PB.track.clientWidth;
+  pbSpeedPaint();
   const scale = wide / full;
   const look = PB.sheet.style;
   look.width = `${wide.toFixed(1)}px`;
@@ -833,9 +852,8 @@ function pbLayout() {
     if (read(name)) look.setProperty(name, read(name));
   });
   if (read('--doc-font')) PB.side.style.setProperty('--pb-font', read('--doc-font'));
-  pbTrackDraw();
-  pbSpeedPaint();
-  PB.measure = true;
+  pbTrackDraw(track);
+  PB.measure = !PB.part;
   pbWake();
 }
 
@@ -870,6 +888,14 @@ function pbRow(moment, index) {
     said ? mathFill(h('span', { class: 'pb-quote' }), mathHas(plain) ? plain : plain.slice(0, 240)) : null,
     h('em', { text: size }),
   );
+}
+
+function pbRows(most) {
+  const from = PB.rows.length;
+  const more = PB.moments.slice(from, from + most).map((moment, index) => pbRow(moment, from + index));
+  PB.rows.push(...more);
+  PB.listEl.append(...more);
+  PB.drawn.passed = null;
 }
 
 function pbMount() {
@@ -911,12 +937,14 @@ function pbMount() {
     ),
     PB.track,
   );
-  PB.rows = PB.moments.map(pbRow);
-  PB.listEl = h('div', { class: 'pb-list' }, ...(PB.rows.length ? PB.rows : [h('div', { class: 'pf-none', text: 'Nothing pasted' })]));
+  PB.rows = [];
+  PB.listEl = h('div', { class: 'pb-list' }, PB.moments.length ? null : h('div', { class: 'pf-none', text: 'Nothing pasted' }));
+  pbRows(PB_FEW);
+  const loose = PB.moments.filter((moment) => moment.how !== 'o' || pbSourceData(moment.text) === null).length;
   PB.side = h(
     'aside',
     { class: 'pf-share pb-side' },
-    h('div', { class: 'pf-head' }, h('h3', {}, 'Not typed', PB.rows.some((row) => !row.classList.contains('pb-src')) ? h('span', { class: 'pb-total', text: String(PB.rows.filter((row) => !row.classList.contains('pb-src')).length) }) : null)),
+    h('div', { class: 'pf-head' }, h('h3', {}, 'Not typed', loose ? h('span', { class: 'pb-total', text: String(loose) }) : null)),
     PB.listEl,
     PB.restoreEl,
   );
@@ -961,12 +989,19 @@ function pbSwap(show) {
 }
 
 async function pbOpen(at) {
-  if (PB.root || PB.busy || !PROOF.root || !PROOF.data) return;
-  PB.busy = true;
+  const { root } = PROOF;
+  if (PB.root || !root || PB.busy === root || !PROOF.data) return;
+  const still = docStill();
+  const here = () => still() && PROOF.root === root && Boolean(PROOF.data) && !PB.root;
+  PB.busy = root;
   const story = await api('/api/record_story').catch(() => null);
-  PB.busy = false;
-  if (!story || !PROOF.root || PB.root) return;
-  pbBuild(story, PROOF.data);
+  if (story && here()) {
+    pbBuild(story, PROOF.data);
+    await afterPaint();
+  }
+  if (PB.busy === root) PB.busy = null;
+  if (!story || !here()) return;
+  if (!PB.cps.length) pbBuild(story, PROOF.data);
   if (Number.isFinite(at)) {
     PB.T = pbClamp(at, PB.axis.start, PB.axis.end);
     PB.x = PB.axis.x(PB.T);
@@ -977,6 +1012,7 @@ async function pbOpen(at) {
   PROOF.root.classList.add('pb-on');
   PROOF.root.append(PB.root, PB.side);
   PB.blocks = [];
+  PB.part = false;
   PB.shown = null;
   PB.done = 0;
   PB.drawn = {};
@@ -1007,17 +1043,21 @@ function pbText() {
 }
 
 async function pbRestoreCopy(text, at) {
-  if (PB.busy) return;
+  const { root } = PROOF;
+  if (!root || PB.busy === root) return;
   if (text === null) {
     toast('Only the word count was recorded here', true);
     return;
   }
   pbPlay(false);
-  PB.busy = true;
+  const still = docStill();
+  PB.busy = root;
   try {
     if (typeof settle === 'function') await settle();
     if (typeof saveNow === 'function') await saveNow();
+    if (!still() || PROOF.root !== root) return;
     const state = await api('/api/restore_copy', { source: text, at: Math.round(at) }).catch(() => null);
+    if (!still()) return;
     if (!state || state.error) {
       toast((state && state.error) || 'Could not restore', true);
       return;
@@ -1027,7 +1067,7 @@ async function pbRestoreCopy(text, at) {
     if (typeof modeSet === 'function') modeSet('write');
     toast(`Opened ${state.made.replace(/\.txt$/, '')}`, 'ok');
   } finally {
-    PB.busy = false;
+    if (PB.busy === root) PB.busy = null;
   }
 }
 
@@ -1043,6 +1083,8 @@ function pbDrop() {
   PB.seek = null;
   PB.scrub = null;
   PB.blocks = [];
+  PB.at = null;
+  PB.tipTo = null;
   PB.cur = null;
   PB.cps = [];
 }

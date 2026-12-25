@@ -95,7 +95,7 @@ function headingNumber(range) {
   let on = false;
   for (const item of S.ranges) {
     if (item.kind !== 'heading') continue;
-    const match = (linesOf(item)[0] || '').match(/^(#{1,3})\s+(.*)$/);
+    const match = (linesOf(item)[0] || '').match(/^(#{1,6})\s+(.*)$/);
     if (!match) continue;
     const level = match[1].length;
     const tail = match[2].match(/(?<!\])\s*\{([^{}]*)\}\s*$/);

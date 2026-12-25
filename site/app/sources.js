@@ -1,8 +1,10 @@
-const SRC = { level: 'list', key: '', draft: null, next: null, timer: 0, pending: null, paste: false, back: null, keep: false, pin: null, kept: null, note: '', seen: '', entered: null, spot: null, spotPath: '', scroll: 0, find: '', many: null, memo: null, form: null, soon: 0 };
+const SRC = { level: 'list', key: '', draft: null, next: null, timer: 0, pending: null, paste: false, back: null, keep: false, kept: null, note: '', seen: '', entered: null, spot: null, spotPath: '', scroll: 0, find: '', many: null, memo: null, form: null, soon: 0 };
 
 const SRC_HOME = { home: true, range: { id: 'sources', kind: 'sources', start: 0, end: 0 }, model: { kind: 'sources', name: 'sources', args: '', rows: [], body: [], closed: true } };
 
 const SRC_FIND_FROM = 8;
+const SRC_MANY = 40;
+const SRC_LAND = 30;
 
 const SRC_TYPES = [
   ['website', 'Website'],
@@ -105,6 +107,37 @@ function srcBlocks() {
 }
 
 function srcEntries() {
+  return srcKnown().entries;
+}
+
+function srcSigns(fields) {
+  const doi = srcDoi(fields.doi);
+  const url = srcClean(fields.url).replace(/\/$/, '');
+  return [doi && `doi ${doi}`, url && `url ${url}`].filter(Boolean);
+}
+
+function srcTitleSign(fields) {
+  const title = srcWord(fields.title);
+  return title ? [`title ${title} ${srcYear(fields)}`] : [];
+}
+
+function srcMeet(index, signs) {
+  const hits = signs.filter((sign) => index.has(sign)).map((sign) => index.get(sign));
+  return hits.length ? hits.reduce((first, hit) => (hit.at < first.at ? hit : first)).key : '';
+}
+
+function srcKnown() {
+  if (SRC.known && SRC.known.source === S.source) return SRC.known;
+  const entries = srcEntriesRead();
+  const index = new Map();
+  Object.entries(entries).forEach(([key, entry], at) => {
+    [...srcSigns(entry), ...srcTitleSign(entry)].forEach((sign) => index.has(sign) || index.set(sign, { key, at }));
+  });
+  SRC.known = { source: S.source, entries, index };
+  return SRC.known;
+}
+
+function srcEntriesRead() {
   const all = lines();
   const entries = {};
   srcBlocks().filter((block) => !block.file).forEach((block) => {
@@ -198,7 +231,7 @@ function srcEnsureList(extra) {
   const all = lines();
   const head = all.findIndex((text) => /^#\s+(References|Works Cited|Bibliography|Reference List)\b/i.test(text.trim()));
   if (head >= 0) {
-    let stop = all.findIndex((text, index) => index > head && /^#{1,3}\s/.test(text));
+    let stop = all.findIndex((text, index) => index > head && /^#{1,6}\s/.test(text));
     if (stop < 0) stop = all.length;
     while (stop > head + 1 && !all[stop - 1].trim()) stop -= 1;
     srcInsert(stop, ['', ':::bibliography', ':::'], extra);
@@ -225,14 +258,15 @@ function srcDropExample(key, extra) {
   return key !== 'source2024';
 }
 
+function srcKeyFor(fields, taken) {
+  return fields.key && /^[A-Za-z][\w:.-]*$/.test(fields.key) && !taken.has(fields.key) ? fields.key : sourceKey(fields, taken);
+}
+
 function srcPut(fields, extra) {
-  const existing = srcEntries();
-  const doi = srcDoi(fields.doi);
-  const url = srcClean(fields.url).replace(/\/$/, '');
-  const same = Object.entries(existing).find(([, entry]) => (doi && srcDoi(entry.doi) === doi) || (url && String(entry.url || '').replace(/\/$/, '') === url));
-  if (same) return { key: same[0], existed: true };
-  const taken = srcTaken();
-  const key = fields.key && /^[A-Za-z][\w:.-]*$/.test(fields.key) && !taken.has(fields.key) ? fields.key : sourceKey(fields, taken);
+  const { entries: existing, index } = srcKnown();
+  const same = srcMeet(index, srcSigns(fields));
+  if (same) return { key: same, existed: true };
+  const key = srcKeyFor(fields, srcTaken());
   const entry = sourceLines(key, fields);
   const replaced = srcDropExample(key, extra);
   if (!Object.keys(existing).length && !srcBlocks().some((block) => block.file)) srcEnsureList(extra);
@@ -252,6 +286,33 @@ function srcPut(fields, extra) {
   }
   srcLabelNow(key, fields);
   return { key, existed: false, replaced };
+}
+
+function srcPutMany(list) {
+  const made = [];
+  let next = 0;
+  while (next < list.length && !made.some((one) => !one.existed)) made.push(srcPut(list[next++]));
+  if (next >= list.length) return made;
+  const index = new Map(srcKnown().index);
+  const taken = srcTaken();
+  const added = [];
+  list.slice(next).forEach((fields) => {
+    const signs = srcSigns(fields);
+    const same = srcMeet(index, signs);
+    if (same) return made.push({ key: same, existed: true });
+    const key = srcKeyFor(fields, taken);
+    taken.add(key);
+    signs.forEach((sign) => index.set(sign, { key, at: index.size }));
+    added.push('', ...sourceLines(key, fields));
+    srcLabelNow(key, fields);
+    return made.push({ key, existed: false });
+  });
+  const block = srcWritten().pop();
+  const all = lines();
+  let at = block.close;
+  while (at > block.open + 1 && !all[at - 1].trim()) at -= 1;
+  if (added.length) srcInsert(at, added);
+  return made;
 }
 
 function addSource(fields, extra) {
@@ -731,7 +792,7 @@ function srcPlaces(key) {
   let count = 0;
   let section = '';
   srcTextLines().forEach(({ text, index }) => {
-    const head = text.match(/^#{1,3}\s+(.+?)(?:\s*\{[^{}]*\})?\s*$/);
+    const head = text.match(/^#{1,6}\s+(.+?)(?:\s*\{[^{}]*\})?\s*$/);
     if (head) section = inlinePlain(head[1]);
     if (!text.includes('@')) return;
     const hits = [...text.matchAll(want)].length;
@@ -781,10 +842,11 @@ function srcPull() {
       else tr = srcSwap(tr, offset, node, next);
     }
   });
-  FLOW.pulling = true;
-  if (tr.docChanged) FLOW.editor.view.dispatch(tr);
-  FLOW.pulling = false;
+  if (tr.docChanged) flowAside(() => FLOW.editor.view.dispatch(tr));
+  FLOW.moves = [];
+  flowWriteOver(fresh.map((one) => one.node), flowChildren(FLOW.editor.state.doc, true));
   if (typeof flowPrintAll === 'function') flowPrintAll();
+  FLOW.doc = FLOW.editor.state.doc;
   FLOW.map = flowAlignedMap(S.source);
   FLOW.lastSource = S.source;
   flowRenumber();
@@ -1184,14 +1246,17 @@ function srcEntryBack(key, kept) {
   srcApply();
 }
 
+function srcKeepDraft() {
+  if (SRC.level !== 'new' || !SRC.form) return;
+  const typed = SRC.form.read();
+  SRC.kept = srcClean(typed.title) || srcClean(typed.author) ? typed : null;
+}
+
 function srcBack() {
+  srcKeepDraft();
   if (SRC.back) {
     srcGiveBack();
     return;
-  }
-  if (SRC.level === 'new' && SRC.form) {
-    const typed = SRC.form.read();
-    SRC.kept = srcClean(typed.title) || srcClean(typed.author) ? typed : null;
   }
   const from = SRC.level === 'source' ? SRC.key : '';
   srcGo('list', { way: -1 });
@@ -1213,7 +1278,11 @@ function srcGiveBack() {
   S.coverOpen = cover;
   if (panel && panel.range && panel.range.uid && FLOW.map) {
     const entry = FLOW.map.find((item) => item && item.uid === panel.range.uid);
-    if (entry) Object.assign(panel.range, { start: entry.start, end: entry.end });
+    if (!entry) {
+      closePanel();
+      return;
+    }
+    Object.assign(panel.range, { start: entry.start, end: entry.end });
   }
   root.replaceChildren(...nodes);
   root.classList.toggle('wide', wide);
@@ -1311,11 +1380,33 @@ async function srcCopy(key) {
   }
 }
 
+function srcSteady() {
+  const view = document.querySelector('#panel > .srcs-view');
+  if (!view || document.documentElement.classList.contains('phone')) return;
+  if (!view.querySelector(':scope > .srcs-page:not(.leaving) > .srcs-list.many') || view.scrollHeight <= view.clientHeight + 1) return;
+  view.style.height = `${view.offsetHeight}px`;
+  view.classList.add('steady');
+}
+
+function srcSteadySoon() {
+  const view = document.querySelector('#panel > .srcs-view');
+  clearTimeout(SRC.steady);
+  if (!view) return;
+  if (view.classList.contains('steady')) {
+    view.classList.remove('steady');
+    view.style.height = '';
+  }
+  SRC.steady = setTimeout(srcSteady, 460);
+}
+
+window.addEventListener('resize', srcSteadySoon);
+
 function srcDraw(way = 0, fresh = '', quiet = false) {
   const root = $('#panel');
   const head = root.querySelector(':scope > .panel-head');
   const body = root.querySelector(':scope > .panel-body');
   if (!srcHome() || !head || !body) return;
+  srcSteadySoon();
   if (typeof closeMenu === 'function') closeMenu();
   const old = body.querySelector(':scope > .srcs-page:not(.leaving)');
   const top = body.scrollTop;
@@ -1367,7 +1458,8 @@ function srcListPage() {
     });
     node.append(h('div', { class: 'srcs-findbox' }, h('span', { html: icon('search', 15) }), find));
   }
-  srcShown(rows).forEach((row) => list.append(srcCard(row)));
+  list.append(...srcShown(rows).map(srcCard));
+  list.classList.toggle('many', rows.length > SRC_MANY);
   node.append(list, none, h('div', { class: 'srcs-foot' }));
   srcFootPaint(node, rows);
   return { node, empty, submit };
@@ -1506,27 +1598,36 @@ function srcListSync(fresh = '') {
     if (fresh) srcLand(fresh, false);
     return;
   }
+  srcSteadySoon();
+  const view = page.parentElement;
+  const [from, to] = [view.scrollTop - 400, view.scrollTop + view.clientHeight + 400];
+  const near = (top) => top > from && top < to;
   const tops = new Map(cards.map((card) => [card, card.offsetTop]));
   const added = [];
+  list.classList.toggle('many', rows.length > SRC_MANY);
   srcResize(list, () => {
-    cards.filter((card) => !want.includes(card.dataset.key)).forEach((card) => {
+    const wanted = new Set(want);
+    cards.filter((card) => !wanted.has(card.dataset.key)).forEach((card) => {
+      if (!near(tops.get(card))) return card.remove();
       card.style.top = `${tops.get(card)}px`;
       card.classList.add('leaving');
       const gone = () => card.remove();
       srcAnimate(card, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(24px)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).finished.then(gone, gone);
     });
+    const after = (node) => (node && !node.matches('.srcs-card:not(.leaving)') ? after(node.nextElementSibling) : node);
+    let next = after(list.firstElementChild);
     shown.forEach((row) => {
       const card = have.get(row.key) || srcCard(row);
       if (!have.has(row.key)) added.push(card);
-      list.append(card);
+      if (card === next) next = after(card.nextElementSibling);
+      else list.insertBefore(card, next);
     });
   }, 300);
-  have.forEach((card) => {
-    if (card.classList.contains('leaving')) return;
-    const slip = tops.get(card) - card.offsetTop;
-    if (slip) srcAnimate(card, [{ transform: `translateY(${slip}px)` }, { transform: 'none' }], { duration: 300 });
+  const slips = [...have.values()].filter((card) => card.isConnected && !card.classList.contains('leaving')).map((card) => [card, tops.get(card), card.offsetTop]);
+  slips.forEach(([card, was, now]) => {
+    if (was !== now && (near(was) || near(now))) srcAnimate(card, [{ transform: `translateY(${was - now}px)` }, { transform: 'none' }], { duration: 300 });
   });
-  added.forEach((card) => srcAnimate(card, [{ opacity: 0, transform: fresh ? 'translateY(-26px) scale(0.96)' : 'none' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: motionEase('spring') }));
+  added.filter((card, index) => index < SRC_MANY).forEach((card) => srcAnimate(card, [{ opacity: 0, transform: fresh ? 'translateY(-26px) scale(0.96)' : 'none' }, { opacity: 1, transform: 'none' }], { duration: 320, easing: motionEase('spring') }));
   if (fresh) srcLand(fresh, false);
 }
 
@@ -1644,11 +1745,15 @@ function srcSourceSync() {
   if (text !== SRC.seen && !SRC.next) {
     const { entered } = SRC;
     const spots = () => [...document.querySelectorAll('#panel .srcs-page:not(.leaving) :is(input, textarea)')];
-    const at = spots().indexOf(document.activeElement);
+    const seat = (el) => `${(el.closest('[data-name]') || el).dataset.name || el.getAttribute('aria-label') || ''}|${el.dataset.part || ''}`;
+    const held = spots().find((el) => el === document.activeElement);
+    const mark = held && seat(held);
+    const same = () => spots().filter((el) => seat(el) === mark);
+    const nth = held ? same().indexOf(held) : -1;
     srcDraw(0, '', true);
     SRC.entered = entered;
     if (SRC.form) SRC.form.repaint();
-    if (at >= 0 && spots()[at]) spots()[at].focus({ preventScroll: true });
+    if (nth >= 0 && same()[nth]) same()[nth].focus({ preventScroll: true });
     return;
   }
   if (!page || !page.node.isConnected) return;
@@ -1681,11 +1786,12 @@ function srcPasteBar({ onFound, onStatus }) {
     bar.classList.add('busy');
     bar.setAttribute('aria-busy', 'true');
     onStatus('Looking up', { tone: 'busy' });
+    const still = docStill();
     const answer = await srcFromPaste(text);
     busy = false;
     bar.classList.remove('busy');
     bar.removeAttribute('aria-busy');
-    if (!bar.isConnected || !srcHome() || $('#panel').hidden) return;
+    if (!still() || !bar.isConnected || !srcHome() || $('#panel').hidden) return;
     input.value = '';
     onStatus('');
     if (answer && answer.source) onFound(answer.source);
@@ -1776,17 +1882,11 @@ function srcSpotWatch() {
   };
   editor.on('transaction', ({ transaction }) => {
     if (SRC.spot !== null && transaction.docChanged) SRC.spot = transaction.mapping.map(SRC.spot);
-    if (SRC.pin && transaction.docChanged) SRC.pin = { from: transaction.mapping.map(SRC.pin.from), to: transaction.mapping.map(SRC.pin.to) };
     if (transaction.selectionSet) note();
   });
   editor.on('update', () => srcHome() && srcSoon());
   editor.on('focus', note);
   note();
-}
-
-function srcPin(from, to = from) {
-  srcSpotWatch();
-  SRC.pin = { from, to };
 }
 
 function srcSpot() {
@@ -2293,11 +2393,7 @@ function srcManyLike(text) {
 }
 
 function srcTwin(fields) {
-  const doi = srcDoi(fields.doi);
-  const url = srcClean(fields.url).replace(/\/$/, '');
-  const title = srcWord(fields.title);
-  const same = Object.entries(srcEntries()).find(([, entry]) => (doi && srcDoi(entry.doi) === doi) || (url && String(entry.url || '').replace(/\/$/, '') === url) || (title && srcWord(entry.title) === title && srcYear(entry) === srcYear(fields)));
-  return same ? same[0] : '';
+  return srcMeet(srcKnown().index, [...srcSigns(fields), ...srcTitleSign(fields)]);
 }
 
 function srcManyOpen(text = '') {
@@ -2367,12 +2463,12 @@ async function srcManyFind(state, live, paint) {
 
 function srcAddMany(list) {
   const before = S.source;
-  const keys = list.map((fields) => srcPut(fields)).filter((one) => !one.existed).map((one) => one.key);
+  const keys = srcPutMany(list).filter((one) => !one.existed).map((one) => one.key);
   if (typeof commitHistory === 'function') commitHistory();
   srcApply();
   if (srcHome() && SRC.level !== 'list') srcGo('list', { way: -1 });
   else srcListSync();
-  keys.forEach((key, index) => setTimeout(() => srcLand(key, false), index * 40));
+  keys.slice(0, SRC_LAND).forEach((key, index) => setTimeout(() => srcLand(key, false), index * 40));
   toast(`${keys.length} ${keys.length === 1 ? 'source' : 'sources'} added`, false, [srcUndoable(before, () => srcDrop(keys))]);
 }
 
@@ -2440,8 +2536,11 @@ function srcViewNorm(text) {
 async function srcPeekQuote(key, text, extra = {}) {
   const quote = srcViewNorm(text);
   if (!quote || typeof thinkMakeId !== 'function') return false;
-  const saved = S.path ? await api('/api/source_quote', { path: S.path, ref: `@${key}`, text: quote, ...extra }).catch(() => null) : null;
+  const still = docStill();
+  const { path } = S;
+  const saved = path ? await api('/api/source_quote', { path, ref: `@${key}`, text: quote, ...extra }).catch(() => null) : null;
   const node = { id: thinkMakeId(), kind: 'quote', text: quote, ref: `@${key}`, x: 0, y: 0, parent: null };
+  if (!still()) return false;
   if (saved && saved.id) node.capture = saved.id;
   if (THINK.board && THINK.path === S.path) {
     thinkPush();
@@ -2449,13 +2548,14 @@ async function srcPeekQuote(key, text, extra = {}) {
     THINK.board.inbox.unshift(node.id);
     thinkChanged();
   } else {
-    const reply = await api('/api/board', { path: S.path }).catch(() => null);
+    const reply = await api('/api/board', { path }).catch(() => null);
     if (!reply || !reply.board) return false;
     reply.board.nodes.push(node);
     reply.board.inbox.unshift(node.id);
-    PEEK.board = reply.board;
-    await fetch('/api/board_save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: S.path, board: reply.board }) }).catch(() => null);
+    if (still()) PEEK.board = reply.board;
+    await fetch('/api/board_save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, board: reply.board }) }).catch(() => null);
   }
+  if (!still()) return false;
   toast('Quote added to Think', false, [{ label: 'Show', run: () => typeof modeSet === 'function' && modeSet('think') }]);
   return true;
 }

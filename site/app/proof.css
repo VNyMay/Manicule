@@ -50,13 +50,15 @@ html:is(.medium, .lite) #proof {
   stroke: #b4b4b4;
 }
 
-[data-theme='classic'] :is(#proof, #think) {
+[data-theme='classic'] #proof,
+[data-theme='classic'] #think {
   --calm-accent: var(--green);
   --calm-soft: color-mix(in srgb, var(--green) 11%, var(--calm-surface));
   --tk-accent: var(--green);
 }
 
-#proof :is(.round:not(.solid), .pill.quiet) {
+#proof .round:not(.solid),
+#proof .pill.quiet {
   --b-ink: var(--pf-ink-3);
   --b-ink-hover: var(--pf-ink);
   --b-bg-hover: var(--pf-field);
@@ -186,7 +188,8 @@ html:is(.medium, .lite) #proof {
   --tone: var(--pf-accent);
 }
 
-.pf-mix :is(.cited, .loose) {
+.pf-mix .cited,
+.pf-mix .loose {
   --tone: var(--pf-paste);
 }
 
@@ -429,11 +432,15 @@ html:is(.medium, .lite) #proof {
     scale 240ms var(--ease-lift);
 }
 
-.pf-sheet[data-lit] .pf-plot :is(.pf-paste, .pf-mile, .pf-dot, .pf-label) {
+.pf-sheet[data-lit] .pf-plot .pf-paste,
+.pf-sheet[data-lit] .pf-plot .pf-mile,
+.pf-sheet[data-lit] .pf-plot .pf-dot,
+.pf-sheet[data-lit] .pf-plot .pf-label {
   opacity: 0.18;
 }
 
-.pf-sheet[data-lit]:not([data-lit='typed']) .pf-plot :is(.pf-line, .pf-area) {
+.pf-sheet[data-lit]:not([data-lit='typed']) .pf-plot .pf-line,
+.pf-sheet[data-lit]:not([data-lit='typed']) .pf-plot .pf-area {
   opacity: 0.32;
 }
 
@@ -449,7 +456,10 @@ html:is(.medium, .lite) #proof {
   scale: 1.6;
 }
 
-#proof.pf-enter :is(.pf-dot, .pf-paste, .pf-mile, .pf-label) {
+#proof.pf-enter .pf-dot,
+#proof.pf-enter .pf-paste,
+#proof.pf-enter .pf-mile,
+#proof.pf-enter .pf-label {
   animation: pf-pop 420ms var(--ease-lift) backwards;
   animation-delay: calc(calc(400ms * var(--pace)) + var(--at, 0.5) * calc(700ms * var(--pace)));
 }
@@ -749,7 +759,7 @@ html:is(.medium, .lite) #proof {
 .pf-name b {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   font-family: var(--f-ui);
   font-size: var(--type-body);
   font-weight: 650;

@@ -1029,7 +1029,9 @@ function learnPut(plan, follow = false) {
   const zoom = learnZoom(card);
   const first = !card.classList.contains('on');
   card.classList.toggle('still', follow || first);
-  if (!follow && !first) learnPassing();
+  const was = [card.dataset.left, card.dataset.top].map(Number);
+  if (!follow && !first && Math.hypot(plan.card.left - was[0], plan.card.top - was[1]) > 3) learnPassing();
+  Object.assign(card.dataset, { left: plan.card.left, top: plan.card.top });
   card.style.transform = `translate(${(plan.card.left / zoom).toFixed(1)}px, ${(plan.card.top / zoom).toFixed(1)}px)`;
   if (first) {
     void card.offsetWidth;

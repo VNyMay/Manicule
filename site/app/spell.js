@@ -1,4 +1,11 @@
-const SPELL = { lang: 'en', missing: new Set(), worker: null, failed: false, known: new Map(), asked: new Set(), queue: new Set(), timer: 0, waiting: 0, used: new Set(), skipped: new Set(), variant: 'en-GB', names: new Set(), namesAt: 0 };
+const SPELL = { lang: 'en', missing: new Set(), worker: null, failed: false, known: new Map(), asked: new Set(), queue: new Set(), timer: 0, waiting: 0, used: new Set(), skipped: new Set(), variant: 'en-GB', names: new Set(), namesAt: 0, ready: new Map(), ahead: 0 };
+
+const SPELL_MORE = new Set('abiotic agroforestry analyte anaphora anthropogenic antiderivative asymptote asyndeton authenticator autoethnography autotroph backend bijection bijective bildungsroman bioaccumulation bioinformatics biometric biopsychosocial biotic bitwise bivariate blueshift boolean breakeven burette cartesian cashflow catalase chatbot ciphertext codebase colorimeter colorimetry combinatorics coprime counterintuitive counterintuitively counterurbanisation counterurbanization cryosphere cryptographic cuvette cyberbullying cybersecurity datafication decarbonisation decarbonise decarbonised decarbonization decarbonize decarbonized decolonial delist delisted delisting diegetic differentiability disincentivise disincentivize doomscrolling dopaminergic ecocriticism ecommerce electronegative electronegativity electrophile electrophilic electrophoresis endocytosis enthalpy epigenetic epigenetics epistrophe esports exocytosis exothermically exponential exteriority externalities externality falsifiability fintech fishbone focalisation focalization franchisor frontend gameplay gamification generalisability generalizability genomic genotype geolocation geospatial glocalisation glocalization greenwashing heterodiegetic heteroscedasticity heterotroph heterozygous homodiegetic homomorphism homozygous hydropower immunotherapy incentivise incentivised incentivize incentivized influencer influencers injective integrability integrand interconnectedness interiority intermolecular interquartile intertextual intertextuality intramolecular intrapreneur intrapreneurship isotonic iterable iteratively kanban knower kurtosis livestream livestreamed livestreaming localhost logarithmically megacities megacity metacognition metacognitive metafiction metafictional metaverse microbiome microeconomic microservice microtransaction middleware mischaracterise mischaracterize molarity monoculture multicollinearity multilateralism multimodal multipolar multithreaded multithreading mutex nearshoring neoliberal neurodivergent neuroplasticity noradrenaline nucleophile nucleophilic oligopolistic onboarding operationalise operationalised operationalize operationalized orientalism osmolarity overfishing overreliance overrepresented oxytocin parameterization parametrization peacebuilding phagocytosis photoelectron plaintext plasmolysis platformisation platformization polysyndeton positionality primality proteome pseudocode psychosocial quartic quartile rebranding recontextualise recontextualize redox redshift reductant reframe reframed reframing repurpose repurposed repurposing reproducibility reshoring rewilding ribosome roadmap schemas securitisation securitization serverless sibilance skewness skillset sociocultural spectrophotometer spectrophotometry stereoisomer stoichiometry subgenre subinterval subreddit substring surjective takedown thermoregulation titrant titrate titrated titration tokenisation tokenization touchpoint transcriptome transdisciplinary transferability trophic underperform underperformed underrepresentation unipolar univariate upskilling vasodilation virality vlogger vlogging walkthrough wellbeing wireframe'.split(' '));
+
+function spellMore(word) {
+  const base = word.toLowerCase().replace(/['\u2019]s$/, '');
+  return SPELL_MORE.has(base) || (base.endsWith('s') && SPELL_MORE.has(base.slice(0, -1)));
+}
 
 function spellMode() {
   const saved = localStorage.getItem('studio.spelling');
@@ -68,6 +75,10 @@ function spellWorker() {
 
 function spellAsk(word) {
   if (SPELL.known.has(word) || SPELL.asked.has(word)) return;
+  if (SPELL.lang === 'en' && spellMore(word)) {
+    SPELL.known.set(word, { ok: 3 });
+    return;
+  }
   SPELL.asked.add(word);
   SPELL.queue.add(word);
   if (!SPELL.timer) SPELL.timer = setTimeout(spellSend, 140);
@@ -92,7 +103,11 @@ function spellAnswer(data) {
     if (data.lang !== SPELL.lang) return;
     Object.keys(data.words || {}).forEach((word) => {
       const verdict = SPELL.known.get(word);
-      if (verdict && !verdict.ok) {
+      if (verdict && data.lang === 'en') {
+        Object.assign(verdict, data.words[word], { late: false });
+        (SPELL.ready.get(word) || []).forEach((run) => run());
+        SPELL.ready.delete(word);
+      } else if (verdict && !verdict.ok) {
         verdict.gb = data.words[word];
         verdict.us = data.words[word];
       }
@@ -109,7 +124,7 @@ function spellAnswer(data) {
   SPELL.waiting = Math.max(0, SPELL.waiting - 1);
   if ((data.lang || 'en') !== SPELL.lang) return;
   Object.keys(data.words).forEach((word) => SPELL.known.set(word, data.words[word]));
-  spellRefresh();
+  if (Object.values(data.words).some((verdict) => verdict.ok !== 3)) spellRefresh();
 }
 
 function spellNames() {
@@ -150,8 +165,25 @@ function spellBad(word) {
 function spellFixes(word) {
   const verdict = SPELL.known.get(word);
   const list = (verdict && (spellVariant() === 'en-US' ? verdict.us : verdict.gb)) || [];
-  if (!list.length && verdict && SPELL.lang !== 'en' && SPELL.worker) SPELL.worker.postMessage({ kind: 'hurry', lang: SPELL.lang, word });
+  if (verdict && SPELL.worker && (SPELL.lang === 'en' ? verdict.late && !verdict.hurried : !list.length)) {
+    verdict.hurried = true;
+    SPELL.worker.postMessage({ kind: 'hurry', lang: SPELL.lang, word });
+  }
   return list;
+}
+
+function spellLate(word) {
+  const verdict = SPELL.known.get(word);
+  return Boolean(verdict && verdict.late && SPELL.worker);
+}
+
+function spellWhenReady(word, run) {
+  SPELL.ready.set(word, [...(SPELL.ready.get(word) || []), run]);
+}
+
+function spellAhead(word, wait) {
+  clearTimeout(SPELL.ahead);
+  if (word) SPELL.ahead = setTimeout(() => spellFixes(word), wait);
 }
 
 function spellForget(word) {
@@ -195,4 +227,5 @@ function spellRefresh() {
 document.addEventListener('pointerover', (event) => {
   const mark = event.target instanceof Element ? event.target.closest('.sp-miss') : null;
   if (mark && SPELL.lang !== 'en') spellFixes(mark.textContent);
+  else if (mark) spellAhead(mark.textContent, 60);
 });

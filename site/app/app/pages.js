@@ -1,9 +1,12 @@
 const PT = 72 / 25.4;
 const MARK = /@@B(\d+)@@/;
 const FONT_TYPES = { woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', otf: 'font/otf' };
+const SLICE = 12;
 const inlined = new Map();
 const shots = new Map();
+const measured = new WeakMap();
 let generation = 0;
+let pinned = new Set();
 let kept = null;
 const NEST = typeof navigator !== 'undefined' && /AppleWebKit/.test(navigator.userAgent) && !/(Chrome|Chromium|Edg)\//.test(navigator.userAgent);
 
@@ -121,7 +124,45 @@ async function ruleText(rule, base, faces, page) {
   return rule.cssText.includes('url(') ? swapUrls(rule.cssText, base, page) : rule.cssText;
 }
 
-async function sheetText(doc) {
+function needsOf(selector) {
+  if (selector.includes('\\')) return null;
+  let bare = selector.replace(/\[[^\]]*\]/g, '');
+  for (let was = ''; was !== bare;) {
+    was = bare;
+    bare = bare.replace(/:[\w-]+\([^()]*\)/g, '');
+  }
+  return bare.split(',').map((part) => [
+    ...(part.match(/[.#][\w-]+/g) || []),
+    ...[...part.replace(/[.#:][\w-]+/g, '').matchAll(/[a-z][\w-]*/gi)].map(([tag]) => tag.toLowerCase()),
+  ]);
+}
+
+function sheetRule(rule, text) {
+  if (rule.type === CSSRule.FONT_FACE_RULE) return { text, face: familyOf(rule.style.getPropertyValue('font-family')) };
+  return { text, needs: rule.type === CSSRule.STYLE_RULE ? needsOf(rootSelectors(rule.selectorText)) : null };
+}
+
+function namesOf(copy, attrs) {
+  const names = new Set(['div', '.x-html', '.x-body', '.mp-book']);
+  for (const found of `${attrs.html} ${attrs.body}`.matchAll(/class="([^"]*)"/g)) found[1].split(/\s+/).forEach((name) => names.add(`.${name}`));
+  for (const node of [copy, ...copy.querySelectorAll('*')]) {
+    names.add(node.localName.toLowerCase());
+    if (node.id) names.add(`#${node.id}`);
+    for (const name of node.classList) names.add(`.${name}`);
+  }
+  return names;
+}
+
+function pageCss(sheet, copy, attrs, xml) {
+  const names = namesOf(copy, attrs);
+  const rules = sheet.filter(({ face, needs }) => !face && (!needs || needs.some((part) => part.every((name) => names.has(name))))).map(({ text }) => text);
+  const plain = rules.join('\n');
+  const used = `${plain} ${(xml.match(/font(?:-family)?\s*[:=][^;>]*/g) || []).join(' ')}`.toLowerCase();
+  const faces = sheet.filter(({ face }) => face && used.includes(face)).map(({ text }) => text);
+  return [...faces, plain].join('\n').replace(/<\/style/gi, '<\\/style');
+}
+
+async function sheetRules(doc) {
   const faces = loadedFaces(doc);
   const parts = [];
   for (const sheet of doc.styleSheets) {
@@ -132,9 +173,9 @@ async function sheetText(doc) {
       continue;
     }
     const base = sheet.href || doc.baseURI;
-    parts.push(...(await Promise.all([...rules].map((rule) => ruleText(rule, base, faces, doc.baseURI)))));
+    parts.push(...(await Promise.all([...rules].map(async (rule) => sheetRule(rule, await ruleText(rule, base, faces, doc.baseURI))))));
   }
-  return parts.filter(Boolean).join('\n');
+  return parts.filter(({ text }) => text);
 }
 
 async function inlineImages(node) {
@@ -163,18 +204,36 @@ function hash(text) {
   return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}${text.length.toString(36)}`;
 }
 
+const line = new MessageChannel();
+const waiting = [];
+let until = 0;
+line.port1.onmessage = () => waiting.shift()();
+
+async function breathe() {
+  if (performance.now() < until) return;
+  await new Promise((resolve) => {
+    waiting.push(resolve);
+    line.port2.postMessage(0);
+  });
+  until = performance.now() + SLICE;
+}
+
 function partsOf(html) {
   const open = /<body[\s>]/i.exec(html);
   return open ? { head: html.slice(0, open.index), html } : null;
 }
 
+function parsedBody(frame, html) {
+  const open = /<body[\s>]/i.exec(html);
+  return new frame.contentWindow.DOMParser().parseFromString(open ? `<!DOCTYPE html>${html.slice(open.index)}` : html, 'text/html').body;
+}
+
 function swapBody(frame, parts) {
-  const doc = frame.contentDocument;
-  const parsed = new frame.contentWindow.DOMParser().parseFromString(parts.html, 'text/html');
-  const body = doc.body;
-  for (const name of body.getAttributeNames()) if (!parsed.body.hasAttribute(name)) body.removeAttribute(name);
-  for (const name of parsed.body.getAttributeNames()) if (body.getAttribute(name) !== parsed.body.getAttribute(name)) body.setAttribute(name, parsed.body.getAttribute(name));
-  return parsed.body;
+  const { body } = frame.contentDocument;
+  const parsed = parsedBody(frame, parts.html);
+  for (const name of body.getAttributeNames()) if (!parsed.hasAttribute(name)) body.removeAttribute(name);
+  for (const name of parsed.getAttributeNames()) if (body.getAttribute(name) !== parsed.getAttribute(name)) body.setAttribute(name, parsed.getAttribute(name));
+  return parsed;
 }
 
 function frameFor(html, paginator) {
@@ -182,7 +241,8 @@ function frameFor(html, paginator) {
   frame.setAttribute('aria-hidden', 'true');
   frame.tabIndex = -1;
   frame.style.cssText = 'position:fixed;left:-20000px;top:0;width:1100px;height:1400px;border:0;opacity:0;pointer-events:none;zoom:1;transform:none';
-  const page = html.replace(/<head([^>]*)>/i, `<head$1><script src="${paginator}"></script>`);
+  const end = html.lastIndexOf('</body>');
+  const page = `${html.slice(0, end)}<script>document.documentElement.style.display = 'none'; document.currentScript.remove();</script>${html.slice(end)}`.replace(/<head([^>]*)>/i, `<head$1><script>window.fitted = true;</script><script src="${paginator}"></script>`);
   return new Promise((resolve, reject) => {
     frame.onload = () => resolve(frame);
     frame.onerror = () => reject(new Error('the page frame did not load'));
@@ -195,7 +255,7 @@ function holdsBlocks(node) {
   const view = node.ownerDocument.defaultView;
   const kids = [...node.children];
   if (kids.some((kid) => kid.classList.contains('mk')) && kids.some((kid) => !kid.classList.contains('mk') && !view.getComputedStyle(kid).display.startsWith('inline'))) return true;
-  return node.querySelectorAll('.mk').length > 1 && kids.some((kid) => !kid.classList.contains('mk') && kid.querySelector('.mk'));
+  return kids.some((kid) => !kid.classList.contains('mk') && kid.querySelector('.mk'));
 }
 
 function spotsOf(pageEl, flow, scale) {
@@ -217,36 +277,77 @@ function spotsOf(pageEl, flow, scale) {
   return spots;
 }
 
-function regionsOf(doc, sizes) {
-  const pages = [...doc.querySelectorAll('.mp-page')];
-  const found = [];
-  const boxes = [];
-  const notes = [];
-  const floats = {};
-  pages.forEach((pageEl, number) => {
-    const rect = pageEl.getBoundingClientRect();
-    const scale = sizes[number][1] / rect.height;
-    pageEl.querySelectorAll('.mk').forEach((mark) => {
-      const match = MARK.exec(mark.textContent);
-      if (!match) return;
-      const y0 = (mark.getBoundingClientRect().top - rect.top) * scale;
-      const holder = mark.parentElement;
-      if (!holder.matches('figure.wrap')) {
-        found.push([Number(match[1]), number, y0]);
-        return;
-      }
-      const box = holder.getBoundingClientRect();
-      floats[match[1]] = [{ page: number, y0, y1: (box.bottom - rect.top) * scale, t: y0, x0: (box.left - rect.left) * scale, x1: (box.right - rect.left) * scale }];
-    });
-    boxes.push(spotsOf(pageEl, pageEl.querySelector('.mp-flow'), scale));
-    const holder = pageEl.querySelector('.mp-notes');
-    const box = holder && holder.getBoundingClientRect();
-    notes.push(box && box.height > 1 ? (box.top - rect.top) * scale : null);
+function panelTop(mark, top) {
+  const view = mark.ownerDocument.defaultView;
+  let found = top;
+  for (let node = mark.parentElement; node && !node.classList.contains('mp-flow'); node = node.parentElement) {
+    const box = node.getBoundingClientRect();
+    if (box.top < found && box.height >= 8 && box.width > 40 && !/^rgba\(.*, 0\)$|^transparent$/.test(view.getComputedStyle(node).backgroundColor)) found = box.top;
+  }
+  return found;
+}
+
+function mapsOf(pageEl, rect, scale) {
+  const maps = {};
+  const round = (value) => Math.round(value * scale * 100) / 100;
+  pageEl.querySelectorAll('svg[data-geo]').forEach((svg) => {
+    const figure = svg.closest('figure');
+    const mark = figure && MARK.exec((figure.querySelector('.mk') || {}).textContent || '');
+    const wide = svg.viewBox.baseVal && svg.viewBox.baseVal.width;
+    if (!mark || !wide || maps[mark[1]]) return;
+    const box = svg.getBoundingClientRect();
+    const grid = svg.dataset.geo;
+    const [w, h] = grid.split(':')[0].split(',').slice(2, 4).map((part) => round((Number(part) / wide) * box.width));
+    maps[mark[1]] = { x: round(box.left - rect.left), y: round(box.top - rect.top), w, h, grid };
   });
+  return maps;
+}
+
+function factsOf(pageEl, html, height, faces) {
+  const known = measured.get(pageEl);
+  if (known && known.html === html && known.height === height && known.faces === faces) return known.facts;
+  const rect = pageEl.getBoundingClientRect();
+  const scale = height / rect.height;
+  const marks = [];
+  const floats = [];
+  pageEl.querySelectorAll('.mk').forEach((mark) => {
+    const match = MARK.exec(mark.textContent);
+    if (!match) return;
+    const top = mark.getBoundingClientRect().top;
+    const y0 = (top - rect.top) * scale;
+    const holder = mark.parentElement;
+    if (!holder.matches('figure.wrap')) {
+      marks.push([Number(match[1]), (panelTop(mark, top) - rect.top) * scale, y0]);
+      return;
+    }
+    const box = holder.getBoundingClientRect();
+    floats.push([match[1], { y0, y1: (box.bottom - rect.top) * scale, t: y0, x0: (box.left - rect.left) * scale, x1: (box.right - rect.left) * scale }]);
+  });
+  const holder = pageEl.querySelector('.mp-notes');
+  const box = holder && holder.getBoundingClientRect();
+  const footnotes = [...pageEl.querySelectorAll('.mp-notes > .fnote')].map((note) => {
+    const { top, bottom } = note.getBoundingClientRect();
+    return [Number(note.dataset.n), ...[top, bottom].map((edge) => Math.round((edge - rect.top) * scale * 100) / 100)];
+  }).filter(([serial]) => serial);
+  const facts = { marks, floats, footnotes, spots: spotsOf(pageEl, pageEl.querySelector('.mp-flow'), scale), notes: box && box.height > 1 ? (box.top - rect.top) * scale : null, maps: mapsOf(pageEl, rect, scale) };
+  measured.set(pageEl, { html, height, faces, facts });
+  return facts;
+}
+
+async function regionsOf(pageEls, htmls, sizes, faces) {
+  const facts = [];
+  for (const [number, pageEl] of pageEls.entries()) {
+    await breathe();
+    facts.push(factsOf(pageEl, htmls[number], sizes[number][1], faces));
+  }
+  const found = facts.flatMap(({ marks }, number) => marks.map(([ident, y0, text]) => [ident, number, y0, text]));
+  const boxes = facts.map(({ spots }) => spots);
+  const notes = facts.map((fact) => ({ ...(fact.notes === null ? {} : { notes: Math.round(fact.notes * 100) / 100 }), ...(fact.footnotes.length ? { footnotes: fact.footnotes } : {}) }));
+  const floats = Object.fromEntries(facts.flatMap((fact, page) => fact.floats.map(([ident, span]) => [ident, [{ page, ...span }]])));
   found.sort((a, b) => a[1] - b[1] || a[2] - b[2]);
   const height = (number) => sizes[number][1];
   const regions = {};
-  found.forEach(([ident, number, y0], index) => {
+  found.forEach(([ident, number, y0, text], index) => {
     const following = found[index + 1];
     const spans = [];
     if (!following) {
@@ -259,7 +360,7 @@ function regionsOf(doc, sizes) {
       for (let between = number + 1; between < following[1]; between += 1) spans.push({ page: between, y0: 0, y1: height(between) });
       spans.push({ page: following[1], y0: 0, y1: following[2] });
     }
-    spans[0].t = y0;
+    spans[0].t = text;
     for (const span of spans) {
       const bottom = span.y1 >= height(span.page) - 1;
       const start = span.y0 === 0;
@@ -278,12 +379,16 @@ function regionsOf(doc, sizes) {
         const own = boxes[span.page].filter((b) => b[0] >= span.y0 - 3 && b[0] < span.y1 - 0.5);
         if (own.length) span.y1 = Math.min(span.y1, Math.max(...own.map((b) => b[1])) + 2);
       }
-      const rule = notes[span.page];
+      const rule = facts[span.page].notes;
       if (rule !== null && span.y0 < rule) span.y1 = Math.min(span.y1, rule - 2);
     }
     regions[String(ident)] = spans.filter((span) => span.y1 - span.y0 > 4);
   });
   Object.assign(regions, floats);
+  facts.forEach(({ maps }, number) => Object.entries(maps).forEach(([ident, map]) => {
+    const span = (regions[ident] || []).find((item) => item.page === number);
+    if (span) span.map = map;
+  }));
   return [regions, notes];
 }
 
@@ -304,7 +409,7 @@ function pageBox(pageEl, size, zoom) {
   return [pageEl.offsetWidth * zoom, pageEl.offsetHeight * zoom];
 }
 
-async function pageSvg(pageEl, css, attrs, cssKey, size) {
+async function pageSvg(pageEl, sheet, attrs, cssKey, size) {
   const [boxW, boxH] = pageBox(pageEl, size, attrs.zoom || 1);
   const copy = pageEl.cloneNode(true);
   copy.style.margin = '0';
@@ -319,14 +424,14 @@ async function pageSvg(pageEl, css, attrs, cssKey, size) {
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><foreignObject x="0" y="0" width="${w}" height="${h}">`,
     `<div xmlns="http://www.w3.org/1999/xhtml" ${attrs.html}><style>`,
-    css.replace(/<\/style/gi, '<\\/style'),
+    pageCss(sheet, copy, attrs, xml),
     `</style><div ${attrs.body}><div class="mp-book" style="display:block;padding:0;margin:0;gap:0;background:none;width:${Math.round((w / (attrs.zoom || 1)) * 100) / 100}px">`,
     xml,
     '</div></div></div></foreignObject></svg>',
   ];
   return {
-    key: hash(`${w}x${h}|${css.length}|${cssKey}|${attrs.html}|${attrs.body}|${xml}`),
-    parts: NEST ? await nested(parts, w, h) : parts,
+    key: hash(`${w}x${h}|${cssKey}|${attrs.html}|${attrs.body}|${xml}`),
+    blob: new Blob(NEST ? await nested(parts, w, h) : parts, { type: 'image/svg+xml' }),
   };
 }
 
@@ -339,29 +444,35 @@ async function nested(parts, w, h) {
   ];
 }
 
-function keepShot(key, parts) {
+function keepShot({ key, blob }) {
   const known = shots.get(key);
   if (known) {
     known.seen = generation;
     return known.url;
   }
-  const url = URL.createObjectURL(new Blob(parts, { type: 'image/svg+xml' }));
-  shots.set(key, { url, seen: generation });
+  const url = URL.createObjectURL(blob);
+  shots.set(key, { url, blob, seen: generation });
   return url;
 }
 
 function sweep() {
   for (const [key, shot] of shots) {
-    if (generation - shot.seen > 3) {
+    if (generation - shot.seen > 3 && !pinned.has(shot.url)) {
       URL.revokeObjectURL(shot.url);
       shots.delete(key);
     }
   }
 }
 
-export function keepShots(urls) {
-  const wanted = new Set(urls);
-  for (const shot of shots.values()) if (wanted.has(shot.url)) shot.seen = generation;
+export function shotsOf(urls) {
+  const known = new Map([...shots].map(([key, { url, blob }]) => [url, { key, blob }]));
+  return urls.map((url) => known.get(url));
+}
+
+export const shotsBack = (list) => list.map(keepShot);
+
+export function pinShots(urls) {
+  pinned = new Set(urls);
 }
 
 export function dropFrame() {
@@ -388,20 +499,19 @@ async function frameOf(html, paginator, reuse) {
   return { frame, reused: false };
 }
 
-export async function layoutPages(html, { paginator, images = true, reuse = images, print = !images } = {}) {
-  const begin = performance.now();
+async function laidOut(html, { paginator, reuse, print, figures }) {
   const { frame, reused, pristine } = await frameOf(html, paginator, reuse);
+  const later = reuse && !pristine ? () => parsedBody(frame, html) : null;
   const owned = Boolean(kept && kept.frame === frame);
   if (owned) {
     kept.busy = true;
     kept.html = html;
   }
   const loaded = performance.now();
-  const win = frame.contentWindow;
-  const doc = frame.contentDocument;
   let book;
   try {
-    book = await win.ManiculePaginator.paginate({ print, keepSource: !print, pristine, swap: Boolean(pristine) });
+    await breathe();
+    book = await frame.contentWindow.ManiculePaginator.paginate({ print, keepSource: !print, fit: !reused, pristine, later, swap: Boolean(pristine), holes: figures });
   } catch (error) {
     if (owned) dropFrame();
     else frame.remove();
@@ -409,40 +519,73 @@ export async function layoutPages(html, { paginator, images = true, reuse = imag
   } finally {
     if (owned && kept) kept.busy = false;
   }
+  return { frame, reused, owned, loaded, book };
+}
+
+export async function layoutPages(html, { paginator, images = true, reuse = images, print = !images, settle = null, newer = () => false } = {}) {
+  const begin = performance.now();
+  const options = { paginator, reuse, print, figures: Boolean(settle) };
+  let now = await laidOut(html, options);
+  let turns = 1;
+  for (let next = settle && (await settle(now.book)); next; next = await settle(now.book)) {
+    if (!now.owned) now.frame.remove();
+    now = await laidOut(next, options);
+    turns += 1;
+  }
+  const { frame, reused, owned, loaded, book } = now;
   const laid = performance.now();
   const sizes = book.sizes.map(([w, h]) => [w * PT, h * PT]);
   const ms = { frame: Math.round(loaded - begin), ready: book.totalMs - book.layoutMs, prepare: book.prepareMs, passes: book.passes.map((pass) => [pass.ms, pass.measures, pass.clock.fits, pass.clock.lines]), steps: book.steps, book: book.totalMs, paginate: Math.round(laid - begin) };
   ms.reused = reused;
+  ms.turns = turns;
   if (book.fallback) ms.fallback = book.fallback;
   ms.patched = book.patched;
   const first = book.passes[0] || {};
   if (first.made !== undefined) ms.incremental = { made: first.made, kept: first.kept, verified: first.verified, relaxed: first.relaxed, regions: first.regions, windows: first.windows };
-  const out = { frame, book, sizes, ms, owned };
+  const overlays = Object.fromEntries(Object.entries(book.ids).filter(([key]) => key.startsWith('.ov-')).map(([key, number]) => [key.slice(1), number - 1]));
+  const out = { frame, book, sizes, ms, owned, overlays };
   if (!images) return out;
+  if (newer()) return null;
+  if (owned) kept.busy = true;
+  try {
+    await breathe();
+    return await drawPages(out, laid);
+  } finally {
+    if (owned && kept) kept.busy = false;
+  }
+}
+
+async function drawPages(out, laid) {
+  const { frame, sizes, ms, owned } = out;
+  const doc = frame.contentDocument;
   generation += 1;
-  const [regions, notes] = regionsOf(doc, sizes);
-  const t1 = performance.now();
+  const pageEls = [...doc.querySelectorAll('.mp-page')];
+  const htmls = pageEls.map((pageEl) => pageEl.outerHTML);
   const faces = [...loadedFaces(doc)].sort().join(';');
-  let css;
-  if (owned && kept.css && kept.css.faces === faces) css = kept.css.text;
+  const [regions, notes] = await regionsOf(pageEls, htmls, sizes, faces);
+  await breathe();
+  const t1 = performance.now();
+  let sheet;
+  let cssKey;
+  if (owned && kept.css && kept.css.faces === faces) ({ sheet, key: cssKey } = kept.css);
   else {
-    css = await sheetText(doc);
-    if (owned && kept) kept.css = { faces, text: css, hash: hash(css) };
+    sheet = await sheetRules(doc);
+    cssKey = hash(sheet.map(({ text }) => text).join('\n'));
+    if (owned && kept) kept.css = { faces, sheet, key: cssKey };
   }
   const t2 = performance.now();
   const attrs = wrapperAttrs(doc);
-  const pageEls = [...doc.querySelectorAll('.mp-page')];
-  const cssKey = owned && kept && kept.css ? kept.css.hash : hash(css);
   const stamp = `${cssKey}|${attrs.html}|${attrs.body}`;
   const prior = owned && kept.shots && kept.shots.stamp === stamp ? kept.shots.keys : null;
-  const htmls = pageEls.map((pageEl) => pageEl.outerHTML);
-  const svgs = await Promise.all(pageEls.map((pageEl, index) => {
+  const svgs = [];
+  for (const [index, pageEl] of pageEls.entries()) {
     const known = prior && prior.get(htmls[index]);
-    return known && shots.has(known) ? { key: known, parts: null } : pageSvg(pageEl, css, attrs, cssKey, sizes[index]);
-  }));
+    svgs.push(known && shots.has(known) ? { key: known } : await pageSvg(pageEl, sheet, attrs, cssKey, sizes[index]));
+    await breathe();
+  }
   if (owned) kept.shots = { stamp, keys: new Map(htmls.map((text, index) => [text, svgs[index].key])) };
-  ms.redrawn = svgs.filter((svg) => svg.parts).length;
-  out.pages = svgs.map((svg, index) => ({ url: keepShot(svg.key, svg.parts), w: sizes[index][0], h: sizes[index][1], ...(notes[index] !== null && notes[index] !== undefined ? { notes: Math.round(notes[index] * 100) / 100 } : {}) }));
+  ms.redrawn = svgs.filter((svg) => svg.blob).length;
+  out.pages = svgs.map((svg, index) => ({ url: keepShot(svg), w: sizes[index][0], h: sizes[index][1], ...notes[index] }));
   out.regions = regions;
   ms.regions = Math.round(t1 - laid);
   ms.css = Math.round(t2 - t1);

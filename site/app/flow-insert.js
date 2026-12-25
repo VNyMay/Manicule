@@ -300,14 +300,10 @@ function flowSlashPick(i) {
   if (slash.mode === 'at' && template.addSource) {
     flowSlashClose();
     FLOW.editor.view.dispatch(FLOW.editor.state.tr.delete(slash.from, slash.to));
-    srcPin(slash.from);
+    const held = flowHold(slash.from, slash.from);
     openSourceLookup({
       author: citeAuthor(slash.term),
-      onInsert: (key) => {
-        const spot = SRC.pin || { from: slash.from, to: slash.from };
-        SRC.pin = null;
-        flowCiteFlash(flowPutCite(spot.from, spot.to, key));
-      },
+      onInsert: (key) => held.from !== null && flowCiteFlash(flowPutCite(held.from, held.from, key)),
     });
     return;
   }
@@ -318,7 +314,7 @@ function flowSlashPick(i) {
       toast(`Could not find ${template.name.label} to link to`, true);
       return;
     }
-    const node = FLOW.editor.schema.nodes.chip.create({ kind: 'ref', src: `@${key}`, label: template.name.label });
+    const node = flowChipLike({ kind: 'ref', src: `@${key}`, label: template.name.label }, slash.from, slash.to);
     const tr = FLOW.editor.state.tr.replaceWith(slash.from, slash.to, node);
     FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, slash.from + 1)));
     return;
@@ -327,7 +323,7 @@ function flowSlashPick(i) {
     flowSlashClose();
     const parts = template.chip === 'cite' ? citeStart('body', template.keys) : null;
     const src = parts ? flowCiteSource(parts) : template.src;
-    const node = FLOW.editor.schema.nodes.chip.create({ kind: template.chip, src, label: parts ? flowCiteLabel(src, parts) : template.label });
+    const node = flowChipLike({ kind: template.chip, src, label: parts ? flowCiteLabel(src, parts) : template.label }, slash.from, slash.to);
     const tr = FLOW.editor.state.tr.replaceWith(slash.from, slash.to, node);
     FLOW.editor.view.dispatch(tr.setSelection(TT.TextSelection.create(tr.doc, slash.from + 1)));
     if (template.chip === 'cite') flowCiteFlash(flowCiteMergeAt(slash.from));
@@ -397,6 +393,26 @@ function flowFindHere(replace) {
   else cmdJump(() => requestAnimationFrame(() => flowFindOpen(replace)));
 }
 
+function flowFindShown() {
+  const box = FLOW.find && FLOW.find.box;
+  return Boolean(box && !box.hidden && !box.classList.contains('leaving'));
+}
+
+function flowFindSend(extra) {
+  if (!FLOW.find || !FLOW.editor) return;
+  const { input, cs, word, rx } = FLOW.find;
+  const { state, view } = FLOW.editor;
+  const shown = flowFindShown();
+  if (shown || FLOW_FIND_KEY.getState(state).term) view.dispatch(state.tr.setMeta(FLOW_FIND_KEY, { term: shown ? input.value : '', cs, word, rx, ...extra }).setMeta('addToHistory', false));
+  flowFindCount();
+}
+
+function flowFindHide() {
+  if (!FLOW.find) return;
+  conceal(FLOW.find.box);
+  flowFindSend();
+}
+
 function flowFindOpen(replace) {
   if (!FLOW.find) {
     const input = h('input', { type: 'text', class: 'ffind-in', placeholder: 'Find', spellcheck: 'false' });
@@ -422,9 +438,7 @@ function flowFindOpen(replace) {
       if (!count.dataset.tab) return;
       event.preventDefault();
       tabsOpen(Number(count.dataset.tab));
-      FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, { term: input.value, from: 0, cs: FLOW.find.cs, index: 0 }).setMeta('addToHistory', false));
-      flowFindCount();
-      flowFindReveal();
+      push({ from: 0 });
       input.focus();
     };
     count.addEventListener('mousedown', jump);
@@ -432,11 +446,10 @@ function flowFindOpen(replace) {
       if (event.key === 'Enter' || event.key === ' ') jump(event);
     });
     const push = (meta) => {
-      FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, meta).setMeta('addToHistory', false));
-      flowFindCount();
+      flowFindSend(meta);
       flowFindReveal();
     };
-    input.addEventListener('input', () => push({ term: input.value, from: FLOW.find.origin || 0 }));
+    input.addEventListener('input', () => push({ from: FLOW.find.origin || 0 }));
     const step = (dir) => {
       const state = FLOW_FIND_KEY.getState(FLOW.editor.state);
       if (!state.matches.length) return;
@@ -477,9 +490,10 @@ function flowFindOpen(replace) {
       FLOW.find[name] = !FLOW.find[name];
       button.classList.toggle('on', FLOW.find[name]);
       button.setAttribute('aria-pressed', String(FLOW.find[name]));
-      push({ [name]: FLOW.find[name], index: 0 });
+      push({ index: 0 });
     }));
     press(one, () => {
+      flowFindSend();
       const state = FLOW_FIND_KEY.getState(FLOW.editor.state);
       const match = state.matches[state.index];
       if (!match) return;
@@ -497,6 +511,7 @@ function flowFindOpen(replace) {
       flowFindReveal();
     });
     press(all, () => {
+      flowFindSend();
       const state = FLOW_FIND_KEY.getState(FLOW.editor.state);
       let tr = FLOW.editor.state.tr;
       const plain = state.matches.filter((match) => !match.chip);
@@ -510,7 +525,7 @@ function flowFindOpen(replace) {
       if (!done) return;
       FLOW.editor.view.dispatch(captions.tr);
       flowFindCount();
-      const elsewhere = tabsFindElsewhere(input.value, FLOW.find.cs);
+      const elsewhere = tabsFindElsewhere(input.value);
       if (elsewhere) toast(`Replaced ${done} in this tab. "${elsewhere.name}" has more`, false, [{ label: 'Open', run: () => count.dispatchEvent(new MouseEvent('mousedown')) }]);
       else toast(`Replaced ${done}`);
     });
@@ -526,8 +541,7 @@ function flowFindOpen(replace) {
   input.focus();
   input.setSelectionRange(0, input.value.length, 'backward');
   input.scrollLeft = 0;
-  FLOW.editor.view.dispatch(FLOW.editor.state.tr.setMeta(FLOW_FIND_KEY, { term: input.value, from }).setMeta('addToHistory', false));
-  flowFindCount();
+  flowFindSend({ from });
   flowFindReveal();
 }
 
@@ -579,7 +593,16 @@ function flowCaseLike(found, word) {
   return word;
 }
 
-function flowReplaceInCaptions(tr, term, word) {
+const FLOW_CAPTION_HITS = { doc: null, key: '', count: 0 };
+
+function flowCaptionHits(term) {
+  const { doc } = FLOW.editor.state;
+  const key = JSON.stringify([term, FLOW.find.cs, FLOW.find.word, FLOW.find.rx]);
+  if (FLOW_CAPTION_HITS.doc !== doc || FLOW_CAPTION_HITS.key !== key) Object.assign(FLOW_CAPTION_HITS, { doc, key, count: flowReplaceInCaptions(FLOW.editor.state.tr, term, '', true).count });
+  return FLOW_CAPTION_HITS.count;
+}
+
+function flowReplaceInCaptions(tr, term, word, only = false) {
   if (!term) return { tr, count: 0 };
   const cs = FLOW.find && FLOW.find.cs;
   const pattern = flowFindRx(term, cs, FLOW.find && FLOW.find.word, FLOW.find && FLOW.find.rx);
@@ -603,7 +626,7 @@ function flowReplaceInCaptions(tr, term, word) {
       const key = line.match(/^(\s*[^\s:|][^:|]*:\s)(.*)$/);
       return key ? key[1] + prose(key[2]) : prose(line);
     });
-    if (changed) next = next.setNodeMarkup(offset, null, { ...node.attrs, src: fixed.join('\n') });
+    if (changed && !only) next = next.setNodeMarkup(offset, null, { ...node.attrs, src: fixed.join('\n') });
   });
   return { tr: next, count };
 }
@@ -611,8 +634,8 @@ function flowReplaceInCaptions(tr, term, word) {
 function flowFindCount() {
   if (!FLOW.find || FLOW.find.box.hidden) return;
   const state = FLOW_FIND_KEY.getState(FLOW.editor.state);
-  const captions = state.term ? flowReplaceInCaptions(FLOW.editor.state.tr, state.term, '').count : 0;
-  const elsewhere = state.term && !state.matches.length && !captions ? tabsFindElsewhere(state.term, FLOW.find.cs) : null;
+  const captions = state.term ? flowCaptionHits(state.term) : 0;
+  const elsewhere = state.term && !state.matches.length && !captions ? tabsFindElsewhere(state.term) : null;
   const inCaps = captions ? `${captions} in ${captions === 1 ? 'a caption' : 'captions'}` : '';
   let text = '';
   if (state.term && state.matches.length) text = `${state.index + 1} of ${state.matches.length}${inCaps ? `, ${inCaps}` : ''}`;

@@ -141,14 +141,15 @@ function captionLabelChip(model, area) {
     commitPanel(150);
   });
   const seat = () => {
-    if (!area.isConnected || !area.clientWidth) return;
-    const look = getComputedStyle(area);
+    const box = area.citeView || area;
+    if (!box.isConnected || !box.clientWidth) return;
+    const look = getComputedStyle(box);
     chip.style.font = `600 ${look.fontSize} / ${look.lineHeight} ${look.fontFamily}`;
-    chip.style.setProperty('--cap-top', `${area.offsetTop + parseFloat(look.paddingTop) + parseFloat(look.borderTopWidth)}px`);
-    chip.style.setProperty('--cap-left', `${area.offsetLeft + parseFloat(look.paddingLeft) + parseFloat(look.borderLeftWidth)}px`);
-    const start = area.getBoundingClientRect().left + parseFloat(look.paddingLeft) + parseFloat(look.borderLeftWidth);
-    const zoom = area.offsetWidth ? area.getBoundingClientRect().width / area.offsetWidth : 1;
-    area.style.textIndent = `${Math.ceil((chip.getBoundingClientRect().right - start) / zoom) + 5}px`;
+    chip.style.setProperty('--cap-top', `${box.offsetTop + parseFloat(look.paddingTop) + parseFloat(look.borderTopWidth)}px`);
+    chip.style.setProperty('--cap-left', `${box.offsetLeft + parseFloat(look.paddingLeft) + parseFloat(look.borderLeftWidth)}px`);
+    const start = box.getBoundingClientRect().left + parseFloat(look.paddingLeft) + parseFloat(look.borderLeftWidth);
+    const zoom = box.offsetWidth ? box.getBoundingClientRect().width / box.offsetWidth : 1;
+    box.style.textIndent = `${Math.ceil((chip.getBoundingClientRect().right - start) / zoom) + 5}px`;
   };
   requestAnimationFrame(seat);
   new ResizeObserver(seat).observe(area);
@@ -357,6 +358,57 @@ function dataFileChooser(model, range) {
   return chooser;
 }
 
+function tableSet(model, key, value, range, delay = 150) {
+  const live = SHEET.root && SHEET.mode === 'over';
+  if (live) sheetCommit(delay);
+  rowSet(model, key, value, range);
+  commitPanel(delay);
+  if (live) refreshSheet();
+}
+
+function decimalsLine(model, range) {
+  const spec = rowGet(model, 'decimals').trim();
+  const { rows } = rowGet(model, 'src') ? { rows: [] } : sheetRead(model.body);
+  const head = rows[0] || [];
+  const places = head.length ? sheetPlaces(model, 'decimals', head) : { all: /^\d+$/.test(spec) ? Number(spec) : null, cols: new Map(), rest: spec && !/^\d+$/.test(spec) ? [spec] : [] };
+  if (!head.length && places.rest.length) return line('Decimal places', plainInput(spec, (value) => {
+    rowSet(model, 'decimals', value, range);
+    commitPanel(500);
+  }));
+  const columns = head.map((_, c) => c).filter((c) => rows.slice(1).some((row) => sheetNumber(row[c]) !== null));
+  const key = range.uid || String(range.start);
+  let at = S.decimalsAt && S.decimalsAt.key === key && columns.includes(S.decimalsAt.at) ? S.decimalsAt.at : -1;
+  const now = () => (at < 0 ? places.all : places.cols.has(at) ? places.cols.get(at) : null);
+  const input = h('input', { type: 'number', min: 0, max: 20, step: 1, class: 'num', placeholder: 'Auto', 'aria-label': 'Decimal places' });
+  const paint = () => {
+    const value = now();
+    input.value = value === null ? '' : value;
+    input.placeholder = at >= 0 && places.all !== null ? String(places.all) : 'Auto';
+  };
+  input.addEventListener('input', () => {
+    if (input.value === '' && input.validity.badInput) return;
+    const value = input.value === '' ? null : Math.max(0, Math.min(20, Math.round(Number(input.value))));
+    if (at < 0) places.all = value;
+    else if (value === null) places.cols.delete(at);
+    else places.cols.set(at, value);
+    const parts = [...(places.all === null ? [] : [String(places.all)]), ...[...places.cols].sort((a, b) => a[0] - b[0]).map(([c, digits]) => `#${c + 1}=${digits}`)];
+    tableSet(model, 'decimals', parts.join(', '), range, 250);
+  });
+  paint();
+  if (columns.length < 2) return line('Decimal places', input);
+  const pick = dropdown({
+    choices: [{ value: -1, label: 'All columns' }, ...columns.map((c) => ({ value: c, label: h('i', { text: inlinePlain(splitFill(head[c]).text) || `Column ${colLetter(c)}` }).innerHTML }))],
+    value: at,
+    className: 'places-col',
+    onPick: (value) => {
+      at = value;
+      S.decimalsAt = { key, at };
+      paint();
+    },
+  });
+  return line('Decimal places', h('div', { class: 'places' }, pick, input));
+}
+
 function tablePanel(model, body, range) {
   const src = rowGet(model, 'src');
   const looks = [
@@ -364,19 +416,22 @@ function tablePanel(model, body, range) {
     { value: 'grid', label: 'Grid', art: LOOK_ART.grid },
     { value: 'striped', label: 'Striped', art: LOOK_ART.striped },
     { value: 'minimal', label: 'Minimal', art: LOOK_ART.minimal },
+    { value: 'grouped', label: 'Grouped', title: 'Rows grouped by the first column', art: LOOK_ART.grouped },
   ];
   if (src) body.append(section('Data', dataFileChooser(model, range)));
   body.append(onTab(section(
     'Look',
-    cards(looks, rowGet(model, 'style') || 'classic', (value) => {
-      rowSet(model, 'style', value === 'classic' ? '' : value, range);
+    cards(looks, rowGet(model, 'group').trim() ? 'grouped' : rowGet(model, 'style') || 'classic', (value) => {
+      const live = SHEET.root && SHEET.mode === 'over';
+      if (live) sheetCommit(150);
+      if (value !== 'grouped' || !rowGet(model, 'group').trim()) rowSet(model, 'group', value === 'grouped' ? '#1' : '', range);
+      rowSet(model, 'style', ['classic', 'grouped'].includes(value) ? '' : value, range);
       commitPanel(150);
-    }, 4),
+      if (live) refreshSheet();
+    }, 5),
     yesNoLine('Header row', model, 'header', { defaultOn: true }),
     src ? null : line('Data', h('button', { type: 'button', class: 'pill ghost small table-from-file', html: `${icon('upload', 15)}<span>From a file</span>`, onclick: () => tableFill(range) })),
   ), 'content'));
-  const decimals = rowGet(model, 'decimals');
-  const numeric = decimals === '' || /^\d+$/.test(decimals);
   const align = rowGet(model, 'align');
   const alignChoices = [
     { value: '', label: 'Auto', title: 'Numbers right, text left' },
@@ -395,15 +450,10 @@ function tablePanel(model, body, range) {
         rowSet(model, 'align', value, range);
         commitPanel(150);
       })),
-      line('Decimal places', numeric
-        ? stepper({ value: decimals, min: 0, max: 8, onChange: (value) => {
-          rowSet(model, 'decimals', String(value), range);
-          commitPanel(250);
-        } })
-        : plainInput(decimals, (value) => {
-          rowSet(model, 'decimals', value, range);
-          commitPanel(500);
-        })),
+      decimalsLine(model, range),
+      line('Space long decimals', switchField(parseInt(rowGet(model, 'group-digits'), 10) > 0, (on) => {
+        tableSet(model, 'group-digits', on ? '5' : '', range);
+      })),
       stackLine('Size', segmented([
         { value: '', label: 'Normal' },
         { value: 'small', label: 'Small' },
@@ -1175,7 +1225,7 @@ async function addLayer(model, kind) {
     const [file] = (await chooseFiles({ accept, title: 'Add map data', purpose: 'data', bytes: true })) || [];
     if (!file) return;
     const path = await upload(file);
-    if (!path) return;
+    if (!path || !S.panel || S.panel.model !== model) return;
     value = FILE_LAYERS[kind] ? `${path} | ${FILE_LAYERS[kind]}` : path;
   }
   const row = { key: kind, value };
@@ -1450,7 +1500,7 @@ function mathField(value, onInput, label) {
   return field;
 }
 
-function mathEditor(model) {
+function mathEditor(model, { least = 1, most = Infinity } = {}) {
   const lines = model.body.filter((line) => line.trim());
   const text = lines.join('\n');
   const holder = h('div', { class: 'mf-holder' });
@@ -1473,10 +1523,14 @@ function mathEditor(model) {
     model.body = kept.length ? kept : [''];
     commitPanel(500);
   };
-  const cuts = () => list.classList.toggle('many', parts.length > 1);
+  const more = h('button', { type: 'button', class: 'rw-add', html: `${icon('plus', 14)}<span>Line</span>`, onclick: () => add() });
+  const cuts = () => {
+    list.classList.toggle('many', parts.length > least);
+    more.hidden = parts.length >= most;
+  };
   const drop = (part, node) => {
     const at = parts.indexOf(part);
-    if (at < 0 || parts.length < 2) return;
+    if (at < 0 || parts.length <= least) return;
     parts.splice(at, 1);
     save();
     cuts();
@@ -1500,7 +1554,7 @@ function mathEditor(model) {
         event.preventDefault();
         event.stopPropagation();
         add(part);
-      } else if (event.key === 'Backspace' && !field.value && parts.length > 1) {
+      } else if (event.key === 'Backspace' && !field.value && parts.length > least) {
         event.preventDefault();
         event.stopPropagation();
         drop(part, node);
@@ -1510,6 +1564,7 @@ function mathEditor(model) {
     return node;
   };
   const add = (after = parts[parts.length - 1]) => {
+    if (parts.length >= most) return;
     const part = { tex: '' };
     const at = parts.indexOf(after) + 1;
     parts.splice(at, 0, part);
@@ -1526,7 +1581,7 @@ function mathEditor(model) {
     cuts();
     const first = list.querySelector('math-field');
     const foot = h('div', { class: 'rw-foot' });
-    if (!whole) foot.append(h('button', { type: 'button', class: 'rw-add', html: `${icon('plus', 14)}<span>Line</span>`, onclick: () => add() }));
+    if (!whole) foot.append(more);
     if (shapes) {
       holder.prepend(shapes);
       aim(first);
@@ -1548,7 +1603,7 @@ function mathFreeId() {
 }
 
 function mathPanel(model, body, range) {
-  const numbered = Boolean(rowGet(model, 'id')) || rowGet(model, 'n') === 'yes' || rowGet(model, 'numbered') === 'yes';
+  const numbered = Boolean(rowGet(model, 'id') || rowGet(model, 'tag')) || rowGet(model, 'n') === 'yes' || rowGet(model, 'numbered') === 'yes';
   const tag = h('div', { class: 'fold-line' }, line('Number as', plainInput(rowGet(model, 'tag'), (value) => {
     rowSet(model, 'tag', value.trim());
     commitPanel(600);
@@ -1571,6 +1626,7 @@ function mathPanel(model, body, range) {
         } else {
           rowSet(model, 'id', '');
           rowSet(model, 'n', '');
+          rowSet(model, 'tag', '');
         }
         commitPanel(150);
         foldTo(tag, on);
@@ -1658,6 +1714,7 @@ const PANELS = {
   molecule: moleculePanel,
   music: musicPanel,
   math: mathPanel,
+  'eq-pair': (model, body) => body.append(section(null, mathEditor(model, { least: 2, most: 3 }))),
   code: codePanel,
   fence: codePanel,
   spacer: spacerPanel,

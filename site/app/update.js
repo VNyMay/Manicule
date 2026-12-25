@@ -18,6 +18,7 @@ function updateNote() {
   if (!note) {
     note = h('div', { id: 'updateNote' });
     document.body.append(note);
+    document.getElementById('start').classList.add('has-update');
   }
   const progress = UPDATE.progress || info.progress || { stage: 'idle' };
   const button = (text, run, solid = true) => h('button', { type: 'button', class: `pill ${solid ? 'solid' : 'ghost'} small`, text, onclick: run });

@@ -1,5 +1,6 @@
 const SCROLLERS = {
   idle: new WeakMap(),
+  looks: new WeakMap(),
   known: new WeakSet(),
   calm: window.matchMedia('(prefers-reduced-motion: reduce)'),
 };
@@ -7,17 +8,25 @@ const SCROLLERS = {
 const SCROLLERS_BARE = '#scroll, #pages, .ProseMirror, .flow-doc, .tk-canvas, textarea, input';
 const SCROLLERS_DRAWN = '#scroll, #start';
 
-function scrollersAxes(el) {
+function scrollersLook(el) {
   const style = getComputedStyle(el);
-  const y = /auto|scroll|overlay/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1;
-  const x = /auto|scroll|overlay/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1;
-  const clear = style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none' && style.boxShadow === 'none';
-  return { x, y, clear };
+  const look = {
+    down: /auto|scroll|overlay/.test(style.overflowY),
+    across: /auto|scroll|overlay/.test(style.overflowX),
+    clear: style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none' && style.boxShadow === 'none',
+  };
+  SCROLLERS.looks.set(el, look);
+  return look;
 }
 
-function scrollersEdges(el) {
+function scrollersAxes(el, going) {
+  const { down, across, clear } = (going && SCROLLERS.looks.get(el)) || scrollersLook(el);
+  return { x: across && el.scrollWidth > el.clientWidth + 1, y: down && el.scrollHeight > el.clientHeight + 1, clear };
+}
+
+function scrollersEdges(el, going = false) {
   if (!(el instanceof Element) || el === document.body || el === document.documentElement) return false;
-  const { x, y, clear } = scrollersAxes(el);
+  const { x, y, clear } = scrollersAxes(el, going);
   const masked = clear && !el.matches(SCROLLERS_BARE) && (x || y);
   el.classList.toggle('sc-mask', masked);
   el.classList.toggle('sc-up', masked && y && el.scrollTop > 1);
@@ -62,10 +71,13 @@ function scrollersStart() {
     (event) => {
       const el = event.target instanceof Element ? event.target : null;
       if (!el || el === document.documentElement) return;
-      scrollersEdges(el);
+      scrollersEdges(el, true);
       scrollersShow(el);
       clearTimeout(SCROLLERS.idle.get(el));
-      SCROLLERS.idle.set(el, setTimeout(() => scrollersFade(el), 900));
+      SCROLLERS.idle.set(el, setTimeout(() => {
+        SCROLLERS.looks.delete(el);
+        scrollersFade(el);
+      }, 900));
     },
     { capture: true, passive: true },
   );
@@ -84,7 +96,7 @@ function scrollersStart() {
   new MutationObserver((records) => {
     records.forEach((record) => record.addedNodes.forEach((node) => node.nodeType === 1 && requestAnimationFrame(() => scrollersScan(node))));
   }).observe(document.body, { childList: true });
-  window.addEventListener('resize', () => document.querySelectorAll('.sc-mask').forEach(scrollersEdges));
+  window.addEventListener('resize', () => document.querySelectorAll('.sc-mask').forEach((el) => scrollersEdges(el)));
   document.addEventListener('animationend', (event) => {
     const el = event.target.closest('.sc-mask');
     if (el) scrollersEdges(el);

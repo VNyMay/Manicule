@@ -75,14 +75,14 @@ function fieldsWatchAttrs(el, names, after) {
 
 function fieldsUpgrade(root) {
   if (!root || root.nodeType !== 1) return;
-  const found = root.matches(FIELDS_PICK) ? [root] : [...root.querySelectorAll(FIELDS_PICK)];
+  const found = (root.matches(FIELDS_PICK) ? [root] : [...root.querySelectorAll(FIELDS_PICK)]).filter((el) => !el.dataset.nf && el.parentNode && !el.closest(FIELDS_SKIP));
+  const looks = new Map(found.filter((el) => el.tagName === 'TEXTAREA').map((el) => [el, fieldsAreaLook(el)]));
   found.forEach((el) => {
-    if (el.dataset.nf || !el.parentNode || el.closest(FIELDS_SKIP)) return;
     const kind = el.tagName === 'SELECT' ? 'select' : el.tagName === 'TEXTAREA' ? 'textarea' : el.type;
     const make = { number: fieldsNumber, date: fieldsDate, range: fieldsRange, checkbox: fieldsCheck, search: fieldsSearch, file: fieldsFile, select: fieldsSelect, textarea: fieldsArea }[kind];
     if (!make) return;
     el.dataset.nf = kind;
-    make(el);
+    make(el, looks.get(el));
   });
 }
 
@@ -268,6 +268,10 @@ function fieldsNumber(input) {
     },
     { passive: false },
   );
+  let pointer = null;
+  well.addEventListener('pointerdown', (event) => {
+    pointer = event.pointerId;
+  });
   well.addEventListener('mousedown', (event) => {
     if (event.button !== 0 || input.disabled || document.activeElement === input) return;
     event.preventDefault();
@@ -283,7 +287,11 @@ function fieldsNumber(input) {
       if (!moved) {
         moved = true;
         box.classList.add('dragging');
-        document.documentElement.classList.add('nf-drag-x');
+        try {
+          well.setPointerCapture(pointer);
+        } catch {
+          pointer = null;
+        }
       }
       const now = Math.trunc((dx - dy) / 7);
       if (now === ticks) return;
@@ -293,7 +301,6 @@ function fieldsNumber(input) {
     const up = () => {
       window.removeEventListener('mousemove', move);
       box.classList.remove('dragging');
-      document.documentElement.classList.remove('nf-drag-x');
       if (moved) {
         if (changed) input.dispatchEvent(new Event('change', { bubbles: true }));
         return;
@@ -949,48 +956,96 @@ function fieldsAreaHtml(text, rich) {
   return `${lines.join('\n')}\u200b`;
 }
 
-function fieldsArea(area) {
-  if (area.classList.contains('editor') || area.style.opacity === '0' || area.closest('.ProseMirror')) return;
+const FIELDS_AREAS = { due: new Set(), frame: 0, owners: new WeakMap(), watch: null };
+
+function fieldsAreaLook(area) {
+  if (area.classList.contains('editor') || area.style.opacity === '0' || area.closest('.ProseMirror')) return null;
   const style = getComputedStyle(area);
-  const rich = !area.classList.contains('mono') && !/mono|consolas|courier/i.test(style.fontFamily) && !area.hasAttribute('data-plain');
   const parent = area.parentNode;
-  if (parent instanceof HTMLElement && getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+  return {
+    rich: !area.classList.contains('mono') && !/mono|consolas|courier/i.test(style.fontFamily) && !area.hasAttribute('data-plain'),
+    boxed: parseFloat(style.borderTopWidth) > 0,
+    loose: parent instanceof HTMLElement && getComputedStyle(parent).position === 'static',
+  };
+}
+
+function fieldsAreaFit(list) {
+  const live = list.filter((item) => item.area.isConnected).map((item) => {
+    const now = getComputedStyle(item.area);
+    const away = now.display === 'none' || item.area.hidden;
+    const look = Object.fromEntries(FIELDS_AREA_COPY.map((name) => [name, now[name]]));
+    const wide = item.area.clientWidth;
+    const sign = `${wide}|${Object.values(look).join('|')}|${item.area.value}`;
+    const known = item.sign === sign && performance.now() - item.at < 400;
+    return { ...item, item, away, out: away || !item.area.offsetWidth, look, sign, known, top: parseFloat(now.borderTopWidth) || 0, left: parseFloat(now.borderLeftWidth) || 0, foot: parseFloat(now.borderBottomWidth) || 0, wide };
+  });
+  live.forEach((one) => {
+    one.mirror.hidden = one.away;
+    if (one.out || one.known) return;
+    Object.assign(one.mirror.style, one.look, { width: `${one.wide}px`, height: 'auto' });
+    one.sheet.innerHTML = fieldsAreaHtml(one.area.value, one.rich);
+  });
+  const shown = live.filter((one) => !one.out);
+  const fresh = shown.filter((one) => !one.known);
+  fresh.forEach((one) => {
+    Object.assign(one.item, { sign: one.sign, at: performance.now() });
+    one.tall = one.area.offsetHeight;
+    if (!one.item.least) one.item.least = one.tall;
+    one.need = one.mirror.scrollHeight + one.top + one.foot;
+  });
+  fresh.forEach((one) => {
+    const cap = Math.max(one.item.least, 360);
+    const want = Math.max(one.item.least, Math.min(cap, one.need));
+    if (Math.abs(one.tall - want) > 1) one.area.style.height = `${want}px`;
+    one.area.style.overflowY = one.need > cap ? 'auto' : 'hidden';
+  });
+  shown.forEach((one) => {
+    one.place = { left: one.area.offsetLeft + one.left, top: one.area.offsetTop + one.top, width: one.area.clientWidth, height: one.area.clientHeight, rolled: one.area.scrollTop };
+  });
+  shown.forEach(({ mirror, sheet, place }) => {
+    ['left', 'top', 'width', 'height'].forEach((name) => (mirror.style[name] = `${place[name]}px`));
+    sheet.style.transform = `translateY(${-place.rolled}px)`;
+  });
+}
+
+function fieldsAreaSoon(item) {
+  FIELDS_AREAS.due.add(item);
+  if (FIELDS_AREAS.frame) return;
+  FIELDS_AREAS.frame = requestAnimationFrame(() => {
+    FIELDS_AREAS.frame = 0;
+    const due = [...FIELDS_AREAS.due];
+    FIELDS_AREAS.due.clear();
+    fieldsAreaFit(due);
+  });
+}
+
+function fieldsAreaWatch(node, item) {
+  if (typeof ResizeObserver !== 'function') return;
+  FIELDS_AREAS.watch = FIELDS_AREAS.watch || new ResizeObserver((entries) => {
+    const due = new Set();
+    entries.forEach((entry) => (FIELDS_AREAS.owners.get(entry.target) || []).forEach((owner) => due.add(owner)));
+    fieldsAreaFit([...due]);
+  });
+  FIELDS_AREAS.owners.set(node, [...(FIELDS_AREAS.owners.get(node) || []), item]);
+  FIELDS_AREAS.watch.observe(node);
+}
+
+function fieldsArea(area, look = fieldsAreaLook(area)) {
+  if (!look) return;
+  const { rich } = look;
+  const parent = area.parentNode;
+  if (look.loose) parent.style.position = 'relative';
   const mirror = h('div', { class: `nf-area-mirror${rich ? '' : ' measure'}`, 'aria-hidden': 'true' });
   const sheet = h('div', { class: 'nf-area-text' });
   mirror.append(sheet);
   area.after(mirror);
   area.classList.add('nf-ta');
   if (rich) area.classList.add('nf-rich');
-  if (parseFloat(style.borderTopWidth) > 0) area.classList.add('nf-boxed');
-  let least = 0;
-  const sync = () => {
-    if (!area.isConnected) return;
-    const now = getComputedStyle(area);
-    mirror.hidden = now.display === 'none' || area.hidden;
-    if (mirror.hidden || !area.offsetWidth) return;
-    FIELDS_AREA_COPY.forEach((name) => {
-      mirror.style[name] = now[name];
-    });
-    const top = parseFloat(now.borderTopWidth) || 0;
-    const left = parseFloat(now.borderLeftWidth) || 0;
-    mirror.style.left = `${area.offsetLeft + left}px`;
-    mirror.style.top = `${area.offsetTop + top}px`;
-    mirror.style.width = `${area.clientWidth}px`;
-    sheet.innerHTML = fieldsAreaHtml(area.value, rich);
-    if (!least) least = area.offsetHeight;
-    const frame = top + (parseFloat(now.borderBottomWidth) || 0);
-    const cap = Math.max(least, 360);
-    mirror.style.height = 'auto';
-    const want = Math.max(least, Math.min(cap, mirror.scrollHeight + frame));
-    if (Math.abs(area.offsetHeight - want) > 1) area.style.height = `${want}px`;
-    area.style.overflowY = mirror.scrollHeight + frame > cap ? 'auto' : 'hidden';
-    mirror.style.width = `${area.clientWidth}px`;
-    mirror.style.height = `${area.clientHeight}px`;
-    sheet.style.transform = `translateY(${-area.scrollTop}px)`;
-  };
-  const queue = () => requestAnimationFrame(sync);
+  if (look.boxed) area.classList.add('nf-boxed');
+  const item = { area, mirror, sheet, rich, least: 0, sign: '', at: 0 };
+  const queue = () => fieldsAreaSoon(item);
   fieldsHook(area, ['value'], queue);
-  area.addEventListener('input', sync);
+  area.addEventListener('input', () => fieldsAreaFit([item]));
   area.addEventListener('scroll', () => {
     sheet.style.transform = `translateY(${-area.scrollTop}px)`;
   });
@@ -1026,11 +1081,8 @@ function fieldsArea(area) {
     const nextMark = list[3] ? `${list[1]}${Number(list[3]) + 1}${list[4]} ` : list[0];
     document.execCommand('insertText', false, `\n${nextMark}`);
   });
-  if (typeof ResizeObserver === 'function') {
-    const watch = new ResizeObserver(() => sync());
-    watch.observe(area);
-    if (parent instanceof HTMLElement) watch.observe(parent);
-  }
+  fieldsAreaWatch(area, item);
+  if (parent instanceof HTMLElement) fieldsAreaWatch(parent, item);
   if (parent instanceof HTMLElement) new MutationObserver(queue).observe(parent, { childList: true });
   fieldsWatchAttrs(area, ['hidden'], queue);
   queue();

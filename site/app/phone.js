@@ -111,7 +111,6 @@ function phoneSize() {
     const baseTween = tweenSize;
     tweenSize = function (target) {
       if (!phoneOn()) return baseTween.apply(this, arguments);
-      const root = document.documentElement;
       const from = UI.size;
       UI.size = target;
       const to = UI.size;
@@ -120,10 +119,10 @@ function phoneSize() {
       cancelAnimationFrame(PHONE.tween);
       const step = (now) => {
         const t = typeof motionCalm === 'function' && motionCalm() ? 1 : Math.max(0, Math.min(1, (now - begin) / 320));
-        root.style.setProperty('--ui', String(from + (to - from) * (1 - (1 - t) ** 4)));
+        sizeGlide(from + (to - from) * (1 - (1 - t) ** 4));
         if (t < 1) PHONE.tween = requestAnimationFrame(step);
         else {
-          applyAppearance();
+          sizeLand();
           if (typeof layout === 'function' && typeof S !== 'undefined' && S.pages.length) layout();
         }
       };
@@ -385,10 +384,10 @@ function phoneCaret() {
 
 function phoneFade() {
   const bar = document.getElementById('fbar');
-  let fade = document.querySelector('body > .phone-fade');
+  let fade = PHONE.fade;
   if (!bar || !phoneOn()) return fade && fade.classList.remove('on');
   if (!fade) {
-    fade = h('span', { class: 'phone-fade', 'aria-hidden': 'true' });
+    fade = PHONE.fade = h('span', { class: 'phone-fade', 'aria-hidden': 'true' });
     document.body.append(fade);
   }
   if (!bar.phoneFade) {

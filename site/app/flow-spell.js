@@ -4,6 +4,7 @@ const FLOW_SPELL_WORD = new RegExp(`\\p{L}[\\p{L}\\p{M}'${FLOW_SPELL_CURLY}-]*`,
 const FLOW_SPELL_TAIL = new RegExp(`['${FLOW_SPELL_CURLY}-]+$`);
 const FLOW_SPELL_SEEN = new WeakMap();
 const FLOW_SPELL = { frame: 0 };
+const FLOW_SPELL_SHORT = /(?:^|[\s(\u201c])(?:St|Mt|Ft|Dr|Mr|Mrs|Ms|Prof|Rev|Gen|Capt|Lt|Sgt|Fr|\p{Lu})\.\s+$/u;
 const FLOW_SPELL_LATIN = /\p{Script=Latin}/u;
 
 function flowSpellTokens(node) {
@@ -13,7 +14,7 @@ function flowSpellTokens(node) {
   FLOW_SPELL_SEEN.set(node, found);
   const leaf = String.fromCharCode(0xfffc);
   const text = node.textBetween(0, node.content.size, leaf, leaf);
-  const coded = [];
+  const coded = flowUrlSpots(text);
   node.forEach((child, offset) => {
     if (child.isText && child.marks.some((mark) => mark.type.name === 'code')) coded.push([offset, offset + child.nodeSize]);
   });
@@ -27,7 +28,7 @@ function flowSpellTokens(node) {
     const after = text[b] || '';
     const joined = /[@/\\_#\d]/.test(before) || /[@/\\_\d]/.test(after) || (after === '.' && /\p{L}/u.test(text[b + 1] || '')) || (before === '.' && /\p{L}/u.test(text[a - 2] || ''));
     const shouted = word.slice(1) !== word.slice(1).toLowerCase();
-    const lead = /(^|[.!?:]['")\]]*\s+|^['"(\[]+)$/.test(text.slice(Math.max(0, a - 6), a)) || !text.slice(0, a).trim();
+    const lead = !FLOW_SPELL_SHORT.test(text.slice(Math.max(0, a - 8), a)) && (/(^|[.!?:]['")\]]*\s+|^['"(\[]+)$/.test(text.slice(Math.max(0, a - 6), a)) || !text.slice(0, a).trim());
     const named = word[0] !== word[0].toLowerCase() && !lead;
     if (word.length > 2 && !joined && !shouted && !coded.some(([from, to]) => a < to && b > from)) found.push({ a, b, word, named });
     match = FLOW_SPELL_WORD.exec(text);
@@ -69,6 +70,12 @@ function flowGrammarFind(node) {
   while ((match = article.exec(text))) {
     const [all, art, next] = match;
     const low = next.toLowerCase();
+    const letter = (low.match(/^([a-z])-/) || [])[1];
+    if (letter) {
+      const fixed = /[aefhilmnorsx]/.test(letter) ? `${art[0]}n` : art[0];
+      if (fixed !== art) add(match.index, match.index + art.length, fixed, art);
+      continue;
+    }
     if (next.length < 2 || next === next.toUpperCase() || /^(u|h|y|one\b|once|eu|ewe|uni|use|usu|uti|ou)/i.test(low) || /^(is|are|was|were|and|or|of|in|on|at|it|if|as|an|equals|implies|into|onto|only|is not|its)$/.test(low)) continue;
     const vowel = /^[aeio]/.test(low);
     const wrong = art.toLowerCase() === 'a' ? vowel : !vowel;
@@ -93,7 +100,7 @@ function flowSpellBlock(node, pos, fresh, stats) {
       if (stats) stats.used.add(spellBase(token.word));
       return;
     }
-    if (pos + 1 + token.b === fresh) return;
+    if (fresh > pos + 1 + token.a && fresh <= pos + 1 + token.b) return;
     const verdict = SPELL.known.get(token.word);
     if (!verdict) {
       spellAsk(token.word);
@@ -219,9 +226,10 @@ function flowSpellAt(pos) {
   return hit ? { from: hit.from, to: hit.to, word: hit.spec.word, fix: hit.spec.fix, grammar: hit.spec.grammar } : null;
 }
 
-function flowSpellSwap(miss, word) {
+function flowSpellSwap(held, word) {
   const { view } = FLOW.editor;
-  view.dispatch(view.state.tr.insertText(word, miss.from, miss.to));
+  if (held.from === null || held.from === held.to) return;
+  view.dispatch(view.state.tr.insertText(word, held.from, held.to));
   FLOW.editor.commands.focus(null, { scrollIntoView: false });
 }
 
@@ -243,16 +251,17 @@ function flowSpellRefresh() {
 }
 
 function flowSpellMenu(miss) {
+  const held = flowHold(miss.from, miss.to);
   if (miss.grammar) {
     return [
-      { label: miss.fix, strong: true, run: () => flowSpellSwap(miss, miss.fix) },
+      { label: miss.fix, strong: true, run: () => flowSpellSwap(held, miss.fix) },
       { label: 'Ignore', rule: true, run: () => spellSkip(`grammar:${miss.word}`) },
     ];
   }
   const fixes = spellFixes(miss.word);
   return [
-    ...fixes.map((word) => ({ label: word, strong: true, run: () => flowSpellSwap(miss, word) })),
-    !fixes.length && { label: 'No suggestions', disabled: true },
+    ...fixes.map((word) => ({ label: word, strong: true, run: () => flowSpellSwap(held, word) })),
+    !fixes.length && { label: spellLate(miss.word) ? 'Suggestions' : 'No suggestions', disabled: true },
     { label: 'Add to dictionary', rule: true, run: () => spellLearn(miss.word) },
     { label: 'Ignore', run: () => spellSkip(miss.word) },
   ];
@@ -285,7 +294,14 @@ const FlowSpell = () => TT.Extension.create({
       },
       view() {
         flowSpellNative();
-        return { update: flowSpellNative };
+        return {
+          update(view, before) {
+            flowSpellNative();
+            if (before.selection.eq(view.state.selection)) return;
+            const miss = flowSpellAt(view.state.selection.from);
+            if (miss && !miss.grammar) spellAhead(miss.word, 200);
+          },
+        };
       },
     })];
   },

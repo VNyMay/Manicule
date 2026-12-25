@@ -1,3 +1,4 @@
+import itertools
 import json
 import re
 import shutil
@@ -13,6 +14,8 @@ PAGE_KEYS = [
     "page-numbers",
     "page-numbering",
     "page-number-format",
+    "page-number-position",
+    "page-number-start",
     "cover",
     "author",
     "watermark",
@@ -24,13 +27,17 @@ SETTING_KEYS = (
     "heading-style", "heading-size", "heading-color", "heading-align",
     "heading-case", "heading-font", "h2-size", "h3-size", "heading-numbers", "section-breaks", "citations", "contents-words", "heading-words", "language", "table-size",
 )
+TURNS = itertools.count(1)
 BUNDLED = ["Caladea", "Carlito", "Arimo", "Tinos", "Cousine", "Gelasio", "Noto Naskh Arabic"]
 
 
 def page_config(build, cfg, title, latex, font):
+    from lib.inline import plain
+
     settings = {key: cfg.get(key, "") for key in PAGE_KEYS}
     settings.update(
         title=title,
+        author=plain(cfg.get("author", "")).strip(),
         date=build.date_text(cfg),
         latex=latex,
         font=font,
@@ -51,16 +58,69 @@ def pre_print(build, src, cfg, title, latex, font):
     return src.replace("</head>", f'<script type="application/json" id="manicule-pages">{settings}</script>\n</head>', 1)
 
 
+SETTLING = {}
+
+
+def lifted_before(build, src, memo):
+    known = build.FIGURES.get(memo)
+    if not known or build.figures_key(src, known["reach"]) != known["key"]:
+        return src
+    return build.lift_text(src, [], counts=known["counts"])[0]
+
+
+def settling(build, plain, src, memo):
+    holes, total, pages = yield src
+    if src != plain:
+        if build.hole_shape(holes) == build.FIGURES[memo]["left"]:
+            return
+        holes, total, pages = yield plain
+    build.FIGURES.pop(memo, None)
+    if not holes:
+        return
+    near = build.figures_near(plain, holes)
+    if build.STUCK.get(memo) == near:
+        return
+    tries = {plain}
+    for greedy in (True, False):
+        tried, moves = build.lift_text(plain, holes, greedy)
+        if tried in tries:
+            continue
+        tries.add(tried)
+        left, rest, count = yield tried
+        if count <= pages and rest < total - 20:
+            reach = {ident: moves.get(ident, 0) for ident, _, _ in holes}
+            build.FIGURES[memo] = {"counts": moves, "reach": reach, "key": build.figures_key(plain, reach), "left": build.hole_shape(left)}
+            build.STUCK.pop(memo, None)
+            return
+    build.STUCK[memo] = near
+    if len(tries) > 1:
+        yield plain
+
+
+def settle_page(token, holes, pages):
+    steps, finished = SETTLING.get(token) or (None, None)
+    try:
+        src = steps.send(([hole[:3] for hole in holes if hole[3]], sum(hole[1] for hole in holes), pages)) if steps else None
+    except StopIteration:
+        src = None
+    if src is None:
+        SETTLING.pop(token, None)
+        return ""
+    target = Path("/settle/page.html")
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(finished(src), encoding="utf-8")
+    return target.as_posix()
+
+
 def print_html(essay, source=None, studio=False, mode="final"):
     import build
-    from lib import fonts, util
+    from lib import fonts
     from lib.halos import settle
     from lib.parse import compile_text, page_lang
 
     marks = {}
     began = time.perf_counter()
     essay = Path(essay).resolve()
-    util.USED.clear()
     compiler, head, body, title, report = compile_text(essay, source, bool(studio))
     marks["compile_text"] = time.perf_counter() - began
     cfg = compiler.cfg
@@ -74,6 +134,7 @@ def print_html(essay, source=None, studio=False, mode="final"):
         font_css += "\n" + build.rtl_faces()
     result = {
         "title": title,
+        "tried": [path.as_posix() for path in compiler.bases.tried],
         "errors": list(report.errors),
         "warnings": list(report.warnings),
         "ranges": compiler.ranges,
@@ -91,19 +152,34 @@ def print_html(essay, source=None, studio=False, mode="final"):
         "fontCss": font_css,
     }
     src, words, latex, font = build.prepare(page, cfg, essay.parent, font_css)
-    src = settle(src)
-    src = build.fill_bands(src, {}, set(), 1)
-    src = pre_print(build, src, cfg, title, latex, font)
+    src = build.group_wraps(settle(src, font))
+    figures = "<figure" in src and not build.band_list(src)
+    plain, src = src, lifted_before(build, src, str(essay)) if figures else build.fill_bands(src, (), (), 1)
+
+    def finished(src):
+        work = Path(tempfile.mkdtemp())
+        try:
+            expanded, printable, pages_file = work / "essay.html", work / "print.html", work / "pages.json"
+            expanded.write_text(pre_print(build, src, cfg, title, latex, font), encoding="utf-8")
+            pages_file.write_text("{}", encoding="utf-8")
+            build.render(expanded, printable, mode, pages_file)
+            return printable.read_text(encoding="utf-8")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
     marks["prepare"] = time.perf_counter() - began - sum(marks.values())
-    work = Path(tempfile.mkdtemp())
-    try:
-        expanded, printable, pages_file = work / "essay.html", work / "print.html", work / "pages.json"
-        expanded.write_text(src, encoding="utf-8")
-        pages_file.write_text("{}", encoding="utf-8")
-        build.render(expanded, printable, mode, pages_file)
-        html = printable.read_text(encoding="utf-8")
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    html = finished(src)
+    if figures:
+        token = str(next(TURNS))
+        steps = settling(build, plain, src, str(essay))
+        next(steps)
+        SETTLING[token] = steps, finished
+        while len(SETTLING) > 4:
+            SETTLING.pop(next(iter(SETTLING)))
+        result.update(settle=token, lifted=src != plain)
+    if 'class="math-error' in html:
+        build.check_maths(page, compiler, report, essay)
+        result["errors"] = list(report.errors)
     marks["render_js"] = time.perf_counter() - began - sum(marks.values())
     marks["total"] = time.perf_counter() - began
     result.update(html=html, words=words, timing=marks)
@@ -317,8 +393,30 @@ def font_lists():
     return json.dumps({"system": sorted(BUNDLED), "google": []})
 
 
+def picture_width(path):
+    data = Path(path).read_bytes()
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return int.from_bytes(data[16:20], "big")
+    if data[:3] == b"GIF":
+        return int.from_bytes(data[6:8], "little")
+    if data[:2] == b"BM":
+        return abs(int.from_bytes(data[18:22], "little", signed=True))
+    at = 2 if data[:2] == b"\xff\xd8" else len(data)
+    while at + 9 < len(data):
+        code = data[at + 1]
+        if data[at] != 0xFF or code == 0xFF:
+            at += 1
+        elif 0xC0 <= code <= 0xCF and code not in {0xC4, 0xC8, 0xCC}:
+            return int.from_bytes(data[at + 7 : at + 9], "big")
+        else:
+            at += 2 if code == 1 or 0xD0 <= code <= 0xD8 else 2 + int.from_bytes(data[at + 2 : at + 4], "big")
+    raise ValueError(path)
+
+
 def install():
     import driver
+    from lib import parse
 
     driver.print_html = print_html
+    parse.picture_width = picture_width
     return "ok"

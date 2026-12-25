@@ -31,7 +31,12 @@
   grid-auto-flow: column;
 }
 
+.rowsview .stackcol > .line.stack {
+  align-self: stretch;
+}
+
 .rowsview .chips.wide {
+  --calm-field-focus: var(--calm-surface);
   grid-template-columns: minmax(0, 1fr);
   grid-auto-flow: row;
 }
@@ -100,11 +105,11 @@
 :root:not([data-theme='contrast']) .rowsview .chips > .chip.pill.on {
   --b-bg: var(--calm-field-focus, var(--surface));
   --b-bg-hover: var(--calm-field-focus, var(--surface));
-  --b-ink: var(--calm-accent, var(--accent));
-  --b-ink-hover: var(--calm-accent, var(--accent));
+  --b-ink: var(--clr-ink);
+  --b-ink-hover: var(--clr-ink);
   background-color: var(--calm-field-focus, var(--surface));
   box-shadow: inset 0 0 0 1.5px var(--calm-pick-ring), 0 3px 8px -5px rgb(var(--calm-shadow, var(--shadow)) / 0.45);
-  color: var(--calm-accent, var(--accent));
+  color: var(--clr-ink);
 }
 
 :root:not([data-theme='contrast']) #aiHub .ai-kinds > .list-row.on svg,
@@ -112,12 +117,12 @@
 :root:not([data-theme='contrast']) :is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row.on svg,
 :root:not([data-theme='contrast']) .fpop .fpop-chips > .fpop-chip.pill.on svg,
 :root:not([data-theme='contrast']) .rowsview .chips > .chip.pill.on svg {
-  color: var(--calm-accent, var(--accent));
+  color: var(--clr-ink);
 }
 
 :root:not([data-theme='contrast']) #welcomeSheet .welcome-choices > .welcome-choice.list-row.on .welcome-choice-main > b,
 :root:not([data-theme='contrast']) :is(#storageSheet, #copiesSheet) .storage-list > .storage-option.list-row.on .storage-option-main > b {
-  color: var(--calm-accent, var(--accent));
+  color: var(--clr-ink);
 }
 
 #palette.ins-vis .iv-quick {

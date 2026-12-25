@@ -31,8 +31,20 @@ function spillCalm() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function pillWall(thumb, x, y, width, height) {
+  const box = thumb.parentElement;
+  const was = thumb.glideAt;
+  const now = y === undefined ? { at: x, size: width, all: box.clientWidth } : { at: y, size: height || thumb.offsetHeight, all: box.clientHeight };
+  if (was === now.at) return;
+  thumb.glideAt = now.at;
+  if (was === undefined) return;
+  const room = now.at > was ? now.all - now.at - now.size : now.at;
+  thumb.classList.toggle('at-end', Math.abs(now.at - was) * 0.1 > room);
+}
+
 function pillGlide(thumb, x, y, width, height) {
   const first = !thumb.style.width;
+  if (thumb.parentElement) pillWall(thumb, x, y, width, height);
   if (first) thumb.classList.add('snap');
   thumb.style.width = `${width}px`;
   if (height !== undefined) thumb.style.height = `${height}px`;

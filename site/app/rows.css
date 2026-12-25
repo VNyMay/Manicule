@@ -1654,6 +1654,16 @@ div.sheet:not(.below) .sheet-scroll {
   vertical-align: middle;
 }
 
+.sheet:not(.below) .sheet-table td:not(:empty) {
+  min-width: 0;
+}
+
+.sheet:not(.below) .sheet-table tr:not(.head) td.bare[data-r],
+.sheet:not(.below) .sheet-table tr:not(.head) td.bare[data-r] .chip.math {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .sheet:not(.below, .look-grid) .sheet-table td {
   border-width: 0;
 }
@@ -1663,8 +1673,35 @@ div.sheet:not(.below) .sheet-scroll {
   --sheet-seam: 0.5px;
 }
 
-.sheet:not(.below) .sheet-table tr:not(.head) td.nowrap {
+.sheet:not(.below) .sheet-table tr:not(.head) td.nowrap,
+.sheet:not(.below) .sheet-table tr:not(.head) td.nowrap .chip.math {
   white-space: nowrap;
+}
+
+.sheet:not(.below, .look-grid) .sheet-scroll > .sheet-table {
+  --sheet-cell: color-mix(in srgb, var(--sheet-accent) 34%, transparent);
+  --sheet-side: 0 0 transparent;
+  --sheet-rule: color-mix(in srgb, #141414 46%, transparent);
+}
+
+.sheet:not(.below, .look-grid) .sheet-scroll > .sheet-table td {
+  box-shadow: inset 0 calc(-1 * var(--sheet-ui)) 0 0 var(--sheet-low, var(--sheet-cell)), inset calc(-1 * var(--sheet-ui)) 0 0 0 var(--sheet-end, var(--sheet-cell)), inset var(--sheet-side);
+}
+
+.sheet:not(.below, .look-grid) .sheet-scroll > .sheet-table td.ends {
+  --sheet-low: var(--sheet-rule);
+}
+
+.sheet:not(.below, .look-grid) .sheet-scroll > .sheet-table td.group {
+  --sheet-end: var(--sheet-rule);
+}
+
+.sheet:not(.below, .look-grid) .sheet-scroll > .sheet-table td[data-c='0'] {
+  --sheet-side: calc(1 * var(--sheet-ui)) 0 0 0 var(--sheet-cell);
+}
+
+.sheet:not(.below, .look-grid) .sheet-scroll > .sheet-table :is(.sheet-slot, .sheet-closing) {
+  box-shadow: none;
 }
 
 .sheet:not(.below) .sheet-table tr.head td {
@@ -1686,7 +1723,7 @@ div.sheet:not(.below) .sheet-scroll {
   border-top: var(--sheet-lid) solid #141414;
 }
 
-.sheet:is(.look-classic, .look-striped) .sheet-table tr:last-child > td {
+.sheet:is(.look-classic, .look-striped) .sheet-table :is(tr:last-child > td, td.foot) {
   border-bottom: max(1px, round(calc(1.3 * var(--u)), 1px)) solid #141414;
 }
 
@@ -1706,7 +1743,7 @@ div.sheet:not(.below) .sheet-scroll {
   border-top: var(--sheet-lid) solid #141414;
 }
 
-.sheet.look-grid .sheet-table tr:last-child > td {
+.sheet.look-grid .sheet-table :is(tr:last-child > td, td.foot) {
   border-bottom: max(1px, round(calc(0.8 * var(--u)), 1px)) solid #141414;
 }
 

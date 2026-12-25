@@ -28,7 +28,9 @@ html.fv-dragging .fv-sheet .fp-grid .fp-card:not(.on, .fv-target):hover {
   background: transparent;
 }
 
-.fv-sheet .fp-grid .fp-card:not(.fv-target) :is(.fp-folder-art, .fp-folder-sheet, .fp-folder-front) {
+.fv-sheet .fp-grid .fp-card:not(.fv-target) .fp-folder-art,
+.fv-sheet .fp-grid .fp-card:not(.fv-target) .fp-folder-sheet,
+.fv-sheet .fp-grid .fp-card:not(.fv-target) .fp-folder-front {
   transition-duration: 110ms;
 }
 
@@ -37,7 +39,8 @@ html.fv-dragging .fv-sheet .fp-grid .fp-card:not(.on, .fv-target):hover {
 }
 
 .fv-sheet.fv-banding .fp-grid .fp-card .fp-thumb :is(img.fp-paper, .fp-page, .fp-mini),
-.fv-sheet.fv-banding .fp-grid .fp-card :is(.fp-folder-art, .fp-folder-sheet) {
+.fv-sheet.fv-banding .fp-grid .fp-card .fp-folder-art,
+.fv-sheet.fv-banding .fp-grid .fp-card .fp-folder-sheet {
   translate: none;
   transform: none;
 }
@@ -158,7 +161,9 @@ html.kbd .fp-sheet .fp-glow {
   opacity: 0.42;
 }
 
-.fv-sheet.fv-in-deleted .fp-bar > :is(.fv-make, .fv-fresh, .fv-take),
+.fv-sheet.fv-in-deleted .fp-bar > .fv-make,
+.fv-sheet.fv-in-deleted .fp-bar > .fv-fresh,
+.fv-sheet.fv-in-deleted .fp-bar > .fv-take,
 .fv-sheet.fv-in-deleted .fp-pane:has(> .fp-grid.list) .fp-head,
 .fv-sheet.fv-in-deleted .fp-tools > .fp-sort {
   display: none;
@@ -212,7 +217,8 @@ html.kbd .fp-sheet .fp-glow {
   gap: 8px;
 }
 
-html.phone .fv-back .fv-sheet .fp-main :is(.fv-fresh, .fv-purge) {
+html.phone .fv-back .fv-sheet .fp-main .fv-fresh,
+html.phone .fv-back .fv-sheet .fp-main .fv-purge {
   order: 3;
 }
 

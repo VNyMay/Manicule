@@ -128,7 +128,7 @@ function pagerCount(at, count) {
 function pagerRoll(box, at, count) {
   if (!box) return;
   const of = box.querySelector('.pg-of');
-  if (of) of.textContent = ` / ${count}`;
+  if (of && of.textContent !== ` / ${count}`) of.textContent = ` / ${count}`;
   const was = Number(box.dataset.at);
   if (was === at) return;
   box.dataset.at = String(at);

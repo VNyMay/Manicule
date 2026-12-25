@@ -5,7 +5,9 @@
   --kit-close: 32px;
 }
 
-html:not(.phone, .home) body :is(#panel, #checkSheet, #outline) {
+html:not(.phone, .home) body #panel,
+html:not(.phone, .home) body #checkSheet,
+html:not(.phone, .home) body #outline {
   top: var(--kit-top);
   max-height: calc((100dvh - var(--kb, 0px)) / var(--ui) - var(--kit-top) - var(--kit-foot));
 }

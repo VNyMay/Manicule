@@ -330,6 +330,7 @@ async function main() {
   window.MANICULE_IPAD = { api, engine, marks, worker: null, exports: exported, device };
   api.saved = keepAsk(api);
   api.arriving = device.arriving;
+  api.forgotten = engine.forget;
   api.restoring = () => window.toast('Restoring', false, [], 600000);
   forgetDeadPages();
   const first = firstVisit();

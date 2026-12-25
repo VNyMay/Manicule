@@ -26,7 +26,7 @@ function proofDuration(minutes) {
 }
 
 function proofTime(t) {
-  return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return dateText(new Date(t), { hour: 'numeric', minute: '2-digit' });
 }
 
 function proofDay(t) {
@@ -35,11 +35,11 @@ function proofDay(t) {
   const ago = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(day.getFullYear(), day.getMonth(), day.getDate())) / 86400000);
   if (ago === 0) return 'Today';
   if (ago === 1) return 'Yesterday';
-  return day.toLocaleDateString([], { month: 'short', day: 'numeric', ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+  return dateText(day, { month: 'short', day: 'numeric', ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
 }
 
 function proofShort(t) {
-  return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return dateText(new Date(t), { month: 'short', day: 'numeric' });
 }
 
 function proofCount(value, one, many = `${one}s`) {
@@ -839,14 +839,19 @@ async function pdExport() {
   const button = PD.node && PD.node.querySelector('.pd-export');
   if (button) button.classList.add('busy');
   toast('Making your PDF\u2026');
+  const still = docStill();
   try {
     if (typeof settle === 'function') await settle();
+    if (!still()) {
+      toast('Export stopped', true);
+      return;
+    }
     const answer = await api('/api/process_export', { parts, path: target }).catch(() => null);
     if (!answer || answer.error) {
       toast(String((answer && answer.error) || 'Could not export').replace(/^\w+: /, ''), true);
       return;
     }
-    pdClose();
+    if (still()) pdClose();
     if (target) {
       toast(`Saved ${target.split(/[\\/]/).pop()}`, 'ok', [
         { label: 'Open', run: () => api('/api/open_path', { path: target }) },
@@ -854,7 +859,7 @@ async function pdExport() {
       ]);
       return;
     }
-    const link = h('a', { href: `/Manicule/app/export/${encodeURIComponent(answer.name)}`, download: name });
+    const link = h('a', { href: exportUrl(answer), download: name });
     document.body.append(link);
     link.click();
     link.remove();
@@ -869,11 +874,14 @@ async function pdOpenDoc() {
   PD.busy = true;
   const parts = { ...PD.parts };
   const updating = Boolean(PD.info && PD.info.exists);
+  const still = docStill();
   try {
     if (typeof settle === 'function') await settle();
     if (typeof saveNow === 'function') await saveNow();
+    if (!still()) return;
     pdClose();
     const state = await api('/api/process_doc', { parts }).catch(() => null);
+    if (!still()) return;
     if (!state || state.error) {
       toast(String((state && state.error) || 'Could not make it').replace(/^\w+: /, ''), true);
       return;
@@ -916,7 +924,8 @@ async function proofSealAnyway(path, target) {
 }
 
 async function proofSeal(path, target, anyway) {
-  const button = PROOF.root.querySelector('.pf-big');
+  const { root } = PROOF;
+  const button = root.querySelector('.pf-big');
   if (button) {
     button.classList.add('busy');
     button.setAttribute('aria-busy', 'true');
@@ -939,7 +948,7 @@ async function proofSeal(path, target, anyway) {
     PROOF.last = answer;
     const stamped = answer.seal && Array.isArray(answer.seal.stamps) && answer.seal.stamps.length;
     toast(`Saved ${String(answer.path).split(/[\\/]/).pop()}${stamped || localStorage.getItem('studio.stamps') === 'off' ? '' : ', date not confirmed online'}`, 'ok', [{ label: 'Show in folder', run: () => api('/api/reveal', { path: answer.path }) }]);
-    if (await proofLoad()) proofPaint();
+    if (PROOF.root === root && S.path === path && (await proofLoad())) proofPaint();
   } finally {
     const now = PROOF.root && PROOF.root.querySelector('.pf-big');
     if (now) {

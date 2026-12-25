@@ -1,10 +1,12 @@
-const HOME = { loading: false, timer: 0, paths: null, counting: false, from: null };
+const HOME = { loading: false, timer: 0, paths: null, counting: false, from: null, turn: 0, listedAt: 0, seeking: null, opens: '' };
 
 const HOME_STACK = { most: 10, guess: 2 };
 
 const HOME_DRAW = { want: { peek: [], picture: [] }, busy: { peek: 0, picture: 0 }, most: { peek: 3, picture: 1 }, tried: new Set(), timer: 0 };
 
 const HOME_KEPT = 400;
+
+const SHELF = { slots: new Map(), first: 24, watch: null, waiting: [], pumping: 0 };
 
 const HOME_MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
 
@@ -59,6 +61,16 @@ function homeHello() {
   if (shown) box.querySelector('i').animate([{ opacity: 0, translate: '0 0.18em' }, { opacity: 1, translate: '0 0' }], { duration: 420, easing: MOTION_EASE });
 }
 
+const HOME_WAYS = { long: { weekday: 'long' }, short: { weekday: 'short' }, day: { month: 'short', day: 'numeric' }, year: { month: 'short', day: 'numeric', year: 'numeric' } };
+
+const HOME_WRITERS = new Map();
+
+function homeWritten(date, way) {
+  const key = `${way}|${navigator.language}|${date.getTimezoneOffset()}`;
+  if (!HOME_WRITERS.has(key)) HOME_WRITERS.set(key, new Intl.DateTimeFormat([], HOME_WAYS[way]));
+  return HOME_WRITERS.get(key).format(date);
+}
+
 function homeDay(seconds) {
   const date = new Date(seconds * 1000);
   const start = new Date();
@@ -66,8 +78,8 @@ function homeDay(seconds) {
   const days = Math.floor((start - date) / 86400000) + 1;
   if (date >= start) return { word: 'today', short: 'Today', date };
   if (days === 1) return { word: 'yesterday', short: 'Yesterday', date };
-  if (days < 7) return { word: date.toLocaleDateString([], { weekday: 'long' }), short: date.toLocaleDateString([], { weekday: 'short' }), date };
-  const day = date.toLocaleDateString([], { month: 'short', day: 'numeric', ...(date.getFullYear() !== start.getFullYear() ? { year: 'numeric' } : {}) });
+  if (days < 7) return { word: homeWritten(date, 'long'), short: homeWritten(date, 'short'), date };
+  const day = homeWritten(date, date.getFullYear() === start.getFullYear() ? 'day' : 'year');
   return { word: day, short: day, date };
 }
 
@@ -294,6 +306,9 @@ function homeMetaLine(card, path, info) {
   const where = card.querySelector('.sheet-where');
   if (!where) return;
   const line = [homePageCount(homePages(path)), homeWhen(path, info)].filter(Boolean).join(' · ');
+  const said = `${card.homeFile || ''}|${line}`;
+  if (where.homeSaid === said) return;
+  where.homeSaid = said;
   where.replaceChildren(...(card.homeFile ? [h('span', { class: 'sheet-file', text: card.homeFile })] : []), line);
 }
 
@@ -309,7 +324,7 @@ function homeCards(path) {
 
 function homeShown() {
   const shown = new Map();
-  document.querySelectorAll('#start #recent button.sheet.stacked').forEach((card) => {
+  document.querySelectorAll('#start #recent > :not(.far) > button.sheet.stacked, #start #recent > button.sheet.stacked').forEach((card) => {
     if (!card.getClientRects().length) return;
     const box = card.getBoundingClientRect();
     const near = box.bottom > -200 && box.top < innerHeight + 400;
@@ -356,7 +371,7 @@ function homeDrawNext() {
 
 function homeKnow(path, patch) {
   const details = S.startState && S.startState.details && S.startState.details[path];
-  const item = (S.library || []).find((entry) => entry.path === path);
+  const item = essayListed(path);
   [details, item].forEach((info) => info && Object.assign(info, patch));
 }
 
@@ -368,19 +383,21 @@ function homeInk(path, got) {
     sheet.classList.remove('blank');
     sheet.classList.add('text', 'home-inked');
     sheet.replaceChildren(...made.childNodes);
+    shelfSigned(card, path);
   });
 }
 
 async function homePaint(path, url) {
   const cards = homeCards(path);
-  if (!cards.length) return;
   const images = cards.map(() => h('img', { src: url, alt: '', draggable: 'false' }));
   await Promise.all(images.map((image) => image.decode()));
+  homeKnow(path, { thumb: url });
   cards.forEach((card, at) => {
     const sheet = card.isConnected && card.querySelector('.home-stack > .home-sheet');
     if (!sheet || sheet.querySelector('img')) return;
     sheet.classList.remove('blank', 'text', 'home-inked');
     sheet.replaceChildren(images[at]);
+    shelfSigned(card, path);
   });
 }
 
@@ -401,17 +418,20 @@ async function homeFetch(kind, path) {
     }
     const got = await api('/api/first_page', { path });
     if (!got) return;
+    if (got.later) {
+      HOME_DRAW.tried.delete(`${kind}|${path}|${modified}`);
+      HOME_DRAW.want.picture.push(path);
+      return;
+    }
     if (got.pages) {
       homeKeep(path, got.pages);
       homeCards(path).forEach((card) => {
         homeDeepen(card, path);
         homeMetaLine(card, path, info);
+        shelfSigned(card, path);
       });
     }
-    if (got.thumb) {
-      homeKnow(path, { thumb: got.thumb });
-      await homePaint(path, got.thumb);
-    }
+    if (got.thumb) await homePaint(path, got.thumb);
   } catch (error) {
     return;
   } finally {
@@ -442,8 +462,13 @@ function homeStacked(card, state, path, file = '') {
   return card;
 }
 
+function homeShelfFile(card, state, path) {
+  const title = card.querySelector('.sheet-title');
+  return homeFileLine(state, path, title.dataset.flat || title.textContent);
+}
+
 function homeShelf(card, state, path) {
-  return homeStacked(card, state, path, homeFileLine(state, path, card.querySelector('.sheet-title').dataset.flat || card.querySelector('.sheet-title').textContent));
+  return homeStacked(card, state, path, homeShelfFile(card, state, path));
 }
 
 function homeToastClear() {
@@ -451,6 +476,140 @@ function homeToastClear() {
   if (!node || node.hidden || node.classList.contains('bad') || !matchMedia('(pointer: coarse)').matches) return;
   clearTimeout(toast.timer);
   conceal(node);
+}
+
+function shelfSign(state, path) {
+  const info = essayInfo(state, path);
+  const { paper, peek } = homeFace(path, info);
+  const art = info.thumb || (paper && paper.url) || `text ${((peek && peek.paras) || []).length}`;
+  return [homeName(state, path), info.modified, art, homeEdges(homePages(path))].join('|');
+}
+
+function shelfCard(path, index) {
+  const state = S.startState;
+  const card = essayCard(state, path, index);
+  card.onclick = (event) => {
+    if (S.recentPick || event.ctrlKey || event.shiftKey || event.metaKey) {
+      if (!S.recentPick) S.recentPick = new Set();
+      if (S.recentPick.has(path)) S.recentPick.delete(path);
+      else S.recentPick.add(path);
+      card.classList.toggle('picked', S.recentPick.has(path));
+      paintRecentBar(S.startState);
+      return;
+    }
+    homeOpenCard(card, path);
+  };
+  card.onkeydown = (event) => essayCardKeys(event, card, path, S.startState);
+  const more = h('button', { type: 'button', class: 'sheet-more round small', title: 'More', 'aria-label': 'More', html: icon('more', 18) });
+  more.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const items = essayCardActions(card, path, S.startState, true);
+    showMenu(more, items.map((item, at) => ({ value: String(at), label: item.label, rule: item.rule, danger: item.danger })), '', (value) => items[Number(value)].run());
+  });
+  return [card, more];
+}
+
+function shelfFill(slot) {
+  const state = S.startState;
+  const { path, index } = slot.shelf;
+  slot.classList.remove('far');
+  let card = slot.querySelector('button.sheet');
+  const sign = shelfSign(state, path);
+  if (!card || card.shelfSign !== sign || slot.childElementCount !== 2 || card.matches('.gone, .opening, .renaming, .settle')) {
+    slot.classList.remove('sheet-wrap', 'sheet-naming');
+    slot.replaceChildren(...shelfCard(path, index));
+    card = slot.firstElementChild;
+    card.shelfSign = sign;
+  } else {
+    const info = essayInfo(state, path);
+    card.homeFile = homeShelfFile(card, state, path);
+    if (card.style.getPropertyValue('--i') !== String(index)) card.style.setProperty('--i', index);
+    homeMetaLine(card, path, info);
+    homeWant(path, info, card.querySelector('.home-sheet'));
+    requestAnimationFrame(() => tipIfClipped(card.querySelector('.sheet-title'), card));
+  }
+  const picked = Boolean(S.recentPick && S.recentPick.has(path));
+  if (card.classList.contains('picked') !== picked) card.classList.toggle('picked', picked);
+}
+
+function shelfReach(path) {
+  const slot = SHELF.slots.get(path);
+  if (slot && slot.isConnected && (!slot.firstElementChild || slot.classList.contains('far'))) shelfFill(slot);
+}
+
+function shelfPump() {
+  SHELF.pumping = 0;
+  const until = performance.now() + 8;
+  while (SHELF.waiting.length && performance.now() < until) {
+    const slot = SHELF.waiting.shift();
+    if (slot.isConnected && !slot.firstElementChild) shelfFill(slot);
+  }
+  if (SHELF.waiting.length) SHELF.pumping = requestAnimationFrame(shelfPump);
+}
+
+function shelfSeen(seen) {
+  const middle = innerHeight / 2;
+  const away = ({ boundingClientRect: box }) => Math.abs(box.top + box.height / 2 - middle);
+  const empty = [];
+  seen.forEach((entry) => {
+    const { isIntersecting, target } = entry;
+    if (isIntersecting && target.isConnected) {
+      if (target.firstElementChild) shelfFill(target);
+      else empty.push(entry);
+    } else if (target.firstElementChild && !target.contains(document.activeElement)) target.classList.add('far');
+  });
+  const gone = new Set(seen.map((entry) => entry.target));
+  SHELF.waiting = [...empty.sort((a, b) => away(a) - away(b)).map((entry) => entry.target), ...SHELF.waiting.filter((slot) => !gone.has(slot))];
+  if (SHELF.waiting.length && !SHELF.pumping) shelfPump();
+}
+
+function shelfWatch() {
+  if (!SHELF.watch) SHELF.watch = new IntersectionObserver(shelfSeen, { root: document.getElementById('start'), rootMargin: '900px 0px' });
+  return SHELF.watch;
+}
+
+function shelfNear(slots, down) {
+  if (down < 200) return new Set(slots.slice(0, SHELF.first));
+  return new Set(slots.filter((slot) => flipNear(slot.getBoundingClientRect())));
+}
+
+function shelfShow(paths, none, down = 0) {
+  const box = document.getElementById('recent');
+  const kept = SHELF.slots;
+  const watch = shelfWatch();
+  SHELF.slots = new Map();
+  const slots = paths.map((path, index) => {
+    const slot = kept.get(path) || h('div', { class: 'sheet-slot', 'data-doc': path });
+    slot.shelf = { path, index };
+    SHELF.slots.set(path, slot);
+    return slot;
+  });
+  kept.forEach((slot, path) => {
+    if (SHELF.slots.has(path)) return;
+    if (essayListed(path)) SHELF.slots.set(path, slot);
+    else watch.unobserve(slot);
+  });
+  const wanted = none ? [h('div', { class: 'recent-empty', text: none })] : slots;
+  const stay = new Set(wanted);
+  [...box.children].forEach((node) => stay.has(node) || node.remove());
+  let at = box.firstElementChild;
+  wanted.forEach((node) => {
+    if (node === at) at = at.nextElementSibling;
+    else box.insertBefore(node, at);
+  });
+  const near = shelfNear(slots, down);
+  slots.forEach((slot) => {
+    if (near.has(slot) || slot.contains(document.activeElement)) shelfFill(slot);
+    else if (slot.firstElementChild && !slot.classList.contains('far')) {
+      slot.classList.add('far');
+      watch.unobserve(slot);
+    }
+    watch.observe(slot);
+  });
+}
+
+function shelfSigned(card, path) {
+  if (card.shelfSign) card.shelfSign = shelfSign(S.startState || {}, path);
 }
 
 function homeSame(one, two) {
@@ -461,7 +620,7 @@ function homeSame(one, two) {
 function homeMeta(path, info, words, limit, title = '') {
   const subject = info.subject && !homeSame(info.subject, title) ? info.subject : '';
   const parts = [subject, homePageCount(homePages(path)), words && !limit ? `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}` : ''].filter(Boolean);
-  return parts.length ? h('p', { class: 'home-meta' }, ...parts.map((text) => h('span', { text }))) : null;
+  return parts.length ? h('p', { class: 'home-meta' }, ...parts.map((text) => h('span', { class: 'home-fact', text }))) : null;
 }
 
 function homeQuote(peek) {
@@ -528,6 +687,7 @@ function homeAfter(done) {
 
 function homeOpenCard(card, path) {
   if (card.classList.contains('opening')) return;
+  HOME.opens = '';
   const list = card.closest('#recent');
   card.classList.add('opening');
   if (list) list.classList.add('busy');
@@ -620,10 +780,46 @@ async function homeStarters() {
   }
 }
 
+function homeListed(items) {
+  S.library = items || [];
+  HOME.listedAt = performance.now();
+}
+
+function homeAsk() {
+  if (HOME.asked && HOME.asked.turn === HOME.turn) return HOME.asked.answer;
+  const asked = { turn: HOME.turn };
+  asked.answer = api('/api/library')
+    .then((answer) => answer.items || [])
+    .finally(() => {
+      if (HOME.asked === asked) HOME.asked = null;
+    });
+  HOME.asked = asked;
+  return asked.answer;
+}
+
+function homeStale(gone = [], moved = {}) {
+  HOME.listedAt = 0;
+  HOME.turn += 1;
+  if (!S.library) return;
+  const left = new Set(gone);
+  S.library = S.library
+    .filter((item) => !left.has(item.path))
+    .map((item) => {
+      if (!moved[item.path]) return item;
+      const file = homeStem(moved[item.path]);
+      const named = (text) => (text === item.file ? file : text);
+      return { ...item, path: moved[item.path], file, name: named(item.name), title: named(item.title) };
+    });
+}
+
+function homeCheck() {
+  if (S.library && !(performance.now() - (HOME.listedAt || -1e9) < 1500)) homeAgain();
+}
+
 async function homeLibrary() {
   if (S.library) return S.library;
   try {
-    S.library = (await api('/api/library')).items || [];
+    homeListed(await homeAsk());
   } catch (error) {
     toast('Could not list your documents', true);
   }
@@ -684,7 +880,7 @@ function homeTiles() {
 }
 
 function homePathKey(path) {
-  return String(path || '').replace(/\//g, '\\').toLowerCase();
+  return fpKey(path).replace(/\//g, '\\');
 }
 
 function homeCountDraw(recent) {
@@ -704,11 +900,14 @@ function homeRoom() {
 
 function homeCount(recent) {
   homeCountDraw(recent);
-  if (HOME.counting) return;
+  if (HOME.counting && HOME.asked && HOME.asked.turn === HOME.turn) return;
   HOME.counting = true;
-  api('/api/library')
-    .then((answer) => {
-      HOME.paths = (answer.items || []).map((item) => item.path);
+  const turn = HOME.turn;
+  (HOME.paths ? homeAsk() : sleep(400).then(homeAsk))
+    .then((items) => {
+      if (turn !== HOME.turn) return;
+      HOME.paths = items.map((item) => item.path);
+      if (!$('#start').classList.contains('home-all')) homeListed(items);
       if ($('#homeAll').isConnected && document.documentElement.classList.contains('home') && !$('#start').classList.contains('home-all') && !S.recentQuery) homeCountDraw((S.startState && S.startState.recent) || recent);
     })
     .catch(() => {})
@@ -738,8 +937,7 @@ function homeRender(state) {
   bindTilt($('#homeHero'), '.home-desk', TILT.desk);
   const all = $('#homeAll');
   all.hidden = true;
-  all.onclick = async () => {
-    if (!(await homeLibrary())) return;
+  all.onclick = () => {
     S.showAll = true;
     homeSwap(() => showStart(state));
   };
@@ -758,9 +956,7 @@ function homeRender(state) {
 }
 
 function homeEnter(start) {
-  start.classList.remove('home-in');
-  void start.offsetWidth;
-  start.classList.add('home-in');
+  replayClass(start, 'home-in');
   clearTimeout(HOME.timer);
   const timer = setTimeout(() => motionSettle(() => start.getAnimations({ subtree: true }), () => HOME.timer === timer && start.classList.remove('home-in')), 1800);
   HOME.timer = timer;
@@ -843,7 +1039,7 @@ async function homeCapture() {
       }
       if (late) homeRefresh(path);
     };
-    const asked = api('/api/peek_page', { page: Number(sheet.dataset.page) }).catch(() => null);
+    const asked = api('/api/peek_page', { page: Number(sheet.dataset.page), drawing: S.drawing }).catch(() => null);
     const shot = await Promise.race([asked, new Promise((done) => setTimeout(() => done(null), 160))]);
     if (shot) return save(shot);
     late = true;
@@ -901,7 +1097,7 @@ function homePoint() {
 }
 
 function homeArrow(event) {
-  const items = [...document.querySelectorAll('#start .home-go, #start #recent button.stacked, #start #startTiles button')].filter((item) => item.getClientRects().length && !item.closest('[hidden]'));
+  const items = [...document.querySelectorAll('#start .home-go, #start #recent > button.stacked, #start #recent > :not(.far) > button.stacked, #start #startTiles button')].filter((item) => item.getClientRects().length && !item.closest('[hidden]'));
   if (!items.length) return;
   const at = items.indexOf(document.activeElement);
   let next = items[0];
@@ -922,36 +1118,60 @@ async function homeAgain() {
   if (HOME.asking || !shown()) return;
   HOME.asking = true;
   const ask = (path) => fetch(path).then((reply) => reply.json()).catch(() => null);
-  const listed = S.library;
-  const [state, library] = await Promise.all([ask('/api/state'), listed ? api('/api/library').catch(() => null) : null]);
+  const turn = HOME.turn;
+  const listed = $('#start').classList.contains('home-all') && S.library;
+  const [state, items] = await Promise.all([ask('/api/state'), listed ? homeAsk().catch(() => null) : null]);
   HOME.asking = false;
-  if (!state || state.open || (listed && !(library && library.items)) || !shown()) return;
+  if (turn !== HOME.turn || (!listed && $('#start').classList.contains('home-all') && S.library)) {
+    homeAgain();
+    return;
+  }
+  if (!state || state.open || (listed && !items) || !shown()) return;
   followRenames(state);
-  const items = listed && library.items;
+  HOME.listedAt = listed ? performance.now() : 0;
   if (homeFacing(state, items) === homeFacing(S.startState, listed)) return;
   const held = document.activeElement && document.activeElement.closest('#start [data-path]');
   S.library = items || null;
   HOME.paths = null;
-  flipKeyed('#recent [data-path]:not(.stacked)', 'data-path', () => showStart(state));
+  flipKeyed('#recent > .sheet-slot', 'data-doc', () => showStart(state));
   if (!held || held.isConnected) return;
-  focusCard(startCards().find((item) => item.dataset.path === held.dataset.path));
+  focusCard(cardOf(held.dataset.path));
+}
+
+function homeSought() {
+  HOME.seeking = null;
+  if (document.documentElement.classList.contains('home')) flipKeyed('#recent > .sheet-slot', 'data-doc', () => showStart(S.startState));
+}
+
+function homeFound() {
+  return document.querySelector('#start.home-all #recent button[data-path]');
+}
+
+function homeOpenFound() {
+  const wanted = HOME.opens;
+  HOME.opens = '';
+  const card = wanted && wanted === (S.recentQuery || '').trim() && homeFound();
+  if (card) card.click();
 }
 
 function homeSearchKeys(event) {
   if (event.isComposing || !['Enter', 'ArrowDown'].includes(event.key)) return;
-  const card = document.querySelector('#start.home-all #recent button[data-path]');
-  if (!card) return;
+  if (HOME.seeking) homeSought();
+  const card = homeFound();
+  if (!card) {
+    if (event.key === 'Enter' && !S.library) HOME.opens = event.target.value.trim();
+    return;
+  }
   event.preventDefault();
   if (event.key === 'ArrowDown') card.focus();
   else if (event.target.value.trim()) card.click();
 }
 
-async function homeFind(key) {
+function homeFind(key) {
   const search = $('#recentSearch');
   const shown = $('#start').classList.contains('home-all');
   S.recentQuery = `${shown ? search.value : ''}${key}`;
   search.value = S.recentQuery;
-  if (!(await homeLibrary())) return;
   homeSwap(() => showStart(S.startState));
   search.focus({ preventScroll: true });
   search.setSelectionRange(search.value.length, search.value.length);
@@ -1039,7 +1259,7 @@ function homeInit() {
   load = function (state) {
     if (state && state.open) homeToastClear();
     const path = state && state.open ? state.path || state.name : '';
-    if (path && S.library && !S.library.some((item) => item.path === path)) S.library = null;
+    if (path && S.library && !S.library.some((item) => item.path === path)) libraryLost();
     const result = baseLoad.apply(this, arguments);
     if (HOME.pointing && state && state.open) homePoint();
     return result;

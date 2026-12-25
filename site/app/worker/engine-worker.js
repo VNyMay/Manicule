@@ -124,6 +124,21 @@ function umd(source, modules = {}) {
   return module.exports;
 }
 
+const HYPHEN = '../../vendor/hyphen/';
+const hyphens = new Map();
+const unhyphened = new Set();
+
+async function loadHyphens() {
+  const names = [...unhyphened];
+  unhyphened.clear();
+  const [tool, ...patterns] = await Promise.all(['hyphen.js', ...names.map((name) => `patterns/${name}.js`)].map((file) => textOf(HYPHEN + file).catch(() => '')));
+  names.forEach((name, index) => {
+    const known = tool && patterns[index];
+    if (known) hyphens.set(name, { hyphenateSync: umd(tool)(umd(patterns[index]), {}) });
+  });
+  renderer = undefined;
+}
+
 const library = {};
 function katex() {
   if (!library.katex) {
@@ -196,6 +211,9 @@ function commonjs(file, stdin, argv, out) {
   const module = { exports: {} };
   const require = (name) => {
     if (name in modules) return modules[name];
+    const language = name.startsWith('hyphen/') ? name.slice(7) : '';
+    if (hyphens.has(language)) return hyphens.get(language);
+    if (language) unhyphened.add(language);
     throw new Error(`module '${name}' is not available in the engine worker`);
   };
   require.main = null;
@@ -272,7 +290,7 @@ function rewrite(html, files = true) {
       const ident = path.slice(FONT_HOME.length).split('/')[0];
       if (cdnFonts.has(ident)) return `${FONT_CDN}${path.slice(FONT_HOME.length)}`;
     }
-    return path.startsWith('/engine/') ? new URL(found.slice(8), base).href : found;
+    return path.startsWith('/engine/') ? new URL((cut < 0 ? found : found.slice(0, cut)).slice(8), base).href : found;
   });
   return { text, urls };
 }
@@ -320,6 +338,8 @@ async function compile({ path, source, studio }) {
   const loaded = [];
   let passes = 0;
   let jobs = 0;
+  let hyphened = false;
+  unhyphened.clear();
   for (;;) {
     passes += 1;
     if (passes > 8) throw new Error('the engine kept asking for more passes');
@@ -338,6 +358,11 @@ async function compile({ path, source, studio }) {
       for (const [key, answer] of answers) {
         bridge.answer(key, answer.ok, answer.ok ? JSON.stringify(answer.output) : String(answer.error));
       }
+      continue;
+    }
+    if (unhyphened.size && !hyphened) {
+      hyphened = true;
+      await loadHyphens();
       continue;
     }
     const { text, urls } = rewrite(bridge.html());

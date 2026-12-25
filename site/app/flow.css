@@ -431,6 +431,17 @@ textarea.fpop-input {
   overflow-y: auto;
 }
 
+.fpick-rows .frow:not(.frow-add, .frow-source) > .frow-main {
+  flex: none;
+  max-width: 60%;
+}
+
+.fpick-rows .frow > .frow-hint {
+  flex: 1;
+  max-width: none;
+  text-align: end;
+}
+
 .fpop-foot {
   display: flex;
   justify-content: space-between;
@@ -451,6 +462,17 @@ textarea.fpop-input {
 
 #flow[hidden] {
   display: none;
+}
+
+@supports (content-visibility: hidden) {
+  html:not(.home) #scroll > #flow.kept[hidden] {
+    position: absolute;
+    inset: 0 0 auto;
+    display: flex !important;
+    height: 0;
+    min-height: 0;
+    content-visibility: hidden;
+  }
 }
 
 .flow-front {
@@ -594,16 +616,21 @@ textarea.fpop-input {
 
 .flow-doc .rlink {
   border-radius: 2px;
-  color: #1d4ed8;
+  color: var(--flow-accent);
+  cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: rgb(29 78 216 / 0.45);
+  text-decoration-color: transparent;
   text-underline-offset: 2px;
   transition: text-decoration-color var(--fast) ease, background-color var(--fast) ease;
 }
 
 .flow-doc .rlink:hover {
-  background-color: rgb(29 78 216 / 0.08);
+  background-color: color-mix(in srgb, var(--flow-accent) 8%, transparent);
   text-decoration-color: currentColor;
+}
+
+.flow-doc .web-url {
+  color: var(--flow-accent);
 }
 
 .flow-doc p.is-empty::before,
@@ -611,7 +638,7 @@ textarea.fpop-input {
 .flow-doc h2.is-empty::after,
 .flow-doc h3.is-empty::after {
   content: attr(data-placeholder);
-  color: rgb(20 20 20 / 0.32);
+  color: rgb(20 20 20 / 0.62);
   pointer-events: none;
 }
 
@@ -764,7 +791,14 @@ textarea.fpop-input {
 .fb-math {
   position: relative;
   font-size: inherit;
-  padding: calc(3.2 * var(--u)) 0;
+}
+
+.fb[data-kind='math'] {
+  margin-bottom: calc(9 * var(--u));
+}
+
+.fb[data-kind='math']::before {
+  inset-block: calc(-6px - 3.2 * var(--u));
 }
 
 .fb-math-mark {
@@ -790,6 +824,30 @@ textarea.fpop-input {
   content: '';
   flex: 1;
   border-top: 1px solid rgb(20 20 20 / 0.16);
+}
+
+.fb[data-kind='spacer'] {
+  margin-block: 0;
+}
+
+.fb[data-kind='spacer']::before {
+  inset-block: -4px;
+  pointer-events: auto;
+}
+
+.fb-space {
+  justify-content: center;
+}
+
+.fb-space-name {
+  color: #8a8a83;
+  font: 500 var(--type-small) / 1 var(--f-ui);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.fb:is(:hover, .on, .ProseMirror-selectednode) > .fb-space > .fb-space-name {
+  opacity: 1;
 }
 
 .fb-raw {
@@ -912,10 +970,6 @@ textarea.fpop-input {
   white-space: pre-wrap;
   word-wrap: break-word;
   font-variant-ligatures: none;
-}
-
-.ProseMirror-hideselection *::selection {
-  background: transparent;
 }
 
 #ffind {
@@ -1108,7 +1162,10 @@ html.flow-mode #outline {
 
 .fcall p {
   margin-bottom: calc(6 * var(--u));
-  text-align: left;
+}
+
+:is(.fcall-box, .fcall-question, .fcall-tip, .fcall-warning, .fcall-info, .fcall-important) p {
+  text-align: start;
 }
 
 .fcall p:last-child {
@@ -1122,6 +1179,7 @@ html.flow-mode #outline {
   background: #f4f4f0;
   border-left: calc(3 * var(--u)) solid #141414;
   font-weight: 700;
+  line-height: 1.8;
 }
 
 .fcall-theorem,
@@ -1164,7 +1222,7 @@ html.flow-mode #outline {
 .fcall-example > p:first-child::before { content: 'Example ' counter(fex) var(--ttl, '') '. '; }
 .fcall-remark > p:first-child::before { content: 'Remark ' counter(frem) var(--ttl, '') '. '; }
 .fcall-note > p:first-child::before { content: 'Note. '; }
-.fcall-proof > p:first-child::before { content: 'Proof. '; font-style: italic; font-weight: 400; }
+.fcall-proof > p:first-child::before { content: 'Proof. '; }
 
 .fcall-proof > p:last-child::after {
   content: '\220E';
@@ -1218,6 +1276,53 @@ html.flow-mode #outline {
 
 .flow-doc .fchip.math .katex {
   font-size: 1.06em;
+  font-synthesis: none;
+}
+
+.flow-doc :is(h1, h2, h3, strong) .fchip.math .katex {
+  font-weight: 700;
+}
+
+.flow-doc .fchip.math.nw .katex {
+  white-space: nowrap;
+}
+
+@font-face {
+  font-family: 'EB Digits';
+  src: url('/Manicule/app/vendor/katex/fonts/KaTeX_Main-Regular.woff2') format('woff2');
+  size-adjust: 106%;
+  unicode-range: U+30-39;
+}
+
+@font-face {
+  font-family: 'EB Digits';
+  src: url('/Manicule/app/vendor/katex/fonts/KaTeX_Main-Bold.woff2') format('woff2');
+  font-weight: 700;
+  size-adjust: 106%;
+  unicode-range: U+30-39;
+}
+
+.flow-doc .tex-num {
+  font-family: 'KaTeX_Main', 'Times New Roman', serif;
+  font-size: 1.06em;
+  line-height: 0;
+}
+
+.tex-digits .flow-doc :is(.hnum, .hwords, .fchip.ref, .fchip.cite, .fchip.fnum) {
+  font-family: 'EB Digits', 'EB Arabic', var(--doc-font);
+}
+
+.tex-digits .flow-doc :is(h1, h2, h3) :is(.hnum, .hwords, .fchip.ref, .fchip.cite, .fchip.fnum) {
+  font-family: 'EB Digits', 'EB Arabic', var(--head-font);
+}
+
+.flow-doc .katex .mfrac .frac-line {
+  height: 0.6em;
+  min-height: 0;
+  margin-bottom: -0.3em;
+  border: 0 !important;
+  background: currentColor;
+  clip-path: inset(calc(100% - 0.3em - max(0.04em, 0.7px)) 0 0.3em);
 }
 
 .flow-doc .fchip.math:hover,
@@ -1326,7 +1431,24 @@ html.focus-mode #flow {
   padding: 0 !important;
 }
 
-html.focus-mode .flow-doc > * {
+html.focus-mode .flow-doc > :where(p),
+html.focus-mode .flow-doc > :where(h1),
+html.focus-mode .flow-doc > :where(h2),
+html.focus-mode .flow-doc > :where(h3),
+html.focus-mode .flow-doc > :where(h4),
+html.focus-mode .flow-doc > :where(h5),
+html.focus-mode .flow-doc > :where(h6),
+html.focus-mode .flow-doc > :where(ul),
+html.focus-mode .flow-doc > :where(ol),
+html.focus-mode .flow-doc > :where(blockquote),
+html.focus-mode .flow-doc > :where(div),
+html.focus-mode .flow-doc > :where(pre),
+html.focus-mode .flow-doc > :where(hr),
+html.focus-mode .flow-doc > :where(table),
+html.focus-mode .flow-doc > :where(figure),
+html.focus-mode .flow-doc > :where(section),
+html.focus-mode .flow-doc > :where(aside),
+html.focus-mode .flow-doc > :where(details) {
   opacity: 0.28;
   transition: opacity 260ms ease;
 }
@@ -1689,6 +1811,17 @@ html.home #updateNote {
   display: inline-flex;
 }
 
+@media (min-width: 1100px) {
+  html.home:not(.phone) #updateNote {
+    inset: 28px 0 auto;
+    margin-inline: auto;
+    width: max-content;
+    max-width: calc(100% - 540px);
+    translate: 0 -50%;
+    padding: 4px 4px 4px 14px;
+  }
+}
+
 .update-dot {
   width: 8px;
   height: 8px;
@@ -1730,6 +1863,12 @@ html.home #updateNote {
   align-items: baseline;
   font: 600 148px/1 var(--f-display);
   letter-spacing: -0.045em;
+}
+
+@media (min-width: 761px) {
+  .news-big:has(> span:nth-of-type(4)) {
+    font-size: 116px;
+  }
 }
 
 .news-big span {
@@ -2294,7 +2433,6 @@ html.focus-mode .pg-band {
 
 html.flow-holding .flow-zoomer {
   opacity: 0;
-  pointer-events: none;
 }
 
 .flow-zoomer > .flow-sheet {
@@ -2503,12 +2641,6 @@ html.flow-holding .flow-zoomer {
   transition: background-color 160ms ease, box-shadow 160ms ease;
 }
 
-body.lift-dragging,
-body.lift-dragging * {
-  cursor: grabbing !important;
-  user-select: none !important;
-}
-
 .flow-doc .sp-miss {
   text-decoration: underline wavy var(--danger) 1px;
   text-decoration-skip-ink: none;
@@ -2569,6 +2701,14 @@ body.lift-dragging * {
 
 .flow-doc li p {
   text-wrap: wrap;
+}
+
+.flow-doc p.ref-entry {
+  margin-bottom: calc(8 * var(--u));
+  padding-inline-start: calc(36 * var(--u));
+  text-align: start;
+  text-indent: calc(-36 * var(--u));
+  line-height: 1.75;
 }
 
 .flow-doc .shy::after {

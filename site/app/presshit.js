@@ -1,6 +1,8 @@
 const PRESS_HIT = {
   set: '',
   sheets: -1,
+  heads: new Set(),
+  read: new WeakSet(),
   press: null,
   armed: null,
   slop: 6,
@@ -57,8 +59,10 @@ function pressHitRules(list, heads) {
 
 function pressHitSet() {
   if (PRESS_HIT.sheets === document.styleSheets.length) return PRESS_HIT.set;
-  const heads = new Set();
+  const { heads, read } = PRESS_HIT;
   for (const sheet of document.styleSheets) {
+    if (read.has(sheet)) continue;
+    read.add(sheet);
     try {
       pressHitRules(sheet.cssRules, heads);
     } catch {}
@@ -177,6 +181,7 @@ function pressHitClick(event) {
 }
 
 window.addEventListener('pointerdown', pressHitDown, { passive: true, capture: true });
+window.addEventListener('load', () => (window.requestIdleCallback || setTimeout)(pressHitSet));
 window.addEventListener('pointermove', pressHitMove, { passive: true, capture: true });
 window.addEventListener('pointerup', pressHitUp, { passive: true, capture: true });
 window.addEventListener('pointercancel', pressHitDrop, { passive: true, capture: true });

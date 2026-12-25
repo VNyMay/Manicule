@@ -7,7 +7,8 @@ html.booting #bar > * {
   --on-mat-2: #4f4129;
 }
 
-html {
+html,
+body {
   --home-w: min(1320px, calc(100vw / var(--ui) - 96px));
 }
 
@@ -67,9 +68,16 @@ html.gallery-open #start .hero {
 }
 
 .home-hero[hidden],
-#start.home-all :is(.home-hello, .home-hero, .home-start),
-#start.home-all :is(#homeAll, #openEssay),
-#start:not(.home-all) :is(#recentSort, #recentView, #recentSelect, #recentBar, #recentSearch) {
+#start.home-all .home-hello,
+#start.home-all .home-hero,
+#start.home-all .home-start,
+#start.home-all #homeAll,
+#start.home-all #openEssay,
+#start:not(.home-all) #recentSort,
+#start:not(.home-all) #recentView,
+#start:not(.home-all) #recentSelect,
+#start:not(.home-all) #recentBar,
+#start:not(.home-all) #recentSearch {
   display: none;
 }
 
@@ -387,7 +395,7 @@ html.gallery-open #start .hero {
   position: relative;
 }
 
-.home-meta span + span::before {
+.home-meta .home-fact + .home-fact::before {
   content: '·';
   position: absolute;
   right: 100%;
@@ -566,7 +574,8 @@ html:not(.phone) .home-hero.first .home-go {
   min-height: 34px;
 }
 
-:is(.home-link, .home-all-link) {
+.home-link,
+.home-all-link {
   color: var(--on-mat);
 }
 
@@ -575,7 +584,8 @@ html:not(.phone) .home-hero.first .home-go {
   margin-left: auto;
 }
 
-#start .recent-head > :is(#homeAll, #newEssay) {
+#start .recent-head > #homeAll,
+#start .recent-head > #newEssay {
   margin-right: -10px;
 }
 
@@ -830,6 +840,10 @@ html:not(.phone) .home-hero.first .home-go {
   scale: 0.8;
 }
 
+#recent .sheet-slot:not(:hover) > .sheet-more:not(:focus-visible, .open) {
+  transition-property: opacity, scale, translate;
+}
+
 #recent .sheet-slot:hover .sheet-more,
 #recent .sheet-more:focus-visible,
 #recent .sheet-more.open {
@@ -971,6 +985,36 @@ html:not(.phone) .home-hero.first .home-go {
   color: var(--on-mat-2);
 }
 
+@media (min-width: 1100px) {
+  html:not(.phone) #start.has-update .storage-line {
+    justify-content: flex-end;
+    margin-top: 12px;
+  }
+}
+
+@media (max-height: 760px) and (min-width: 1100px) {
+  html:not(.phone) #start.has-update .hero {
+    padding-block: 12px 22px;
+  }
+
+  html:not(.phone) #start.has-update {
+    --resume-width: 132px;
+    --template-gap: 12px;
+  }
+
+  html:not(.phone) #start.has-update .storage-line {
+    margin-top: 26px;
+  }
+
+  html:not(.phone) #start.has-update #startTiles {
+    margin-top: 10px;
+  }
+
+  html:not(.phone) #start.has-update .home-tile-page {
+    width: min(52%, 12vh);
+  }
+}
+
 #start .home-start .storage-line > * {
   flex: none;
   margin: 0;
@@ -1068,7 +1112,8 @@ html:not(.lite) #start.home-in #recent .home-ribbon {
   animation: home-ribbon-in calc(520ms * var(--pace)) var(--ease-swing) calc(700ms + var(--i, 0) * 70ms) backwards;
 }
 
-#start.home-in #recent button.stacked :is(.sheet-title, .sheet-where) {
+#start.home-in #recent button.stacked .sheet-title,
+#start.home-in #recent button.stacked .sheet-where {
   animation: home-rise 440ms var(--ease-out) calc(380ms + var(--i, 0) * 70ms) backwards;
 }
 
@@ -1076,7 +1121,9 @@ html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
   animation-name: home-rise;
 }
 
-#start.home-landing .home-hero :is(.home-stack, .home-stack-sheet, .home-ribbon) {
+#start.home-landing .home-hero .home-stack,
+#start.home-landing .home-hero .home-stack-sheet,
+#start.home-landing .home-hero .home-ribbon {
   animation: none !important;
 }
 
@@ -1141,7 +1188,9 @@ html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
-  :is(#start:not(.home-all) #recent, #start #startTiles) > :nth-child(6) {
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.stacked):nth-child(6),
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.home-tile):nth-child(6),
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.home-links):nth-child(6) {
     display: none;
   }
 }
@@ -1157,7 +1206,9 @@ html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
     gap: 24px;
   }
 
-  :is(#start:not(.home-all) #recent, #start #startTiles) > :nth-child(n + 5) {
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.stacked):nth-child(n + 5),
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.home-tile):nth-child(n + 5),
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.home-links):nth-child(n + 5) {
     display: none;
   }
 
@@ -1183,7 +1234,9 @@ html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
     gap: 22px;
   }
 
-  :is(#start:not(.home-all) #recent, #start #startTiles) > :nth-child(4) {
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.stacked):nth-child(4),
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.home-tile):nth-child(4),
+  :is(#start:not(.home-all) #recent, #start #startTiles) > :where(.home-links):nth-child(4) {
     display: none;
   }
 }
@@ -1214,7 +1267,8 @@ html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
     gap: 22px;
   }
 
-  html:not(.phone) #start .home-start :is(.recent-head, .storage-line) {
+  html:not(.phone) #start .home-start .recent-head,
+  html:not(.phone) #start .home-start .storage-line {
     flex-wrap: wrap;
   }
 
@@ -1250,7 +1304,10 @@ html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
   }
 }
 
-.home-desk.quiet :is(.home-stack, .home-stack-sheet, .home-ribbon, .home-sheet) {
+.home-desk.quiet .home-stack,
+.home-desk.quiet .home-stack-sheet,
+.home-desk.quiet .home-ribbon,
+.home-desk.quiet .home-sheet {
   animation: none !important;
 }
 
@@ -1262,20 +1319,24 @@ html.lite #start.home-in :is(.home-hero, #recent) .home-stack {
   animation: none;
 }
 
-.home-hero.home-going :is(.home-desk, .home-go) {
+.home-hero.home-going .home-desk,
+.home-hero.home-going .home-go {
   cursor: progress;
 }
 
-:is(#coloursBtn, #homeHelpBtn) {
+#coloursBtn,
+#homeHelpBtn {
   display: none;
   place-items: center;
 }
 
-html.home #bar .right > :is(#coloursBtn, #homeHelpBtn) {
+html.home #bar .right > #coloursBtn,
+html.home #bar .right > #homeHelpBtn {
   display: inline-grid;
 }
 
-html:is(.bar-out, .bar-hold).home #bar .right > :is(#coloursBtn, #homeHelpBtn) {
+html:is(.bar-out, .bar-hold).home #bar .right > #coloursBtn,
+html:is(.bar-out, .bar-hold).home #bar .right > #homeHelpBtn {
   opacity: 1;
   transform: none;
   animation: none;
@@ -1356,12 +1417,16 @@ html.home #panel {
     margin-top: 6px;
   }
 
+  #start:not(.home-all, .home-first):has(#recentBox[hidden]) .home-hero {
+    margin-top: 20px;
+  }
+
   html:not(.phone) #start:not(.home-all):has(#recentBox[hidden]) .home-desk {
     --hw: 160px;
   }
 
   html:not(.phone) #start:not(.home-all, .home-first):has(#recentBox[hidden]) .home-desk {
-    --hw: 150px;
+    --hw: var(--resume-width, 150px);
   }
 
   html:not(.phone) #start:not(.home-all):has(#recentBox[hidden]) .home-hero:not(.first) .home-info {
@@ -1370,7 +1435,7 @@ html.home #panel {
 
   #start:not(.home-all):has(#recentBox[hidden]) .home-start,
   #start:not(.home-all):has(#recentBox[hidden]) #recentBox {
-    margin-top: 26px;
+    margin-top: var(--template-gap, 26px);
   }
 
   #start.home-first .hero {
@@ -1436,5 +1501,25 @@ html.home #panel {
 @keyframes home-inked {
   from {
     opacity: 0;
+  }
+}
+
+@media (min-width: 1100px) and (max-height: 960px) and (pointer: fine) {
+  html:not(.phone) #start:not(.home-all, .home-first) .home-hero {
+    min-height: 0;
+    margin-top: 16px;
+  }
+
+  html:not(.phone) #start:not(.home-all, .home-first) .home-desk {
+    --hw: clamp(122px, calc(32vh / var(--ui) - 84px), 236px);
+    padding-bottom: 40px;
+  }
+
+  html:not(.phone) #start:not(.home-all) #recentBox {
+    margin-top: 12px;
+  }
+
+  #start:not(.home-all) #recent button.stacked .home-stack {
+    width: min(64%, clamp(82px, calc(26vh / var(--ui) - 86px), 130px));
   }
 }

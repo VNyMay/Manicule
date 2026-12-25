@@ -45,6 +45,32 @@ html:not(.phone) #start.home-all #recent.as-list {
   max-width: none;
 }
 
+#start.home-all #recent > .sheet-slot.far > * {
+  content-visibility: hidden;
+  position: absolute;
+  visibility: hidden;
+}
+
+#start.home-all #recent > .sheet-slot:is(:empty, .far)::before {
+  content: '';
+  display: block;
+  width: 64%;
+  margin-bottom: calc(56.25px + 2.5 * var(--type-body));
+  aspect-ratio: 210 / 297;
+  background: white;
+  border-radius: 2px;
+  box-shadow: var(--page-shadow);
+}
+
+#start.home-all #recent:not(.as-list) button.sheet.stacked .sheet-title {
+  min-height: 2lh;
+}
+
+#start.home-all #recent.as-list > .sheet-slot:is(:empty, .far)::before {
+  width: 28px;
+  margin: 7px 12px;
+}
+
 #start.home-all #recent button.sheet.stacked {
   --dx: 1px;
   --dy: 2px;
@@ -325,7 +351,8 @@ html:not(.phone) #start.home-all #recent.as-list {
   padding: 3px 3px 0;
 }
 
-#start.home-all #recent.as-list .home-sheet.text :is(h4, p) {
+#start.home-all #recent.as-list .home-sheet.text h4,
+#start.home-all #recent.as-list .home-sheet.text p {
   margin-bottom: 1px;
   font-size: 1.6px;
 }
@@ -348,7 +375,9 @@ html.phone #start.home-all #recentBox #recentClose {
   order: 1;
 }
 
-html.phone #start.home-all #recentBox :is(#recentSort, #recentView, #recentSelect) {
+html.phone #start.home-all #recentBox #recentSort,
+html.phone #start.home-all #recentBox #recentView,
+html.phone #start.home-all #recentBox #recentSelect {
   order: 2;
 }
 
@@ -357,7 +386,8 @@ html.phone #start.home-all #recent.on-mat:not(.as-list) {
   gap: 26px 18px;
 }
 
-html.phone #start.home-all #recent button.sheet.stacked .home-stack {
+html.phone #start.home-all #recent button.sheet.stacked .home-stack,
+html.phone #start.home-all #recent:not(.as-list) > .sheet-slot:is(:empty, .far)::before {
   width: min(62%, 112px);
 }
 

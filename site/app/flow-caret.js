@@ -312,6 +312,7 @@ function flowGlue(tr) {
 }
 
 function flowUndo(step) {
+  if (step === 'undo' && FLOW.turned === FLOW.editor.state.doc) FLOW.editor.commands.undo();
   const { doc } = FLOW.editor.state;
   do FLOW.editor.chain().focus()[step]().run();
   while (FLOW.editor.state.doc.eq(doc) && FLOW.editor.can()[step]());

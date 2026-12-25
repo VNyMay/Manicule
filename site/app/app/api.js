@@ -11,6 +11,8 @@ const TRYOUT = `${DATA}/tryout`;
 const PREFS = `${DATA}/prefs.json`;
 const THUMBS = `${DATA}/thumbs`;
 const LINKS = `${DATA}/exports.json`;
+const EXPORTS_KEPT = 4;
+const EXPORT_LIFE = 3600000;
 const CHECKS = `${DATA}/checks.json`;
 const PICKS = `${DATA}/picks.json`;
 const OWN_TEMPLATES = `${DATA}/templates`;
@@ -87,9 +89,9 @@ const GENERIC_TITLES = new Set([
   'title of your extended essay', 'title of your historical investigation', 'title of your report', 'tok essay', 'tok exhibition', 'untitled document', 'untitled essay',
 ]);
 const CLIENT_EVENTS = new Set(['open', 'close', 'type', 'paste', 'cite']);
-const PINNED = new Set(['/api/words', '/api/capture_clipboard', '/api/capture_pdf']);
+const PINNED = new Set(['/api/drawn', '/api/words', '/api/capture_clipboard', '/api/capture_pdf']);
 const EVIDENCE = new Set(['/api/capture_clipboard', '/api/capture_url', '/api/capture_pdf', '/api/capture_snapshot', '/api/source_view', '/api/source_quote', '/api/evidence', '/api/evidence_match']);
-const ENGINE_ROUTES = new Set(['/api/sharpen', '/api/peek_page', '/api/version_pages', '/api/export', '/api/export_docx', '/api/fonts', '/api/reference', '/api/lookup', '/api/source_paste', '/api/check', '/api/process_preview', '/api/process_export', '/api/annotate_load', '/api/annotate_save']);
+const ENGINE_ROUTES = new Set(['/api/drawn', '/api/sharpen', '/api/peek_page', '/api/version_pages', '/api/export', '/api/export_docx', '/api/fonts', '/api/reference', '/api/lookup', '/api/source_paste', '/api/check', '/api/process_preview', '/api/process_export', '/api/annotate_load', '/api/annotate_save']);
 const UPLOADS = new Set(['/api/upload', '/api/upload_url']);
 const BACKUP_ROUTES = new Set(['/api/backup_info', '/api/backup_zip', '/api/backup_now']);
 const ENGINE_EVIDENCE = new Set(['/api/capture_clipboard', '/api/capture_url', '/api/capture_pdf', '/api/capture_snapshot', '/api/source_view']);
@@ -1490,7 +1492,8 @@ const ESCAPED = py(String.raw`\\([\\` + '`' + String.raw`*_$#\[\]{}()|~@<>!+.\p{
 const CODE = /(`+)([\s\S]+?)(?<!`)\1(?!`)/gu;
 const DISPLAY_MATH = /\$\$([\s\S]+?)\$\$/gu;
 const INLINE_MATH = py(String.raw`\$(?=[^\s$])((?:\\.|[^$\\])+?)(?<=[^\s\\])\$(?!\d)`, 'g');
-const LINKED = py(String.raw`\[([^\[\]]*)\]\([^()\s]+\)`, 'g');
+const LINKED = py(String.raw`\[([^\[\]]*)\]\(\s*((?:\([^()\s]*\)|[^)\s])+)(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)`, 'g');
+const AUTOLINK = py(String.raw`(?<!\]\()<(https?://[^\s<>\x00]+)>`, 'g');
 const STYLED = /\[([^\[\]]*)\]\{[^{}]*\}/gu;
 const TRAILING_ATTRS = py(String.raw`\s+\{[^{}]*\}\s*$`);
 const EMPHASIS = [
@@ -1586,7 +1589,7 @@ export function plain(text, names = {}, math = '') {
   out = out.replace(CODE, (match, tick, body) => hold(pyStrip(body)));
   out = out.replace(DISPLAY_MATH, (match, body) => hold(pyStrip(body)));
   out = out.replace(INLINE_MATH, (match, body) => hold(body));
-  out = unref(out, names);
+  out = unref(out, names).replace(AUTOLINK, '$1');
   for (let i = 0; i < 6; i += 1) {
     const before = out;
     out = out.replace(LINKED, '$1').replace(STYLED, '$1');
@@ -2835,7 +2838,15 @@ export async function createApi(options = {}) {
   const LOCAL = /^\/(api|file|thumb|mytemplates|export)\//;
   const routeOf = (path) => (base !== '/' && path.startsWith(base) && LOCAL.test(path.slice(base.length - 1)) ? path.slice(base.length - 1) : path);
   const exports = new Map();
-  const S = { path: null, mine: [], stamp: 0, known: undefined, failed: false, books: new Map(), moves: new Map(), keep: FOREVER, notice: null, retitled: [], version: 0, starterCache: new Map() };
+
+  function setExport(name, bytes, type = mimeOf(name)) {
+    const job = random(16);
+    const jobs = [...exports].filter(([, made]) => made.at);
+    jobs.forEach(([key, made], index) => (index < jobs.length + 1 - EXPORTS_KEPT || Date.now() - made.at > EXPORT_LIFE) && exports.delete(key));
+    exports.set(`${job}/${basename(name)}`, { bytes, type, at: Date.now() });
+    return job;
+  }
+  const S = { path: null, mine: [], stamp: 0, known: undefined, failed: false, books: new Map(), moves: new Map(), keep: FOREVER, notice: null, retitled: [], version: 0, saves: 0, wrote: null, starterCache: new Map() };
   let queue = Promise.resolve();
   let version = options.version || '';
 
@@ -2976,6 +2987,7 @@ export async function createApi(options = {}) {
         S.books.delete(path);
         S.books.set(fresh + path.slice(old.length), { ...book, path: fresh + path.slice(old.length) });
       }
+      handle.forgotten?.(old);
     }
     for (const item of await shelf.all()) {
       const target = await settled(item.path);
@@ -2985,6 +2997,7 @@ export async function createApi(options = {}) {
 
   function unfollow(path) {
     for (const [old, fresh] of [...S.moves]) if (fresh === path || under(path, fresh)) S.moves.delete(old);
+    handle.forgotten?.(path);
   }
 
   async function shiftPaths(moved) {
@@ -3191,7 +3204,7 @@ export async function createApi(options = {}) {
   function changedElsewhere(found, { known, mine } = S, base = null) {
     if (found === null || known === undefined || known === null || (base && rev(found) === base)) return false;
     const clean = sameText(found);
-    return clean !== sameText(known) && !mine.includes(clean);
+    return clean !== sameText(known) && (Boolean(base) || !mine.includes(clean));
   }
 
   async function settled(raw) {
@@ -3492,6 +3505,7 @@ export async function createApi(options = {}) {
     if (changedElsewhere(found, book, base) && sameText(found) !== sameText(source)) return leaving ? { ok: true, copy: stemOf(await keepCopy(source, device, path)) } : { ok: false, conflict: true };
     if (found === null || sameText(found) !== sameText(source)) await put(path, source);
     if (stamp) book.stamp = stamp;
+    if (S.path && sameFile(path, S.path)) Object.assign(S, { wrote: source, saves: S.saves + 1 });
     await landed(path, source);
     await backup(source, false, path);
     return { ok: true, rev: rev(source) };
@@ -4539,21 +4553,21 @@ export async function createApi(options = {}) {
     if (!['png', 'svg', 'pdf'].includes(kind)) return { error: 'Choose PNG, SVG or PDF' };
     const name = cp(pyStr(truthy(body.name) ? body.name : 'Map').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '').replace(/^[ .]+|[ .]+$/g, ''), 120) || 'Map';
     const file = `${name}.${kind}`;
+    let job;
     try {
-      const setExport = (named, bytes, type) => exports.set(basename(named), { bytes, type });
-      if (kind === 'svg') setExport(file, utf8(pyStr(body.svg ?? '')), 'image/svg+xml');
-      else if (kind === 'png') setExport(file, fromBase64(pyStr(body.png ?? '').split(',').pop()), 'image/png');
+      if (kind === 'svg') job = setExport(file, utf8(pyStr(body.svg ?? '')), 'image/svg+xml');
+      else if (kind === 'png') job = setExport(file, fromBase64(pyStr(body.png ?? '').split(',').pop()), 'image/png');
       else {
         const pages = (Array.isArray(body.pages) ? body.pages : []).filter((page) => isDict(page) && truthy(page.svg));
         if (!pages.length) return { error: 'Nothing to export' };
         const made = [];
         for (const page of pages) made.push(await mapJpeg(page));
-        setExport(file, jpegPdf(made), 'application/pdf');
+        job = setExport(file, jpegPdf(made), 'application/pdf');
       }
     } catch (error) {
       return { error: `Could not export the map: ${error && error.message ? error.message : error}` };
     }
-    return { name: file };
+    return { name: file, job };
   }
 
   async function mapJpeg(page) {
@@ -6043,9 +6057,9 @@ export async function createApi(options = {}) {
     return { error: 'Unknown' };
   }
 
-  async function callEngine(route, body, fallback) {
+  async function callEngine(route, body, fallback, more = {}) {
     if (engine && engine.route) {
-      const answer = await engine.route(route, body, { path: S.path, store, api: handle, exports });
+      const answer = await engine.route(route, body, { path: S.path, store, api: handle, exports, ...more });
       if (answer !== undefined) return answer;
     }
     return fallback;
@@ -6059,10 +6073,11 @@ export async function createApi(options = {}) {
       if (!('source' in body)) fail('KeyError', "'source'");
       const saved = await save(body.source, false, body.stamp || 0, body.path, body.rev).catch((error) => ({ unsaved: saveError(error) }));
       S.version += 1;
-      return { ...saved, version: S.version, path: S.path };
+      return { ...saved, version: S.version, path: S.path, saves: S.saves };
     });
     if (prepared.done) return prepared.done;
-    const result = await callEngine('/api/render', { ...body, version: prepared.version, essay: prepared.path }, { fatal: 'engine', engine: true });
+    const newer = () => S.path !== prepared.path || (S.saves !== prepared.saves && S.wrote !== body.source);
+    const result = await callEngine('/api/render', { ...body, version: prepared.version, essay: prepared.path }, { fatal: 'engine', engine: true }, { newer });
     const out = { ...result, version: prepared.version };
     if (prepared.conflict) out.conflict = true;
     if (prepared.unsaved) out.unsaved = prepared.unsaved;
@@ -6376,19 +6391,19 @@ export async function createApi(options = {}) {
       if (!('name' in body)) fail('KeyError', "'name'");
       if (!('path' in body)) fail('KeyError', "'path'");
       const name = basename(pyStr(body.name));
-      const made = exports.get(name);
+      const made = exports.get(`${pyStr(body.job ?? '')}/${name}`);
       const target = basename(pyStr(body.path));
       if (!made) return { error: `Could not save ${target}. Is it open in another app?` };
       shareBytes(made.bytes, target, made.type).catch(() => null);
       const saved = await loadLinks();
-      const key = `${S.path}${suffixOf(name).toLowerCase() === '.docx' ? '#docx' : body.kind === 'slides' ? '#slides' : ''}`;
+      const key = `${truthy(body.essay) ? pyStr(body.essay) : S.path}${body.kind === 'map' ? '#map' : suffixOf(name).toLowerCase() === '.docx' ? '#docx' : ''}`;
       saved.links[key] = target;
       await writeJson(LINKS, saved, 1);
       return { ok: true };
     }
     if (route === '/api/export_target') {
       const saved = await loadLinks();
-      const key = `${S.path}${['docx', 'manicule', 'slides'].includes(body.kind) ? `#${body.kind}` : ''}`;
+      const key = `${S.path}${['docx', 'manicule', 'map'].includes(body.kind) ? `#${body.kind}` : ''}`;
       const last = saved.links[key] ?? '';
       return { path: last, folder: saved.folder ?? '', exists: Boolean(last) && (await isFile(last)) };
     }
@@ -6479,6 +6494,11 @@ export async function createApi(options = {}) {
       const source = await exclusive(async () => history.read(await historyFolder(), body.name));
       return callEngine(route, { ...body, source }, engineStub());
     }
+    if (route === '/api/export' || route === '/api/export_docx') {
+      const essay = truthy(body.path) ? await settled(body.path) : S.path;
+      if (!essay || !(S.path && sameFile(essay, S.path)) && !(isEssayPath(essay) && (await isFile(essay)))) return { error: 'The document is not there any more' };
+      return callEngine(route, body, engineStub(), { path: essay });
+    }
     if (ENGINE_ROUTES.has(route)) return callEngine(route, body, engineStub());
     if (route === '/api/cloud_getting') return { name: '' };
     if (route === '/api/cloud_start') return { error: 'This works in the app for computers' };
@@ -6527,8 +6547,9 @@ export async function createApi(options = {}) {
       if (suffixOf(file) === '.png' && (await isFile(file))) return { status: 200, type: 'image/png', body: await readBytes(file) };
     }
     if (route.startsWith('/export/')) {
-      const made = exports.get(basename(route));
-      if (made?.once) exports.delete(basename(route));
+      const key = route.slice('/export/'.length);
+      const made = exports.get(key);
+      if (made?.once) exports.delete(key);
       if (made) return { status: 200, type: made.type, body: made.bytes };
     }
     return { status: 404, type: 'text/plain', body: utf8('not found') };
@@ -6710,7 +6731,7 @@ export async function createApi(options = {}) {
       const found = await stat(join(THUMBS, name));
       return `${base}thumb/${name}?t=${found ? Math.trunc(found.mtime) : Math.trunc(clock())}`;
     },
-    setExport: (name, bytes, type = mimeOf(name)) => exports.set(basename(name), { bytes, type }),
+    setExport,
     state: () => ({ path: S.path, keep: S.keep }),
     appendRecord: (path, event) => exclusive(() => append(norm(path), event)),
     setVersion: (value) => {

@@ -2,6 +2,7 @@ const SHEET = {
   root: null,
   soon: 0,
   grid: null,
+  tied: null,
   range: null,
   anchor: null,
   reach: null,
@@ -143,7 +144,7 @@ function cellNodes(text) {
 }
 
 function cellPlain(text) {
-  return MERGE_MARKS.has(text) ? `[${text}]{}` : text;
+  return SHEET.grid.csv && !MERGE_MARKS.has(text) ? text : pipeWord(text);
 }
 
 function cellMd(td) {
@@ -188,7 +189,25 @@ function readSheet() {
   if (!SHEET.root) return;
   SHEET.root.querySelectorAll('.sheet-scroll > .sheet-table td[data-r]').forEach((td) => {
     if (td.dataset.merged || (td.kept !== undefined && td.kept === cellMd(td))) return;
-    SHEET.grid.rows[Number(td.dataset.r)][Number(td.dataset.c)] = joinFill(cellMd(td), td.dataset.fill || '');
+    sheetSay(Number(td.dataset.r), Number(td.dataset.c), joinFill(cellMd(td), td.dataset.fill || ''));
+  });
+}
+
+function sheetUnder(r, c) {
+  const { tied } = SHEET;
+  return tied && tied.c === c ? [...tied.owners.keys()].filter((at) => tied.owners.get(at) === r && !mergeMark(at, c)) : [];
+}
+
+function sheetHidden(r, c) {
+  return mergeMark(r, c) || Boolean(SHEET.tied && SHEET.tied.c === c && SHEET.tied.owners.has(r));
+}
+
+function sheetSay(r, c, text) {
+  const { rows } = SHEET.grid;
+  rows[r][c] = text;
+  const said = splitFill(text).text;
+  sheetUnder(r, c).forEach((at) => {
+    rows[at][c] = joinFill(said, splitFill(rows[at][c]).fill);
   });
 }
 
@@ -508,8 +527,9 @@ function sheetClearCell(td) {
   const c = Number(td.dataset.c);
   if (!SHEET.grid.rows[r] || !String(SHEET.grid.rows[r][c] || '').trim()) return;
   sheetMark();
-  SHEET.grid.rows[r][c] = joinFill('', splitFill(String(SHEET.grid.rows[r][c] || '')).fill || '');
-  drawSheet();
+  sheetSay(r, c, joinFill('', splitFill(String(SHEET.grid.rows[r][c] || '')).fill || ''));
+  if (sheetUnder(r, c).length) sheetFill(td, '');
+  else drawSheet();
   sheetCommit(250);
   const next = cellAt(r, c);
   if (next) caretPlace(next, null);
@@ -544,6 +564,10 @@ const MERGE_MARKS = new Set(['<<', '>>', '^^']);
 function sheetWhole(box) {
   if (!box) return box;
   const cells = mergeMarksIn(box).flatMap(([r, c]) => [[r, c], mergeOwner(r, c)]);
+  if (SHEET.tied) SHEET.tied.owners.forEach((owner, r) => {
+    const { c } = SHEET.tied;
+    if (c >= box.left && c <= box.right && r >= box.top && owner <= box.bottom) cells.push([r, c], [owner, c]);
+  });
   const full = cells.reduce((out, [r, c]) => ({ top: Math.min(out.top, r), bottom: Math.max(out.bottom, r), left: Math.min(out.left, c), right: Math.max(out.right, c) }), box);
   return ['top', 'bottom', 'left', 'right'].every((side) => full[side] === box[side]) ? box : sheetWhole(full);
 }
@@ -562,7 +586,7 @@ function mergeCells() {
   for (let r = box.top; r <= box.bottom; r += 1) {
     for (let c = box.left; c <= box.right; c += 1) {
       const text = splitFill(rows[r][c]).text.trim();
-      if (text && !MERGE_MARKS.has(text)) texts.push(text);
+      if (text && !sheetHidden(r, c)) texts.push(text);
       rows[r][c] = r === box.top ? (c === box.left ? '' : '<<') : '^^';
     }
   }
@@ -631,8 +655,21 @@ function unmergeCells() {
   sheetFocus(box.top, box.left);
 }
 
+function sheetMine(panel) {
+  const range = panel && panel.range;
+  return Boolean(SHEET.root && SHEET.range && range) && (range === SHEET.range || (range.uid ? range.uid === SHEET.range.uid : range.start === SHEET.range.start));
+}
+
+function sheetOwn() {
+  if (srcHome() && SRC.back && sheetMine(SRC.back.panel)) {
+    srcKeepDraft();
+    srcGiveBack();
+  }
+  return sheetMine(S.panel);
+}
+
 function sheetCommit(delay = 450) {
-  if (!SHEET.root || !S.panel) return;
+  if (!sheetOwn()) return;
   readSheet();
   sheetSave(delay);
 }
@@ -656,13 +693,15 @@ function sheetRead(lines) {
   return { rows, sep: null, csv: true, tab: delim === '\t', delim };
 }
 
+const SHEET_SIGN = /^(?:\||%%|:::|---|```|\/\/(?:\s|$))/;
+
 function sheetWrite(grid) {
   if (!grid.csv) return serializeGrid(grid);
   const delim = grid.tab ? '\t' : grid.delim || ',';
   const width = Math.max(...grid.rows.map((row) => row.length));
-  const field = (cell) => {
+  const field = (cell, c) => {
     const text = String(cell);
-    return text.includes(delim) || text.includes('"') || /[\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    return (!c && SHEET_SIGN.test(text)) || text.includes(delim) || text.includes('"') || /[\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return grid.rows.map((row) => [...row, ...Array(width - row.length).fill('')].map(field).join(delim));
 }
@@ -684,10 +723,10 @@ function sheetFlush() {
 }
 
 function sheetSave(delay = 450) {
-  if (!SHEET.root || !S.panel) return;
+  if (!sheetOwn()) return;
   const grid = SHEET.grid;
   if (grid.csv && grid.rows.some((row) => row.some((cell) => MERGE_MARKS.has(String(cell).trim())))) {
-    grid.rows = grid.rows.map((row) => row.map((cell) => cellPipes(String(cell), true)));
+    grid.rows = grid.rows.map((row) => row.map((cell) => (MERGE_MARKS.has(String(cell).trim()) ? cell : pipeWord(cellPipes(String(cell), true)))));
     grid.csv = false;
     grid.tab = false;
     grid.sep = null;
@@ -703,7 +742,7 @@ function sheetSend(delay, text = null) {
   } else commitPanel(delay);
   clearTimeout(SHEET.timer);
   SHEET.timer = setTimeout(() => {
-    if (S.panel && SHEET.root) {
+    if (sheetMine(S.panel)) {
       const active = document.activeElement;
       renderPanel();
       if (active && SHEET.root.contains(active)) active.focus({ preventScroll: true });
@@ -724,7 +763,7 @@ function sheetSeal() {
 }
 
 function sheetMark() {
-  if (!SHEET.root || !S.panel) return;
+  if (!sheetOwn()) return;
   const snap = sheetSnap();
   if (SHEET.undo[SHEET.undo.length - 1] !== snap) SHEET.undo.push(snap);
   if (SHEET.undo.length > 100) SHEET.undo.shift();
@@ -734,7 +773,7 @@ function sheetMark() {
 }
 
 function sheetUndo(back) {
-  if (!SHEET.root || !S.panel) return false;
+  if (!sheetOwn()) return false;
   const from = back ? SHEET.undo : SHEET.redo;
   const to = back ? SHEET.redo : SHEET.undo;
   const now = sheetSnap();
@@ -775,7 +814,7 @@ function bounds() {
 
 function stripState() {
   flowPaintSoon();
-  const list = targets().filter(([r, c]) => !mergeMark(r, c));
+  const list = targets().filter(([r, c]) => !sheetHidden(r, c));
   const rows = SHEET.grid.rows;
   const shown = rows.length ? sheetAligns(rows, SHEET.grid.sep || [], headOn() || SHEET.mode === 'below') : [];
   SHEET.root.querySelectorAll('.sheet-bar [data-flag], .sheet-bar [data-side]').forEach((button) => {
@@ -824,13 +863,13 @@ function pickRect(from, to) {
 
 function restyle(change) {
   readSheet();
-  const list = targets().filter(([r, c]) => !mergeMark(r, c));
+  const list = targets().filter(([r, c]) => !sheetHidden(r, c));
   if (!list.length) return;
   sheetMark();
   if (change.flag && change.on === undefined) {
     change.on = !list.every(([r, c]) => cellTokens(SHEET.grid.rows[r][c]).tokens.includes(change.flag));
   }
-  list.forEach(([r, c]) => {
+  list.flatMap(([r, c]) => [[r, c], ...sheetUnder(r, c).map((at) => [at, c])]).forEach(([r, c]) => {
     SHEET.grid.rows[r][c] = cellStyle(SHEET.grid.rows[r][c], change);
   });
   drawSheet();
@@ -885,11 +924,67 @@ function sheetAlignList(count) {
   return list.length === count ? list : null;
 }
 
+function sheetMarksEdit(key, count, change) {
+  const text = String(rowGet(S.panel.model, key) || '');
+  const found = [...text.matchAll(/#(\d+)(?:\s*=\s*(\d+))?/g)];
+  if (!found.length) return;
+  const list = Array(count).fill('');
+  found.forEach(([, at, value]) => {
+    if (Number(at) >= 1 && Number(at) <= count) list[Number(at) - 1] = `=${value ?? ''}`;
+  });
+  const kept = change(list, '').map((value, c) => (value ? `#${c + 1}${value === '=' ? '' : value}` : '')).filter(Boolean);
+  rowSet(S.panel.model, key, [...text.split(',').map((part) => part.trim()).filter((part) => part && !part.startsWith('#')), ...kept].join(', '));
+}
+
 function sheetColumnsEdit(count, change) {
+  if (S.panel && SHEET.mode !== 'below') ['group', 'decimals'].forEach((key) => sheetMarksEdit(key, count, change));
   const widths = sheetWidthList(count);
   if (widths) sheetWidthsSet(change(widths.slice(), 100 / count));
   const aligns = sheetAlignList(count);
   if (aligns) rowSet(S.panel.model, 'align', change(aligns.slice(), 'l').join(' '));
+}
+
+function sheetGroup() {
+  if (!S.panel || !sheetSizable()) return -1;
+  const wanted = String(rowGet(S.panel.model, 'group') || '').trim();
+  const head = SHEET.grid.rows[0];
+  const named = wanted ? head.findIndex((cell) => splitFill(cell).text.trim().toLowerCase() === wanted.toLowerCase()) : -1;
+  const at = named >= 0 ? named : Number((wanted.match(/^#(\d+)$/) || [])[1] || 0) - 1;
+  return at < head.length ? at : -1;
+}
+
+function sheetOwners(rows, c) {
+  const last = rows.length - (sheetTotal() ? 1 : 0);
+  const owners = new Map();
+  const words = (r) => splitFill(rows[r][c]).text.trim();
+  let held = -1;
+  for (let r = sheetBodyStart(); r < last; r += 1) {
+    const mark = String(rows[r][c]).trim();
+    if (mark === '<<' || String(rows[r][c + 1] ?? '').trim() === '<<') held = -1;
+    else if (mark === '^^' || (held >= 0 && words(r) && words(r) === words(held))) {
+      if (held >= 0) owners.set(r, held);
+    } else held = words(r) ? r : -1;
+  }
+  return owners;
+}
+
+function sheetRegroup(td) {
+  const c = sheetGroup();
+  if (c < 0 || !td || Number(td.dataset.c) !== c) return;
+  if (![...sheetOwners(SHEET.grid.rows, c).keys()].some((r) => !sheetHidden(r, c))) return;
+  requestAnimationFrame(() => {
+    if (!SHEET.root || SHEET.drag) return;
+    readSheet();
+    drawSheet();
+  });
+}
+
+function sheetJoin(at, near, held) {
+  const c = sheetGroup();
+  const { rows } = SHEET.grid;
+  if (c < 0 || mergeMark(at, c)) return;
+  const from = held ? at - 1 : near === null || near < sheetBodyStart() ? -1 : near < at ? near : at + 1;
+  if (from >= 0 && rows[from] && String(rows[from][c]).trim() !== '<<') rows[at][c] = rows[from][c];
 }
 
 function sheetTable() {
@@ -1117,7 +1212,7 @@ function sheetRowSpot(at) {
   return sheetTotal() && at >= rows.length ? Math.max(sheetBodyStart(), rows.length - 1) : at;
 }
 
-function sheetInsert(axis, wanted, focus) {
+function sheetInsert(axis, wanted, focus, near = null) {
   if (!SHEET.root) return;
   readSheet();
   sheetMark();
@@ -1130,8 +1225,10 @@ function sheetInsert(axis, wanted, focus) {
   order.splice(at, 0, -1);
   sheetRecolour(axis, order);
   if (axis === 'row') {
+    const held = Boolean(SHEET.tied && SHEET.tied.owners.has(at));
     const below = rows[at] || [];
     rows.splice(at, 0, Array.from({ length: width }, (_, c) => (String(below[c] || '').trim() === '^^' ? '^^' : '')));
+    sheetJoin(at, near, held);
   } else {
     const fresh = rows.map((row, r) => {
       if (at >= width || !mergeMark(r, at)) return '';
@@ -1155,6 +1252,7 @@ function sheetInsert(axis, wanted, focus) {
   }
   let spot = Array.isArray(focus) ? focus.slice() : axis === 'row' ? [at, keep[1]] : [keep[0] >= 0 ? keep[0] : 0, at];
   if (axis === 'row' && Array.isArray(focus) && focus[0] === wanted) spot = [at, focus[1]];
+  if (axis === 'row' && sheetHidden(at, spot[1]) && spot[1] === sheetGroup() && width > 1) spot[1] += spot[1] + 1 < width ? 1 : -1;
   if (focus !== false) sheetFocus(spot[0], spot[1], true);
 }
 
@@ -1199,8 +1297,11 @@ function changeShape(kind) {
   readSheet();
   const rows = SHEET.grid.rows;
   const box = bounds() || { top: rows.length - 1, bottom: rows.length - 1, left: 0, right: 0 };
-  if (kind === 'rowAbove') sheetInsert('row', box.top === 0 && (headOn() || SHEET.mode === 'below') ? 1 : box.top, [box.top === 0 && (headOn() || SHEET.mode === 'below') ? 1 : box.top, box.left]);
-  else if (kind === 'rowBelow') sheetInsert('row', box.bottom + 1, [box.bottom + 1, box.left]);
+  const label = box.left === box.right && box.left === sheetGroup() && box.top === box.bottom;
+  const held = label ? cellAt(box.top, box.left) : null;
+  const under = held ? box.top + held.rowSpan : box.bottom + 1;
+  if (kind === 'rowAbove') sheetInsert('row', box.top === 0 && (headOn() || SHEET.mode === 'below') ? 1 : box.top, [box.top === 0 && (headOn() || SHEET.mode === 'below') ? 1 : box.top, box.left], label ? null : box.top);
+  else if (kind === 'rowBelow') sheetInsert('row', under, [under, box.left], label ? null : box.bottom);
   else if (kind === 'colLeft') sheetInsert('col', box.left, [box.top, box.left]);
   else if (kind === 'colRight') sheetInsert('col', box.right + 1, [box.top, box.right + 1]);
   else if (kind === 'delRows') sheetDrop('row', box);
@@ -1531,7 +1632,7 @@ function sheetCopy(event) {
     const rows = sheetPicks();
     const cells = rows.map((row) => row.map((text) => {
       const { text: words, fill } = splitFill(text);
-      const box = cellHtml(inlineNodes(words));
+      const box = sheetPower(words) ? h('td', { text: sheetPower(words) }) : cellHtml(inlineNodes(words));
       if (fill) box.style.backgroundColor = fill;
       box.dataset.md = cellPipes(text, true);
       return box;
@@ -1602,7 +1703,8 @@ function pasteCells(td, lines) {
         rows.forEach((row) => row.push(''));
         if (SHEET.grid.sep) SHEET.grid.sep.push('---');
       }
-      rows[r][c] = value;
+      if (lines.length === 1) sheetSay(r, c, value);
+      else rows[r][c] = value;
       reach = [Math.max(reach[0], r), Math.max(reach[1], c)];
     });
   });
@@ -1630,7 +1732,7 @@ function sheetClear() {
   if (!list.length) return;
   sheetMark();
   list.forEach(([row, col]) => {
-    if (!mergeMark(row, col)) SHEET.grid.rows[row][col] = joinFill('', splitFill(SHEET.grid.rows[row][col]).fill);
+    if (!sheetHidden(row, col)) sheetSay(row, col, joinFill('', splitFill(SHEET.grid.rows[row][col]).fill));
   });
   drawSheet();
   sheetCommit(250);
@@ -1638,7 +1740,7 @@ function sheetClear() {
 
 function sheetSortable() {
   if (!SHEET.grid) return false;
-  const rows = SHEET.grid.rows;
+  const { rows } = SHEET.grid;
   const first = sheetBodyStart();
   const last = rows.length - (sheetTotal() ? 1 : 0);
   if (last - first < 2) return false;
@@ -1652,16 +1754,24 @@ function sheetSort(c, down) {
     toast('Unmerge cells to sort');
     return;
   }
-  const rows = SHEET.grid.rows;
+  const group = sheetGroup();
+  const { rows } = SHEET.grid;
   const first = sheetBodyStart();
   const last = rows.length - (sheetTotal() ? 1 : 0);
-  const body = rows.slice(first, last).map((row, i) => ({ row, i: first + i }));
+  const owners = group < 0 || group === c ? null : sheetOwners(rows, group);
+  let part = 0;
+  const body = rows.slice(first, last).map((row, i) => {
+    if (owners && !owners.has(first + i) && plainCell(row[group])) part += 1;
+    return { row, i: first + i, part };
+  });
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
   const value = (text) => {
+    const n = sheetNumber(text);
     const plain = plainCell(text);
-    return SHEET_NUMBER.test(plain) ? { blank: false, n: parseFloat(plain.replace(/[,%\s]/g, '').replace('−', '-')) } : { blank: !plain, s: plain };
+    return n === null ? { blank: !plain, s: plain } : { blank: false, n };
   };
   body.sort((a, b) => {
+    if (a.part !== b.part) return a.part - b.part;
     const x = value(a.row[c]);
     const y = value(b.row[c]);
     if (x.blank !== y.blank) return x.blank ? 1 : -1;
@@ -1684,7 +1794,7 @@ function sheetSort(c, down) {
   sheetRecolour('row', order);
   drawSheet();
   sheetCommit(200);
-  sheetFlyRows(before, order, first, last);
+  if (group < 0) sheetFlyRows(before, order, first, last);
   pickLine('col', c, c);
 }
 
@@ -2017,7 +2127,217 @@ function sheetBar(mode) {
   );
 }
 
-const SHEET_NUMBER = /^[-+−]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?%?$|^[-+−]?\.\d+$/;
+const SHEET_NUMBER = /^[-+−]?\p{Nd}[\p{Nd},]*(?:\.\p{Nd}+)?(?:[eE][-+]?\p{Nd}+)?%?$|^[-+−]?\.\p{Nd}+$/u;
+
+const SHEET_POWER = /^\$([-+−]?\d+(?:\.\d+)?)\s*\\times\s*10\^(?:\{([-−]?\d+)\}|(\d))\$$/;
+
+function sheetPower(text) {
+  const found = String(text || '').trim().match(SHEET_POWER);
+  return found ? `${found[1]}e${found[2] || found[3]}`.replace(/−/g, '-') : null;
+}
+
+function sheetDigits(text) {
+  return String(text || '').replace(/(?![0-9])\p{Nd}/gu, (digit) => flowNumber(digit));
+}
+
+function sheetNumber(text) {
+  const power = sheetPower(splitFill(cellTokens(String(text || '')).inner).text);
+  if (power) return parseFloat(power);
+  const plain = plainCell(text);
+  if (!SHEET_NUMBER.test(plain)) return null;
+  return parseFloat(sheetDigits(plain).replace(/,(?=\d{3}(?:\D|$))/g, '').replace(',', '.').replace('−', '-'));
+}
+
+const SHEET_FLOAT = /^[-+]?\d+(?:\.\d+)?(?:e[-+]?\d{1,15})?$/i;
+
+const SHEET_PLACES = 30;
+
+const SHEET_WRITTEN = 28;
+
+function sheetPlaces(model, key, head) {
+  const words = head.map((cell) => splitFill(cell).text.trim().toLowerCase());
+  const made = { all: null, cols: new Map(), rest: [] };
+  sheetDigits(rowGet(model, key)).split(',').map((part) => part.trim()).filter(Boolean).forEach((part) => {
+    const cut = part.lastIndexOf('=');
+    const name = part.slice(0, Math.max(0, cut)).trim().toLowerCase();
+    const digits = part.slice(cut + 1).trim();
+    const at = words.includes(name) ? words.indexOf(name) : Number((name.match(/^#(\d+)$/) || [])[1] || 0) - 1;
+    if (/^\d+$/.test(part)) made.all = Math.min(SHEET_PLACES, Number(part));
+    else if (at >= 0 && at < words.length && /^\d+$/.test(digits)) made.cols.set(at, Math.min(SHEET_PLACES, Number(digits)));
+    else made.rest.push(part);
+  });
+  return made;
+}
+
+function sheetParts(raw) {
+  const [front, power = '0'] = raw.toLowerCase().split('e');
+  const [, sign, whole, part = ''] = front.match(/^([-+]?)(\d+)(?:\.(\d+))?$/);
+  return { sign, whole, part, shift: Number(power) };
+}
+
+function sheetFront(whole, part, digits) {
+  const kept = BigInt(whole + part.slice(0, digits).padEnd(digits, '0')) + (Number(part[digits] || 0) >= 5 ? 1n : 0n);
+  const text = String(kept).padStart(digits + 1, '0');
+  const cut = text.length - digits;
+  return digits ? `${text.slice(0, cut)}.${text.slice(cut)}` : text;
+}
+
+function sheetWritten(whole, part, shift) {
+  if (shift >= 0) {
+    const all = part.padEnd(shift, '0');
+    return [whole + all.slice(0, shift), all.slice(shift)];
+  }
+  const all = whole.padStart(1 - shift, '0');
+  return [all.slice(0, shift), all.slice(shift) + part];
+}
+
+function sheetSci(raw, kept) {
+  let { sign, whole, part, shift } = sheetParts(raw);
+  const figures = `${whole}${part}`.replace(/^0+/, '');
+  if (!figures) return '0';
+  if (kept || !/e/i.test(raw)) {
+    shift += figures.length - part.length - 1;
+    [whole, part] = [figures[0], figures.slice(1)];
+  }
+  let front = part ? `${whole}.${part}`.replace(/\.?0+$/, '') : whole;
+  if (kept) {
+    front = sheetFront(whole, part, kept - 1);
+    if (front.startsWith('10')) [front, shift] = [sheetFront('1', '', kept - 1), shift + 1];
+  }
+  return `$${sign}${front}\\times 10^{${shift}}$`;
+}
+
+function sheetRaise(raw, digits) {
+  let { sign, whole, part, shift } = sheetParts(raw);
+  let front = sheetFront(whole, part, digits);
+  if (!/[1-9]/.test(front)) return sheetSci(raw, digits + 1);
+  if (whole.replace(/^0+/, '').length < 2 && front.startsWith('10')) [front, shift] = [sheetFront('1', '', digits), shift + 1];
+  return `$${sign}${front}\\times 10^{${shift}}$`;
+}
+
+function sheetRound(raw, digits) {
+  const { sign, whole, part, shift } = sheetParts(raw);
+  if (/[1-9]/.test(whole + part)) {
+    const size = shift + whole.length;
+    if (shift && (size > SHEET_WRITTEN || size < -digits)) return sheetRaise(raw, digits);
+    const front = sheetFront(...sheetWritten(whole, part, shift), digits);
+    if (/[1-9]/.test(front)) return sign + front;
+    if (shift) return sheetRaise(raw, digits);
+  }
+  return sheetFront('0', '', digits);
+}
+
+function sheetFormat() {
+  if (!sheetSizable()) return null;
+  const { model } = S.panel;
+  const [head] = SHEET.grid.rows;
+  const places = sheetPlaces(model, 'decimals', head);
+  const powers = sheetPlaces(model, 'sci', head);
+  const step = parseInt(rowGet(model, 'group-digits'), 10) || 0;
+  const thousands = /^(yes|on|true|1)$/i.test(String(rowGet(model, 'thousands') || '').trim());
+  if (places.all === null && !places.cols.size && powers.all === null && !powers.cols.size && !step && !thousands) return null;
+  const group = sheetGroup();
+  const body = SHEET.grid.rows.slice(headOn() ? sheetBodyStart() : 0);
+  const raised = new Set(head.map((_, c) => c).filter((c) => body.some((row) => sheetPower(splitFill(row[c]).text))));
+  const of = (list, c) => (list.cols.has(c) ? list.cols.get(c) : c === group ? null : list.all);
+  return (text, c) => {
+    const power = sheetPower(text);
+    const typed = power || text.trim().replace(/−/g, '-');
+    if (!SHEET_FLOAT.test(typed)) return text;
+    const digits = of(places, c);
+    const tall = of(powers, c);
+    if (tall === null && !power && digits !== null && raised.has(c) && /^[-+]?0+(?:\.0+)?$/.test(typed)) return '0';
+    if (tall !== null) return sheetSci(typed, tall);
+    if (power) return digits === null ? text : sheetRaise(typed, digits);
+    let raw = digits === null ? typed : sheetRound(typed, digits);
+    if (raw[0] === '$') return raw;
+    if (thousands) raw = raw.replace(/^([-+]?)(\d+)/, (_, sign, whole) => sign + whole.replace(/\B(?=(\d{3})+$)/g, ','));
+    if (step > 0) {
+      raw = raw.replace(/\.0$/, '');
+      const [whole, part = ''] = raw.split('.');
+      if (part.length > 6 && !/e/i.test(part)) raw = `$${whole}.${part.match(new RegExp(`.{1,${step}}`, 'g')).join('\\,')}$`;
+    }
+    if (/^\s*[-−]/.test(text)) return raw.replace(/-/g, '−');
+    return raw === typed ? text : raw;
+  };
+}
+
+function sheetSqueeze(shown, aligns, width) {
+  const model = S.panel.model;
+  const host = SHEET.root.parentNode;
+  const pt = parseFloat(SHEET.root.style.getPropertyValue('--pt')) || (typeof FLOW_L === 'number' ? FLOW_L : S.scale);
+  const zoom = parseFloat(SHEET.root.style.getPropertyValue('--sheet-zoom')) || 1;
+  const size = (rowGet(model, 'size') || '').toLowerCase();
+  const wanted = String(rowGet(model, 'width') || '').trim();
+  const part = /^[\d.]+%$/.test(wanted) ? parseFloat(wanted) / 100 : 1;
+  const page = (S.pages && S.pages[0]) || { w: 595.28 };
+  const wide = host && host.classList && host.classList.contains('fb') && host.clientWidth ? host.clientWidth / pt : page.w - 2 * marginPt();
+  if (sheetWrapped() || (wanted && !/^(auto|[\d.]+%)$/i.test(wanted))) return;
+  const room = (wide / zoom) * part;
+  const longest = Array(width).fill(1);
+  shown.forEach((row, r) => row.forEach((text, c) => {
+    if (String(SHEET.grid.rows[r][c + 1] ?? '').trim() === '<<') return;
+    const words = text.replace(/\]\([^)]*\)|(?:https?:\/\/|www\.)\S+|\\[A-Za-z]+|[\\*_`$^{}[\]]/g, '');
+    (aligns[c] && aligns[c] !== 'left' && r ? [words] : words.split(/[\s-]+/)).forEach((word) => {
+      longest[c] = Math.max(longest[c], word.length);
+    });
+  }));
+  const letters = longest.reduce((sum, count) => sum + count, 0);
+  const given = parseFloat(S.settings && S.settings['table-size']);
+  const points = { small: 8.6, tiny: 7.6 }[size] || Math.min(9.5, given > 0 ? given / zoom : 9.5);
+  const tight = letters * points * 0.48 + width * 11 > room;
+  SHEET.root.classList.toggle('squeezed', tight);
+  if (!tight) return;
+  const fitted = Math.round(Math.max(4.5, Math.min(points, (room - width * 5) / (letters * 0.54))) * 10) / 10;
+  SHEET.root.style.setProperty('--sheet-pt', String(fitted));
+  SHEET.root.style.setProperty('--sheet-head-pt', String(fitted - 0.5));
+  SHEET.root.style.setProperty('--sheet-pad-x', '2.5');
+  SHEET.root.style.setProperty('--sheet-head-x', '2.5');
+}
+
+const SHEET_PLAIN = /^(?:[\p{L}\p{N}.,;%()+]| (?! ))*$/u;
+
+function sheetFill(td, text) {
+  delete td.kept;
+  td.replaceChildren(cellNodes(text));
+  if (!SHEET_PLAIN.test(text)) td.kept = cellMd(td);
+}
+
+function sheetBare(td) {
+  if (!td || td.shown === undefined) return;
+  const wide = td.offsetWidth;
+  delete td.shown;
+  sheetFill(td, splitFill(SHEET.grid.rows[Number(td.dataset.r)][Number(td.dataset.c)]).text);
+  td.classList.add('bare');
+  td.style.maxWidth = `${wide}px`;
+  SHEET.geo = null;
+}
+
+function sheetBareAt(td, x, y) {
+  sheetBare(td);
+  setTimeout(() => {
+    const chosen = window.getSelection();
+    if (!td.isConnected || SHEET.picked.size || (chosen.rangeCount && td.contains(chosen.anchorNode) && chosen.anchorNode !== td)) return;
+    const near = document.caretPositionFromPoint && document.caretPositionFromPoint(x, y);
+    caretPlace(td, null);
+    if (near && td.contains(near.offsetNode)) chosen.collapse(near.offsetNode, near.offset);
+  });
+}
+
+function sheetDress(td, format) {
+  if (!format || !td || td.shown !== undefined) return;
+  const row = SHEET.grid.rows[Number(td.dataset.r)];
+  const head = Number(td.dataset.r) < (headOn() ? sheetBodyStart() : 0);
+  if (!row || head) return;
+  const { text } = splitFill(row[Number(td.dataset.c)]);
+  const shown = format(text, Number(td.dataset.c));
+  if (shown === text) return;
+  td.replaceChildren(cellNodes(shown));
+  td.kept = cellMd(td);
+  td.shown = shown;
+  td.classList.remove('bare');
+  td.style.maxWidth = '';
+}
 
 const SHEET_LOOKS = ['classic', 'grid', 'striped', 'minimal', 'ruled'];
 
@@ -2026,13 +2346,15 @@ function sheetAligns(rows, sep, head) {
   let spec = SHEET.mode === 'below' ? [] : (rowGet(S.panel.model, 'align') || '').toLowerCase().replace(/,/g, ' ').split(/\s+/).filter(Boolean);
   if (spec.length === 1) spec = Array(rows[0].length).fill(spec[0]);
   if (spec.length === rows[0].length) return spec.map((item) => names[item] || '');
+  const group = sheetGroup();
   return rows[0].map((_, c) => {
     const given = sep[c] || '';
     if (given.startsWith(':') && given.endsWith(':')) return 'center';
     if (given.endsWith(':')) return 'right';
     if (given.startsWith(':')) return 'left';
-    const cells = rows.slice(head ? 1 : 0).map((row) => String(row[c] || '').trim()).filter((text) => text && !MERGE_MARKS.has(text)).map(plainCell);
-    return cells.length && cells.filter((text) => SHEET_NUMBER.test(text)).length >= 0.8 * cells.length ? 'right' : '';
+    if (c === group) return 'center';
+    const cells = rows.slice(head ? 1 : 0).map((row) => String(row[c] || '').trim()).filter((text) => text && !MERGE_MARKS.has(text));
+    return cells.length && cells.filter((text) => sheetNumber(text) !== null).length >= 0.8 * cells.length ? 'right' : '';
   });
 }
 
@@ -2105,8 +2427,14 @@ function drawSheet() {
   const chart = SHEET.mode === 'below';
   const start = head && !chart ? sheetBodyStart() : 0;
   const total = sheetTotal();
+  const group = sheetGroup();
+  SHEET.tied = group < 0 ? null : { c: group, owners: sheetOwners(SHEET.grid.rows, group) };
+  const hidden = SHEET.grid.rows.map((row, r) => row.map((_, c) => sheetHidden(r, c)));
+  const opens = (r) => group >= 0 && r > start && r < SHEET.grid.rows.length - (total ? 1 : 0) && !hidden[r][group] && Boolean(splitFill(SHEET.grid.rows[r][group]).text.trim());
   const aligns = sheetAligns(SHEET.grid.rows, sep, head || chart);
+  const format = sheetFormat();
   fitSheet(table, width);
+  if (!chart) sheetSqueeze(SHEET.grid.rows.map((row, r) => row.map((text, c) => (MERGE_MARKS.has(String(text).trim()) ? '<<' : format && r >= start ? format(splitFill(text).text, c) : splitFill(text).text))), aligns, width);
   const headFill = chart ? '' : rowGet(S.panel.model, 'head-color');
   const band = chart ? '' : rowGet(S.panel.model, 'bands');
   SHEET.root.style.setProperty('--sheet-head', headFill || '');
@@ -2126,18 +2454,21 @@ function drawSheet() {
     const kind = r < start || (r === 0 && head) ? 'head' : (r - Math.max(start, head ? 1 : 0)) % 2 ? 'band' : '';
     const tr = h('tr', { class: [kind, total && r === SHEET.grid.rows.length - 1 && r >= Math.max(1, start) ? 'total' : ''].filter(Boolean).join(' ') }, h('th', { class: `row-handle${chart && shadeOf('row', r) ? ' shaded' : ''}`, 'data-r': r, 'aria-label': `Row ${r + 1}`, html: grip(chart ? shadeOf('row', r) : '', 'Drag to move row. Click for options') }));
     row.forEach((text, c) => {
-      if (MERGE_MARKS.has(String(text).trim())) return;
+      if (hidden[r][c]) return;
       const td = h('td', { 'data-r': r, 'data-c': c, dir: 'auto', contenteditable: 'true', spellcheck: 'false' });
       const hint = chart && r === 0 ? SHEET_HINTS[0][Math.min(c, 1)] : bare && (SHEET_HINTS[r] || [])[c];
       if (hint) td.dataset.hint = hint;
       let across = 1;
       while (c + across < row.length && String(row[c + across]).trim() === '<<') across += 1;
       let down = 1;
-      while (r + down < SHEET.grid.rows.length && String(SHEET.grid.rows[r + down][c]).trim() === '^^') down += 1;
+      while (r + down < SHEET.grid.rows.length && (String(SHEET.grid.rows[r + down][c]).trim() === '^^' || (c === group && SHEET.tied.owners.has(r + down)))) down += 1;
       if (across > 1) td.colSpan = across;
       if (down > 1) td.rowSpan = down;
       if (across > 1 || down > 1) td.classList.add('merged');
-      td.style.textAlign = across > 1 && !chart ? 'center' : aligns[c] || '';
+      if (c === group && across === 1 && r >= start) td.classList.add('group');
+      if (opens(r + down)) td.classList.add('ends');
+      if (down > 1 && r + down === SHEET.grid.rows.length) td.classList.add('foot');
+      td.style.textAlign = (across > 1 && !chart) || td.classList.contains('group') ? 'center' : aligns[c] || '';
       if (!chart && aligns[c] && aligns[c] !== 'left') td.classList.add('nowrap');
       const painted = splitFill(text);
       if (painted.fill) {
@@ -2146,9 +2477,9 @@ function drawSheet() {
         td.classList.add('filled');
         td.classList.toggle('ink-light', darkShade(painted.fill));
       }
-      td.append(cellNodes(painted.text));
-      if (/\\[^\\*$[\]`|]|\{\}|\s\s/.test(painted.text)) td.kept = cellMd(td);
+      sheetFill(td, painted.text);
       tr.append(td);
+      sheetDress(td, format);
     });
     body.push(tr);
   });
@@ -2743,7 +3074,7 @@ function sheetFixed(axis) {
 function sheetLineHas(axis, i, mark) {
   const rows = SHEET.grid.rows;
   const line = axis === 'row' ? rows[i] || [] : rows.map((row) => row[i]);
-  return line.some((cell) => String(cell || '').trim() === mark);
+  return (axis === 'row' && Boolean(SHEET.tied) && SHEET.tied.owners.has(i)) || line.some((cell) => String(cell || '').trim() === mark);
 }
 
 function sheetMovable(axis, at) {
@@ -2841,12 +3172,15 @@ function sheetHandleDown(event) {
     press.moved = true;
     sheetDragStart(press, next);
   };
+  const off = grabFollow((next) => SHEET.drag && next.pointerId === press.id && sheetDragMove(next));
   const up = (next) => {
     if (next.pointerId !== press.id) return;
+    off();
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
     if (SHEET.drag) {
+      if (next.type !== 'pointercancel') sheetDragMove(next);
       sheetDragEnd(next.type === 'pointercancel');
       return;
     }
@@ -2884,7 +3218,7 @@ function sheetDragStart(press, event) {
   if (!geo || !frame.rect) return false;
   const lines = axis === 'row' ? geo.rows : geo.cols;
   const cells = lines.map((_, i) => [...SHEET.root.querySelectorAll(axis === 'row' ? `.sheet-scroll > .sheet-table td[data-r="${i}"]` : `.sheet-scroll > .sheet-table td[data-c="${i}"]`)]);
-  const start = axis === 'row' ? (press.y - frame.rect.top) / frame.k : (press.x - frame.rect.left) / frame.k;
+  const start = sheetDragAt(axis, press.x, press.y, frame);
   pickLine(axis, at, at);
   const rows = SHEET.grid.rows;
   SHEET.drag = { axis, from: at, to: at, lines, cells, start, geo, min: sheetFixed(axis), max: (axis === 'row' ? rows.length : rows[0].length) - 1 - (axis === 'row' && sheetTotal() ? 1 : 0), slot: null, delta: 0, flies: new Map(), still: sheetBusy() };
@@ -2898,11 +3232,15 @@ function sheetDragStart(press, event) {
   return true;
 }
 
+function sheetDragAt(axis, x, y, frame) {
+  return axis === 'row' ? (y - frame.rect.top) / frame.k + frame.scroll.scrollTop : (x - frame.rect.left) / frame.k + frame.scroll.scrollLeft;
+}
+
 function sheetDragMove(event) {
   const d = SHEET.drag;
   const frame = sheetScale();
   if (!d || !frame.rect) return;
-  const pos = d.axis === 'row' ? (event.clientY - frame.rect.top) / frame.k : (event.clientX - frame.rect.left) / frame.k;
+  const pos = sheetDragAt(d.axis, event.clientX, event.clientY, frame);
   let delta = pos - d.start;
   const line = d.lines[d.from];
   const lo = d.lines[d.min].at - line.at;
@@ -3048,31 +3386,33 @@ function sheetApplyWidths(list) {
   SHEET.geo = null;
 }
 
-function sheetFit(c, least = false) {
+const SHEET_PROBE = ['fontStyle', 'fontWeight', 'fontSize', 'fontFamily', 'fontStretch', 'fontVariantNumeric', 'fontFeatureSettings', 'letterSpacing', 'wordSpacing'];
+
+function sheetFits(asked) {
   const frame = sheetScale();
-  if (!frame.rect) return 0;
-  const probe = h('span', { class: 'sheet-probe' });
-  SHEET.layer.append(probe);
-  let best = 0;
-  SHEET.root.querySelectorAll(`.sheet-scroll > .sheet-table td[data-c="${c}"]`).forEach((td) => {
-    if (td.colSpan > 1) return;
+  if (!frame.rect) return asked.map(() => 0);
+  const table = SHEET.root.querySelector('.sheet-scroll > .sheet-table');
+  const probes = asked.flatMap(([c, least], at) => [...table.querySelectorAll(`td[data-c="${c}"]`)].filter((td) => td.colSpan <= 1).map((td) => {
     const style = getComputedStyle(td);
-    ['fontStyle', 'fontWeight', 'fontSize', 'fontFamily', 'fontStretch', 'fontVariantNumeric', 'fontFeatureSettings', 'letterSpacing', 'wordSpacing'].forEach((name) => {
-      probe.style[name] = style[name];
-    });
-    probe.style.whiteSpace = least && style.whiteSpace !== 'nowrap' ? 'normal' : 'nowrap';
-    probe.style.width = least ? 'min-content' : '';
-    probe.innerHTML = td.innerHTML;
-    const w = probe.getBoundingClientRect().width / frame.k + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2;
-    best = Math.max(best, w);
+    const look = Object.fromEntries(SHEET_PROBE.map((name) => [name, style[name]]));
+    return { at, td, look: { ...look, whiteSpace: least && style.whiteSpace !== 'nowrap' ? 'normal' : 'nowrap', width: least ? 'min-content' : '' }, pad: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2 };
+  }));
+  probes.forEach((probe) => {
+    probe.el = h('span', { class: 'sheet-probe' });
+    Object.assign(probe.el.style, probe.look);
+    probe.el.innerHTML = probe.td.innerHTML;
   });
-  probe.remove();
+  SHEET.layer.append(...probes.map((probe) => probe.el));
+  const best = asked.map(() => 0);
+  probes.forEach((probe) => {
+    best[probe.at] = Math.max(best[probe.at], probe.el.getBoundingClientRect().width / frame.k + probe.pad);
+  });
+  probes.forEach((probe) => probe.el.remove());
   return best;
 }
 
-function sheetFloors(geo) {
-  const base = Math.max(14, 22 * geo.u);
-  return geo.cols.map((_, c) => Math.max(base, sheetFit(c, true)));
+function sheetFloor(geo, width) {
+  return Math.max(14, 22 * geo.u, width);
 }
 
 function sheetTween(from, to, total, done) {
@@ -3100,9 +3440,11 @@ function sheetFitColumn(c) {
   if (!geo || SHEET.mode === 'below') return;
   const widths = geo.cols.map((col) => col.size);
   const total = widths.reduce((sum, value) => sum + value, 0);
-  const floors = sheetFloors(geo);
+  const fits = sheetFits([...widths.map((_, i) => [i, true]), [c, false]]);
+  const own = fits.pop();
+  const floors = fits.map((width) => sheetFloor(geo, width));
   const room = total - floors.reduce((sum, value, i) => sum + (i === c ? 0 : value), 0);
-  const fit = Math.max(floors[c], Math.min(room, sheetFit(c)));
+  const fit = Math.max(floors[c], Math.min(room, own));
   const next = widths.slice();
   next[c] = fit;
   let free = total - fit;
@@ -3152,14 +3494,14 @@ function sheetResize(event, edge) {
   const total = widths.reduce((sum, value) => sum + value, 0);
   const a0 = widths[edge - 1];
   const pair = a0 + widths[edge];
-  const floors = sheetFloors(geo);
-  let lo = floors[edge - 1];
-  let hi = pair - floors[edge];
+  const [leastA, leastB, fitA, fitB] = sheetFits([[edge - 1, true], [edge, true], [edge - 1, false], [edge, false]]);
+  let lo = sheetFloor(geo, leastA);
+  let hi = pair - sheetFloor(geo, leastB);
   if (lo > hi) {
     lo = Math.min(lo, a0);
     hi = Math.max(hi, a0);
   }
-  const snaps = [pair / 2, sheetFit(edge - 1), pair - sheetFit(edge)].filter((value) => value > lo && value < hi);
+  const snaps = [pair / 2, fitA, pair - fitB].filter((value) => value > lo && value < hi);
   const x0 = event.clientX;
   let hold = null;
   let moved = false;
@@ -3268,7 +3610,7 @@ function openSheet(range) {
     }
     SHEET.geo = null;
     if (td && !td.dataset.merged && SHEET.grid.rows[Number(td.dataset.r)]) {
-      SHEET.grid.rows[Number(td.dataset.r)][Number(td.dataset.c)] = joinFill(cellMd(td), td.dataset.fill || '');
+      sheetSay(Number(td.dataset.r), Number(td.dataset.c), joinFill(cellMd(td), td.dataset.fill || ''));
       sheetSoon();
       if (event.data && event.data.endsWith('$')) sheetTyped(td);
     } else sheetCommit();
@@ -3300,8 +3642,15 @@ function openSheet(range) {
   table.addEventListener('focusin', (event) => {
     const td = event.target.closest('td[data-r]');
     if (!td) return;
+    sheetBare(td);
     if (SHEET.active !== td) {
       SHEET.typing = false;
+      if (SHEET.active && SHEET.active.isConnected && SHEET.active.classList.contains('bare')) {
+        readSheet();
+        sheetDress(SHEET.active, sheetFormat());
+        SHEET.geo = null;
+      }
+      sheetRegroup(SHEET.active);
       if (SHEET.watch) {
         if (SHEET.active) SHEET.watch.unobserve(SHEET.active);
         SHEET.watch.observe(td);
@@ -3350,6 +3699,7 @@ function openSheet(range) {
       }
     }
     const here = [Number(td.dataset.r), Number(td.dataset.c)];
+    if (td.shown !== undefined && !event.shiftKey) sheetBareAt(td, event.clientX, event.clientY);
     if (event.shiftKey && SHEET.anchor) {
       event.preventDefault();
       pickRect(SHEET.anchor, here);
@@ -3400,7 +3750,10 @@ function openSheet(range) {
   }
   positionSheet();
   sheetCaption();
-  requestAnimationFrame(() => {
+  const take = () => {
+    window.removeEventListener('keydown', take, true);
+    if (SHEET.take !== take) return;
+    SHEET.take = null;
     if (SHEET.root) foldBar(SHEET.root.querySelector('.sheet-bar'));
     if (again || !SHEET.root || SHEET.root.contains(document.activeElement)) return;
     const click = SHEET.clickAt;
@@ -3422,7 +3775,10 @@ function openSheet(range) {
     const chosen = window.getSelection();
     chosen.removeAllRanges();
     chosen.addRange(range);
-  });
+  };
+  SHEET.take = take;
+  window.addEventListener('keydown', take, true);
+  requestAnimationFrame(take);
 }
 
 function refreshSheet() {
@@ -3464,7 +3820,9 @@ function closeSheet() {
   document.removeEventListener('pointerout', sheetPointerOut);
   document.removeEventListener('pointerdown', sheetPointerDown, { capture: true });
   SHEET.watch = null;
+  SHEET.take = null;
   SHEET.root = null;
+  SHEET.tied = null;
   flowPaintSoon();
   SHEET.range = null;
   SHEET.picked = new Set();
