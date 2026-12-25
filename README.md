@@ -23,7 +23,7 @@ It is for anyone who writes: school, university, teaching, work. On first launch
 - **Open Word files** and keep their headings, lists, tables, notes and equations.
 - **Think** and **Proof**: an evidence board that shows which claims still need evidence, with a dated history of the map, and a writing record that helps show the work is yours.
 - **Edit the page edges** in place: headers, footers, page numbers and footnotes.
-- **Mani**, the hand from the logo, points at numbers and quotes that have no source yet, and guides the first lessons. It never changes or suggests your words. It follows simple rules, not AI, and you can turn it off in App settings.
+- **Mani**, the hand from the logo, guides the first lessons and cheers when you pass a word count. It never comments on your writing, and you can turn it off in App settings.
 - **Learn Manicule** in Help: short hands-on lessons on a real document, with Mani as your guide.
 - **Export** from one sheet with a live preview: a print-ready PDF, a Word document, or your map as PNG, SVG or PDF.
 

@@ -328,6 +328,7 @@ def main():
         outcome["worker"].join()
         outcome["server"].server_close()
         serve.anchor.drain()
+        serve.DRAWN.keep()
         serve.BACKUP.finish()
     finally:
         let_go()
