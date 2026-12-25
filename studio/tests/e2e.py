@@ -8577,6 +8577,11 @@ def snap_diff(before, now, after, names, phase):
     return bad
 
 
+def snap_rest(app):
+    time.sleep(0.7)
+    app.wait("!document.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running')", 4, "every movement to end")
+
+
 def snap_screen(app):
     count = app.js(SNAP_MARK)
     if not count:
@@ -8590,14 +8595,14 @@ def snap_screen(app):
         snap_force(app, nodes, states)
         now = app.js(SNAP_READ)
         app.browser.send("Animation.setPlaybackRate", {"playbackRate": 1})
-        time.sleep(0.7)
+        snap_rest(app)
         held = app.js(SNAP_READ)
         bad += snap_diff(rest, now, held, names, phase)
         app.browser.send("Animation.setPlaybackRate", {"playbackRate": 0})
         snap_force(app, nodes, [])
         back = app.js(SNAP_READ)
         app.browser.send("Animation.setPlaybackRate", {"playbackRate": 1})
-        time.sleep(0.7)
+        snap_rest(app)
         settled = app.js(SNAP_READ)
         bad += snap_diff(held, back, settled, names, phase + " end")
     return bad
